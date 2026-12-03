@@ -47,10 +47,6 @@ export class MealCard {
             .join(' · ');
 
         const calories = Math.round(meal.calories || 0);
-        const protein = Math.round(meal.protein_g || meal.protein || 0);
-        const fat = Math.round(meal.fat_g || meal.fat || 0);
-        const carbs = Math.round(meal.carbs_g || meal.carbs || 0);
-        const formatNum = (value) => Math.round(value).toLocaleString('ru-RU');
 
         // The AI score and the macro-only fallback arrive on different scales,
         // so both go through the same normalisation before the badge prints it.
@@ -67,8 +63,6 @@ export class MealCard {
         const safeSrc = photoSrc ? String(photoSrc).replace(/'/g, '%27').replace(/"/g, '%22') : null;
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
-
-        const breakdown = isPending ? null : Components.mealBreakdown(meal);
 
         const heroBackground = safeSrc
             ? `style="background-image: url('${safeSrc}');"`
@@ -92,37 +86,16 @@ export class MealCard {
             `
             : `
                 <h3 class="meal-card-hero__name">${escName}</h3>
-                ${breakdown?.portion
-                    ? `<p class="meal-card-hero__note">${escapeHtml(String(breakdown.portion))} г</p>`
-                    : ''}
             `;
 
-        const macroPill = (label, value, pending) => `
-            <div class="meal-card-pill ${pending ? 'meal-card-pill--pending' : ''}">
-                ${pending
-                    ? `<span class="meal-skeleton__line w-[60%]"></span>`
-                    : `<span class="meal-card-pill__value">${escapeHtml(String(value))}</span>`}
-                <span class="meal-card-pill__label">${escapeHtml(label)}</span>
+        // Compact KBZhU ring with the B/J/U labels placed around it. It is a
+        // non-shrinking flex sibling of the name in the hero's bottom row, so it
+        // keeps its square whatever the name does and the two never overlap.
+        const ringsCluster = `
+            <div class="meal-card-rings">
+                ${Components.mealMacroCluster(meal, { size: 44 })}
             </div>
         `;
-
-        const macroBar = `
-            <div class="meal-card-pills">
-                ${macroPill('Ккал', formatNum(calories), isPending)}
-                ${macroPill('Белки', formatNum(protein), isPending)}
-                ${macroPill('Жиры', formatNum(fat), isPending)}
-                ${macroPill('Углеводы', formatNum(carbs), isPending)}
-            </div>
-        `;
-
-        const compositionBlock = breakdown
-            ? `
-                <div class="meal-card-section">
-                    <p class="meal-card-section__label">Состав</p>
-                    ${breakdown.body}
-                </div>
-            `
-            : '';
 
         const insight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
         const verdictContent = isPending
@@ -143,7 +116,7 @@ export class MealCard {
                     ${Components.personaBadge(meal.ai_persona)}
                     <div class="meal-card-verdict">
                         <div class="meal-card-verdict__header">
-                            <span class="meal-card-verdict__title">Вердикт нутрициолога</span>
+                            <span class="meal-card-verdict__title">Совет</span>
                             ${Components.qualityBadge(qualityScore)}
                         </div>
                         <div class="meal-card-verdict__body">
@@ -180,11 +153,12 @@ export class MealCard {
                             ${actionsBlock}
                         </div>
 
-                        <div class="meal-card-hero__bottom">${heroOverlay}</div>
+                        <div class="meal-card-hero__bottom">
+                            ${heroOverlay}
+                            ${ringsCluster}
+                        </div>
                     </div>
 
-                    ${macroBar}
-                    ${compositionBlock}
                     ${verdictBlock}
                 </div>
             </article>

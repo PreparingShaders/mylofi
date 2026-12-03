@@ -49,10 +49,10 @@ const SYNERGY_COOLDOWN_DAYS = 7;
    no badge at all rather than an empty pill - a meal analysed before personas
    existed simply has no voice to show. */
 const AI_PERSONA_META = {
-    kind: { emoji: '😊', label: 'Добрый нутрициолог' },
-    strict: { emoji: '🧊', label: 'Строгий тренер' },
-    sarcastic: { emoji: '😏', label: 'Саркастичный нутрициолог' },
-    custom: { emoji: '🎭', label: 'Ваш стиль' },
+    kind: { label: 'Добрый нутрициолог' },
+    strict: { label: 'Строгий тренер' },
+    sarcastic: { label: 'Саркастичный нутрициолог' },
+    custom: { label: 'Ваш стиль' },
 };
 
 /**
@@ -216,15 +216,158 @@ export const Components = {
     },
 
     /**
-     * Small chip naming the voice a verdict was written in. Empty string when the
-     * meal carries no persona (analysed before the feature, or still pending), so
-     * the caller can put it unconditionally where it belongs.
+     * Small neutral chip naming the voice a verdict was written in: an accent dot
+     * plus the label, no emoji. Empty string when the meal carries no persona
+     * (analysed before the feature, or still pending), so the caller can put it
+     * unconditionally where it belongs.
      */
     personaBadge(persona) {
         const key = String(persona ?? '').trim().toLowerCase();
         const meta = AI_PERSONA_META[key];
         if (!meta) return '';
-        return `<span class="meal-card-persona" role="note" title="Стиль нутрициолога: ${escapeHtml(meta.label)}"><span class="meal-card-persona__emoji" aria-hidden="true">${meta.emoji}</span><span class="truncate">${escapeHtml(meta.label)}</span></span>`;
+        return `<span class="meal-card-persona" role="note" title="Стиль нутрициолога: ${escapeHtml(meta.label)}"><span class="meal-card-persona__dot" aria-hidden="true"></span><span class="truncate">${escapeHtml(meta.label)}</span></span>`;
+    },
+
+    /**
+     * One compact KBZhU ring for a meal card, drawn in the main-ring visual
+     * language: a background track plus up to three round-cap arcs (protein /
+     * fat / carbs) whose lengths are each macro's share of the dish's total
+     * macro grams, so the three together fill exactly one ring and no per-meal
+     * target is needed. The dish calories sit in the centre as a bare number;
+     * the unit lives once in the surrounding cluster's header, not inside the
+     * ring, so the figure stays legible at this small size.
+     *
+     * When the dish has no macros yet (total <= 0, which covers pending /
+     * failed meals that carry no figures) the ring falls back to an empty track
+     * with a dash in the centre. All colours, track and glow come from the
+     * shared --macro-* tokens, so a macro is one colour in either theme.
+     */
+    mealMacroRing(meal, { size = 44, stroke = 4 } = {}) {
+        const safeNum = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const protein = Math.round(safeNum(meal?.protein_g ?? meal?.protein));
+        const fat = Math.round(safeNum(meal?.fat_g ?? meal?.fat));
+        const carbs = Math.round(safeNum(meal?.carbs_g ?? meal?.carbs));
+        const calories = Math.round(safeNum(meal?.calories));
+        const total = protein + fat + carbs;
+        const empty = total <= 0;
+
+        const center = size / 2;
+        const radius = (size - stroke) / 2;
+        const circumference = 2 * Math.PI * radius;
+
+        const segments = [
+            { tone: 'protein', value: protein },
+            { tone: 'fat', value: fat },
+            { tone: 'carbs', value: carbs },
+        ];
+
+        // Each arc starts where the previous one ended (12 o'clock = -90deg) and
+        // spans its own share of the circle; a dash of the full circumference as
+        // the gap keeps exactly one segment visible per circle. Round caps bleed
+        // half a stroke past each end, so the visible arc is a touch longer than
+        // its share - at this size that reads as a soft join, which is intended.
+        let cumulative = 0;
+        const arcs = empty ? '' : segments.map((segment) => {
+            const ratio = segment.value / total;
+            const arcLength = ratio * circumference;
+            const rotation = cumulative * 360 - 90;
+            cumulative += ratio;
+            if (arcLength <= 0.05) return '';
+            return `<circle class="meal-macro-ring__arc meal-macro-ring__arc--${segment.tone}"
+                            cx="${center}" cy="${center}" r="${radius}" fill="none" stroke-width="${stroke}"
+                            stroke-linecap="round" stroke-dasharray="${arcLength.toFixed(2)} ${circumference.toFixed(2)}"
+                            transform="rotate(${rotation.toFixed(2)} ${center} ${center})"/>`;
+        }).join('');
+
+        const centerValue = empty ? '—' : calories.toLocaleString('ru-RU');
+
+        return `
+            <span class="meal-macro-ring${empty ? ' meal-macro-ring--empty' : ''}" style="width: ${size}px; height: ${size}px;">
+                <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
+                    <circle class="meal-macro-ring__track" cx="${center}" cy="${center}" r="${radius}" fill="none" stroke-width="${stroke}"/>
+                    ${arcs}
+                </svg>
+                <span class="meal-macro-ring__center">
+                    <span class="meal-macro-ring__center-value">${escapeHtml(centerValue)}</span>
+                </span>
+            </span>
+        `;
+    },
+
+    /**
+     * Compact B/J/U cluster that rings the meal ring: a fixed square holding the
+     * centred ring plus three labels placed around it. Each label sits at its own
+     * arc's mid-angle (clockwise protein -> fat -> carbs from 12 o'clock, the same
+     * order the arcs are drawn), so a `Б 45г` / `Ж 18г` / `У 42г` label always
+     * faces the arc of the same colour. The unit is now carried per label, so
+     * there is no lone header "г".
+     *
+     * The square is a non-shrinking flex sibling of the dish name, so the cluster
+     * can never overlap the time, the actions or the name, and the labels are
+     * clamped inside the square. A dish with no macros yet (pending / failed)
+     * shows dashes in every label at fixed fallback slots.
+     */
+    mealMacroCluster(meal, { size = 44 } = {}) {
+        const safeNum = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const protein = Math.round(safeNum(meal?.protein_g ?? meal?.protein));
+        const fat = Math.round(safeNum(meal?.fat_g ?? meal?.fat));
+        const carbs = Math.round(safeNum(meal?.carbs_g ?? meal?.carbs));
+        const total = protein + fat + carbs;
+        const empty = total <= 0;
+
+        // The square is fixed in CSS (.meal-macro-cluster, 68px) and the ring is
+        // centred inside it, so both share this centre.
+        const clusterSize = 68;
+        const center = clusterSize / 2;
+        const labelRadius = center - 5;
+        const padX = 16;
+        const padY = 7;
+        const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+
+        const segments = [
+            { tone: 'protein', letter: 'Б', value: protein, index: 0 },
+            { tone: 'fat', letter: 'Ж', value: fat, index: 1 },
+            { tone: 'carbs', letter: 'У', value: carbs, index: 2 },
+        ];
+
+        // Mid-angle of each segment, clockwise from 12 o'clock, matching the arcs.
+        let cumulative = 0;
+        const placed = segments.map((segment) => {
+            const ratio = total > 0 ? segment.value / total : 0;
+            const mid = (cumulative + ratio / 2) * 360 - 90;
+            cumulative += ratio;
+            return { ...segment, mid };
+        });
+
+        const label = (segment) => {
+            let x;
+            let y;
+            if (empty) {
+                const slots = [
+                    [padX, padY],
+                    [clusterSize - padX, padY],
+                    [center, clusterSize - padY],
+                ];
+                [x, y] = slots[segment.index];
+            } else {
+                const rad = (segment.mid * Math.PI) / 180;
+                x = clamp(center + labelRadius * Math.cos(rad), padX, clusterSize - padX);
+                y = clamp(center + labelRadius * Math.sin(rad), padY, clusterSize - padY);
+            }
+            const text = `${segment.letter} ${empty ? '—' : `${segment.value}г`}`;
+            return `
+                <span class="meal-macro-label meal-macro-label--${segment.tone}" style="top: ${y.toFixed(1)}px; left: ${x.toFixed(1)}px; transform: translate(-50%, -50%);">
+                    <span class="meal-macro-label__dot meal-macro-label__dot--${segment.tone}" aria-hidden="true"></span><span class="meal-macro-label__text">${escapeHtml(text)}</span>
+                </span>`;
+        };
+
+        return `
+            <span class="meal-macro-cluster" role="img"
+                  aria-label="Белки ${empty ? '—' : protein}, жиры ${empty ? '—' : fat}, углеводы ${empty ? '—' : carbs}, граммы">
+                ${this.mealMacroRing(meal, { size })}
+                ${placed.map(label).join('')}
+            </span>
+        `;
     },
 
     /**

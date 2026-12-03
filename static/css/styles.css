@@ -613,6 +613,18 @@ html.dark,
 .meal-card-hero__bottom {
     position: absolute;
     inset: auto 8px 7px 8px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+}
+/* The name (or the pending / failed status) takes the left of the bottom row and
+   may shrink, so the rings cluster on the right always keeps its room and the two
+   can never overlap on a narrow card. */
+.meal-card-hero__bottom > .meal-card-hero__name,
+.meal-card-hero__bottom > .meal-card-hero__status {
+    min-width: 0;
+    flex: 1 1 auto;
 }
 /* One overlay treatment for all three analysis states (pending / failed /
    stuck). The geometry is identical; only the status token and the wording
@@ -659,14 +671,14 @@ html.dark,
 @keyframes meal-card-spin {
     to { transform: rotate(360deg); }
 }
-/* Dish name: two lines of the overlay are the budget, so a long dish name wraps
+/* Dish name: three lines of the overlay are the budget, so a long dish name wraps
    instead of being cut with an ellipsis. overflow-wrap matters because Russian
    dish names carry single long words. */
 .meal-card-hero__name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     overflow: hidden;
     font-size: 15px;
     font-weight: 700;
@@ -997,6 +1009,117 @@ html.dark,
     opacity: 0.5;
 }
 
+/* Meal macro cluster: one compact KBZhU ring (protein / fat / carbs arcs whose
+   lengths are each macro's share of the dish's total macro grams) with the dish
+   calories in the centre, ringed by three B/J/U labels - protein top-left, fat
+   top-right, carbs bottom - and a single `г` unit marker in the header. The
+   cluster is a fixed 96px square pinned to the hero's bottom-right over the
+   heavy scrim: the dish name takes the left, the cluster the right, so nothing
+   overlaps by construction and no absolute pixel math is needed. Arcs, track,
+   dots and glow are painted from the same --macro-* tokens as the dashboard
+   ring, so a macro is one colour everywhere and a theme switch recolours it
+   without re-rendering. */
+.meal-card-rings {
+    display: flex;
+    align-items: flex-end;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+.meal-macro-cluster {
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    width: 68px;
+    height: 68px;
+}
+.meal-macro-ring {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-block;
+    line-height: 1;
+}
+.meal-macro-ring svg {
+    display: block;
+}
+.meal-macro-ring__track {
+    stroke: rgba(255, 255, 255, 0.28);
+}
+.meal-macro-ring__arc {
+    transition: stroke-dasharray 0.6s ease-out;
+}
+.meal-macro-ring__arc--protein {
+    stroke: var(--macro-protein);
+    filter: drop-shadow(0 0 2px var(--macro-protein-glow));
+}
+.meal-macro-ring__arc--fat {
+    stroke: var(--macro-fat);
+    filter: drop-shadow(0 0 2px var(--macro-fat-glow));
+}
+.meal-macro-ring__arc--carbs {
+    stroke: var(--macro-carbs);
+    filter: drop-shadow(0 0 2px var(--macro-carbs-glow));
+}
+.meal-macro-ring__center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+    line-height: 1;
+    text-align: center;
+    pointer-events: none;
+}
+.meal-macro-ring__center-value {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: #fafafa;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.meal-macro-label {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fafafa;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.meal-macro-label__dot {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+}
+.meal-macro-label__dot--protein { background: var(--macro-protein); }
+.meal-macro-label__dot--fat { background: var(--macro-fat); }
+.meal-macro-label__dot--carbs { background: var(--macro-carbs); }
+/* Pending / failed (no macros yet): the empty ring breathes so the cluster reads
+   as "working", matching the hero's own pending shimmer. */
+.meal-macro-ring--empty {
+    animation: meal-ring-pulse 1.4s ease-in-out infinite;
+}
+@keyframes meal-ring-pulse {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-macro-ring--empty {
+        animation: none;
+    }
+    .meal-macro-ring__arc {
+        transition: none;
+    }
+}
+
 /* Nutritionist verdict box. It takes its natural height and never shrinks, so
    the whole review is printed: the card grows to fit it and the page scrolls,
    and nothing in the card is trimmed to make room for the text. */
@@ -1011,29 +1134,32 @@ html.dark,
     flex: 0 0 auto;
     min-width: 0;
 }
-/* Persona chip: which voice wrote the verdict below it. Themed from the card
-   tokens, so it is a quiet chip in either theme rather than a badge that only
-   worked on the dark one. */
+/* Persona chip: which voice wrote the verdict below it. A small neutral chip made
+   of an accent dot plus the label - no emoji - themed from the card tokens, so it
+   is a quiet chip in either theme rather than a badge that only worked on the
+   dark one. */
 .meal-card-persona {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     align-self: flex-start;
     max-width: 100%;
     min-width: 0;
-    padding: 2px 8px 2px 6px;
+    padding: 1px 8px 1px 7px;
     border-radius: 9999px;
     font-size: 10px;
     font-weight: 700;
-    line-height: 1.5;
+    line-height: 1.4;
     color: var(--meal-text-muted);
     background: var(--meal-surface-soft);
     border: 1px solid var(--meal-border);
 }
-.meal-card-persona__emoji {
+.meal-card-persona__dot {
     flex-shrink: 0;
-    font-size: 11px;
-    line-height: 1;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--macro-protein-goal);
 }
 .meal-card-verdict {
     display: flex;
