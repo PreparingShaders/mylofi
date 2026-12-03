@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import date, datetime, timedelta, time, timezone
 from typing import Optional
@@ -21,7 +22,7 @@ from app.schemas import (
     AdminQuotaResetResponse,
     AdminStats,
 )
-from app.api.v1.routes import get_current_admin_user
+from app.api.deps import get_current_admin_user
 from app.services.email import send_feedback_reply_email
 
 router = APIRouter()
@@ -29,76 +30,101 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-async def _user_counts(db: AsyncSession, user_id: int) -> tuple[int, int]:
-    """Total logged meals and completed workout sessions for a user."""
+async def _batch_user_stats(
+    db: AsyncSession, user_ids: list[int]
+) -> tuple[dict[int, int], dict[int, int], dict[int, datetime], dict[int, datetime]]:
+    """Fetch per-user counts and latest timestamps for a page of users.
+
+    Returns ``(meal_counts, completed_workout_counts, last_workout_ts,
+    last_meal_ts)``, each keyed by user id. One ``GROUP BY`` per metric instead
+    of a handful of queries per user, so listing a page of users stays a
+    constant number of round-trips.
+    """
+    meal_counts: dict[int, int] = {}
+    workout_counts: dict[int, int] = {}
+    last_workout: dict[int, datetime] = {}
+    last_meal: dict[int, datetime] = {}
+    if not user_ids:
+        return meal_counts, workout_counts, last_workout, last_meal
+
     meals_result = await db.execute(
-        select(func.count(Meal.id)).where(Meal.user_id == user_id)
+        select(Meal.user_id, func.count(Meal.id))
+        .where(Meal.user_id.in_(user_ids))
+        .group_by(Meal.user_id)
     )
-    total_meals = int(meals_result.scalar() or 0)
+    for uid, count in meals_result.all():
+        meal_counts[uid] = int(count or 0)
 
     workouts_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
+        select(WorkoutSession.user_id, func.count(WorkoutSession.id))
+        .where(
+            WorkoutSession.user_id.in_(user_ids),
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
         )
+        .group_by(WorkoutSession.user_id)
     )
-    completed_workouts = int(workouts_result.scalar() or 0)
+    for uid, count in workouts_result.all():
+        workout_counts[uid] = int(count or 0)
 
-    return total_meals, completed_workouts
-
-
-async def _effective_last_seen(db: AsyncSession, u: User) -> Optional[datetime]:
-    candidates = []
-    if u.last_seen_at is not None:
-        ls = u.last_seen_at
-        if ls.tzinfo is None:
-            ls = ls.replace(tzinfo=timezone.utc)
-        candidates.append(ls)
-    if u.last_workout_ai_analysis_at is not None:
-        v = u.last_workout_ai_analysis_at
-        if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
-        candidates.append(v)
-    if u.last_nutrition_ai_analysis_at is not None:
-        v = u.last_nutrition_ai_analysis_at
-        if v.tzinfo is None:
-            v = v.replace(tzinfo=timezone.utc)
-        candidates.append(v)
-
-    # latest workout session timestamp
-    ws_result = await db.execute(
-        select(func.max(WorkoutSession.updated_at)).where(WorkoutSession.user_id == u.id)
+    # Latest workout timestamp: max(updated_at), falling back to max(created_at)
+    # for users whose sessions never had updated_at set.
+    updated_result = await db.execute(
+        select(WorkoutSession.user_id, func.max(WorkoutSession.updated_at))
+        .where(WorkoutSession.user_id.in_(user_ids))
+        .group_by(WorkoutSession.user_id)
     )
-    ws_ts = ws_result.scalar()
-    if ws_ts is None:
-        ws_result = await db.execute(
-            select(func.max(WorkoutSession.created_at)).where(WorkoutSession.user_id == u.id)
+    for uid, ts in updated_result.all():
+        if ts is not None:
+            last_workout[uid] = ts
+    missing = [uid for uid in user_ids if uid not in last_workout]
+    if missing:
+        created_result = await db.execute(
+            select(WorkoutSession.user_id, func.max(WorkoutSession.created_at))
+            .where(WorkoutSession.user_id.in_(missing))
+            .group_by(WorkoutSession.user_id)
         )
-        ws_ts = ws_result.scalar()
-    if ws_ts is not None:
-        if ws_ts.tzinfo is None:
-            ws_ts = ws_ts.replace(tzinfo=timezone.utc)
-        candidates.append(ws_ts)
+        for uid, ts in created_result.all():
+            if ts is not None:
+                last_workout[uid] = ts
 
-    # latest meal timestamp
-    meal_result = await db.execute(
-        select(func.max(Meal.created_at)).where(Meal.user_id == u.id)
+    meals_latest_result = await db.execute(
+        select(Meal.user_id, func.max(Meal.created_at))
+        .where(Meal.user_id.in_(user_ids))
+        .group_by(Meal.user_id)
     )
-    meal_ts = meal_result.scalar()
-    if meal_ts is not None:
-        if meal_ts.tzinfo is None:
-            meal_ts = meal_ts.replace(tzinfo=timezone.utc)
-        candidates.append(meal_ts)
+    for uid, ts in meals_latest_result.all():
+        if ts is not None:
+            last_meal[uid] = ts
 
+    return meal_counts, workout_counts, last_workout, last_meal
+
+
+def _effective_last_seen(
+    u: User, last_workout_ts: Optional[datetime], last_meal_ts: Optional[datetime]
+) -> Optional[datetime]:
+    """Latest of the user's own activity stamps and the derived workout/meal ones."""
+    candidates = []
+    for value in (
+        u.last_seen_at,
+        u.last_workout_ai_analysis_at,
+        u.last_nutrition_ai_analysis_at,
+        last_workout_ts,
+        last_meal_ts,
+    ):
+        if value is not None:
+            candidates.append(
+                value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+            )
     if not candidates:
         return None
     return max(candidates)
 
 
-async def _build_user_item(db: AsyncSession, u: User) -> AdminUserItem:
-    total_meals, completed_workouts = await _user_counts(db, u.id)
-    effective = await _effective_last_seen(db, u)
-    return AdminUserItem(
+def _user_common_fields(
+    u: User, total_meals: int, completed_workouts: int, effective: Optional[datetime]
+) -> dict:
+    """Fields shared by ``AdminUserItem`` and ``AdminUserDetail``."""
+    return dict(
         id=u.id,
         email=u.email,
         full_name=u.full_name,
@@ -118,30 +144,37 @@ async def _build_user_item(db: AsyncSession, u: User) -> AdminUserItem:
     )
 
 
-async def _build_user_detail(db: AsyncSession, u: User) -> AdminUserDetail:
-    total_meals, completed_workouts = await _user_counts(db, u.id)
-    effective = await _effective_last_seen(db, u)
+def _build_user_item_from_stats(u: User, stats) -> AdminUserItem:
+    meal_counts, workout_counts, last_workout, last_meal = stats
+    effective = _effective_last_seen(u, last_workout.get(u.id), last_meal.get(u.id))
+    return AdminUserItem(
+        **_user_common_fields(
+            u, meal_counts.get(u.id, 0), workout_counts.get(u.id, 0), effective
+        )
+    )
+
+
+def _build_user_detail_from_stats(u: User, stats) -> AdminUserDetail:
+    meal_counts, workout_counts, last_workout, last_meal = stats
+    effective = _effective_last_seen(u, last_workout.get(u.id), last_meal.get(u.id))
     return AdminUserDetail(
-        id=u.id,
-        email=u.email,
-        full_name=u.full_name,
-        role=u.role,
-        is_active=u.is_active,
-        is_admin=u.is_admin,
-        is_premium=u.is_premium,
-        premium_expires_at=u.premium_expires_at,
-        meal_ai_daily_count=u.meal_ai_daily_count,
+        **_user_common_fields(
+            u, meal_counts.get(u.id, 0), workout_counts.get(u.id, 0), effective
+        ),
         last_meal_ai_date=u.last_meal_ai_date,
         last_workout_ai_analysis_at=u.last_workout_ai_analysis_at,
         last_nutrition_ai_analysis_at=u.last_nutrition_ai_analysis_at,
-        created_workouts_count=u.created_workouts_count,
-        last_seen_at=effective,
-        total_meals_count=total_meals,
-        completed_workouts_count=completed_workouts,
-        total_ai_requests=u.total_ai_requests or 0,
-        created_at=u.created_at,
-        updated_at=u.updated_at,
     )
+
+
+async def _build_user_item(db: AsyncSession, u: User) -> AdminUserItem:
+    stats = await _batch_user_stats(db, [u.id])
+    return _build_user_item_from_stats(u, stats)
+
+
+async def _build_user_detail(db: AsyncSession, u: User) -> AdminUserDetail:
+    stats = await _batch_user_stats(db, [u.id])
+    return _build_user_detail_from_stats(u, stats)
 
 
 @router.get("/users/{user_id}", response_model=AdminUserDetail)
@@ -197,8 +230,9 @@ async def list_users(
     result = await db.execute(stmt)
     users = result.scalars().all()
 
+    stats = await _batch_user_stats(db, [u.id for u in users])
     return AdminUserListResponse(
-        items=[await _build_user_item(db, u) for u in users],
+        items=[_build_user_item_from_stats(u, stats) for u in users],
         total=total,
         page=page,
         page_size=page_size,
@@ -239,6 +273,23 @@ async def update_user_status(
     await db.refresh(user)
 
     return await _build_user_item(db, user)
+
+
+def _extend_premium(user: User, days: int, now: datetime) -> None:
+    """Extend a user's premium by ``days`` from ``max(now, existing_expiry)``.
+
+    Granting never overwrites time the user has already paid for: the new
+    expiry is measured from whichever is later, the current moment or the
+    existing expiry.
+    """
+    base = now
+    if user.premium_expires_at is not None:
+        existing = user.premium_expires_at
+        if existing.tzinfo is None:
+            existing = existing.replace(tzinfo=timezone.utc)
+        base = max(now, existing)
+    user.is_premium = True
+    user.premium_expires_at = base + timedelta(days=days)
 
 
 @router.patch("/users/{user_id}/premium", response_model=AdminUserDetail)
@@ -296,15 +347,7 @@ async def update_user_premium(
                 detail="Invalid premium duration",
             )
 
-        base = now
-        if user.premium_expires_at is not None:
-            existing = user.premium_expires_at
-            if existing.tzinfo is None:
-                existing = existing.replace(tzinfo=timezone.utc)
-            base = max(now, existing)
-
-        user.is_premium = True
-        user.premium_expires_at = base + timedelta(days=days)
+        _extend_premium(user, days, now)
 
     user.updated_at = now
     await db.commit()
@@ -404,7 +447,6 @@ async def _build_feedback_item(db: AsyncSession, f: Feedback) -> AdminFeedbackIt
         user = result.scalar_one_or_none()
         if user:
             user_email = user.email
-    import json
     return AdminFeedbackItem(
         id=f.id,
         email=f.email,
@@ -500,17 +542,9 @@ async def update_feedback(
             target_user = result.scalar_one_or_none()
 
         if target_user:
-            # Use existing premium grant logic: extend from max(now, existing_expiry)
+            # Extend from max(now, existing_expiry) - never overwrite paid time.
             now = datetime.now(timezone.utc)
-            base = now
-            if target_user.premium_expires_at is not None:
-                existing = target_user.premium_expires_at
-                if existing.tzinfo is None:
-                    existing = existing.replace(tzinfo=timezone.utc)
-                base = max(now, existing)
-
-            target_user.is_premium = True
-            target_user.premium_expires_at = base + timedelta(days=30)
+            _extend_premium(target_user, 30, now)
             target_user.updated_at = now
 
     try:

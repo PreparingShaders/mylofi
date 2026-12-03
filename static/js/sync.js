@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded sync.js");
+
 import { DB } from './db.js';
 import { Utils } from './utils.js';
 

@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded admin.js");
+
 import { API } from './api.js';
 import { Components } from './components.js';
 

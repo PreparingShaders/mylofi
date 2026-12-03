@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Annotated, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
@@ -6,25 +6,14 @@ from typing_extensions import Annotated as TypingAnnotated
 from enum import Enum
 
 
-def _as_utc(value: datetime) -> datetime:
-    """Read a naive datetime as the UTC instant it stands for.
-
-    Rows read back from the database arrive aware, but a datetime that never
-    left the process (a meal created by this very request) is naive and means
-    UTC, like every other naive stamp the app writes. Serialised without an
-    offset, `new Date()` in the browser reads it as *local* time and every card
-    shifts by the device's offset.
-    """
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+from app.core.timeutils import as_utc
 
 
 # JSON only: the Python object keeps whatever the row carried, and only the wire
 # format gains the offset the browser needs.
 UtcDateTime = Annotated[
     datetime,
-    PlainSerializer(_as_utc, return_type=datetime, when_used="json"),
+    PlainSerializer(as_utc, return_type=datetime, when_used="json"),
 ]
 
 

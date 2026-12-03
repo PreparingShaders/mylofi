@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded network.js");
+
 
 const OFFLINE_MESSAGE = 'Офлайн-режим: данные сохранятся локально';
 const RESTORED_MESSAGE = 'Связь восстановлена. Синхронизируем...';

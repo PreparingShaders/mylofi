@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded api.js");
+
 import { SyncEngine } from './sync.js';
 import { Utils } from './utils.js';
 
@@ -480,10 +480,6 @@ class APIClient {
         return SyncEngine.getPendingItems();
     }
 
-    writeQueue() {
-        // No-op: SyncEngine owns persistence in IndexedDB (sync_queue store).
-    }
-
     hasPendingRequests() {
         return SyncEngine.getPendingCount();
     }
@@ -708,10 +704,6 @@ class APIClient {
         }
 
         return this.request(item.method, item.endpoint, data, accessToken, isFormData, true);
-    }
-
-    async processOfflineQueue() {
-        return SyncEngine.processQueue();
     }
 
     async request(method, endpoint, data = null, accessToken = null, isFormData = false, skipEnqueue = false, timeoutMs = null) {

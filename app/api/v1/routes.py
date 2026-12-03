@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from app.core.config import get_settings
+from app.api.deps import get_current_admin_user, get_current_user, get_optional_current_user  # noqa: F401 (re-exported for callers importing from routes)
 from app.db.session import get_db
 from app.models import Feedback, User, VerificationCode
 from app.schemas import (
@@ -75,7 +76,6 @@ from app.services.ai_workout_service import (
 )
 from app.services.auth import (
     create_user_tokens,
-    decode_token,
     get_password_hash,
     revoke_all_user_refresh_tokens,
     rotate_refresh_token,
@@ -164,117 +164,9 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+settings = get_settings()
+
 router = APIRouter()
-
-
-# ===== Dependency: Get Current User =====
-async def get_current_user(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-) -> User:
-    token = request.cookies.get("access_token")
-    if not token:
-        authorization = request.headers.get("authorization")
-        if authorization and authorization.startswith("Bearer "):
-            token = authorization.split(" ", 1)[1]
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    payload = decode_token(token)
-
-    if not payload or payload.type != "access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    try:
-        user_id = int(payload.sub)
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token payload",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    result = await db.execute(
-        select(User).where(User.id == user_id, User.is_active)
-    )
-    user = result.scalar_one_or_none()
-
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    now = datetime.now(timezone.utc)
-    last = user.last_seen_at
-    needs_update = False
-    if last is None:
-        needs_update = True
-    else:
-        last_utc = last if last.tzinfo is not None else last.replace(tzinfo=timezone.utc)
-        if last_utc < now - timedelta(minutes=5):
-            needs_update = True
-    if needs_update:
-        user.last_seen_at = now
-        await db.commit()
-
-    return user
-
-
-async def get_current_admin_user(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> User:
-    """Dependency that gates every admin endpoint.
-
-    A non-admin reaches the panel routes and gets a 403 rather than an
-    unauthenticated redirect, so the frontend never treats "forbidden" as a
-    reason to drop the session.
-    """
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required",
-        )
-    return current_user
-
-
-async def get_optional_current_user(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-) -> User | None:
-    token = request.cookies.get("access_token")
-    if not token:
-        authorization = request.headers.get("authorization")
-        if authorization and authorization.startswith("Bearer "):
-            token = authorization.split(" ", 1)[1]
-    if not token:
-        return None
-    payload = decode_token(token)
-
-    if not payload or payload.type != "access":
-        return None
-
-    try:
-        user_id = int(payload.sub)
-    except (ValueError, TypeError):
-        return None
-
-    result = await db.execute(
-        select(User).where(User.id == user_id, User.is_active)
-    )
-    return result.scalar_one_or_none()
-
-
-# Need to import select for the dependency
 
 
 logger = logging.getLogger(__name__)
@@ -631,7 +523,7 @@ async def update_current_user(
     for field, value in update_data.items():
         setattr(current_user, field, value)
 
-    current_user.updated_at = datetime.utcnow()
+    current_user.updated_at = utcnow()
     await db.commit()
     await db.refresh(current_user)
     return UserMe.model_validate(current_user)
@@ -839,7 +731,6 @@ async def create_feedback(
         image_paths = await validate_and_save_feedback_images(images)
 
     # Create feedback record
-    import json
     feedback = Feedback(
         user_id=user_id,
         email=user_email,
@@ -1176,12 +1067,6 @@ async def retry_meal_analysis_endpoint(
     # service call above, so the task picks up from the initial processing step.
     background_tasks.add_task(process_meal_photo_task, meal.id)
     return meal_to_response(meal)
-
-
-# Need to import settings
-
-
-settings = get_settings()
 
 
 # ===== Exercise Catalog Routes =====
@@ -2056,8 +1941,6 @@ async def get_ai_synergy(
     `available: false` with a reason, so the frontend renders an empty slot
     instead of an error - a first-time visit costs nothing but a quiet line.
     """
-    import json
-
     from app.services.ai_synergy_service import _get_latest_synergy, _normalise_finding
 
     if not current_user.is_premium:

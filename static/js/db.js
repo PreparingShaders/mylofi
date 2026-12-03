@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded db.js");
+
 const DB_NAME = 'mylofi-offline';
 const DB_VERSION = 4;
 

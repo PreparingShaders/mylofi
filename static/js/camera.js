@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded camera.js");
+
 import { API } from './api.js';
 import { DB } from './db.js';
 import { SyncEngine } from './sync.js';

@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded app.js");
+
 import { API } from './api.js';
 import { Auth } from './auth.js';
 import { Nutrition } from './nutrition.js';

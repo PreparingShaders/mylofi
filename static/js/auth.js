@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded auth.js");
+
 import { API } from './api.js';
 
 export const Auth = {

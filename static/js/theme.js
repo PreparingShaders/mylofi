@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded theme.js");
+
 
 const STORAGE_KEY = 'theme';
 const MODES = ['light', 'dark', 'system'];

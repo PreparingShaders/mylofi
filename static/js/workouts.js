@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded workouts.js");
+
 import { API, AI_PREVIEW_TIMEOUT_MS } from './api.js';
 import { Components } from './components.js';
 import { Utils } from './utils.js';
@@ -204,7 +204,6 @@ export const Workouts = {
         const { period, filters } = this.getTonnageState();
         const now = new Date();
         const completed = (sessions || []).filter(s => s.status === 'completed' || !s.status);
-        console.log('[Tonnage Debug] computeLocalTonnage:', { period, filters, sessionsCount: sessions?.length, completedCount: completed.length });
         // `all` is unbounded on the server; bound it to the earliest known
         // session so the chart does not open with decades of empty buckets.
         const earliest = completed
@@ -455,7 +454,6 @@ export const Workouts = {
         if (!host) return;
         try {
             const data = await API.get(this.buildTonnageQuery(), app.state.tokens.access);
-            console.log('[Tonnage Debug]', data);
             this.tonnageData = data;
         } catch (error) {
             console.warn('[Workouts] Tonnage request failed, falling back to local history:', error);

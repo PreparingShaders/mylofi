@@ -27,6 +27,7 @@ from app.schemas import (
     BuildWorkoutSessionRequest,
     OfflineSessionSyncRequest,
 )
+from app.core.timeutils import as_utc_optional as as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -186,9 +187,7 @@ async def sync_offline_session(
     session_data: "OfflineSessionSyncRequest",
 ) -> WorkoutSession:
     """Create a server session from offline-completed workout data."""
-    from app.schemas import OfflineSessionSyncRequest
     from app.models import WorkoutSession, WorkoutSessionExercise, WorkoutSet, WorkoutSessionStatus
-    from datetime import datetime, timezone
 
     session = WorkoutSession(
         user_id=user_id,
@@ -1164,34 +1163,22 @@ async def get_workout_statistics(
     month_ago = now - timedelta(days=30)
     year_ago = now - timedelta(days=365)
 
-    # Total workouts
-    total_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
+    # Total / this week / this month in one pass: the three counts share the
+    # same filter, so a single conditional aggregate replaces three round-trips.
+    counts_result = await db.execute(
+        select(
+            func.count(WorkoutSession.id).label("total"),
+            func.count().filter(WorkoutSession.completed_at >= week_ago).label("week"),
+            func.count().filter(WorkoutSession.completed_at >= month_ago).label("month"),
+        ).where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
         )
     )
-    total_workouts = total_result.scalar() or 0
-
-    # This week
-    week_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSession.completed_at >= week_ago,
-        )
-    )
-    workouts_this_week = week_result.scalar() or 0
-
-    # This month
-    month_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSession.completed_at >= month_ago,
-        )
-    )
-    workouts_this_month = month_result.scalar() or 0
+    counts = counts_result.one()
+    total_workouts = counts.total or 0
+    workouts_this_week = counts.week or 0
+    workouts_this_month = counts.month or 0
 
     # Total volume (weight * reps * sets)
     volume_result = await db.execute(
@@ -1310,15 +1297,6 @@ TONNAGE_PERIOD_DAYS = {"week": 7, "month": 30, "all": None}
 # range would otherwise produce thousands of unusable bars.
 TONNAGE_BUCKET = {"week": "day", "month": "day", "all": "month"}
 MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
-
-
-def as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Make a datetime timezone-aware in UTC; the DB driver may return naive values."""
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def resolve_duration_seconds(started_at: Optional[datetime], completed_at: Optional[datetime]) -> int:
@@ -2049,50 +2027,41 @@ async def get_workout_session_detail(
 
 async def get_last_exercise_sets(db: AsyncSession, user_id: int, exercise_name: str) -> Optional[List[WorkoutSet]]:
     """Get sets of the last completed workout session containing the given exercise with weights"""
-    print(f"[DEBUG] get_last_exercise_sets called for user_id={user_id}, exercise_name='{exercise_name}'")
-    subq_results = await db.execute(
-        select(WorkoutSessionExercise.session_id)
-        .join(WorkoutSession, WorkoutSession.id == WorkoutSessionExercise.session_id)
+    target = exercise_name.strip().lower()
+    matching_session_ids = (
+        select(WorkoutSession.id)
+        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
             WorkoutSessionExercise.name.ilike(exercise_name.strip()),
         )
+    )
+
+    # One statement (plus the eager-load queries) instead of one query per
+    # session: load every candidate session up front, newest first.
+    result = await db.execute(
+        select(WorkoutSession)
+        .where(WorkoutSession.id.in_(matching_session_ids))
+        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
         .order_by(WorkoutSession.started_at.desc())
     )
-    session_ids = [row[0] for row in subq_results.all()]
-    print(f"[DEBUG] Found completed session_ids for exercise '{exercise_name}': {session_ids}")
+    sessions = result.scalars().all()
 
-    if not session_ids:
+    if not sessions:
         return []
 
-    # Fetch sessions in order of started_at desc
-    for s_id in session_ids:
-        res = await db.execute(
-            select(WorkoutSession)
-            .where(WorkoutSession.id == s_id)
-            .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
-        )
-        session = res.scalar_one_or_none()
-        if session:
-            for ex in session.exercises:
-                if ex.name.strip().lower() == exercise_name.strip().lower():
-                    sets = sorted(ex.sets, key=lambda s: s.set_number)
-                    weights = [s.weight_kg for s in sets]
-                    print(f"[DEBUG] Session {s_id} exercise '{ex.name}' weights: {weights}")
-                    if any(s.weight_kg is not None and s.weight_kg > 0 for s in sets):
-                        return sets
-
-    # Fallback to the first session found if none have weights > 0
-    res = await db.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_ids[0])
-        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
-    )
-    session = res.scalar_one_or_none()
-    if session:
+    # Last session (started_at desc) that has any weight > 0 for the exercise.
+    for session in sessions:
         for ex in session.exercises:
-            if ex.name.strip().lower() == exercise_name.strip().lower():
-                return sorted(ex.sets, key=lambda s: s.set_number)
+            if ex.name.strip().lower() == target:
+                sets = sorted(ex.sets, key=lambda s: s.set_number)
+                if any(s.weight_kg is not None and s.weight_kg > 0 for s in sets):
+                    return sets
+
+    # Fallback to the first session found if none have weights > 0.
+    for ex in sessions[0].exercises:
+        if ex.name.strip().lower() == target:
+            return sorted(ex.sets, key=lambda s: s.set_number)
 
     return []

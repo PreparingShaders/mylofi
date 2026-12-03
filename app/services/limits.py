@@ -11,13 +11,14 @@ Every quota resets from state stored on the ``User`` row, so the gates are
 evaluated against the database rather than an in-process counter.
 """
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User, WorkoutTemplate
+from app.core.timeutils import as_date as _as_date, as_utc_optional as _as_utc, utcnow as _utcnow
 
 FREE_MEAL_AI_DAILY_LIMIT = 5
 FREE_WORKOUT_TEMPLATE_LIMIT = 5
@@ -47,36 +48,6 @@ class LimitDecision:
         if not self.limit:
             return 0
         return min(round(self.used / self.limit * 100), 100)
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Normalize a stored datetime to timezone-aware UTC.
-
-    SQLite drops tzinfo even for ``DateTime(timezone=True)`` columns, so a value
-    read back from the database has to be re-localized before arithmetic.
-    """
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
-    return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
-
-
-def _as_date(value) -> Optional[date]:
-    """Coerce a ``Date`` or ``DateTime`` column value into a plain date."""
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return _as_utc(value).date()
-    if isinstance(value, date):
-        return value
-    return None
 
 
 def _is_premium(user: User) -> bool:

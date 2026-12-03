@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded profile.js");
+
 import { API } from './api.js';
 import { Components, escapeHtml } from './components.js';
 import { Theme } from './theme.js';

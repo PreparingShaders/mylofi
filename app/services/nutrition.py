@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Meal, MealStatus, User
 from app.schemas import MealCreate, MealUpdate, MealResponse, MealListResponse
 from app.core.config import get_settings
+from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
 
@@ -51,18 +52,6 @@ STUCK_MEAL_ERROR = "Analysis did not report back: worker stopped mid-task (resta
 MAX_TZ_OFFSET_MINUTES = 14 * 60
 
 
-def utcnow() -> datetime:
-    """Current instant as an aware UTC datetime.
-
-    Aware, not naive, on purpose: asyncpg encodes a naive datetime by reading it
-    as *process-local* time, so a naive "21:30 UTC" written on a Europe/Moscow
-    host lands in the database as 18:30 UTC - the meal appears three hours early
-    and, near midnight, on the wrong day. An aware value is encoded as the
-    instant it is, whatever the host timezone is.
-    """
-    return datetime.now(timezone.utc)
-
-
 def normalize_tz_offset(raw: Optional[Any]) -> int:
     """Minutes behind UTC as the browser reports them, or 0 when unusable.
 
@@ -80,18 +69,6 @@ def normalize_tz_offset(raw: Optional[Any]) -> int:
     except (TypeError, ValueError):
         return 0
     return max(-MAX_TZ_OFFSET_MINUTES, min(MAX_TZ_OFFSET_MINUTES, offset))
-
-
-def as_utc(value: datetime, tz_offset_minutes: int = 0) -> datetime:
-    """Read a datetime as the instant it stands for, in aware UTC.
-
-    An aware value already says when it happened. A naive one is read in the
-    client's offset - that is the wall clock the device printed - so a local
-    `00:30` with a UTC+3 offset becomes the instant `21:30Z` of the day before.
-    """
-    if value.tzinfo is None:
-        return (value + timedelta(minutes=tz_offset_minutes)).replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def resolve_eaten_at(raw: Optional[Any], tz_offset_minutes: int = 0) -> datetime:
@@ -351,7 +328,10 @@ async def load_meals_for_range(
 
     # Heal meals whose analysis died with the worker before answering, so this
     # read never hands the dashboard a meal that can only stay pending forever.
-    await fail_stale_meals(db)
+    # The existence check keeps the common case (nothing stuck) to a single cheap
+    # read instead of an unconditional UPDATE + commit on every request.
+    if await _has_stale_meals(db):
+        await fail_stale_meals(db)
 
     start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
 
@@ -559,6 +539,27 @@ async def notify_meal_analysis_update(
         )
 
 
+async def _has_stale_meals(
+    db: AsyncSession,
+    stale_after: timedelta = STUCK_MEAL_TIMEOUT,
+) -> bool:
+    """Cheap check for whether any meal is stuck past the timeout.
+
+    Lets the read path skip the bulk UPDATE + commit when there is nothing to
+    heal, while still guaranteeing a stuck meal is failed as soon as one exists.
+    """
+    cutoff = datetime.now(timezone.utc) - stale_after
+    result = await db.execute(
+        select(Meal.id)
+        .where(
+            Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
+            Meal.created_at < cutoff,
+        )
+        .limit(1)
+    )
+    return result.first() is not None
+
+
 async def fail_stale_meals(
     db: AsyncSession,
     stale_after: timedelta = STUCK_MEAL_TIMEOUT,
@@ -736,27 +737,8 @@ async def get_period_nutrition_summary(
     start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
     days = (end_date - start_date).days + 1
 
-    result = await db.execute(
-        select(
-            func.coalesce(func.sum(Meal.calories), 0).label("calories"),
-            func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
-            func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
-            func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
-        )
-        .where(
-            Meal.user_id == user_id,
-            Meal.eaten_at >= start_dt,
-            Meal.eaten_at <= end_dt,
-            Meal.status == MealStatus.COMPLETED,
-        )
-    )
-    row = result.one()
-
-    total_calories = float(row.calories)
-    total_protein = float(row.protein_g)
-    total_fat = float(row.fat_g)
-    total_carbs = float(row.carbs_g)
-
+    # One pass over the window's completed meals feeds both the grand totals and
+    # the per-day buckets, instead of a separate aggregate query for the totals.
     meals_result = await db.execute(
         select(
             Meal.eaten_at,
@@ -773,9 +755,18 @@ async def get_period_nutrition_summary(
         )
     )
 
+    total_calories = 0.0
+    total_protein = 0.0
+    total_fat = 0.0
+    total_carbs = 0.0
+
     buckets = build_daily_buckets(start_date, end_date)
     bucket_index = {bucket["key"]: bucket for bucket in buckets}
     for entry in meals_result.all():
+        total_calories += float(entry.calories)
+        total_protein += float(entry.protein_g)
+        total_fat += float(entry.fat_g)
+        total_carbs += float(entry.carbs_g)
         # The stored stamp is UTC; the bucket keys are the user's calendar days.
         bucket = bucket_index.get(local_day_of(entry.eaten_at, tz_offset_minutes).strftime("%Y-%m-%d"))
         if bucket is None:
