@@ -228,46 +228,6 @@ export const Components = {
     },
 
     /**
-     * Three horizontal macro bars (protein/fat/carbs) with current vs target
-     * grams, used by the dashboard day slide.
-     *
-     * The fills take the macro tokens rather than a Tailwind colour, so a bar and
-     * the ring pill above it are the same hue in both themes - and they grade the
-     * same way, since both resolve their tone through `macroTone`. The figure
-     * beside a bar is coloured only where the colour means something (protein at
-     * its target, a fat overage); the rest stay in the neutral text colour.
-     */
-    macroBars(summary = {}, targets = {}) {
-        const safeNum = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
-        const formatNum = (value) => Math.round(value).toLocaleString('ru-RU');
-        const pct = (current, target) => (target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0);
-
-        const rows = [
-            { key: 'protein', label: 'Белки', current: safeNum(summary.protein), target: safeNum(targets.target_protein) },
-            { key: 'fat', label: 'Жиры', current: safeNum(summary.fat), target: safeNum(targets.target_fat) },
-            { key: 'carbs', label: 'Углеводы', current: safeNum(summary.carbs), target: safeNum(targets.target_carbs) },
-        ];
-
-        return rows.map(({ key, label, current, target }) => {
-            const valuePct = pct(current, target);
-            const tone = macroTone(key, current, target);
-            // Only the two tones that mean something reach the number.
-            const valueTone = tone === 'danger' || tone === 'protein-goal' ? tone : '';
-            return `
-                <div class="flex items-center gap-2">
-                    <span class="w-[70px] shrink-0 truncate text-[10px] font-semibold uppercase tracking-wider text-surface-500 dark:text-surface-400">${escapeHtml(label)}</span>
-                    <div class="flex-1 h-1.5 rounded-full bg-surface-200 dark:bg-white/10 overflow-hidden" role="progressbar" aria-valuenow="${valuePct}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(label)} ${valuePct}%">
-                        <div class="h-full macro-bar__fill--${tone} rounded-full transition-all duration-500 ease-out" style="width: ${valuePct}%"></div>
-                    </div>
-                    <span class="w-[72px] shrink-0 text-right text-[11px] font-semibold text-surface-800 dark:text-zinc-200 whitespace-nowrap${valueTone ? ` macro-bar__value--${valueTone}` : ''}">
-                        ${formatNum(current)}<span class="font-normal text-surface-400 dark:text-surface-500"> / ${formatNum(target)} г</span>
-                    </span>
-                </div>
-            `;
-        }).join('');
-    },
-
-    /**
      * Calorie ring for the dashboard slide. The fill is clamped to a full
      * circle, but the number in the middle stays true to the real intake so an
      * over-target day still reads 2 400 / 2 000 instead of a capped value.
@@ -798,11 +758,11 @@ export const Components = {
         const itemId = item.id ?? '';
 
         return `
-            <div class="failed-sync-item glass rounded-lg p-3 mb-2 border border-red-500/20" data-sync-item-id="${itemId}">
+            <div class="failed-sync-item glass rounded-lg p-3 mb-2 nut-card-outline--danger" data-sync-item-id="${itemId}">
                 <div class="flex items-start justify-between gap-2">
                     <div class="flex-1 min-w-0">
                         <p class="text-sm font-medium text-surface-900 dark:text-zinc-100">${escapeHtml(endpointLabel)}</p>
-                        <p class="text-xs text-red-500 truncate mt-0.5">${escapeHtml(errorMsg)}</p>
+                        <p class="nut-status--failed inline-block rounded px-1.5 py-0.5 text-xs truncate mt-0.5">${escapeHtml(errorMsg)}</p>
                         <p class="text-[10px] text-surface-500 mt-1">Попыток: ${retryCount} • В очереди с: ${escapeHtml(createdAt)}</p>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -881,8 +841,7 @@ export const Components = {
         return `
             <button type="button" data-action="open-add-meal-modal" aria-label="Добавить приём пищи"
                     class="meal-action-slot btn-press flex flex-col items-center justify-center p-6 text-center cursor-pointer
-                           rounded-3xl bg-white/80 dark:bg-zinc-900/60
-                           border border-surface-200 dark:border-white/10 hover:border-lime-500/60 dark:hover:border-lime-400/40
+                           rounded-3xl bg-white/80 dark:bg-zinc-900/60 nut-card-outline hover:border-lime-500/60 dark:hover:border-lime-400/40
                            transition-colors">
                 <span class="w-14 h-14 rounded-2xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
                              flex items-center justify-center mb-3 shrink-0">
@@ -902,8 +861,7 @@ export const Components = {
     mealCarouselEmptyState() {
         return `
             <div class="meal-empty-slot flex flex-col items-center justify-center p-6 text-center
-                        rounded-3xl bg-white/80 dark:bg-zinc-900/60
-                        border border-surface-200 dark:border-white/10">
+                        rounded-3xl bg-white/80 dark:bg-zinc-900/60 nut-card-outline">
                 <span class="w-14 h-14 rounded-full glass flex items-center justify-center mb-3 shrink-0">
                     <svg class="w-7 h-7 text-surface-400 dark:text-surface-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 12a8 8 0 1116 0 8 8 0 01-16 0z"/></svg>
                 </span>

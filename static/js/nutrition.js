@@ -1077,7 +1077,7 @@ closePeriodSheet() {
         const pendingBannerHtml = pendingSorted.length > 0
             ? `
             <div class="shrink-0 mb-1">
-                <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                <span class="nut-status--pending inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold">
                     <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     Ожидают синхронизации: ${pendingSorted.length}
                 </span>
@@ -1088,10 +1088,10 @@ closePeriodSheet() {
         const failedItemsHtml = failedItems.length > 0
             ? `
             <div class="viewport-content px-4 pb-2 -mx-4" id="failed-items-section">
-                <div class="glass rounded-xl p-3 mb-2 border border-red-500/20">
+                <div class="glass rounded-xl p-3 mb-2 nut-card-outline--danger">
                     <div class="flex items-center justify-between mb-2">
-                        <h3 class="text-xs font-semibold text-red-400 uppercase tracking-wider">Ошибка синхронизации</h3>
-                        <button id="clear-failed" class="text-xs text-red-500 hover:text-red-400">Очистить все</button>
+                        <h3 class="nut-status--failed text-xs font-semibold uppercase tracking-wider rounded px-1.5 py-0.5">Ошибка синхронизации</h3>
+                        <button id="clear-failed" class="nut-status--failed text-xs rounded px-1.5 py-0.5">Очистить все</button>
                     </div>
                     ${failedItems.map((item) => Components.failedSyncItem(item)).join('')}
                     <button id="retry-failed" class="w-full py-2 mt-1 bg-sky-500 hover:bg-sky-600 text-white text-sm font-medium rounded-xl">Повторить всё</button>
@@ -1210,7 +1210,7 @@ closePeriodSheet() {
         const newPendingBannerHtml = pendingSorted.length > 0
             ? `
             <div class="shrink-0 mb-1">
-                <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                <span class="nut-status--pending inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold">
                     <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     Ожидают синхронизации: ${pendingSorted.length}
                 </span>
@@ -1237,10 +1237,10 @@ closePeriodSheet() {
         const newFailedItemsHtml = failedItems.length > 0
             ? `
             <div class="viewport-content px-4 pb-2 -mx-4" id="failed-items-section">
-                <div class="glass rounded-xl p-3 mb-2 border border-red-500/20">
+                <div class="glass rounded-xl p-3 mb-2 nut-card-outline--danger">
                     <div class="flex items-center justify-between mb-2">
-                        <h3 class="text-xs font-semibold text-red-400 uppercase tracking-wider">Ошибка синхронизации</h3>
-                        <button id="clear-failed" class="text-xs text-red-500 hover:text-red-400">Очистить все</button>
+                        <h3 class="nut-status--failed text-xs font-semibold uppercase tracking-wider rounded px-1.5 py-0.5">Ошибка синхронизации</h3>
+                        <button id="clear-failed" class="nut-status--failed text-xs rounded px-1.5 py-0.5">Очистить все</button>
                     </div>
                     ${failedItems.map((item) => Components.failedSyncItem(item)).join('')}
                     <button id="retry-failed" class="w-full py-2 mt-1 bg-sky-500 hover:bg-sky-600 text-white text-sm font-medium rounded-xl">Повторить всё</button>

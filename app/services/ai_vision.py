@@ -28,13 +28,13 @@ MAX_USER_NOTES_CHARS = 400
 MAX_PERSONA_TEXT_CHARS = 1000
 
 # ai_verdict is a short verdict on the dish, not a spreadsheet: the prompt asks
-# for exactly 5-7 connected sentences and _sanitize_verdict enforces the upper
-# bound, because a chatty model drifting to 12 sentences is a wall of text on a
-# meal card while a terse one is still a usable answer. The lower bound is a
-# prompt rule only - padding a verdict the model already wrote well is worse
-# than a slightly short one.
-VERDICT_MIN_SENTENCES = 5
-VERDICT_MAX_SENTENCES = 7
+# for exactly 2-3 connected sentences - one short assessment and one concrete
+# tip - and _sanitize_verdict enforces the upper bound, because a chatty model
+# drifting to a dozen sentences is a wall of text on a meal card while a terse
+# one is still a usable answer. The lower bound is a prompt rule only - padding a
+# verdict the model already wrote well is worse than a slightly short one.
+VERDICT_MIN_SENTENCES = 2
+VERDICT_MAX_SENTENCES = 3
 
 # Emoji, pictographs, dingbats, flags, skin-tone modifiers, variation selectors
 # and the zero-width joiner that glues emoji sequences together. Every one of
@@ -249,16 +249,16 @@ def build_prompt(
     {{"label": "Клетчатка", "score": 7.5}},
     {{"label": "Обработка", "score": 6.5}}
   ],
-  "ai_verdict": "Оценка нутрициолога РОВНО из 5-7 связанных предложений: без эмодзи и без повторения цифр макросов."
+  "ai_verdict": "Оценка нутрициолога РОВНО из 2-3 связанных предложений: одно короткое заключение и один конкретный совет, без эмодзи и без повторения цифр макросов."
 }}
-Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). ai_verdict — связный текст РОВНО из 5-7 предложений, без воды и без эмодзи. Никаких пояснений, только JSON.
+Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). ai_verdict — связный текст РОВНО из 2-3 предложений, без воды и без эмодзи. Никаких пояснений, только JSON.
 
 Правила оценки блюда и вердикта (обязательно):
-1. ДЛИНА: в ai_verdict РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений, связанных в один связный текст. Меньше {VERDICT_MIN_SENTENCES} или больше {VERDICT_MAX_SENTENCES} - нарушение. Каждое предложение несуще: не добивай объём дежурными фразами и не повторяй мысль дважды.
+1. ДЛИНА: в ai_verdict РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений: одно короткое заключение о блюде и ровно один конкретный прикладной совет. Меньше {VERDICT_MIN_SENTENCES} или больше {VERDICT_MAX_SENTENCES} - нарушение. Без воды и повторов, не добивай объём дежурными фразами.
 2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи - ни в ai_verdict, ни в dish_name, ни в tags, ни в label у quality_metrics. Только обычные буквы, пробелы и знаки препинания.
 3. НОЛЬ ЦИФР МАКРОСОВ В ТЕКСТЕ: в ai_verdict не пиши калории, граммы белков, жиров, углеводов, проценты и остаток по нормам ("превышение на 240 ккал", "белок больше нормы на 18 г" - запрещено). Цифры живут только в числовых полях JSON, а пользователь уже видит их в бейджах на карточке. Дневные нормы из контекста нужны тебе как внутренний расчёт, чтобы понимать, где блюдо стоит относительно цели, а не чтобы пересказывать их вслух.
-4. О ЧЁМ ГОВОРИТЬ: качество и состав ингредиентов, сытость блюда, баланс БЖУ внутри блюда, соответствие цели пользователя, в чём риск (сахар, соль, переработка, недостаток овощей) и одно конкретное действие, что изменить.
-5. ПРЕВЫШЕНИЕ НОРМ: сначала посчитай итог дня (уже потреблённое + твоя оценка блюда) против дневных норм - это внутренний расчёт. Если что-то вышло выше нормы, назови это прямо и конкретно, указав именно показатель ("превышено по калориям", "жиры выше нормы"), но без цифр. Запрещено приуменьшать: "чуть выше нормы", "близко к норме", "в пределах нормы", "совсем немного превышает" - такие формулировки противоречат расчёту и обманывают пользователя. Если всё в пределах нормы - скажи это прямо, не называя остаток цифрами. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
+4. О ЧЁМ ГОВОРИТЬ: одно главное по блюду (качество и состав ингредиентов, сытость или баланс БЖУ внутри блюда) и ровно один совет. Опирайся на сахар, натрий, клетчатку и баланс БЖУ как на внутренний расчёт; называй проблему прямо, без цифр.
+5. ПРЕВЫШЕНИЕ: если сахар, натрий или калории выше нормы - назови показатель словом и дай замену ("сахар выше нормы - замените сладкий соус на лимон и специи"); не приуменьшай ("чуть выше", "близко к норме", "в пределах нормы" - запрещено). Если всё в пределах нормы - скажи это прямо, без цифр. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
 6. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток, перебор или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить и похвалить.
 7. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Длина, отсутствие эмодзи, запрет на цифры макросов, честность по превышениям и похвала белка действуют при любой персона.
 8. ВИЗУАЛЬНЫЙ МАСШТАБ И ВЕС: сравнивай размер блюда со стандартной посудой (тарелки, миски, чашки, приборы) и окружающими предметами, чтобы оценить реальный объём и массу. Оценивай вес каждого компонента в граммах (белки, углеводы, соусы) перед расчётом макросов. Ориентиры порций: стандартное основное блюдо 350-500 г, порция супа в миске 300-450 г, если пользователь не указал иное.
@@ -351,7 +351,7 @@ def clamp_sentences(text: str, max_sentences: int = VERDICT_MAX_SENTENCES) -> st
 def _sanitize_verdict(verdict: str) -> str:
     """Apply the verdict rules the model is asked for but cannot be trusted with.
 
-    The prompt asks for 5-7 emoji-free sentences; this enforces the two rules a
+    The prompt asks for 2-3 emoji-free sentences; this enforces the two rules a
     user would actually notice being broken - an emoji on a meal card and a
     verdict that runs on for a dozen sentences. It never adds content: a verdict
     that came back too short is left short rather than padded with filler.

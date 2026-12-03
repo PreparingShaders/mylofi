@@ -143,6 +143,47 @@ html.dark,
     --macro-danger-text: #FCA5A5;
 }
 
+/* Nutrition surface tokens. The ring arcs/pills keep the --macro-* palette above;
+   these --nut-* tokens carry the quieter chrome around them (labels, recap text,
+   status banners, card borders) so no nutrition rule has to hardcode a hex and
+   both themes stay in step. Light defaults here, graphite overrides in .dark. */
+:root {
+    --nut-macro-label: #3f3f46;
+    --nut-summary-title: #52525b;
+    --nut-summary-text: #3f3f46;
+    --nut-summary-date: #71717a;
+    --nut-summary-muted: #71717a;
+    --nut-score-text: #7e22ce;
+    --nut-score-bg: rgba(168, 85, 247, 0.12);
+    --nut-score-glow: rgba(168, 85, 247, 0.26);
+    --nut-bar-track: rgba(24, 24, 27, 0.08);
+    --nut-border: rgba(24, 24, 27, 0.08);
+    --nut-border-danger: rgba(239, 68, 68, 0.20);
+    --nut-status-pending: #d97706;
+    --nut-status-pending-bg: rgba(245, 158, 11, 0.15);
+    --nut-status-failed: #dc2626;
+    --nut-status-failed-bg: rgba(239, 68, 68, 0.10);
+    --nut-status-neutral: #71717a;
+}
+.dark {
+    --nut-macro-label: #d4d4d8;
+    --nut-summary-title: #a1a1aa;
+    --nut-summary-text: #d4d4d8;
+    --nut-summary-date: #71717a;
+    --nut-summary-muted: #a1a1aa;
+    --nut-score-text: #d8b4fe;
+    --nut-score-bg: rgba(192, 132, 252, 0.16);
+    --nut-score-glow: rgba(192, 132, 252, 0.38);
+    --nut-bar-track: rgba(255, 255, 255, 0.10);
+    --nut-border: rgba(255, 255, 255, 0.08);
+    --nut-border-danger: rgba(248, 113, 113, 0.22);
+    --nut-status-pending: #fbbf24;
+    --nut-status-pending-bg: rgba(245, 158, 11, 0.16);
+    --nut-status-failed: #f87171;
+    --nut-status-failed-bg: rgba(248, 113, 113, 0.14);
+    --nut-status-neutral: #a1a1aa;
+}
+
 /* Unified nutrition ring (single track + multi-segment arcs) */
 .nutrition-ring__track {
     stroke: #e4e4e7;
@@ -469,7 +510,7 @@ html.dark,
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
     /* Natural height: the card grows with the AI verdict instead of being cut
        at a fixed box, so a long review is printed whole. */
@@ -495,7 +536,7 @@ html.dark,
     --meal-skeleton: rgba(255, 255, 255, 0.16);
 }
 .meal-card--alert {
-    border-color: rgba(239, 68, 68, 0.45);
+    border-color: var(--nut-border-danger);
 }
 
 /* Photo hero: the eaten-at time and the edit/delete buttons sit on its top row,
@@ -572,6 +613,51 @@ html.dark,
 .meal-card-hero__bottom {
     position: absolute;
     inset: auto 8px 7px 8px;
+}
+/* One overlay treatment for all three analysis states (pending / failed /
+   stuck). The geometry is identical; only the status token and the wording
+   change, so a photo never shows three different badge shapes for what is one
+   pipeline. The label reads from the shared --nut-status-* tokens, so pending
+   and failed grade the same way in either theme as the banners elsewhere. */
+.meal-card-hero__status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+.meal-card-hero__status-spinner {
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    border-top-color: var(--nut-status-pending);
+    animation: meal-card-spin 0.8s linear infinite;
+}
+.meal-card-hero__status-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    color: var(--nut-status-failed);
+    background: rgba(0, 0, 0, 0.45);
+}
+.meal-card-hero__status-label {
+    padding: 3px 10px;
+    border-radius: 9999px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #fafafa;
+}
+.meal-card-hero__status--pending .meal-card-hero__status-label { color: var(--nut-status-pending); }
+.meal-card-hero__status--failed .meal-card-hero__status-label { color: var(--nut-status-failed); }
+@keyframes meal-card-spin {
+    to { transform: rotate(360deg); }
 }
 /* Dish name: two lines of the overlay are the budget, so a long dish name wraps
    instead of being cut with an ellipsis. overflow-wrap matters because Russian
@@ -687,10 +773,10 @@ html.dark,
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    padding: 2px 0;
+    padding: 1px 0;
     border-bottom: 1px solid var(--meal-border);
     font-size: 11px;
-    line-height: 1.3;
+    line-height: 1.25;
 }
 .meal-card-row:last-child {
     border-bottom: 0;
@@ -873,7 +959,7 @@ html.dark,
 /* Macro pill row: four soft tiles that carry the figures of the meal. */
 .meal-card-pills {
     display: flex;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
 }
 .meal-card-pill {
@@ -884,7 +970,7 @@ html.dark,
     justify-content: center;
     gap: 1px;
     min-width: 0;
-    padding: 6px 4px;
+    padding: 5px 4px;
     border-radius: 0.625rem;
     background: var(--meal-surface-tint);
     border: 1px solid var(--meal-border);
@@ -1828,7 +1914,7 @@ input, select, textarea:focus {
     overflow: hidden;
 }
 .macro-label__value {
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 800;
     letter-spacing: -0.02em;
     white-space: nowrap;
@@ -1848,6 +1934,7 @@ input, select, textarea:focus {
     text-transform: uppercase;
     letter-spacing: 0.08em;
     white-space: nowrap;
+    color: var(--nut-macro-label);
 }
 .macro-label__dot {
     width: 5px;
@@ -1871,19 +1958,28 @@ input, select, textarea:focus {
 .macro-label__dot--fat { background: var(--macro-fat); }
 .macro-label__dot--carbs { background: var(--macro-carbs); }
 .macro-label__dot--danger { background: var(--macro-danger); }
-/* Horizontal macro bars share the same tokens as the ring pills, so a bar and
-   the ring agree on whether protein has hit its target. */
-.macro-bar__fill--protein { background: var(--macro-protein); }
-.macro-bar__fill--protein-goal { background: var(--macro-protein-goal); }
-.macro-bar__fill--fat { background: var(--macro-fat); }
-.macro-bar__fill--carbs { background: var(--macro-carbs); }
-.macro-bar__fill--danger { background: var(--macro-danger); }
-/* The figure beside a bar is coloured only where colour carries meaning:
-   protein green once it is at or above its target, a fat overage red. The other
-   rows keep the neutral text colour, so three rows still read as one quiet list
-   of numbers instead of a traffic light. */
-.macro-bar__value--protein-goal { color: var(--macro-protein-goal-text); }
-.macro-bar__value--danger { color: var(--macro-danger-text); }
+
+/* Shared nutrition status + card-outline helpers. The pending banner, the failed
+   sync cards and the add/empty tiles all read from these so a status colour is
+   declared once (as a --nut-status-* token) instead of as inline amber/red
+   utilities scattered across the JS templates. */
+.nut-status--pending {
+    color: var(--nut-status-pending);
+    background: var(--nut-status-pending-bg);
+}
+.nut-status--failed {
+    color: var(--nut-status-failed);
+    background: var(--nut-status-failed-bg);
+}
+.nut-card-outline {
+    border: 1px solid var(--nut-border);
+}
+/* Compound with .glass so the danger border wins over the glass border that the
+   inline <style> in index.html declares later in the cascade. */
+.glass.nut-card-outline--danger,
+.nut-card-outline--danger {
+    border: 1px solid var(--nut-border-danger);
+}
 /* Side labels get their vertical anchor from the JS pill geometry and are pulled
    back by half their own height, so they stay centred on their pill whatever the
    label ends up measuring. The carbs label anchors to the bottom of the box. */
@@ -1945,16 +2041,13 @@ input, select, textarea:focus {
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #52525b;
-}
-.dark .daily-summary__title {
-    color: #a1a1aa;
+    color: var(--nut-summary-title);
 }
 .daily-summary__date {
     min-width: 0;
     font-size: 11px;
     font-weight: 600;
-    color: #71717a;
+    color: var(--nut-summary-date);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1971,14 +2064,9 @@ input, select, textarea:focus {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    color: #7e22ce;
-    background: rgba(168, 85, 247, 0.12);
-    box-shadow: 0 0 10px rgba(168, 85, 247, 0.26);
-}
-.dark .daily-summary__score {
-    color: #d8b4fe;
-    background: rgba(192, 132, 252, 0.16);
-    box-shadow: 0 0 12px rgba(192, 132, 252, 0.38);
+    color: var(--nut-score-text);
+    background: var(--nut-score-bg);
+    box-shadow: 0 0 10px var(--nut-score-glow);
 }
 /* Verdict prose: two clamped lines by default, the full paragraph
    once expanded. The clamp carries the ellipsis; max-height is what
@@ -1989,7 +2077,7 @@ input, select, textarea:focus {
 .daily-summary__text {
     font-size: 13px;
     line-height: 1.45;
-    color: #3f3f46;
+    color: var(--nut-summary-text);
     overflow-y: auto;
     max-height: 300px;
     transition: max-height 0.28s ease;
@@ -2001,9 +2089,6 @@ input, select, textarea:focus {
     line-clamp: 2;
     max-height: 2.9em; /* two lines at the 1.45 line-height */
     overflow: hidden;
-}
-.dark .daily-summary__text {
-    color: #d4d4d8;
 }
 /* Collapsible banner: the prose wrapper and the expand/collapse link
    under it. The wrapper is plain; the clamp and its animation live
@@ -2025,7 +2110,7 @@ input, select, textarea:focus {
 .daily-summary__empty {
     font-size: 12px;
     line-height: 1.4;
-    color: #71717a;
+    color: var(--nut-summary-muted);
 }
 /* Manual recap trigger on the empty card: a quiet lime action, the same
    accent the sheet chips use, so the one thing the card can do reads
@@ -2069,11 +2154,11 @@ input, select, textarea:focus {
     height: 20px;
     border-radius: 9999px;
     flex-shrink: 0;
-    color: #a1a1aa;
+    color: var(--nut-summary-muted);
     transition: color 0.15s ease, opacity 0.15s ease;
 }
 .daily-summary__refresh:hover {
-    color: #71717a;
+    color: var(--nut-summary-text);
 }
 .daily-summary__refresh:disabled {
     opacity: 0.55;
@@ -2081,12 +2166,6 @@ input, select, textarea:focus {
 .daily-summary__refresh svg {
     width: 13px;
     height: 13px;
-}
-.dark .daily-summary__refresh {
-    color: #71717a;
-}
-.dark .daily-summary__refresh:hover {
-    color: #a1a1aa;
 }
 
 /* ============ AI workout coach ============ */
