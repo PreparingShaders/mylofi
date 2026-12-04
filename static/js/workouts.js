@@ -5686,7 +5686,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     <section class="ai-workout glass rounded-3xl" aria-label="Разбор от ИИ-тренера">
                         <div class="ai-workout__head">
                             <span class="ai-workout__title">
-                                <svg class="ai-workout__icon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
+                                <svg class="ai-workout__icon ai-shimmer" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
                                 Разбор от ИИ-тренера
                             </span>
                         </div>

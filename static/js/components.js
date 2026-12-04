@@ -173,7 +173,7 @@ export const Components = {
      */
     qualityBadge(score) {
         const value = Utils.qualityScoreFromAI(score);
-        const baseClasses = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium";
+        const baseClasses = "meal-card-quality ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium";
         if (value === null) {
             return `<span class="meal-card-quality ${baseClasses}" aria-label="ИИ-качество не рассчитано">✦ ИИ —<span class="opacity-60">/10</span></span>`;
         }
@@ -566,7 +566,7 @@ export const Components = {
                         ${macros.map(sector).join('')}
                     </svg>
                     <div class="nutrition-ring__center">
-                        <span class="nutrition-ring__score"><svg class="nutrition-ring__spark" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>✦ ИИ ${scoreText}<span class="opacity-60">/10</span></span>
+                        <span class="nutrition-ring__score ai-shimmer ai-shimmer--text"><svg class="nutrition-ring__spark" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>✦ ИИ ${scoreText}<span class="opacity-60">/10</span></span>
                         <span class="nutrition-ring__calories tabular-nums ${calOver ? 'text-red-500 dark:text-red-400' : 'text-surface-900 dark:text-zinc-100'}">${formatNum(calories)}<span class="nutrition-ring__calories-target">/ ${formatNum(targetCalories)} ккал</span></span>
                     </div>
                 </div>
@@ -622,7 +622,7 @@ export const Components = {
                 </span>
                 ${dateLabel ? `<span class="daily-summary__date min-w-0 truncate">${escapeHtml(dateLabel)}</span>` : ''}
                 ${available && scoreText
-                    ? `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
+                    ? `<span class="daily-summary__score ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
                     : ''}
                 ${available
                     ? `<button type="button" data-action="regenerate-daily-summary" class="daily-summary__refresh btn-press"
@@ -707,11 +707,11 @@ export const Components = {
         const head = `
             <div class="ai-workout__head">
                 <span class="ai-workout__title">
-                    <svg class="ai-workout__icon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
+                    <svg class="ai-workout__icon ai-shimmer" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
                     ${escapeHtml(title)}
                 </span>
                 ${available && scoreText
-                    ? `<span class="ai-workout__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
+                    ? `<span class="ai-workout__score ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
                     : ''}
                 ${payload?.analyzed_at
                     ? `<span class="ai-workout__date">${escapeHtml(Utils.formatDate(payload.analyzed_at))}</span>`
@@ -720,7 +720,7 @@ export const Components = {
         `;
 
         const trigger = allowAnalyze && !available
-            ? `<button type="button" data-action="analyze-workout-ai" class="ai-workout__analyze btn-press"${busy ? ' disabled' : ''}>
+            ? `<button type="button" data-action="analyze-workout-ai" class="ai-workout__analyze ai-shimmer btn-press"${busy ? ' disabled' : ''}>
                   <svg class="ai-workout__analyze-icon${busy ? ' animate-spin' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                   <span>${escapeHtml(busy ? 'Разбираем...' : analyzeLabel)}</span>
               </button>`
@@ -936,28 +936,18 @@ export const Components = {
     /**
      * Zone-2 action control: opens the new-meal sheet.
      *
-     * A compact accent button rather than a full snap card: the lime ring and
-     * tint mark it as the one primary action of the column, and the grouped
-     * plus/title/subtitle read as a single control instead of a neutral tile
-     * with a far-edge plus. Sizing lives on the Zone-2 wrapper
-     * (.meal-action-stack-slot), so this element stays a tight control.
+     * A full-width pill capsule CTA rather than a tall tile: deep graphite/emerald
+     * gradient, bright lime icon/text, inner top light rim and a soft lime outer
+     * glow mark it as the one primary action of the column. The content is a
+     * single centered line (plus icon + label); sizing lives on the Zone-2
+     * wrapper (.meal-action-stack-slot), so this element stays a tight control.
      */
     addMealActionCard() {
         return `
             <button type="button" data-action="open-add-meal-modal" aria-label="Добавить приём пищи"
-                    class="btn-press flex items-center gap-3 w-full px-4 py-3.5 text-left cursor-pointer
-                           rounded-2xl border border-lime-500/60 dark:border-lime-400/40
-                           bg-lime-50/60 dark:bg-lime-400/5
-                           hover:border-lime-500 hover:bg-lime-50 dark:hover:border-lime-400/70 dark:hover:bg-lime-400/10
-                           active:scale-[0.98] transition-colors">
-                <span class="w-10 h-10 rounded-xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
-                             flex items-center justify-center shrink-0">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
-                </span>
-                <span class="min-w-0 flex-1">
-                    <span class="block text-sm font-bold text-surface-900 dark:text-zinc-100 truncate">Добавить приём пищи</span>
-                    <span class="block text-[11px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">Фото или галерея</span>
-                </span>
+                    class="meal-add-pill btn-press w-full cursor-pointer">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
+                <span class="whitespace-nowrap">Добавить приём пищи</span>
             </button>
         `;
     },
@@ -1689,11 +1679,11 @@ export const Components = {
 
                         <!-- Photo source buttons, hidden while a preview is shown -->
                         <div id="new-meal-source-btns" class="grid grid-cols-2 gap-2">
-                            <button type="button" data-action="new-meal-camera" class="flex flex-col items-center justify-center gap-1 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 text-center cursor-pointer hover:border-lime-500/50 transition">
+                            <button type="button" data-action="new-meal-camera" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-lime-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 13a3 3 0 100-6 3 3 0 010 6z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Камера</span>
                             </button>
-                            <button type="button" data-action="new-meal-gallery" class="flex flex-col items-center justify-center gap-1 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 text-center cursor-pointer hover:border-lime-500/50 transition">
+                            <button type="button" data-action="new-meal-gallery" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-lime-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Галерея</span>
                             </button>
@@ -1703,10 +1693,10 @@ export const Components = {
 
                         <div>
                             <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Тип приёма пищи</div>
-                            <div class="grid grid-cols-4 gap-1" role="group" aria-label="Выберите тип приёма пищи">
+                            <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Выберите тип приёма пищи">
                                 ${mealTypes.map((t) => `
                                     <button type="button" data-action="set-new-meal-type" data-type="${t.value}" aria-pressed="false"
-                                            class="new-meal-type-chip px-1.5 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap">
+                                            class="new-meal-type-chip px-1 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap text-center">
                                         ${t.label}
                                     </button>
                                 `).join('')}
@@ -1714,14 +1704,13 @@ export const Components = {
                         </div>
 
                         <div>
-                            <label for="new-meal-notes" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Комментарий к блюду <span class="opacity-60 normal-case tracking-normal">(необязательно)</span></label>
+                            <label for="new-meal-notes" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Комментарий к блюду</label>
                             <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-lime-500 focus:outline-none"></textarea>
-                            <p class="mt-1 text-[10px] leading-snug text-zinc-500 dark:text-zinc-400">Нейросеть учтёт комментарий при оценке порции и КБЖУ.</p>
                         </div>
 
-                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-[15px] shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none" disabled>
+                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-[15px] bg-lime-500 hover:bg-lime-400 text-zinc-950 shadow-lg shadow-lime-500/10 transition-all btn-press disabled:bg-zinc-200 dark:disabled:bg-white/10 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:shadow-none disabled:cursor-not-allowed" disabled>
                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                            <span>Отправить / Анализировать</span>
+                            <span>Анализировать</span>
                         </button>
                         </div>
                 </div>
@@ -2004,7 +1993,7 @@ aiSynergyWidget({
             const hasScore = Number.isFinite(score) && score > 0;
             if (hasScore) {
                 const scoreFormatted = score.toFixed(1);
-                scoreBadge = `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreFormatted}<span class="opacity-60">/10</span></span>`;
+                scoreBadge = `<span class="daily-summary__score ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreFormatted}<span class="opacity-60">/10</span></span>`;
             }
         }
 
@@ -2135,13 +2124,12 @@ aiSynergyWidget({
       *
       * `result` is the /ai/synergy payload saved by `setAiSynergyResult`.
       */
-aiSynergyModal(result) {
+    aiSynergyModal(result, { targets = {} } = {}) {
         const v = result?.verdict || {};
         const score = v.overall_score != null ? `${v.overall_score}` : '';
         const headline = v.headline || '';
         const analyzedAt = result?.analyzed_at || '';
         const periodDays = result?.period_days || '';
-        const periodType = result?.period_type || '';
         const startDate = result?.start_date || '';
         const endDate = result?.end_date || '';
 
@@ -2166,77 +2154,146 @@ aiSynergyModal(result) {
             const endFmt = Utils.formatDate(endDate);
             periodRangeLabel = startFmt === endFmt ? startFmt : `${startFmt} — ${endFmt}`;
         } else if (periodDays) {
-            periodRangeLabel = `${periodDays} дней (${periodType})`;
+            periodRangeLabel = `${periodDays} дней`;
         }
+
+        // Compose a single meta line: report date + period range
+        const metaParts = [];
+        if (analyzedAt) metaParts.push(Utils.formatDate(analyzedAt));
+        if (periodRangeLabel) metaParts.push(periodRangeLabel);
+        const metaLabel = metaParts.join(' · ');
 
         // Metrics snapshot
         const metrics = result?.metrics_snapshot || {};
-        const hasMetrics = metrics.avg_calories != null || metrics.avg_protein != null || metrics.total_workouts != null;
+        const hasMetrics = metrics.avg_calories != null || metrics.avg_protein != null
+            || metrics.total_workouts != null || metrics.tonnage_trend != null;
 
-        const renderFindings = (list, category) => {
+        const renderFindings = (list) => {
             if (!list || list.length === 0) return '';
-            return list.map((x) => renderFindingItem(x, category)).join('');
+            return `<ul>${list.map((x) => renderFindingItem(x)).join('')}</ul>`;
         };
 
-        const renderMetricRow = (label, value) => {
-            const displayValue = value != null && value !== '' && value !== '—' ? escapeHtml(String(value)) : '—';
+        const targetCalories = Number(targets?.calories);
+        const targetProtein = Number(targets?.protein);
+        const hasCalTarget = Number.isFinite(targetCalories) && targetCalories > 0;
+        const hasProteinTarget = Number.isFinite(targetProtein) && targetProtein > 0;
+
+        const roundNum = (n) => Math.round(Number(n));
+        const signed = (n, unit = '') => `${n > 0 ? '+' : ''}${n}${unit ? ' ' + unit : ''}`;
+
+        // One metric cell: label / value (+ muted deviation) / hint
+        const renderMetric = (label, value, hint, deviation) => {
+            const displayValue = value != null && value !== '' ? escapeHtml(String(value)) : '—';
+            const deviationHtml = deviation
+                ? `<span class="ai-synergy-modal__metric-deviation">${escapeHtml(deviation)}</span>`
+                : '';
+            const hintHtml = hint
+                ? `<span class="ai-synergy-modal__metric-hint">${escapeHtml(hint)}</span>`
+                : '';
             return `
-                <div class="ai-synergy-modal__metric glass rounded-2xl">
+                <div class="ai-synergy-modal__metric">
                     <span class="ai-synergy-modal__metric-label">${escapeHtml(label)}</span>
-                    <span class="ai-synergy-modal__metric-value">${displayValue}</span>
+                    <span class="ai-synergy-modal__metric-value">${displayValue}${deviationHtml}</span>
+                    ${hintHtml}
                 </div>
             `;
         };
 
-        const renderAdjustment = (label, text) => `
-            <div class="ai-synergy-modal__adjustment-item">
-                <span class="ai-synergy-modal__adjustment-label">${escapeHtml(label)}</span>
+        // Ккал: value + % of target + signed deviation
+        const calValue = Number(metrics.avg_calories);
+        let calCell;
+        if (Number.isFinite(calValue)) {
+            const pct = hasCalTarget ? Math.round((calValue / targetCalories) * 100) : null;
+            const diff = hasCalTarget ? roundNum(calValue - targetCalories) : null;
+            const hint = hasCalTarget
+                ? `${pct}% от цели · цель ${roundNum(targetCalories)}`
+                : 'среднее за период';
+            calCell = renderMetric('Ккал', roundNum(calValue), hint, diff != null ? signed(diff) : '');
+        } else {
+            calCell = renderMetric('Ккал', null, 'нет данных');
+        }
+
+        // Белок: value in grams + % of target + signed deviation
+        const proteinValue = Number(metrics.avg_protein);
+        let proteinCell;
+        if (Number.isFinite(proteinValue)) {
+            const pct = hasProteinTarget ? Math.round((proteinValue / targetProtein) * 100) : null;
+            const diff = hasProteinTarget ? roundNum(proteinValue - targetProtein) : null;
+            const hint = hasProteinTarget
+                ? `${pct}% от цели · цель ${roundNum(targetProtein)} г`
+                : 'среднее за период';
+            proteinCell = renderMetric('Белок', `${roundNum(proteinValue)} г`, hint, diff != null ? signed(diff, 'г') : '');
+        } else {
+            proteinCell = renderMetric('Белок', null, 'нет данных');
+        }
+
+        // Тренировки: count with "за период"; never a bare 0
+        const workoutsValue = Number(metrics.total_workouts);
+        const hasWorkouts = Number.isFinite(workoutsValue) && workoutsValue > 0;
+        const workoutsCell = hasWorkouts
+            ? renderMetric('Тренировки', roundNum(workoutsValue), 'за период')
+            : renderMetric('Тренировки', null, 'нет данных');
+
+        // Тоннаж: trend string with "динамика"; never a bare hole
+        const tonnage = metrics.tonnage_trend;
+        const hasTonnage = tonnage != null && String(tonnage).trim() !== '';
+        const tonnageCell = hasTonnage
+            ? renderMetric('Тоннаж', String(tonnage), 'динамика')
+            : renderMetric('Тоннаж', null, 'нет данных');
+
+        // Block A: one summary panel, two captioned rows
+        const summaryHtml = hasMetrics ? `
+            <div class="ai-synergy-modal__summary">
+                <div class="ai-synergy-modal__summary-row ai-synergy-modal__summary-row--nutrition">
+                    <span class="ai-synergy-modal__summary-caption">Питание</span>
+                    <div class="ai-synergy-modal__summary-metrics">
+                        ${calCell}
+                        ${proteinCell}
+                    </div>
+                </div>
+                <div class="ai-synergy-modal__summary-row ai-synergy-modal__summary-row--training">
+                    <span class="ai-synergy-modal__summary-caption">Тренировки</span>
+                    <div class="ai-synergy-modal__summary-metrics">
+                        ${workoutsCell}
+                        ${tonnageCell}
+                    </div>
+                </div>
+            </div>
+        ` : '';
+
+        const renderAdjustment = (subhead, text) => `
+            <div class="ai-synergy-modal__adjustment-block">
+                <span class="ai-synergy-modal__adjustment-subhead">${escapeHtml(subhead)}</span>
                 <p class="ai-synergy-modal__adjustment-text">${escapeHtml(String(text || '—'))}</p>
             </div>
         `;
 
-        const keyFindings = renderFindings(v.key_findings, 'key_findings');
-        const growthPoints = renderFindings(v.growth_points, 'growth_points');
-        const riskFactors = renderFindings(v.risk_factors, 'risk_factors');
-
-        const metricsHtml = hasMetrics ? `
-            <div class="ai-synergy-modal__metrics">
-                ${renderMetricRow('Ккал', metrics.avg_calories)}
-                ${renderMetricRow('Белок', metrics.avg_protein ? `${metrics.avg_protein} г` : null)}
-                ${renderMetricRow('Тренир.', metrics.total_workouts)}
-                ${renderMetricRow('Тоннаж', metrics.tonnage_trend)}
-            </div>
-        ` : '';
-
-        const findingsHtml = keyFindings || growthPoints || riskFactors
-            ? `<div class="ai-synergy-modal__findings-list">
-                   ${keyFindings ? `<div class="ai-synergy-modal__finding-group">
-                        <div class="ai-synergy-modal__section-title">
-                            <span>КЛЮЧЕВЫЕ ВЫВОДЫ</span>
-                        </div>
-                        <ul>${keyFindings}</ul>
-                    </div>` : ''}
-                    ${growthPoints ? `<div class="ai-synergy-modal__finding-group">
-                        <div class="ai-synergy-modal__section-title">
-                            <span>ТОЧКИ РОСТА</span>
-                        </div>
-                        <ul>${growthPoints}</ul>
-                    </div>` : ''}
-                    ${riskFactors ? `<div class="ai-synergy-modal__finding-group">
-                         <div class="ai-synergy-modal__section-title">
-                             <span>ФАКТОРЫ РИСКА</span>
-                        </div>
-                        <ul>${riskFactors}</ul>
-                     </div>` : ''}
-             </div>`
-            : '';
-
         const adjustmentsHtml = v.nutrition_adjustment || v.workout_adjustment
             ? `<div class="ai-synergy-modal__adjustment">
-                   ${renderAdjustment('Рекомендация по питанию', v.nutrition_adjustment)}
-                   ${renderAdjustment('Рекомендация по тренировкам', v.workout_adjustment)}
+                   ${v.nutrition_adjustment ? renderAdjustment('Питание', v.nutrition_adjustment) : ''}
+                   ${v.workout_adjustment ? renderAdjustment('Тренировки', v.workout_adjustment) : ''}
                </div>`
             : '';
+
+        // Block B: one analysis narrative, hairline-separated sections
+        const analysisSection = (title, inner) => inner
+            ? `<div class="ai-synergy-modal__analysis-section">
+                   <div class="ai-synergy-modal__section-title">
+                       <span>${escapeHtml(title)}</span>
+                   </div>
+                   ${inner}
+               </div>`
+            : '';
+
+        const analysisHtml = `
+            <div class="ai-synergy-modal__analysis">
+                <p class="ai-synergy-modal__verdict-headline leading-relaxed text-surface-600 dark:text-surface-300">${escapeHtml(headline || '—')}</p>
+                ${analysisSection('Ключевые выводы', renderFindings(v.key_findings))}
+                ${analysisSection('Точки роста', renderFindings(v.growth_points))}
+                ${analysisSection('Факторы риска', renderFindings(v.risk_factors))}
+                ${analysisSection('Рекомендации', adjustmentsHtml)}
+            </div>
+        `;
 
 return `
             <div class="ai-synergy-modal" role="dialog" aria-modal="true" aria-labelledby="ai-synergy-modal-title" data-action="close-ai-synergy-modal" tabindex="-1">
@@ -2247,8 +2304,7 @@ return `
                             <div class="ai-synergy-modal__title-group">
                                 <h2 id="ai-synergy-modal-title" class="ai-synergy-modal__title">ИИ-Синергия</h2>
                                 <span class="ai-synergy-modal__subtitle">Питание + Спорт</span>
-                                ${analyzedAt ? `<span class="ai-synergy-modal__date">${escapeHtml(Utils.formatDate(analyzedAt))}</span>` : ''}
-                                ${periodRangeLabel ? `<span class="ai-synergy-modal__period-range text-[10px] text-surface-500 dark:text-surface-400 mt-1">${escapeHtml(periodRangeLabel)}</span>` : ''}
+                                ${metaLabel ? `<span class="ai-synergy-modal__meta">${escapeHtml(metaLabel)}</span>` : ''}
                             </div>
                         </div>
                         ${score
@@ -2260,27 +2316,13 @@ return `
                     </div>
 
                     <div class="ai-synergy-modal__body">
-                        <div class="ai-synergy-modal__section">
-                            <p class="ai-synergy-modal__verdict-headline leading-relaxed text-surface-600 dark:text-surface-300">${escapeHtml(headline || '—')}</p>
+                        ${summaryHtml ? `<div class="ai-synergy-modal__block">
+                            ${summaryHtml}
+                        </div>` : ''}
+
+                        <div class="ai-synergy-modal__block">
+                            ${analysisHtml}
                         </div>
-
-                        ${metricsHtml ? `<div class="ai-synergy-modal__section">
-                         <div class="ai-synergy-modal__section-title">
-                             <span>МЕТРИКИ</span>
-                         </div>
-                            ${metricsHtml}
-                        </div>` : ''}
-
-                        ${findingsHtml ? `<div class="ai-synergy-modal__section">
-                            ${findingsHtml}
-                        </div>` : ''}
-
-                        ${adjustmentsHtml ? `<div class="ai-synergy-modal__section">
-                            <div class="ai-synergy-modal__section-title">
-                                <span>РЕКОМЕНДАЦИИ</span>
-                            </div>
-                            ${adjustmentsHtml}
-                        </div>` : ''}
                     </div>
 
                     <div class="ai-synergy-modal__footer">

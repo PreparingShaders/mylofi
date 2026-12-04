@@ -795,7 +795,13 @@ const token = this.app.state.tokens.access;
         // Close any existing modal first
         this.closeAiSynergyModal();
 
-        const html = Components.aiSynergyModal(this._state.aiSynergy.result);
+        const user = this.app.state.user || {};
+        const html = Components.aiSynergyModal(this._state.aiSynergy.result, {
+            targets: {
+                calories: user.target_calories,
+                protein: user.target_protein_g,
+            },
+        });
         const host = document.createElement('div');
         host.innerHTML = html.trim();
         const modalEl = host.firstElementChild;
@@ -1748,7 +1754,7 @@ bindNewMealModalEvents(modalEl) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = `
                     <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                    <span class="text-sm font-semibold">Отправить / Анализировать</span>
+                    <span class="text-sm font-semibold">Анализировать</span>
                 `;
             }
 
