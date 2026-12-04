@@ -1113,13 +1113,9 @@ closePeriodSheet() {
                 <!-- PENDING SYNC BANNER -->
                 ${pendingBannerHtml}
 
-                ${carouselHtml}
+                ${this.renderMealNav(totalMeals)}
 
-                ${totalMeals > 0 ? `
-                <p class="meal-carousel-hint" id="meal-carousel-hint" aria-hidden="true">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16M14 6l6 6-6 6"/></svg>
-                    <span>Листайте приёмы горизонтально</span>
-                </p>` : ''}
+                ${carouselHtml}
 
                 ${failedItemsHtml}
             </div>
@@ -1139,6 +1135,23 @@ closePeriodSheet() {
                 ${totalMeals === 0 ? Components.mealCarouselEmptyState() : ''}
             </div>
         `;
+    },
+
+    /**
+     * Render the fixed meal-nav indicator bar (dots between two labels).
+     * Hidden when there are no meals.
+     */
+    renderMealNav(totalMeals) {
+        if (!totalMeals || totalMeals <= 0) return '';
+        const dots = Array.from({ length: totalMeals }, (_, i) =>
+            `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Приём пищи ${i + 1}"></button>`
+        ).join('');
+        return `
+            <nav class="meal-nav" id="meal-nav" aria-label="Навигация по приёмам пищи">
+                <span class="meal-nav__label">Анализ</span>
+                <span class="meal-nav__dots" id="meal-nav-dots">${dots}</span>
+                <span class="meal-nav__label">Приёмы пищи</span>
+            </nav>`;
     },
 
     /**
@@ -1211,26 +1224,28 @@ closePeriodSheet() {
             carouselContainer.outerHTML = carouselHtml;
         }
 
-        // Sync the swipe hint: it lives as a sibling of #meal-carousel, so the
-        // outerHTML swap above leaves it untouched. Show it only when meals exist,
-        // and create it on first appearance (e.g. a poll tick added the first meal).
-        const hintHtml = `
-            <p class="meal-carousel-hint" id="meal-carousel-hint" aria-hidden="true">
-                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16M14 6l6 6-6 6"/></svg>
-                <span>Листайте приёмы горизонтально</span>
-            </p>`;
-        let hintEl = container.querySelector('#meal-carousel-hint');
+        // Sync the meal-nav indicator bar (it is a sibling of the carousel,
+        // so the outerHTML swap above leaves it untouched). Rebuild its dots
+        // when the meal count changed, or remove the whole nav at 0 meals.
+        let navEl = container.querySelector('#meal-nav');
         if (totalMeals > 0) {
-            if (hintEl) {
-                hintEl.hidden = false;
+            if (navEl) {
+                const dotsHtml = this.renderMealNav(totalMeals);
+                const holder = document.createElement('div');
+                holder.innerHTML = dotsHtml;
+                const newDots = holder.querySelector('#meal-nav-dots');
+                const existingDots = navEl.querySelector('#meal-nav-dots');
+                if (newDots && existingDots) {
+                    existingDots.outerHTML = newDots.outerHTML;
+                }
             } else {
                 const currentCarousel = container.querySelector('#meal-carousel');
                 if (currentCarousel) {
-                    currentCarousel.insertAdjacentHTML('afterend', hintHtml);
+                    currentCarousel.insertAdjacentHTML('beforebegin', this.renderMealNav(totalMeals));
                 }
             }
-        } else if (hintEl) {
-            hintEl.hidden = true;
+        } else if (navEl) {
+            navEl.remove();
         }
 
         // Update pending sync banner
@@ -1301,6 +1316,7 @@ closePeriodSheet() {
 
         // Restore scroll position
         this.settleCarouselScroll(previousCarouselLeft);
+        this.bindMealNav();
     },
 
     async render(container, app, dateOverride = null) {
@@ -1480,6 +1496,7 @@ const targets = {
             // Every poll tick rebuilds the carousel too, so the position is put
             // back here instead of snapping to the add tile every 3 seconds.
             this.settleCarouselScroll(previousCarouselLeft);
+            this.bindMealNav();
 
         } catch (error) {
             console.error('[Nutrition] Render error:', error);
@@ -1791,6 +1808,66 @@ bindNewMealModalEvents(modalEl) {
      */
     removeAnalyzingSkeleton() {
         this.app.elements.pageContent.querySelector('#meal-carousel [data-meal-skeleton]')?.remove();
+    },
+
+    /**
+     * Wire the meal-nav indicator bar to the carousel:
+     * - clicking a dot scrolls to that meal slot
+     * - scrolling the carousel marks the active dot
+     * Call this after every render / carousel swap, since the carousel
+     * element is recreated each time.
+     */
+    bindMealNav() {
+        const container = this.app?.elements?.pageContent;
+        if (!container) return;
+        const carousel = container.querySelector('#meal-carousel');
+        const dotsWrap = container.querySelector('#meal-nav-dots');
+        if (!carousel || !dotsWrap) return;
+        const dots = [...dotsWrap.querySelectorAll('.meal-nav__dot')];
+        if (!dots.length) return;
+        const slots = [...carousel.querySelectorAll('.meal-card-slot')];
+        if (!slots.length) return;
+
+        let rafId = 0;
+        const setActiveByScroll = () => {
+            rafId = 0;
+            const carouselBox = carousel.getBoundingClientRect();
+            const carouselCenter = carouselBox.left + carouselBox.width / 2;
+            let nearest = -1;
+            let nearestDist = Infinity;
+            slots.forEach((slot, i) => {
+                const box = slot.getBoundingClientRect();
+                const center = box.left + box.width / 2;
+                const dist = Math.abs(center - carouselCenter);
+                if (dist < nearestDist) {
+                    nearestDist = dist;
+                    nearest = i;
+                }
+            });
+            dots.forEach((dot, i) => {
+                const active = i === nearest;
+                dot.classList.toggle('is-active', active);
+                if (active) {
+                    dot.setAttribute('aria-current', 'true');
+                } else {
+                    dot.removeAttribute('aria-current');
+                }
+            });
+        };
+        const onScroll = () => {
+            if (rafId) return;
+            rafId = requestAnimationFrame(setActiveByScroll);
+        };
+
+        dots.forEach((dot, i) => {
+            dot.onclick = () => {
+                const slot = slots[i];
+                if (slot) this.scrollCarouselToSlot(slot, 'smooth');
+            };
+        });
+
+        carousel.addEventListener('scroll', onScroll, { passive: true });
+        setActiveByScroll();
     },
 
     /** Centre a carousel slot without disturbing the rest of the layout. */

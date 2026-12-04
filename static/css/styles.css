@@ -1293,31 +1293,65 @@ html.dark,
 }
 }
 
-/* Swipe hint for the meal carousel: a faint one-line nudge shown only on narrow
-   screens where the strip actually scrolls. Hidden from 640px up (desktop has no
-   horizontal overflow to hint at) and non-interactive so it never traps a tap. */
-.meal-carousel-hint {
+/* Meal-nav indicator bar: fixed strip above the carousel with a label on
+   each side and a row of dots (one per meal) in the middle. The active dot
+   follows the carousel scroll position. Dots scroll horizontally (no wrap)
+   when there are too many to fit. */
+.meal-nav {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
-    margin-top: 0.375rem;
-    padding-inline: 1rem;
+    gap: 0.5rem;
+    padding: 0.25rem 1rem 0.5rem;
+    user-select: none;
+}
+.meal-nav__label {
+    flex-shrink: 0;
     font-size: 11px;
     line-height: 1;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--nut-text-faint, #a1a1aa);
-    user-select: none;
-    pointer-events: none;
 }
-.meal-carousel-hint svg {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
+.meal-nav__dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
-@media (min-width: 640px) {
-.meal-carousel-hint {
+.meal-nav__dots::-webkit-scrollbar {
     display: none;
 }
+.meal-nav__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    background: var(--nut-border, #e4e4e7);
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.dark .meal-nav__dot {
+    background: rgba(255, 255, 255, 0.18);
+}
+.meal-nav__dot:hover {
+    background: #a3e635;
+}
+.meal-nav__dot.is-active {
+    background: #84cc16;
+    transform: scale(1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-nav__dot {
+        transition: none;
+    }
 }
 
 /* Meal carousel: a horizontal strip that is as tall as its tallest card. The cap
