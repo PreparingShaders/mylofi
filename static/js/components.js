@@ -261,16 +261,18 @@ export const Components = {
             { tone: 'carbs', value: carbs },
         ];
 
-        // Each arc starts where the previous one ended (12 o'clock = -90deg) and
-        // spans its own share of the circle; a dash of the full circumference as
-        // the gap keeps exactly one segment visible per circle. Round caps bleed
-        // half a stroke past each end, so the visible arc is a touch longer than
-        // its share - at this size that reads as a soft join, which is intended.
+        // Each arc starts where the previous one ended, the first at 172deg so the
+        // protein arc sits top-left exactly like the dashboard summary ring, then
+        // clockwise through fat (top-right) and carbs (bottom); it spans its own
+        // share of the circle. A dash of the full circumference as the gap keeps
+        // exactly one segment visible per circle. Round caps bleed half a stroke
+        // past each end, so the visible arc is a touch longer than its share - at
+        // this size that reads as a soft join, which is intended.
         let cumulative = 0;
         const arcs = empty ? '' : segments.map((segment) => {
             const ratio = segment.value / total;
             const arcLength = ratio * circumference;
-            const rotation = cumulative * 360 - 90;
+            const rotation = cumulative * 360 + 172;
             cumulative += ratio;
             if (arcLength <= 0.05) return '';
             return `<circle class="meal-macro-ring__arc meal-macro-ring__arc--${segment.tone}"
@@ -295,17 +297,14 @@ export const Components = {
     },
 
     /**
-     * Compact B/J/U cluster that rings the meal ring: a fixed square holding the
-     * centred ring plus three labels placed around it. Each label sits at its own
-     * arc's mid-angle (clockwise protein -> fat -> carbs from 12 o'clock, the same
-     * order the arcs are drawn), so a `Б 45г` / `Ж 18г` / `У 42г` label always
-     * faces the arc of the same colour. The unit is now carried per label, so
-     * there is no lone header "г".
-     *
-     * The square is a non-shrinking flex sibling of the dish name, so the cluster
-     * can never overlap the time, the actions or the name, and the labels are
-     * clamped inside the square. A dish with no macros yet (pending / failed)
-     * shows dashes in every label at fixed fallback slots.
+     * Compact B/J/U cluster: the meal ring followed by a vertical legend of three
+     * labels (protein -> fat -> carbs, top to bottom, the same order the arcs are
+     * drawn clockwise from the top-left, matching the dashboard summary ring), so a `Б 45г` / `Ж 18г` / `У 42г` label
+     * always carries the colour of the arc it names. The unit is carried per
+     * label, so there is no lone header "г". The cluster is a non-shrinking flex
+     * sibling of the dish name, so it can never overlap the time, the actions or
+     * the name. A dish with no macros yet (pending / failed) shows dashes in
+     * every label.
      */
     mealMacroCluster(meal, { size = 44 } = {}) {
         const safeNum = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -315,57 +314,21 @@ export const Components = {
         const total = protein + fat + carbs;
         const empty = total <= 0;
 
-        // The square is fixed in CSS (.meal-macro-cluster, 68px) and the ring is
-        // centred inside it, so both share this centre.
-        const clusterSize = 68;
-        const center = clusterSize / 2;
-        const labelRadius = center - 5;
-        const padX = 16;
-        const padY = 7;
-        const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
-
         const segments = [
-            { tone: 'protein', letter: 'Б', value: protein, index: 0 },
-            { tone: 'fat', letter: 'Ж', value: fat, index: 1 },
-            { tone: 'carbs', letter: 'У', value: carbs, index: 2 },
+            { tone: 'protein', letter: 'Б', value: protein },
+            { tone: 'fat', letter: 'Ж', value: fat },
+            { tone: 'carbs', letter: 'У', value: carbs },
         ];
 
-        // Mid-angle of each segment, clockwise from 12 o'clock, matching the arcs.
-        let cumulative = 0;
-        const placed = segments.map((segment) => {
-            const ratio = total > 0 ? segment.value / total : 0;
-            const mid = (cumulative + ratio / 2) * 360 - 90;
-            cumulative += ratio;
-            return { ...segment, mid };
-        });
-
-        const label = (segment) => {
-            let x;
-            let y;
-            if (empty) {
-                const slots = [
-                    [padX, padY],
-                    [clusterSize - padX, padY],
-                    [center, clusterSize - padY],
-                ];
-                [x, y] = slots[segment.index];
-            } else {
-                const rad = (segment.mid * Math.PI) / 180;
-                x = clamp(center + labelRadius * Math.cos(rad), padX, clusterSize - padX);
-                y = clamp(center + labelRadius * Math.sin(rad), padY, clusterSize - padY);
-            }
-            const text = `${segment.letter} ${empty ? '—' : `${segment.value}г`}`;
-            return `
-                <span class="meal-macro-label meal-macro-label--${segment.tone}" style="top: ${y.toFixed(1)}px; left: ${x.toFixed(1)}px; transform: translate(-50%, -50%);">
-                    <span class="meal-macro-label__dot meal-macro-label__dot--${segment.tone}" aria-hidden="true"></span><span class="meal-macro-label__text">${escapeHtml(text)}</span>
-                </span>`;
-        };
-
+        const items = segments.map((s) => `
+            <span class="meal-macro-label meal-macro-label--${s.tone}">
+                <span class="meal-macro-label__dot meal-macro-label__dot--${s.tone}" aria-hidden="true"></span><span class="meal-macro-label__text">${escapeHtml(`${s.letter} ${empty ? '—' : `${s.value}г`}`)}</span>
+            </span>`).join('');
         return `
             <span class="meal-macro-cluster" role="img"
                   aria-label="Белки ${empty ? '—' : protein}, жиры ${empty ? '—' : fat}, углеводы ${empty ? '—' : carbs}, граммы">
                 ${this.mealMacroRing(meal, { size })}
-                ${placed.map(label).join('')}
+                <span class="meal-macro-cluster__legend">${items}</span>
             </span>
         `;
     },
@@ -983,15 +946,21 @@ export const Components = {
     addMealActionCard() {
         return `
             <button type="button" data-action="open-add-meal-modal" aria-label="Добавить приём пищи"
-                    class="meal-action-slot btn-press flex flex-col items-center justify-center p-6 text-center cursor-pointer
-                           rounded-3xl bg-white/80 dark:bg-zinc-900/60 nut-card-outline hover:border-lime-500/60 dark:hover:border-lime-400/40
-                           transition-colors">
-                <span class="w-14 h-14 rounded-2xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
-                             flex items-center justify-center mb-3 shrink-0">
-                    <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="4.5" stroke-width="2"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10.25v3.5M10.25 12h3.5"/></svg>
+                    class="meal-action-slot btn-press flex items-center gap-3 p-4 text-left cursor-pointer
+                           rounded-2xl bg-white/80 dark:bg-zinc-900/60 nut-card-outline
+                           hover:border-lime-500/60 dark:hover:border-lime-400/40
+                           hover:bg-lime-50/70 dark:hover:bg-lime-400/5 transition-colors">
+                <span class="w-11 h-11 rounded-xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
+                             flex items-center justify-center shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="4.5" stroke-width="2"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10.25v3.5M10.25 12h3.5"/></svg>
                 </span>
-                <span class="text-base font-bold text-surface-900 dark:text-zinc-100">Добавить приём пищи</span>
-                <span class="text-xs text-surface-500 dark:text-surface-400 mt-1">Сделать фото или загрузить из галереи</span>
+                <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-bold text-surface-900 dark:text-zinc-100 truncate">Добавить приём пищи</span>
+                    <span class="block text-[11px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">Фото или галерея</span>
+                </span>
+                <span class="shrink-0 text-lime-600 dark:text-lime-400" aria-hidden="true">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
+                </span>
             </button>
         `;
     },
@@ -1009,7 +978,7 @@ export const Components = {
                     <svg class="w-7 h-7 text-surface-400 dark:text-surface-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 12a8 8 0 1116 0 8 8 0 01-16 0z"/></svg>
                 </span>
                 <span class="text-base font-bold text-surface-900 dark:text-zinc-100">Нет приёмов пищи</span>
-                <span class="text-xs text-surface-500 dark:text-surface-400 mt-1">Нажмите на карточку слева, чтобы добавить первое блюдо</span>
+                <span class="text-xs text-surface-500 dark:text-surface-400 mt-1">Нажмите кнопку «Добавить приём пищи» слева, чтобы добавить первое блюдо</span>
             </div>
         `;
     },
@@ -1700,15 +1669,15 @@ export const Components = {
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
                 <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="close-new-meal-modal"></div>
                 <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="new-meal-title">
-                    <div class="flex flex-col gap-3.5 px-4 pt-0 pb-1">
+                    <div class="flex flex-col gap-3 px-4 pt-0 pb-2">
                         <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
 
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
-                                <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">ДОБАВЛЕНИЕ ПИТАНИЯ</div>
-                                <h3 id="new-meal-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Новый приём пищи</h3>
+                                <div class="text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold truncate">ДОБАВЛЕНИЕ ПИТАНИЯ</div>
+                                <h3 id="new-meal-title" class="text-[17px] font-bold leading-tight text-zinc-900 dark:text-zinc-100 truncate">Новый приём пищи</h3>
                             </div>
-                            <button type="button" data-action="close-new-meal-modal" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
+                            <button type="button" data-action="close-new-meal-modal" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-lg bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
@@ -1722,12 +1691,12 @@ export const Components = {
                         </div>
 
                         <!-- Photo source buttons, hidden while a preview is shown -->
-                        <div id="new-meal-source-btns" class="grid grid-cols-2 gap-2.5">
-                            <button type="button" data-action="new-meal-camera" class="flex flex-col items-center justify-center gap-1.5 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl p-3 text-center cursor-pointer hover:border-lime-500/50 transition">
+                        <div id="new-meal-source-btns" class="grid grid-cols-2 gap-2">
+                            <button type="button" data-action="new-meal-camera" class="flex flex-col items-center justify-center gap-1 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 text-center cursor-pointer hover:border-lime-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 13a3 3 0 100-6 3 3 0 010 6z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Камера</span>
                             </button>
-                            <button type="button" data-action="new-meal-gallery" class="flex flex-col items-center justify-center gap-1.5 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-xl p-3 text-center cursor-pointer hover:border-lime-500/50 transition">
+                            <button type="button" data-action="new-meal-gallery" class="flex flex-col items-center justify-center gap-1 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 text-center cursor-pointer hover:border-lime-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Галерея</span>
                             </button>
@@ -1737,10 +1706,10 @@ export const Components = {
 
                         <div>
                             <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Тип приёма пищи</div>
-                            <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Выберите тип приёма пищи">
+                            <div class="grid grid-cols-4 gap-1" role="group" aria-label="Выберите тип приёма пищи">
                                 ${mealTypes.map((t) => `
                                     <button type="button" data-action="set-new-meal-type" data-type="${t.value}" aria-pressed="false"
-                                            class="new-meal-type-chip px-2 py-2 rounded-xl bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-xs font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap">
+                                            class="new-meal-type-chip px-1.5 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap">
                                         ${t.label}
                                     </button>
                                 `).join('')}
@@ -1749,11 +1718,11 @@ export const Components = {
 
                         <div>
                             <label for="new-meal-notes" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Комментарий к блюду <span class="opacity-60 normal-case tracking-normal">(необязательно)</span></label>
-                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-lime-500 focus:outline-none"></textarea>
-                            <p class="mt-1.5 text-[10px] leading-snug text-zinc-500 dark:text-zinc-400">Нейросеть учтёт комментарий при оценке порции и КБЖУ.</p>
+                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-lime-500 focus:outline-none"></textarea>
+                            <p class="mt-1 text-[10px] leading-snug text-zinc-500 dark:text-zinc-400">Нейросеть учтёт комментарий при оценке порции и КБЖУ.</p>
                         </div>
 
-                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-base shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none" disabled>
+                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-[15px] shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none" disabled>
                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
                             <span>Отправить / Анализировать</span>
                         </button>

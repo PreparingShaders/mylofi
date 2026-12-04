@@ -19,8 +19,15 @@ from app.schemas import FeedbackCategory, FeedbackResponse
 pytest_plugins = ["pytest_asyncio"]
 
 
-def _upload_file(filename="screenshot.png", content_type="image/png", data=b"\x89PNG fake"):
+def _upload_file(filename="screenshot.png", content_type="image/png", data=None):
     from starlette.datastructures import Headers
+    if data is None:
+        # A real, decodable 1x1 PNG: save_uploaded_photo now decodes and
+        # re-encodes uploads to WebP, so fake bytes would be rejected.
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (1, 1), (255, 0, 0)).save(buf, format="PNG")
+        data = buf.getvalue()
     return UploadFile(
         file=io.BytesIO(data),
         filename=filename,

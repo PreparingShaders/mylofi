@@ -769,6 +769,7 @@ async def upload_meal_photo(
     notes: str | None = Form(None),
     tz_offset: int | None = Form(None),
     tz: str | None = Form(None),
+    meal_type: str | None = Form(None),
     background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -780,11 +781,24 @@ async def upload_meal_photo(
     happened; the offset says which local day it belongs to, which is what the
     day view and the "already eaten today" balance are built from.
     """
-    # Validate file type
-    if not file.content_type or not file.content_type.startswith("image/"):
+    # Validate file type. HEIC/HEIF (iPhone/Mac) are accepted explicitly:
+    # the server decodes and re-encodes them to WebP in save_uploaded_photo.
+    # Strip any parameters and normalize casing so `image/jpg` or
+    # `image/jpeg; charset=...` from some clients still match.
+    allowed_photo_types = {
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "image/heic",
+        "image/heif",
+    }
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in allowed_photo_types:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="File must be an image",
+            detail="File must be an image (JPEG, PNG, WebP, GIF, HEIC, HEIF)",
         )
 
     # Daily quota for photo recognition (Free: 5 per UTC day)
@@ -827,7 +841,7 @@ async def upload_meal_photo(
     await db.commit()
 
     # Trigger async vision API processing
-    background_tasks.add_task(process_meal_photo_task, meal.id, tz_offset_minutes)
+    background_tasks.add_task(process_meal_photo_task, meal.id, tz_offset_minutes, meal_type)
 
     return PhotoUploadResponse(
         meal_id=meal.id,

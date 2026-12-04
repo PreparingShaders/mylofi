@@ -1115,6 +1115,12 @@ closePeriodSheet() {
 
                 ${carouselHtml}
 
+                ${totalMeals > 0 ? `
+                <p class="meal-carousel-hint" id="meal-carousel-hint" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16M14 6l6 6-6 6"/></svg>
+                    <span>Листайте приёмы горизонтально</span>
+                </p>` : ''}
+
                 ${failedItemsHtml}
             </div>
         `;
@@ -1203,6 +1209,28 @@ closePeriodSheet() {
         const carouselContainer = container.querySelector('#meal-carousel');
         if (carouselContainer) {
             carouselContainer.outerHTML = carouselHtml;
+        }
+
+        // Sync the swipe hint: it lives as a sibling of #meal-carousel, so the
+        // outerHTML swap above leaves it untouched. Show it only when meals exist,
+        // and create it on first appearance (e.g. a poll tick added the first meal).
+        const hintHtml = `
+            <p class="meal-carousel-hint" id="meal-carousel-hint" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16M14 6l6 6-6 6"/></svg>
+                <span>Листайте приёмы горизонтально</span>
+            </p>`;
+        let hintEl = container.querySelector('#meal-carousel-hint');
+        if (totalMeals > 0) {
+            if (hintEl) {
+                hintEl.hidden = false;
+            } else {
+                const currentCarousel = container.querySelector('#meal-carousel');
+                if (currentCarousel) {
+                    currentCarousel.insertAdjacentHTML('afterend', hintHtml);
+                }
+            }
+        } else if (hintEl) {
+            hintEl.hidden = true;
         }
 
         // Update pending sync banner
@@ -1631,8 +1659,23 @@ bindNewMealModalEvents(modalEl) {
             const notes = notesInput ? notesInput.value.trim() || null : null;
             const token = this.app.state.tokens.access;
 
+            // Compress to WebP before sending when the browser can decode the
+            // source. On failure (e.g. HEIC in Chrome) fall back to the raw
+            // file; the server now decodes HEIC/HEIF and normalizes to WebP.
+            let uploadFile = state.selectedFile;
+            let uploadName = state.selectedFile.name || 'photo.webp';
+            try {
+                const blob = await Utils.compressImage(state.selectedFile);
+                if (blob && blob !== state.selectedFile) {
+                    uploadFile = blob;
+                    uploadName = 'photo.webp';
+                }
+            } catch (compressError) {
+                console.warn('[Nutrition] compressImage failed, sending original:', compressError);
+            }
+
             const formData = new FormData();
-            formData.append('file', state.selectedFile, state.selectedFile.name || 'photo.webp');
+            formData.append('file', uploadFile, uploadName);
             formData.append('meal_type', state.selectedMealType);
             if (notes) formData.append('notes', notes);
             // The instant of the shot plus the device's offset: the server buckets

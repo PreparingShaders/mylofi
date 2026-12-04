@@ -616,7 +616,7 @@ html.dark,
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 8px;
+    gap: 12px;
 }
 /* The name (or the pending / failed status) takes the left of the bottom row and
    may shrink, so the rings cluster on the right always keeps its room and the two
@@ -1011,9 +1011,9 @@ html.dark,
 
 /* Meal macro cluster: one compact KBZhU ring (protein / fat / carbs arcs whose
    lengths are each macro's share of the dish's total macro grams) with the dish
-   calories in the centre, ringed by three B/J/U labels - protein top-left, fat
-   top-right, carbs bottom - and a single `г` unit marker in the header. The
-   cluster is a fixed 96px square pinned to the hero's bottom-right over the
+   calories in the centre, followed by a vertical legend of three B/J/U labels
+   (protein -> fat -> carbs, top to bottom) to its right, no lone `г` header. The
+   cluster is a non-shrinking flex item pinned to the hero's bottom-right over the
    heavy scrim: the dish name takes the left, the cluster the right, so nothing
    overlaps by construction and no absolute pixel math is needed. Arcs, track,
    dots and glow are painted from the same --macro-* tokens as the dashboard
@@ -1021,22 +1021,23 @@ html.dark,
    without re-rendering. */
 .meal-card-rings {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     flex-shrink: 0;
     margin-left: auto;
 }
 .meal-macro-cluster {
-    position: relative;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     flex-shrink: 0;
-    width: 68px;
-    height: 68px;
+}
+.meal-macro-cluster__legend {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
 }
 .meal-macro-ring {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    position: relative;
     display: inline-block;
     line-height: 1;
 }
@@ -1081,7 +1082,6 @@ html.dark,
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 .meal-macro-label {
-    position: absolute;
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -1268,11 +1268,20 @@ html.dark,
     width: min(85vw, 340px);
     align-self: start;
 }
-.meal-action-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
     min-height: 360px;
+}
+/* The add tile is a compact action button, not a full snap card: it sits top-
+   aligned next to the tall meal cards without reading as an empty placeholder. */
+.meal-action-slot {
+    min-height: 132px;
+}
+@media (min-width: 640px) {
+.meal-action-slot {
+    min-height: 140px;
+}
 }
 @media (min-width: 640px) {
 .meal-card-slot,
@@ -1281,6 +1290,33 @@ html.dark,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
     width: 380px;
+}
+}
+
+/* Swipe hint for the meal carousel: a faint one-line nudge shown only on narrow
+   screens where the strip actually scrolls. Hidden from 640px up (desktop has no
+   horizontal overflow to hint at) and non-interactive so it never traps a tap. */
+.meal-carousel-hint {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+    padding-inline: 1rem;
+    font-size: 11px;
+    line-height: 1;
+    font-weight: 600;
+    color: var(--nut-text-faint, #a1a1aa);
+    user-select: none;
+    pointer-events: none;
+}
+.meal-carousel-hint svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+@media (min-width: 640px) {
+.meal-carousel-hint {
+    display: none;
 }
 }
 
@@ -3375,7 +3411,7 @@ input, select, textarea:focus {
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 .drum-sheet-handle {
-    margin-top: 0.5rem;
+    margin-top: 0.375rem;
     margin-bottom: 0.25rem;
 }
 .drum-sheet-backdrop {

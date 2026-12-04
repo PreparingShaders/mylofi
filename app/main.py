@@ -17,6 +17,19 @@ from app.api.v1.admin import router as admin_router
 
 settings = get_settings()
 
+# Teach Pillow to decode HEIC/HEIF (iPhone/Mac photos). Without this,
+# Image.open on a HEIC upload raises UnidentifiedImageError and the meal
+# analysis fails with "Не удалось прочитать фото". Guarded so a missing
+# optional dependency never blocks startup.
+try:
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+except ImportError:  # pragma: no cover - optional dependency
+    logging.getLogger(__name__).warning(
+        "pillow_heif not installed; HEIC/HEIF uploads will not decode"
+    )
+
 # Uvicorn only configures its own loggers, so service modules (background
 # tasks, services) would otherwise never reach the console. Keep uvicorn's own
 # formatting but at one consistent level.

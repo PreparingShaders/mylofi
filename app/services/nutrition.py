@@ -2,13 +2,13 @@ import json
 import os
 import io
 import uuid
-import shutil
 import base64
 import asyncio
 import logging
 import time
 from datetime import datetime, date, timedelta, timezone
 from typing import Any, Optional, List
+from fastapi import HTTPException, status
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -128,7 +128,7 @@ def generate_photo_filename(original_filename: str) -> str:
     """Generate a unique filename for uploaded photo.
 
     The extension is forced to `.webp` regardless of what the client
-    sent: `save_uploaded_photo` normalizes every upload to WebP, and
+    sent: `save_uploaded_photo` re-encodes every upload to WebP, and
     the `/uploads` static mount names the content type from the
     extension, so the two must agree.
     """
@@ -139,25 +139,37 @@ async def save_uploaded_photo(
     file_content: bytes,
     original_filename: str
 ) -> tuple[str, str]:
-    """Save uploaded photo bytes as-is. Returns (photo_path, thumbnail_path)."""
+    """Normalize an uploaded image to WebP and persist it.
+
+    Decodes the raw bytes with Pillow (HEIC/HEIF included once
+    `pillow_heif` is registered), converts to RGB, and writes a real WebP
+    file plus a 400px thumbnail. Raises `HTTPException(400)` when the bytes
+    are not a decodable image, so the upload route rejects them instead of
+    storing a `.webp` file that the background task would later fail on.
+    Returns (photo_path, thumbnail_path).
+    """
     upload_dir = await ensure_upload_dir()
     filename = generate_photo_filename(original_filename)
     photo_path = os.path.join(upload_dir, filename)
     thumbnail_path = os.path.join(upload_dir, "thumbnails", filename)
 
-    # Save original bytes directly - no processing, no verification
-    with open(photo_path, "wb") as f:
-        f.write(file_content)
-
-    # Thumbnail: try to create from saved file, fallback to copy
     try:
-        with Image.open(photo_path) as img:
-            img.thumbnail((400, 400), Image.Resampling.LANCZOS)
-            if img.mode in ("RGBA", "LA", "P"):
+        with Image.open(io.BytesIO(file_content)) as img:
+            img.load()
+            if img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
-            img.save(thumbnail_path, "WEBP", quality=80, optimize=True)
-    except Exception:
-        shutil.copy2(photo_path, thumbnail_path)
+            img.save(photo_path, "WEBP", quality=85, optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported or corrupt image file",
+        ) from exc
+
+    with Image.open(photo_path) as img:
+        img.thumbnail((400, 400), Image.Resampling.LANCZOS)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGB")
+        img.save(thumbnail_path, "WEBP", quality=80, optimize=True)
 
     return photo_path, thumbnail_path
 
@@ -829,7 +841,11 @@ def _user_facing_error(error: BaseException) -> str:
     return "Ошибка анализа фото. Попробуйте ещё раз."
 
 
-async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> None:
+async def process_meal_photo_task(
+    meal_id: int,
+    tz_offset_minutes: int = 0,
+    meal_type: Optional[str] = None,
+) -> None:
     """Background task to process meal photo with AI vision cascade.
     Runs in isolated DB session to avoid blocking main request thread.
 
@@ -951,6 +967,7 @@ async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> N
                         user_notes=meal.notes,
                         persona=persona,
                         persona_custom_text=persona_custom_text,
+                        meal_type=meal_type,
                     ),
                     timeout=AI_TASK_TIMEOUT,
                 )
