@@ -395,7 +395,7 @@ html.dark,
    directions, which is what used to trap the finger on the carousel. */
 .meal-carousel,
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot {
     touch-action: pan-x pan-y !important;
@@ -1257,11 +1257,11 @@ html.dark,
 
 /* Card sizing: a slot is as tall as the card in it. Nothing clamps it any more -
    the card grows with its AI verdict and the page scrolls, which is what lets the
-   whole review print. The action tile and the empty-state tile have no verdict
-   to grow for, so they keep a floor that makes them read as full snap targets
-   next to a meal card instead of short stubs. */
+   whole review print. The empty-state tile keeps a floor so it reads as a full
+   snap target next to a meal card; the action stack slot sizes to its contents
+   (compact button + recap card). */
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
@@ -1273,19 +1273,9 @@ html.dark,
 .ai-synergy-stack-slot {
     min-height: 360px;
 }
-/* The add tile is a compact action button, not a full snap card: it sits top-
-   aligned next to the tall meal cards without reading as an empty placeholder. */
-.meal-action-slot {
-    min-height: 132px;
-}
-@media (min-width: 640px) {
-.meal-action-slot {
-    min-height: 140px;
-}
-}
 @media (min-width: 640px) {
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
@@ -2838,12 +2828,22 @@ input, select, textarea:focus {
 }
 
 /* ============ AI Synergy stack slot (first carousel slot) ============ */
-/* The day view's first snap slot holds two stacked blocks: the daily
-   recap card on top and the AI Synergy widget directly below it.
-   Both flow in normal flex column order, so collapsing or expanding
-   the recap simply reflows the widget underneath - no absolute
-   positioning, no swapped panes, no layout shift. */
+/* The day view's first snap slot holds the AI Synergy widget on its own.
+   The daily recap card and the add-meal button live in the second slot
+   (.meal-action-stack-slot) directly beside it. */
 .ai-synergy-stack-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-self: start;
+}
+
+/* ============ Meal action stack slot (second carousel slot) ============ */
+/* The day view's second snap slot stacks the "Добавить приём пищи" button
+   on top of the "Итог дня" recap card in one column. Sizing (width,
+   align-self) comes from the shared slot rules above; this only supplies the
+   vertical flow so the button and recap read as one column. */
+.meal-action-stack-slot {
     display: flex;
     flex-direction: column;
     gap: 12px;

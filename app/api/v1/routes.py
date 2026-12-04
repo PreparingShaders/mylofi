@@ -1921,6 +1921,7 @@ async def ai_synergy(
             start_date=request.start_date,
             end_date=request.end_date,
             tz_offset_minutes=tz_offset_minutes,
+            force=request.force,
         )
         return result
     except ValueError as e:
@@ -1964,7 +1965,9 @@ async def get_ai_synergy(
         )
 
     try:
-        latest = await _get_latest_synergy(db, current_user.id, period_type or "week")
+        latest = await _get_latest_synergy(
+            db, current_user.id, period_type or "week", start_date, end_date
+        )
         if latest is None or not latest.payload_json:
             return AISynergySavedResponse(
                 available=False,

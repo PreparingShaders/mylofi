@@ -141,7 +141,16 @@ async loadAiSynergyReport() {
 
         try {
             const periodType = this.getAiSynergyPeriodType();
-            const endpoint = `/ai/synergy?period_type=${encodeURIComponent(periodType)}`;
+            let endpoint = `/ai/synergy?period_type=${encodeURIComponent(periodType)}`;
+            // A custom window is keyed by its exact dates on the server, so the
+            // saved-report lookup must carry them too - otherwise every custom
+            // range would resolve to the newest custom report.
+            if (this._state.aiSynergy.period === 'custom') {
+                const { start, end } = this._state.aiSynergy.customRange;
+                if (start && end) {
+                    endpoint += `&start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
+                }
+            }
             const data = await API.dedupeGet(endpoint, token);
             if (data && data.available && data.verdict) {
                 this._state.aiSynergy.result = {
@@ -749,16 +758,19 @@ const token = this.app.state.tokens.access;
         this._state.aiSynergy.customRange = { start, end };
 
         // Client-side validation: show error if custom range exceeds 90 days
+        const errorEl = widget.querySelector('[data-ai-synergy-range-error]');
         if (start && end) {
             const startDate = new Date(start + 'T00:00:00Z');
             const endDate = new Date(end + 'T00:00:00Z');
             const diffDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
             const isInvalid = diffDays > 90;
             startInput?.classList.toggle('border-red-500', isInvalid);
-            endInput?.classList.remove('border-red-500');
+            endInput?.classList.toggle('border-red-500', isInvalid);
+            if (errorEl) errorEl.hidden = !isInvalid;
         } else {
             startInput?.classList.remove('border-red-500');
             endInput?.classList.remove('border-red-500');
+            if (errorEl) errorEl.hidden = true;
         }
     },
 
@@ -1072,8 +1084,8 @@ closePeriodSheet() {
     /**
      * Build the complete page HTML structure.
      */
-    buildPageHtml({ fromCache, dashboard, pendingSorted, synergyStackSlot, sortedMeals, cardOptions, failedItems, totalMeals }) {
-        const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergyStackSlot, sortedMeals, cardOptions, totalMeals });
+    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals }) {
+        const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals });
         const pendingBannerHtml = pendingSorted.length > 0
             ? `
             <div class="shrink-0 mb-1">
@@ -1123,13 +1135,58 @@ closePeriodSheet() {
     },
 
     /**
-     * Render just the carousel HTML for targeted updates.
+     * Build the two non-meal carousel slots shared by the full render and the
+     * in-place poll update, so the two carousel-building paths can never drift:
+     * - Zone 1 (synergySlot): AI Synergy widget only, day view only.
+     * - Zone 2 (actionStackSlot): add-meal button on top of the daily recap
+     *   card, always present (the recap half is empty outside the day view).
+     * Reads the recap from the cache, which `loadDailySummary()` populates in
+     * both the full-render and poll paths before this is called.
      */
-    renderCarouselHtml({ pendingSorted, synergyStackSlot, sortedMeals, cardOptions, totalMeals }) {
+    buildCarouselSlots() {
+        const user = this.app.state.user || {};
+        const isDay = this._state.ui.selectedPeriod === 'day';
+        const dailySummary = this._state.cache.dailySummary;
+        const dailySummaryHtml = (isDay && dailySummary)
+            ? Components.dailySummaryCard(dailySummary, this.recapCardOptions())
+            : '';
+
+        const synergySlot = isDay
+            ? `<div class="ai-synergy-stack-slot snap-center shrink-0">
+                   ${Components.aiSynergyWidget({
+                       period: this._state.aiSynergy.period,
+                       customStart: this._state.aiSynergy.customRange.start,
+                       customEnd: this._state.aiSynergy.customRange.end,
+                       todayISO: this.todayISO(),
+                       isPremium: !!user?.is_premium,
+                       isRunning: this._state.aiSynergy.running,
+                       hasResult: !!this._state.aiSynergy.result,
+                       result: this._state.aiSynergy.result,
+                   })}
+               </div>`
+            : '';
+
+        const actionStackSlot = `<div class="meal-action-stack-slot snap-center shrink-0">
+                       ${Components.addMealActionCard()}
+                       ${dailySummaryHtml}
+                   </div>`;
+
+        return { synergySlot, actionStackSlot };
+    },
+
+    /**
+     * Render just the carousel HTML for targeted updates.
+     *
+     * Slot order: Zone 1 (AI Synergy, day view only) -> Zone 2 (add-meal
+     * button + daily recap column) -> pending meals -> completed meals ->
+     * empty state. Both Zone-1 and Zone-2 slots arrive prebuilt from the
+     * caller so the day-view/non-day-view split lives in one place.
+     */
+    renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals }) {
         return `
             <div class="meal-carousel" id="meal-carousel">
-                ${synergyStackSlot}
-                ${Components.addMealActionCard()}
+                ${synergySlot}
+                ${actionStackSlot}
                 ${pendingSorted.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${sortedMeals.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${totalMeals === 0 ? Components.mealCarouselEmptyState() : ''}
@@ -1170,7 +1227,6 @@ closePeriodSheet() {
         const loaded = await this.loadData();
         const { serverMeals, pendingMeals, failedItems } = loaded;
 
-        const user = this.app.state.user || {};
         const sortedMeals = serverMeals
             .slice()
             .sort((a, b) => this.mealTimestamp(b) - this.mealTimestamp(a));
@@ -1192,31 +1248,11 @@ closePeriodSheet() {
         const showDate = this._state.ui.selectedPeriod !== 'day';
         const cardOptions = { showDate };
 
-        // Build synergy stack slot (day view only)
-        let synergyStackSlot = '';
-        if (this._state.ui.selectedPeriod === 'day') {
-            // Get latest daily summary for the recap card
-            const dailySummary = this._state.cache.dailySummary;
-            const dailySummaryHtml = dailySummary
-                ? Components.dailySummaryCard(dailySummary, this.recapCardOptions())
-                : '';
-            synergyStackSlot = `<div class="ai-synergy-stack-slot snap-center shrink-0">
-                       ${dailySummaryHtml}
-                       ${Components.aiSynergyWidget({
-                           period: this._state.aiSynergy.period,
-                           customStart: this._state.aiSynergy.customRange.start,
-                           customEnd: this._state.aiSynergy.customRange.end,
-                           todayISO: this.todayISO(),
-                           isPremium: !!user?.is_premium,
-                           isRunning: this._state.aiSynergy.running,
-                           hasResult: !!this._state.aiSynergy.result,
-                           result: this._state.aiSynergy.result,
-                       })}
-                   </div>`;
-        }
+        // Build the two non-meal carousel slots (shared with the full render).
+        const { synergySlot, actionStackSlot } = this.buildCarouselSlots();
 
         // Render new carousel HTML
-        const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergyStackSlot, sortedMeals, cardOptions, totalMeals });
+        const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals });
 
         // Replace carousel in place
         const carouselContainer = container.querySelector('#meal-carousel');
@@ -1355,7 +1391,10 @@ closePeriodSheet() {
                 ? this.loadAiSynergyReport()
                 : Promise.resolve(null);
             const loadDataPromise = this.loadData();
-            const [loaded, periodData, dailySummary] = await Promise.all([
+            // `dailySummaryPromise` is awaited for its side effect (it populates
+            // `this._state.cache.dailySummary`, which `buildCarouselSlots()` reads);
+            // its resolved value is not bound here.
+            const [loaded, periodData] = await Promise.all([
                 loadDataPromise,
                 periodDataPromise,
                 dailySummaryPromise,
@@ -1437,45 +1476,18 @@ const targets = {
             // first-time visit or a non-premium user simply shows the launch
             // button - loadAiSynergyReport never throws.
 
-            // The recap card lives inside the carousel as its first snap slot in
-            // the day view. Its chip names the concrete day rather than reusing the
-            // header label: the recap is a stored record of that date, and the
-            // header says only "Сегодня". A finished day also earns the manual
-            // generation trigger; a day still being eaten never does. Wider periods
-            // have no single day to recap, so the card is left out of the carousel.
-            const dailySummaryHtml = (this._state.ui.selectedPeriod === 'day' && dailySummary)
-                ? Components.dailySummaryCard(dailySummary, this.recapCardOptions())
-                : '';
-
-            // First carousel slot in the day view: the daily recap card
-            // stacked directly above the AI Synergy widget. The two blocks
-            // flow vertically inside one snap slot, so the recap's
-            // collapse/expand simply reflows the synergy block below it -
-            // no tab switcher, no swapped panes. Wider periods have no
-            // single day to recap and no cross-analysis to show, so the
-            // slot is left out of the carousel entirely.
-            const synergyStackSlot = (this._state.ui.selectedPeriod === 'day')
-                ? `<div class="ai-synergy-stack-slot snap-center shrink-0">
-                       ${dailySummaryHtml}
-                       ${Components.aiSynergyWidget({
-                           period: this._state.aiSynergy.period,
-                           customStart: this._state.aiSynergy.customRange.start,
-                           customEnd: this._state.aiSynergy.customRange.end,
-                           todayISO: this.todayISO(),
-                           isPremium: !!user?.is_premium,
-                           isRunning: this._state.aiSynergy.running,
-                           hasResult: !!this._state.aiSynergy.result,
-                           result: this._state.aiSynergy.result,
-                       })}
-                   </div>`
-                : '';
+            // Zone 1 (AI Synergy widget) and Zone 2 (add-meal button + daily
+            // recap column) are built by the shared helper so this full render
+            // and the in-place poll update stay in sync.
+            const { synergySlot, actionStackSlot } = this.buildCarouselSlots();
 
             // Build the page HTML (header, carousel, failed items)
             const pageHtml = this.buildPageHtml({
                 fromCache,
                 dashboard,
                 pendingSorted,
-                synergyStackSlot,
+                synergySlot,
+                actionStackSlot,
                 sortedMeals,
                 cardOptions,
                 failedItems,
@@ -1792,11 +1804,10 @@ bindNewMealModalEvents(modalEl) {
         const slot = holder.firstElementChild;
         if (!slot) return;
 
-        // The add-meal action tile is always the first real slot (or the second
-        // in the day view, right after the daily-summary slot); the new meal lands
-        // immediately after it so it never appears between the recap and the
-        // action card.
-        const actionTile = carousel.querySelector('.meal-action-slot');
+        // The add-meal action column (Zone 2) is always present; the new meal
+        // lands immediately after it so it never appears between the recap and
+        // the action button.
+        const actionTile = carousel.querySelector('.meal-action-stack-slot');
         carousel.insertBefore(slot, actionTile ? actionTile.nextElementSibling : (carousel.firstElementChild || null));
         this.scrollCarouselToSlot(slot);
     },
@@ -1916,7 +1927,7 @@ bindNewMealModalEvents(modalEl) {
         }
 
         if (previousLeft === null || previousLeft === undefined || previousLeft === 0) {
-            const addSlot = carousel.querySelector('.meal-action-slot');
+            const addSlot = carousel.querySelector('.meal-action-stack-slot');
             if (addSlot) {
                 this.scrollCarouselToSlot(addSlot, 'instant');
                 return;

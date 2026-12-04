@@ -19,6 +19,9 @@ class AISynergyRequest(BaseModel):
     period_days: Optional[int] = Field(None, ge=1, le=90)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
+    # Manual "Пересчитать" trigger: bypass the 7-day cooldown and always run a
+    # fresh analysis. Defaults to False so a plain request stays rate-limited.
+    force: bool = False
 
     @field_validator("end_date")
     @classmethod

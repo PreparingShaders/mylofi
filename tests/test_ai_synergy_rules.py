@@ -6,6 +6,7 @@ text for "custom", mandates causal analysis, and enforces the JSON contract
 with strict tone adherence.
 """
 
+import json
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -403,3 +404,226 @@ def test_calibrate_allows_high_score_for_excellent():
     agg["period_summary"]["lifestyle"]["avg_sleep_hours"] = 8
     calibrated = _calibrate_synergy_score(9.5, agg)
     assert calibrated == 9.5
+
+
+# --- aggregation: per-day averages, real tonnage trend, no N+1 ----------------
+
+
+class _Result:
+    """Canned execute() result: a single row, or a list of rows."""
+
+    def __init__(self, one_row=None, rows=None):
+        self._one_row = one_row
+        self._rows = rows if rows is not None else []
+
+    def one(self):
+        return self._one_row
+
+    def scalar_one_or_none(self):
+        return self._one_row
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self._rows
+
+
+class _Session:
+    """Async session stand-in that replays canned results and records statements."""
+
+    def __init__(self, *results):
+        self._results = list(results)
+        self.statements = []
+
+    async def execute(self, statement):
+        self.statements.append(statement)
+        return self._results.pop(0)
+
+    async def rollback(self):
+        pass
+
+    async def commit(self):
+        pass
+
+    def add(self, obj):
+        pass
+
+    async def flush(self):
+        pass
+
+    async def refresh(self, obj):
+        pass
+
+
+def _agg_user():
+    return SimpleNamespace(
+        id=7,
+        goal="gain",
+        activity_level="moderate",
+        weight_kg=80.0,
+        target_weight_kg=84.0,
+        target_calories=2800,
+        target_protein_g=160.0,
+    )
+
+
+@pytest.mark.asyncio
+async def test_aggregate_uses_per_day_averages_and_real_tonnage_trend():
+    from app.services.ai_synergy_service import _aggregate_period_data
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 1, 15, tzinfo=timezone.utc)  # 14-day span
+    # 2 meals over 2 distinct days, 3000 kcal / 180 g protein in total.
+    meal_row = (2, 3000.0, 180.0, 300.0, 90.0, 7.5, 2)
+    first = SimpleNamespace(id=1, duration_seconds=3600, started_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
+    second = SimpleNamespace(id=2, duration_seconds=3600, started_at=datetime(2026, 1, 12, tzinfo=timezone.utc))
+    # First half 100x10 = 1000 kg, second half 150x10 = 1500 kg -> +50%.
+    sets_rows = [
+        (100.0, 10, 7.0, first.started_at),
+        (150.0, 10, 8.0, second.started_at),
+    ]
+    ex_rows = [("Жим лёжа", "chest"), ("Тяга", "back")]
+
+    session = _Session(
+        _Result(one_row=meal_row),
+        _Result(rows=[first, second]),
+        _Result(rows=sets_rows),
+        _Result(rows=ex_rows),
+    )
+
+    agg = await _aggregate_period_data(session, _agg_user(), start_dt=start, end_dt=end)
+
+    nut = agg["period_summary"]["nutrition"]
+    assert nut["days_with_meals"] == 2
+    # Per-day, not per-meal: 3000 kcal / 2 days, not / 2 meals.
+    assert nut["avg_daily_calories"] == pytest.approx(1500.0)
+    assert nut["avg_daily_protein_g"] == pytest.approx(90.0)
+    assert nut["meals_logged_count"] == 2
+
+    work = agg["period_summary"]["workouts"]
+    assert work["total_tonnage_kg"] == pytest.approx(2500.0)
+    assert work["tonnage_trend_pct"] == pytest.approx(50.0)
+    assert work["muscle_groups_hit"] == {"Грудь": 1, "Спина": 1}
+    # One grouped sets query + one grouped exercise query, not one pair per workout.
+    assert len(session.statements) == 4
+
+
+@pytest.mark.asyncio
+async def test_tonnage_trend_is_zero_when_a_half_has_no_data():
+    from app.services.ai_synergy_service import _aggregate_period_data
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 1, 15, tzinfo=timezone.utc)
+    first = SimpleNamespace(id=1, duration_seconds=3600, started_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
+    # Only the first half carries weighted sets.
+    session = _Session(
+        _Result(one_row=(1, 500.0, 40.0, 30.0, 10.0, 7.0, 1)),
+        _Result(rows=[first]),
+        _Result(rows=[(100.0, 10, 7.0, first.started_at)]),
+        _Result(rows=[]),
+    )
+
+    agg = await _aggregate_period_data(session, _agg_user(), start_dt=start, end_dt=end)
+
+    assert agg["period_summary"]["workouts"]["tonnage_trend_pct"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_get_latest_synergy_filters_by_exact_range():
+    from app.services.ai_synergy_service import _get_latest_synergy
+
+    session = _Session(_Result(one_row=None))
+    await _get_latest_synergy(session, 7, "custom", date(2026, 1, 1), date(2026, 1, 31))
+    sql = str(session.statements[0]).lower()
+    # The WHERE clause filters on the exact range, not just the column list.
+    assert "start_date =" in sql
+    assert "end_date =" in sql
+    assert "period_type =" in sql
+
+    # Without a range the lookup falls back to period_type only.
+    session2 = _Session(_Result(one_row=None))
+    await _get_latest_synergy(session2, 7, "week")
+    sql2 = str(session2.statements[0]).lower()
+    assert "start_date =" not in sql2
+    assert "end_date =" not in sql2
+
+
+@pytest.mark.asyncio
+async def test_run_ai_synergy_force_bypasses_cooldown(monkeypatch):
+    from app.services import ai_synergy_service as svc
+
+    # One day old: inside the 7-day cooldown, but older than the 5-minute force
+    # floor, so a forced run is allowed through while a plain run stays cached.
+    recent = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        payload_json=json.dumps({"cached": True}),
+    )
+
+    async def fake_get_latest(db, user_id, period_type, start_date=None, end_date=None):
+        return recent
+
+    async def fake_aggregate(*args, **kwargs):
+        return _aggregated()
+
+    async def fake_cascade(*args, **kwargs):
+        return _valid_synergy_payload()
+
+    async def fake_persist(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
+    monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
+    monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
+
+    db = _Session()
+    user = _user()
+
+    # force=True skips the cooldown and runs a fresh analysis.
+    fresh = await svc.run_ai_synergy(db, user, force=True)
+    assert fresh.get("success") is True
+    assert "verdict" in fresh
+
+    # force=False returns the cached report within the cooldown window.
+    cached = await svc.run_ai_synergy(db, user, force=False)
+    assert cached == {"cached": True}
+
+
+@pytest.mark.asyncio
+async def test_run_ai_synergy_force_throttled_when_recent(monkeypatch):
+    from app.services import ai_synergy_service as svc
+
+    just_now = SimpleNamespace(
+        created_at=datetime.now(timezone.utc),
+        payload_json=json.dumps({"cached": True}),
+    )
+
+    async def fake_get_latest(db, user_id, period_type, start_date=None, end_date=None):
+        return just_now
+
+    async def fake_aggregate(*args, **kwargs):
+        return _aggregated()
+
+    cascade_calls = {"n": 0}
+
+    async def fake_cascade(*args, **kwargs):
+        cascade_calls["n"] += 1
+        return _valid_synergy_payload()
+
+    async def fake_persist(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
+    monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
+    monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
+
+    db = _Session()
+    user = _user()
+
+    # A forced run requested right after the last one is throttled: the cached
+    # report is returned and the LLM cascade is never invoked.
+    result = await svc.run_ai_synergy(db, user, force=True)
+    assert result == {"cached": True}
+    assert cascade_calls["n"] == 0

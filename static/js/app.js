@@ -2016,7 +2016,7 @@ const App = {
         }
 
         // A custom range needs both dates filled in before the analysis can run.
-        if (Nutrition._aiSynergyPeriod === 'custom') {
+        if (Nutrition._state.aiSynergy.period === 'custom') {
             const data = Nutrition.getAiSynergyRequestData();
             if (!data || !data.start_date || !data.end_date) {
                 this.showToast('Укажите кастомный диапазон дат', 'info');

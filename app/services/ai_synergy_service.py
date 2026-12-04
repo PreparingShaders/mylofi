@@ -33,6 +33,11 @@ logger = logging.getLogger(__name__)
 
 SYNERGY_TASK_TIMEOUT = 60.0
 SYNERGY_RATE_LIMIT_DAYS = 7
+# Minimum spacing between forced ("Пересчитать") runs, which bypass the 7-day
+# cooldown. This floor is NOT bypassable by `force`, so a user cannot loop
+# forced requests to trigger unbounded LLM work; a rapid re-run gets the cached
+# report instead.
+SYNERGY_FORCE_MIN_INTERVAL = timedelta(minutes=5)
 
 REQUIRED_FIELDS = [
     "verdict_headline",
@@ -206,6 +211,15 @@ def _normalise_finding(item: Any) -> Dict[str, str]:
     return {"text": text, "tone": "warning"}
 
 
+def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """Coerce a possibly-naive DB timestamp to aware UTC for safe comparison."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 async def _aggregate_period_data(
     db: AsyncSession,
     user: User,
@@ -226,15 +240,19 @@ async def _aggregate_period_data(
     # number of days long).
     days_analyzed = max(1, (end_dt - start_dt).days)
 
-    # Meals
+    # Meals. The daily figures must be per *day*, not per *meal*: a single
+    # `avg(Meal.calories)` divides by the number of meal rows, so a day of three
+    # 500 kcal dishes reads as 500 kcal instead of 1500. Sum the period, then
+    # divide by the number of calendar days that actually carry a meal.
     meal_result = await db.execute(
         select(
             func.count(Meal.id),
-            func.coalesce(func.avg(Meal.calories), 0),
-            func.coalesce(func.avg(Meal.protein_g), 0),
-            func.coalesce(func.avg(Meal.carbs_g), 0),
-            func.coalesce(func.avg(Meal.fat_g), 0),
+            func.coalesce(func.sum(Meal.calories), 0),
+            func.coalesce(func.sum(Meal.protein_g), 0),
+            func.coalesce(func.sum(Meal.carbs_g), 0),
+            func.coalesce(func.sum(Meal.fat_g), 0),
             func.coalesce(func.avg(Meal.quality_score), 0),
+            func.count(func.distinct(func.date(Meal.eaten_at))),
         ).where(
             Meal.user_id == user.id,
             Meal.eaten_at >= start_dt,
@@ -244,13 +262,23 @@ async def _aggregate_period_data(
     )
     mr = meal_result.one()
     meals_logged_count = int(mr[0] or 0)
-    avg_daily_calories = float(mr[1] or 0)
-    avg_daily_protein_g = float(mr[2] or 0)
-    avg_daily_carbs_g = float(mr[3] or 0)
-    avg_daily_fat_g = float(mr[4] or 0)
+    total_calories = float(mr[1] or 0)
+    total_protein_g = float(mr[2] or 0)
+    total_carbs_g = float(mr[3] or 0)
+    total_fat_g = float(mr[4] or 0)
     avg_meal_quality_score = float(mr[5] or 0) if mr[5] else 0.0
+    days_with_meals = int(mr[6] or 0)
 
-    # For target adherence, sum over days? The spec gives daily averages; compute based on totals
+    # Per-day averages: divide the period totals by the days that carry meals so
+    # the figure is a real daily intake. When no day carries a meal the totals
+    # are zero anyway, so the denominator only guards the division.
+    day_denominator = days_with_meals if days_with_meals > 0 else days_analyzed
+    avg_daily_calories = (total_calories / day_denominator) if day_denominator else 0.0
+    avg_daily_protein_g = (total_protein_g / day_denominator) if day_denominator else 0.0
+    avg_daily_carbs_g = (total_carbs_g / day_denominator) if day_denominator else 0.0
+    avg_daily_fat_g = (total_fat_g / day_denominator) if day_denominator else 0.0
+
+    # For target adherence, the per-day average is compared against the daily target.
     calorie_target_adherence_pct = (
         (avg_daily_calories / user.target_calories * 100) if user.target_calories and user.target_calories > 0 else 0.0
     )
@@ -273,42 +301,73 @@ async def _aggregate_period_data(
     total_duration = sum(w.duration_seconds or 0 for w in workouts)
     avg_workout_duration_min = (total_duration / 60.0 / total_workouts) if total_workouts > 0 else 0.0
 
-    # Tonnage and muscle groups
+    # Tonnage, RPE and muscle groups in two grouped queries instead of a
+    # per-workout N+1. The sets query joins through to the session so each set
+    # carries the session's start time, which is what splits the period in half
+    # for the tonnage trend below.
+    midpoint = start_dt + (end_dt - start_dt) / 2
+
     total_tonnage_kg = 0.0
-    muscle_groups_hit = {}
     total_rpe_sum = 0.0
     rpe_count = 0
+    first_half_tonnage = 0.0
+    second_half_tonnage = 0.0
 
-    for ws in workouts:
-        # Load sets
-        sets_res = await db.execute(
-            select(WorkoutSet)
-            .join(WorkoutSessionExercise)
-            .where(WorkoutSessionExercise.session_id == ws.id)
+    sets_result = await db.execute(
+        select(
+            WorkoutSet.weight_kg,
+            WorkoutSet.reps,
+            WorkoutSet.rpe,
+            WorkoutSession.started_at,
         )
-        sets = list(sets_res.scalars().all())
-        for s in sets:
-            if s.weight_kg and s.reps:
-                total_tonnage_kg += s.weight_kg * s.reps
-            if s.rpe is not None:
-                total_rpe_sum += float(s.rpe)
-                rpe_count += 1
+        .join(WorkoutSessionExercise, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
+        .join(WorkoutSession, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .where(
+            WorkoutSession.user_id == user.id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.started_at >= start_dt,
+            WorkoutSession.started_at <= end_dt,
+        )
+    )
+    for weight, reps, rpe, started_at in sets_result.all():
+        if weight and reps:
+            set_tonnage = weight * reps
+            total_tonnage_kg += set_tonnage
+            started = _as_utc(started_at)
+            if started is not None and started < midpoint:
+                first_half_tonnage += set_tonnage
+            else:
+                second_half_tonnage += set_tonnage
+        if rpe is not None:
+            total_rpe_sum += float(rpe)
+            rpe_count += 1
 
-        # Muscle groups from exercises
-        ex_res = await db.execute(
-            select(WorkoutSessionExercise, ExerciseCatalog.muscle_group)
-            .outerjoin(ExerciseCatalog, ExerciseCatalog.name == WorkoutSessionExercise.name)
-            .where(WorkoutSessionExercise.session_id == ws.id)
+    # Muscle groups from exercises, one query for every session in the window.
+    muscle_groups_hit: Dict[str, int] = {}
+    ex_result = await db.execute(
+        select(WorkoutSessionExercise.name, ExerciseCatalog.muscle_group)
+        .join(WorkoutSession, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .outerjoin(ExerciseCatalog, ExerciseCatalog.name == WorkoutSessionExercise.name)
+        .where(
+            WorkoutSession.user_id == user.id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.started_at >= start_dt,
+            WorkoutSession.started_at <= end_dt,
         )
-        for ex, mg in ex_res.all():
-            group = _translate_muscle_group(mg or "прочие мышцы")
-            # map to key like chest/legs/back as in plan?
-            muscle_groups_hit[group] = muscle_groups_hit.get(group, 0) + 1
+    )
+    for _name, mg in ex_result.all():
+        group = _translate_muscle_group(mg or OTHER_MUSCLE_GROUP)
+        muscle_groups_hit[group] = muscle_groups_hit.get(group, 0) + 1
 
     avg_rpe = (total_rpe_sum / rpe_count) if rpe_count > 0 else 0.0
 
-    # Simple tonnage trend (placeholder - compare halves)
-    tonnage_trend_pct = 0.0
+    # Real tonnage trend: compare the tonnage of the second half of the window
+    # against the first half. Undefined (0.0) only when one half carries no
+    # weighted sets, so a partial period never invents a trend.
+    if first_half_tonnage > 0 and second_half_tonnage > 0:
+        tonnage_trend_pct = (second_half_tonnage - first_half_tonnage) / first_half_tonnage * 100
+    else:
+        tonnage_trend_pct = 0.0
 
     aggregated = {
         "user_profile": {
@@ -330,6 +389,7 @@ async def _aggregate_period_data(
                 "protein_target_adherence_pct": round(protein_target_adherence_pct, 2),
                 "avg_meal_quality_score": round(avg_meal_quality_score, 2),
                 "meals_logged_count": meals_logged_count,
+                "days_with_meals": days_with_meals,
             },
             "workouts": {
                 "total_workouts": total_workouts,
@@ -483,14 +543,27 @@ async def _get_latest_synergy(
     db: AsyncSession,
     user_id: int,
     period_type: str,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> Optional[PeriodSummary]:
-    """Most recent synergy row for the user and period type, or None."""
+    """Most recent synergy row for the user and period, or None.
+
+    Keyed by `period_type`, and - when a custom window is given - by the exact
+    `start_date`/`end_date` as well, so two different custom ranges never
+    collide on the same bucket. `created_at DESC LIMIT 1` keeps the newest row
+    of the matched bucket.
+    """
+    conditions = [
+        PeriodSummary.user_id == user_id,
+        PeriodSummary.period_type == period_type,
+    ]
+    if start_date is not None:
+        conditions.append(PeriodSummary.start_date == start_date)
+    if end_date is not None:
+        conditions.append(PeriodSummary.end_date == end_date)
     result = await db.execute(
         select(PeriodSummary)
-        .where(
-            PeriodSummary.user_id == user_id,
-            PeriodSummary.period_type == period_type,
-        )
+        .where(*conditions)
         .order_by(PeriodSummary.created_at.desc())
         .limit(1)
     )
@@ -510,6 +583,22 @@ def _check_synergy_rate_limit(latest: Optional[PeriodSummary]) -> Optional[Perio
     if now < next_available:
         return latest
     return None
+
+
+def _force_too_soon(latest: Optional[PeriodSummary]) -> bool:
+    """True when a forced run is requested but the last report is too recent.
+
+    `force` skips the 7-day cooldown, so without this guard a user could loop
+    forced runs and trigger unbounded LLM work. The short floor keeps the manual
+    recompute responsive while capping cost; a too-soon forced run falls back to
+    the cached report.
+    """
+    if latest is None:
+        return False
+    created = _as_utc(latest.created_at)
+    if created is None:
+        return False
+    return (utcnow() - created) < SYNERGY_FORCE_MIN_INTERVAL
 
 
 async def _persist_synergy(
@@ -553,6 +642,7 @@ async def run_ai_synergy(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     tz_offset_minutes: int = 0,
+    force: bool = False,
 ) -> Dict[str, Any]:
     now = utcnow()
     # Validate custom date range: max 90 days
@@ -577,10 +667,16 @@ async def run_ai_synergy(
             period_days = 14
 
     period_type = _resolve_period_type(period_days, start_date, end_date)
-    latest = await _get_latest_synergy(db, user.id, period_type)
-    
-    # Check rate limit - returns cached report if within cooldown, None if new analysis needed
-    cached_report = _check_synergy_rate_limit(latest)
+    latest = await _get_latest_synergy(db, user.id, period_type, start_date, end_date)
+
+    # Check rate limit - returns cached report if within cooldown, None if new analysis needed.
+    # `force` (the manual "Пересчитать" trigger) skips the 7-day cooldown, but a
+    # short non-bypassable floor (SYNERGY_FORCE_MIN_INTERVAL) still applies: a
+    # forced run requested too soon after the last one falls back to the cached
+    # report so forced requests cannot be looped into unbounded LLM work.
+    if force and _force_too_soon(latest):
+        force = False
+    cached_report = None if force else _check_synergy_rate_limit(latest)
     if cached_report is not None:
         # Return cached report without running LLM
         import json

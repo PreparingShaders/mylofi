@@ -622,7 +622,7 @@ export const Components = {
                 </span>
                 ${dateLabel ? `<span class="daily-summary__date min-w-0 truncate">${escapeHtml(dateLabel)}</span>` : ''}
                 ${available && scoreText
-                    ? `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">✦ ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
+                    ? `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
                     : ''}
                 ${available
                     ? `<button type="button" data-action="regenerate-daily-summary" class="daily-summary__refresh btn-press"
@@ -711,7 +711,7 @@ export const Components = {
                     ${escapeHtml(title)}
                 </span>
                 ${available && scoreText
-                    ? `<span class="ai-workout__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">✦ ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
+                    ? `<span class="ai-workout__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
                     : ''}
                 ${payload?.analyzed_at
                     ? `<span class="ai-workout__date">${escapeHtml(Utils.formatDate(payload.analyzed_at))}</span>`
@@ -934,32 +934,29 @@ export const Components = {
     },
 
     /**
-     * First tile of the meal carousel: opens the new-meal sheet.
+     * Zone-2 action control: opens the new-meal sheet.
      *
-     * It is a soft card rather than a dashed placeholder: the dashed outline read
-     * as "nothing here yet" next to a fully styled meal card, and on a light
-     * background it was the only tile without the summary card's rounded-3xl
-     * silhouette. The lime disc keeps the affordance - a camera focus point with
-     * the plus, the one action the tile performs - and the border warms up on
-     * hover instead of appearing out of nowhere.
+     * A compact accent button rather than a full snap card: the lime ring and
+     * tint mark it as the one primary action of the column, and the grouped
+     * plus/title/subtitle read as a single control instead of a neutral tile
+     * with a far-edge plus. Sizing lives on the Zone-2 wrapper
+     * (.meal-action-stack-slot), so this element stays a tight control.
      */
     addMealActionCard() {
         return `
             <button type="button" data-action="open-add-meal-modal" aria-label="Добавить приём пищи"
-                    class="meal-action-slot btn-press flex items-center gap-3 p-4 text-left cursor-pointer
-                           rounded-2xl bg-white/80 dark:bg-zinc-900/60 nut-card-outline
-                           hover:border-lime-500/60 dark:hover:border-lime-400/40
-                           hover:bg-lime-50/70 dark:hover:bg-lime-400/5 transition-colors">
-                <span class="w-11 h-11 rounded-xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
+                    class="btn-press flex items-center gap-3 w-full px-4 py-3.5 text-left cursor-pointer
+                           rounded-2xl border border-lime-500/60 dark:border-lime-400/40
+                           bg-lime-50/60 dark:bg-lime-400/5
+                           hover:border-lime-500 hover:bg-lime-50 dark:hover:border-lime-400/70 dark:hover:bg-lime-400/10
+                           active:scale-[0.98] transition-colors">
+                <span class="w-10 h-10 rounded-xl bg-lime-500/15 dark:bg-lime-400/10 text-lime-600 dark:text-lime-400
                              flex items-center justify-center shrink-0">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="4.5" stroke-width="2"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10.25v3.5M10.25 12h3.5"/></svg>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                 </span>
                 <span class="min-w-0 flex-1">
                     <span class="block text-sm font-bold text-surface-900 dark:text-zinc-100 truncate">Добавить приём пищи</span>
                     <span class="block text-[11px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">Фото или галерея</span>
-                </span>
-                <span class="shrink-0 text-lime-600 dark:text-lime-400" aria-hidden="true">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                 </span>
             </button>
         `;
@@ -978,7 +975,7 @@ export const Components = {
                     <svg class="w-7 h-7 text-surface-400 dark:text-surface-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 12a8 8 0 1116 0 8 8 0 01-16 0z"/></svg>
                 </span>
                 <span class="text-base font-bold text-surface-900 dark:text-zinc-100">Нет приёмов пищи</span>
-                <span class="text-xs text-surface-500 dark:text-surface-400 mt-1">Нажмите кнопку «Добавить приём пищи» слева, чтобы добавить первое блюдо</span>
+                <span class="text-xs text-surface-500 dark:text-surface-400 mt-1">Нажмите кнопку «Добавить приём пищи», чтобы добавить первое блюдо</span>
             </div>
         `;
     },
@@ -1973,7 +1970,7 @@ aiSynergyWidget({
             const active = opt.value === period;
             return `<button type="button" data-action="ai-synergy-period" data-period="${escapeHtml(opt.value)}"
                     aria-pressed="${active}"
-                    class="ai-synergy__chip select-none px-3 py-1.5 rounded-full text-xs font-medium transition-colors btn-press
+                    class="ai-synergy__chip select-none px-2.5 py-1 rounded-full text-xs font-medium transition-colors btn-press
                            ${active
                                 ? 'is-active text-surface-900 dark:text-zinc-100'
                                 : 'glass text-surface-500 dark:text-surface-400 border border-surface-200 dark:border-white/10 hover:bg-surface-100 dark:hover:bg-zinc-800'}">
@@ -1993,7 +1990,8 @@ aiSynergyWidget({
                        <input type="date" data-ai-synergy-date="end" value="${escapeHtml(customEnd)}" max="${escapeHtml(todayISO)}"
                               class="w-full px-2.5 py-1.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:border-lime-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"/>
                    </div>
-               </div>`
+               </div>
+               <p class="ai-synergy__range-error text-[10px] font-medium text-red-500 mt-1" data-ai-synergy-range-error hidden>Пользовательский диапазон не может превышать 90 дней</p>`
             : '';
 
         // Explanatory note about 7-day update frequency
@@ -2006,7 +2004,7 @@ aiSynergyWidget({
             const hasScore = Number.isFinite(score) && score > 0;
             if (hasScore) {
                 const scoreFormatted = score.toFixed(1);
-                scoreBadge = `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">✦ ИИ</span> ${scoreFormatted}<span class="opacity-60">/10</span></span>`;
+                scoreBadge = `<span class="daily-summary__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreFormatted}<span class="opacity-60">/10</span></span>`;
             }
         }
 
@@ -2254,7 +2252,7 @@ return `
                             </div>
                         </div>
                         ${score
-                             ? `<span class="ai-synergy-modal__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">✦ ИИ</span> ${score}<span class="opacity-60">/10</span></span>`
+                             ? `<span class="ai-synergy-modal__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${score}<span class="opacity-60">/10</span></span>`
                             : ''}
                         <button type="button" class="ai-synergy-modal__close" data-action="close-ai-synergy-modal" aria-label="Закрыть">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
