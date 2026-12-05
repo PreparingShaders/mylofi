@@ -1754,7 +1754,7 @@ bindNewMealModalEvents(modalEl) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = `
                     <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                    <span class="text-sm font-semibold">Анализировать</span>
+                    <span class="text-sm font-semibold">Отправить</span>
                 `;
             }
 
@@ -1787,7 +1787,7 @@ bindNewMealModalEvents(modalEl) {
             const submitBtn = modalEl && modalEl.querySelector('#new-meal-submit');
             if (submitBtn) {
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = '<span class="text-sm font-semibold">Создать</span>';
+                submitBtn.innerHTML = '<span class="text-sm font-semibold">Отправить</span>';
             }
             try { Camera.hideLoadingOverlay(modalEl); } catch (_) {}
             this.app.showToast(err?.message || 'Не удалось сохранить блюдо', 'error');

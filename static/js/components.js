@@ -936,11 +936,13 @@ export const Components = {
     /**
      * Zone-2 action control: opens the new-meal sheet.
      *
-     * A full-width pill capsule CTA rather than a tall tile: deep graphite/emerald
-     * gradient, bright lime icon/text, inner top light rim and a soft lime outer
-     * glow mark it as the one primary action of the column. The content is a
-     * single centered line (plus icon + label); sizing lives on the Zone-2
-     * wrapper (.meal-action-stack-slot), so this element stays a tight control.
+     * A full-width pill capsule CTA rather than a tall tile: calm outline style
+     * with a quiet app-surface fill (light in light theme, dark graphite in dark
+     * theme) and a thin violet/indigo/lilac gradient border plus a soft
+     * restrained edge shadow — no acid halo. The lilac border sweeps only on
+     * hover/active. The content is a single centered line (plus icon + label);
+     * sizing lives on the Zone-2 wrapper (.meal-action-stack-slot), so this
+     * element stays a tight control.
      */
     addMealActionCard() {
         return `
@@ -1679,11 +1681,11 @@ export const Components = {
 
                         <!-- Photo source buttons, hidden while a preview is shown -->
                         <div id="new-meal-source-btns" class="grid grid-cols-2 gap-2">
-                            <button type="button" data-action="new-meal-camera" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-lime-500/50 transition">
+                            <button type="button" data-action="new-meal-camera" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-violet-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 13a3 3 0 100-6 3 3 0 010 6z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Камера</span>
                             </button>
-                            <button type="button" data-action="new-meal-gallery" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-lime-500/50 transition">
+                            <button type="button" data-action="new-meal-gallery" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-violet-500/50 transition">
                                 <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                                 <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Галерея</span>
                             </button>
@@ -1696,7 +1698,7 @@ export const Components = {
                             <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Выберите тип приёма пищи">
                                 ${mealTypes.map((t) => `
                                     <button type="button" data-action="set-new-meal-type" data-type="${t.value}" aria-pressed="false"
-                                            class="new-meal-type-chip px-1 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap text-center">
+                                            class="new-meal-type-chip px-1 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-violet-500/50 whitespace-nowrap text-center">
                                         ${t.label}
                                     </button>
                                 `).join('')}
@@ -1705,12 +1707,12 @@ export const Components = {
 
                         <div>
                             <label for="new-meal-notes" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Комментарий к блюду</label>
-                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-lime-500 focus:outline-none"></textarea>
+                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-violet-500 focus:outline-none"></textarea>
                         </div>
 
-                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-[15px] bg-lime-500 hover:bg-lime-400 text-zinc-950 shadow-lg shadow-lime-500/10 transition-all btn-press disabled:bg-zinc-200 dark:disabled:bg-white/10 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:shadow-none disabled:cursor-not-allowed" disabled>
+                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="meal-add-pill btn-press w-full" disabled>
                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                            <span>Анализировать</span>
+                            <span>Отправить</span>
                         </button>
                         </div>
                 </div>
