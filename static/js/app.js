@@ -880,6 +880,21 @@ const App = {
     setupNetworkBanner() {
         this.state.isOnline = navigator.onLine;
         NetworkBanner.init();
+
+        // The offline banner follows real connectivity, not the live socket.
+        // The socket 'open'/'closed' statuses are filtered in the realtime
+        // listener; these are the authoritative connectivity signals.
+        this._offlineHandler = () => {
+            this.state.isOnline = false;
+            NetworkBanner.showOffline();
+        };
+        window.addEventListener('offline', this._offlineHandler);
+
+        this._onlineHandler = () => {
+            this.state.isOnline = true;
+            this.updateNetworkBanner(true);
+        };
+        window.addEventListener('online', this._onlineHandler);
     },
 
     updateNetworkBanner(skipHostCheck = false) {
@@ -986,6 +1001,10 @@ const App = {
         document.removeEventListener('visibilitychange', this._visibilityChangeHandler);
         window.removeEventListener('focus', this._focusHandler);
         window.removeEventListener('pageshow', this._pageshowHandler);
+
+        // Remove connectivity listeners
+        if (this._offlineHandler) window.removeEventListener('offline', this._offlineHandler);
+        if (this._onlineHandler) window.removeEventListener('online', this._onlineHandler);
         
         // Remove custom event listeners
         window.removeEventListener('mylofi:offline-sync', this._offlineSyncHandler);
@@ -1115,37 +1134,37 @@ const App = {
             {
                 id: 'landing-nutrition',
                 index: 0,
-                tag: 'ПИТАНИЕ И РАЦИОН',
-                title: 'Устал записывать приемы пищи и считать каждый грамм?',
-                text: 'Забудь про ручной поиск продуктов в таблицах. Отправь фото еды — умный ИИ мгновенно распознает блюдо, определит КБЖУ и даст экспертный комментарий по качеству рациона.',
+                tag: 'ПИТАНИЕ',
+                title: 'Разбор еды по фото за секунды',
+                text: 'Сфотографируй блюдо — ИИ определит состав, вес порции и КБЖУ, учтёт твой комментарий и оценит качество рациона. Состав правится в пару касаний.',
                 points: [
-                    'Фотоприем пищи — и КБЖУ уже в базе. Автоматический трекинг без рутины с возможностью в любой момент отредактировать состав.',
-                    'ИИ-отчеты за период. Отслеживание трендов динамики веса и калорийности за неделю или месяц.',
-                    'Свой формат общения. Настрой роль ИИ-агента — пусть он общается с тобой в привычной и мотивирующей манере.',
+                    'Фото вместо таблиц: калории, белки, жиры и углеводы попадают в дневник автоматически.',
+                    'Динамика веса и калорий за неделю и месяц — видно, куда движется рацион.',
+                    'Комментарий важнее догадок: уточни состав или скрытое масло — ИИ пересчитает.',
                 ],
             },
             {
                 id: 'landing-workouts',
                 index: 1,
-                tag: 'ТРЕНИРОВКИ И СИЛА',
-                title: 'Забываешь рабочий вес и темп прошлой тренировки?',
-                text: 'Создавай персональные тренировки по готовым шаблонам или добавляй свои упражнения в пару кликов. После завершения сессии ИИ проведет детальный разбор, оценит проделанную работу и подскажет, когда пора менять рабочие веса.',
+                tag: 'ТРЕНИРОВКИ',
+                title: 'Рабочие веса и история — под рукой',
+                text: 'Собери тренировку из шаблона или добавь свои упражнения. После сессии ИИ разберёт объём и тоннаж, оценит прогресс и подскажет, когда менять нагрузку.',
                 points: [
-                    'Полный контроль процесса. Рабочие веса, повторы и история подходов всегда под рукой в удобном журнале.',
-                    'Автоматические графики динамики. Наглядный анализ прогресса по силе и тоннажу за неделю и месяц.',
-                    'Умные подсказки. ИИ-мотивация и персональные рекомендации по адаптации нагрузок.',
+                    'Журнал подходов: веса, повторы и история без бумажных блокнотов.',
+                    'Графики силы и тоннажа за неделю и месяц.',
+                    'Понятные выводы по восстановлению и прогрессии нагрузки.',
                 ],
             },
             {
                 id: 'landing-ai-synergy',
                 index: 2,
                 tag: 'ИИ-СИНЕРГИЯ',
-                title: 'Союз питания и тренировок в одном ИИ-анализе',
-                text: 'ИИ не просто считает калории и подходы — он видит причинно-следственные связи. Узнайте, как дефицит белка или калорий прямо сейчас блокирует рост силы и массы, и получите точечные рекомендации по выходу из застоя.',
+                title: 'Как питание влияет на твои силовые',
+                text: 'ИИ связывает рацион и тренировки: показывает, как нехватка белка или калорий тормозит восстановление и рост силы, и что изменить, чтобы выйти из плато.',
                 points: [
-                    'Связь питания и спорта. Анализ того, как твой рацион влияет на силовые показатели и восстановление.',
-                    'Точки роста. Четкое понимание, что именно нужно изменить в плане, чтобы сдвинуть вес с мертвой точки.',
-                    'Глубокий ИИ-анализ. Сводные рекомендации на основе одновременного разбора питания и тренировок.',
+                    'Причинно-следственные связи между едой, сном и силовыми.',
+                    'Конкретные точки роста без общих советов.',
+                    'Сводный разбор питания и тренировок в одном отчёте.',
                 ],
             },
         ];
@@ -1310,7 +1329,7 @@ const App = {
                                         Войти
                                     </button>
                                     <button data-action="show-register" class="px-5 py-2.5 rounded-xl bg-lime-500 text-zinc-950 text-sm font-semibold shadow-[0_0_20px_rgba(132,204,22,0.25)] hover:bg-lime-400 transition-all btn-press">
-                                        Создать дневник
+                                        Начать
                                     </button>
                                 </div>
 
@@ -1366,7 +1385,7 @@ const App = {
                                     Войти
                                 </button>
                                 <button data-action="show-register" class="w-full px-4 py-3 rounded-xl bg-lime-500 text-zinc-950 text-sm font-semibold shadow-[0_0_20px_rgba(132,204,22,0.25)] hover:bg-lime-400 transition-all btn-press">
-                                    Создать дневник
+                                    Начать
                                 </button>
                             </nav>
                         </div>
@@ -1378,15 +1397,15 @@ const App = {
                         <!-- Hero -->
                         <section class="max-w-5xl mx-auto w-full px-6 pt-16 pb-20 sm:pt-24 sm:pb-24 flex flex-col items-center text-center">
                             <span class="text-xs font-semibold text-lime-700 dark:text-lime-400 uppercase tracking-wider bg-lime-500/10 border border-lime-500/20 px-3 py-1 rounded-full mb-8">
-                                ИИ-нутрициолог и журнал тренировок
+                                Питание и тренировки в одной системе
                             </span>
 
                             <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-surface-900 dark:text-zinc-100 tracking-tight leading-tight mb-6 max-w-3xl">
-                                Твой умный нутрициолог и журнал тренировок
+                                Питание и тренировки в цифрах, а не в догадках
                             </h1>
 
                             <p class="text-sm sm:text-base text-surface-600 dark:text-zinc-400 leading-relaxed max-w-2xl mb-10">
-                                Контролируй КБЖУ, фиксируй рабочий вес и следи за прогрессом без суеты в лаконичном тёмном интерфейсе
+                                Сфотографируй еду — ИИ разберёт состав и КБЖУ. Записывай рабочие веса и смотри динамику. Без ручного подсчёта и таблиц.
                             </p>
 
                             <div class="flex flex-col sm:flex-row gap-4">
@@ -1399,28 +1418,60 @@ const App = {
                             </div>
                         </section>
 
-                         <!-- Zig-Zag two-column showcase: text and phone alternate per chapter -->
-                         <section class="relative max-w-6xl mx-auto w-full px-6 space-y-12 md:space-y-16">
-                             <div class="text-center mb-12 sm:mb-16">
-                                  <span class="mb-4 inline-block rounded-full border border-lime-500/20 bg-lime-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-lime-700 dark:text-lime-400">
-                                      Как это работает
-                                  </span>
-                                  <h2 class="mx-auto max-w-2xl text-2xl font-bold leading-tight tracking-tight text-surface-900 dark:text-zinc-100 sm:text-3xl lg:text-4xl">
-                                      Два шага, которые убирают рутину
-                                  </h2>
-                                  <p class="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-surface-600 dark:text-zinc-400 sm:text-base">
-                                      Листайте вниз — каждый раздел показывает своё приложение.
-                                  </p>
-                             </div>
+                        <!-- How it works: three text-only steps -->
+                        <section class="max-w-5xl mx-auto w-full px-6 pb-8 sm:pb-12">
+                            <div class="text-center mb-16 sm:mb-20">
+                                <span class="mb-4 inline-block rounded-full border border-lime-500/20 bg-lime-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-lime-700 dark:text-lime-400">
+                                    Как это работает
+                                </span>
+                                <h2 class="mx-auto max-w-2xl text-2xl font-bold leading-tight tracking-tight text-surface-900 dark:text-zinc-100 sm:text-3xl lg:text-4xl">
+                                    Три шага от фото до понятной картины
+                                </h2>
+                                <p class="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-surface-600 dark:text-zinc-400 sm:text-base">
+                                    Ничего лишнего: загрузка, автоматический разбор, наглядная динамика.
+                                </p>
+                            </div>
+                            <div class="landing-steps grid sm:grid-cols-3 gap-6">
+                                <div>
+                                    <div class="text-2xl font-bold text-lime-500 mb-2">01</div>
+                                    <h3 class="font-semibold text-surface-900 dark:text-zinc-100 mb-1">Сфотографируй приём пищи</h3>
+                                    <p class="text-sm text-surface-500 dark:text-zinc-400">камера или галерея.</p>
+                                </div>
+                                <div>
+                                    <div class="text-2xl font-bold text-lime-500 mb-2">02</div>
+                                    <h3 class="font-semibold text-surface-900 dark:text-zinc-100 mb-1">ИИ считает КБЖУ и белок</h3>
+                                    <p class="text-sm text-surface-500 dark:text-zinc-400">с поправкой на твой комментарий.</p>
+                                </div>
+                                <div>
+                                    <div class="text-2xl font-bold text-lime-500 mb-2">03</div>
+                                    <h3 class="font-semibold text-surface-900 dark:text-zinc-100 mb-1">Смотри динамику</h3>
+                                    <p class="text-sm text-surface-500 dark:text-zinc-400">вес, калории, силовые и выводы.</p>
+                                </div>
+                            </div>
+                        </section>
 
-                             ${showcaseChapters.map(chapterBlock).join('')}
-                         </section>
+                        <!-- Zig-Zag two-column showcase: text and phone alternate per chapter -->
+                        <section class="relative max-w-6xl mx-auto w-full px-6 space-y-16 md:space-y-24">
+                            <div class="text-center mb-16 sm:mb-20">
+                                <span class="mb-4 inline-block rounded-full border border-lime-500/20 bg-lime-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-lime-700 dark:text-lime-400">
+                                    Возможности
+                                </span>
+                                <h2 class="mx-auto max-w-2xl text-2xl font-bold leading-tight tracking-tight text-surface-900 dark:text-zinc-100 sm:text-3xl lg:text-4xl">
+                                    Что внутри
+                                </h2>
+                                <p class="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-surface-600 dark:text-zinc-400 sm:text-base">
+                                    Три инструмента, которые работают вместе.
+                                </p>
+                            </div>
+
+                            ${showcaseChapters.map(chapterBlock).join('')}
+                        </section>
 
                         <!-- Final CTA -->
                         <section class="max-w-5xl mx-auto w-full px-6 py-16 sm:py-20">
                             <div class="landing-glass rounded-3xl p-8 sm:p-12 text-center shadow-sm dark:shadow-none">
                                 <h2 class="text-2xl sm:text-3xl font-bold text-surface-900 dark:text-zinc-100 tracking-tight mb-3 max-w-2xl mx-auto">
-                                    Начни свой путь к осознанному фитнесу
+                                    Начни с одного приёма пищи
                                 </h2>
                                 <p class="text-sm sm:text-base text-surface-600 dark:text-zinc-400 leading-relaxed max-w-xl mx-auto mb-8">
                                     Один аккаунт — дневник питания, журнал тренировок и ИИ-анализ, работающие вместе.
@@ -1728,7 +1779,10 @@ const App = {
 
         if (!this.realtime) {
             this.realtime = API.createWebSocket(token);
-            window.addEventListener('mylofi:realtime-status', (e) => {
+            // Kept as a reference so disconnectRealtime() can remove it: the
+            // listener outlives the socket otherwise and would keep reacting
+            // to 'closed' on the landing/login screen after a logout.
+            this._realtimeStatusHandler = (e) => {
                 const status = e?.detail?.status;
                 if (status === 'open') {
                     this._realtimeAuthRetries = 0;
@@ -1739,11 +1793,20 @@ const App = {
                         this.flushOfflineQueue().catch(() => {});
                         this.refreshCurrentView();
                     }
+                } else if (status === 'unauthorized') {
+                    // Auth rejection is not a connectivity loss: leave the
+                    // offline banner untouched.
                 } else if (status === 'closed') {
-                    this.state.isOnline = false;
-                    NetworkBanner.showOffline();
+                    // A socket drop only means offline when the browser itself
+                    // is offline AND the signed-in shell is on screen. A live
+                    // network with a dropped socket is not an outage.
+                    if (navigator.onLine === false && this.state.currentScreen === 'main') {
+                        this.state.isOnline = false;
+                        NetworkBanner.showOffline();
+                    }
                 }
-            });
+            };
+            window.addEventListener('mylofi:realtime-status', this._realtimeStatusHandler);
             this.realtime.on('unauthorized', () => {
                 // The server refused the token the handshake carried. A
                 // renewed one is worth one more attempt; the same one would
@@ -1771,6 +1834,12 @@ const App = {
     },
 
     disconnectRealtime() {
+        // Drop the status listener with the socket so a post-logout 'closed'
+        // can never leak the offline banner onto the landing/login screen.
+        if (this._realtimeStatusHandler) {
+            window.removeEventListener('mylofi:realtime-status', this._realtimeStatusHandler);
+            this._realtimeStatusHandler = null;
+        }
         this.realtime?.close();
         this.realtime = null;
     },

@@ -107,9 +107,10 @@ class RealtimeSocket {
 
         // Debounce delays (ms)
         this._debounceDelays = {
-            open: 1500,    // Wait 1.5s stable before confirming online
-            closed: 3000,  // Wait 3s stable before confirming offline
-            connecting: 0  // No debounce for connecting
+            open: 1500,        // Wait 1.5s stable before confirming online
+            closed: 3000,      // Wait 3s stable before confirming offline
+            unauthorized: 0,   // Auth rejection is immediate, never debounced
+            connecting: 0      // No debounce for connecting
         };
 
         // An outage stops the reconnect loop until the browser says the
@@ -250,15 +251,20 @@ class RealtimeSocket {
             if (this.socket !== socket) return;
             this.stopHeartbeat();
             this.socket = null;
-            this.setStatus('closed');
 
+            // A refused handshake (4001) is an auth failure, not a network
+            // drop: report it as its own status so the app never mistakes it
+            // for lost connectivity, and never retry with the same token.
             if (event?.code === REALTIME_CLOSE_UNAUTHORIZED) {
-                // The token was rejected. Retrying with it cannot succeed, so
-                // the owner decides whether a fresher token exists.
                 this.closedByUser = true;
+                this.setStatus('unauthorized');
                 this.emit('unauthorized', event);
                 return;
             }
+
+            // Genuine close (network drop or client close): the app decides
+            // whether it means offline based on real connectivity.
+            this.setStatus('closed');
 
             if (!this.closedByUser) {
                 this.scheduleReconnect();

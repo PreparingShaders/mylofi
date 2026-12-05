@@ -3946,6 +3946,11 @@ input[data-field="reps"] {
     background: #09090b;
 }
 
+/* Three-step "how it works" strip: layout only, no card chrome. */
+.landing-steps {
+    text-align: left;
+}
+
 /* Safe top padding (notebook/phone notch) on the landing mobile sheet */
 .pt-safe-top {
     padding-top: env(safe-area-inset-top, 0px);
@@ -4038,6 +4043,17 @@ input[data-field="reps"] {
 @media (prefers-reduced-motion: reduce) {
     .landing-showcase-screen {
         transition: none;
+    }
+    .landing-page {
+        scroll-behavior: auto;
+    }
+    .landing-glow,
+    .animate-pulse-lime {
+        animation: none;
+    }
+    .landing-menu-backdrop.is-open,
+    .landing-menu.is-open {
+        animation: none;
     }
 }
 
