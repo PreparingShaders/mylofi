@@ -184,20 +184,6 @@ const App = {
     },
 
     /**
-     * Check for any persisted auth data suggesting a previous session
-     * exists but tokens may have been evicted (e.g. iOS PWA).
-     */
-    hasSessionHint() {
-        // Check for any persisted auth data suggesting a previous session
-        return !!(
-            localStorage.getItem('user') ||
-            localStorage.getItem('refresh_token') ||
-            localStorage.getItem('access_token') ||
-            sessionStorage.getItem('auth_initiated')
-        );
-    },
-
-    /**
      * Attempt to recover the session via the HttpOnly refresh_token cookie.
      *
      * iOS standalone PWAs evict localStorage on process kill, so on cold start
@@ -209,10 +195,17 @@ const App = {
      */
     async attemptCookieRefresh() {
         try {
+            // An explicit logout leaves the HttpOnly cookie behind when the
+            // logout request could not reach the server (offline). The flag
+            // keeps a reload from silently signing the user back in; a fresh
+            // login clears it.
+            if (localStorage.getItem('logged_out') === '1') {
+                this.showLanding();
+                return;
+            }
             console.log('[App] Attempting cookie-based silent refresh...');
             const tokens = await API.refreshFromCookie();
             this.state.tokens.access = tokens.access_token;
-            this.state.tokens.refresh = tokens.refresh_token;
             this.saveTokens();
             this.showMainAndValidate();
         } catch (e) {
@@ -282,7 +275,6 @@ const App = {
             this.loadTokens();
             console.log('[App] Tokens loaded:', {
                 hasAccess: !!this.state.tokens.access,
-                hasRefresh: !!this.state.tokens.refresh,
                 hasUser: !!this.state.user
             });
 
@@ -297,7 +289,6 @@ const App = {
             }
 
             const hasLocalAccess = !!this.state.tokens.access;
-            const hasLocalRefresh = !!this.state.tokens.refresh;
             const isOffline = !navigator.onLine || this.state.isOnline === false;
 
             // COLD-START AUTH DECISION
@@ -327,11 +318,11 @@ const App = {
                     console.log('[App] Online, validating token...');
                     this.showMainAndValidate();
                 }
-            } else if ((hasLocalRefresh || this.hasSessionHint()) && navigator.onLine) {
-                // Only attempt cookie refresh if there's a hint of a previous session
-                // No access token in localStorage (iOS PWA eviction), but either
-                // a refresh token is cached OR we are online — attempt to recover
-                // the session via the HttpOnly refresh_token cookie.
+            } else if (navigator.onLine) {
+                // No access token in localStorage (iOS PWA eviction, or a
+                // first visit). Ask the server once: the HttpOnly refresh
+                // cookie is the only session proof and cannot be read here.
+                // A visitor without a cookie gets one 401 and sees the landing.
                 await this.attemptCookieRefresh();
             } else {
                 // Offline and no tokens at all
@@ -907,14 +898,16 @@ const App = {
 
     loadTokens() {
         const access = localStorage.getItem('access_token');
-        const refresh = localStorage.getItem('refresh_token');
+        // Older builds wrote the refresh token to localStorage. It now lives
+        // only in the HttpOnly cookie; purge any stale copy on startup.
+        localStorage.removeItem('refresh_token');
         const userRaw = localStorage.getItem('user');
         let user = null;
         if (userRaw) {
             try { user = JSON.parse(userRaw); } catch (e) { user = null; }
         }
         this.state.tokens.access = access;
-        this.state.tokens.refresh = refresh;
+        this.state.tokens.refresh = null;
         if (user) this.state.user = user;
     },
     
@@ -971,10 +964,16 @@ const App = {
     },
     
     saveTokens() {
-        if (this.state.tokens.access) localStorage.setItem('access_token', this.state.tokens.access);
-        else localStorage.removeItem('access_token');
-        if (this.state.tokens.refresh) localStorage.setItem('refresh_token', this.state.tokens.refresh);
-        else localStorage.removeItem('refresh_token');
+        if (this.state.tokens.access) {
+            localStorage.setItem('access_token', this.state.tokens.access);
+            // A live session means the user signed in again after a logout.
+            localStorage.removeItem('logged_out');
+        } else {
+            localStorage.removeItem('access_token');
+        }
+        // The refresh token is HttpOnly-cookie only. Remove the legacy key so
+        // an old install stops leaking it to page scripts.
+        localStorage.removeItem('refresh_token');
         if (this.state.user) localStorage.setItem('user', JSON.stringify(this.state.user));
         else localStorage.removeItem('user');
     },
@@ -1038,20 +1037,11 @@ const App = {
 
     async refreshAccessToken() {
         try {
-            let response;
-            if (this.state.tokens.refresh) {
-                // Normal path: send the refresh token from localStorage
-                response = await API.post('/auth/refresh', { refresh_token: this.state.tokens.refresh });
-            } else {
-                // Cold start / iOS PWA: localStorage was evicted but the
-                // HttpOnly refresh_token cookie survives. Call /auth/refresh
-                // with credentials: 'include' and let the browser attach the
-                // cookie.
-                console.log('[App] No localStorage refresh token, using cookie-based refresh');
-                response = await API.refreshFromCookie();
-            }
+            // The refresh token is HttpOnly-cookie only, so there is nothing to
+            // read from localStorage or send in the body. The browser attaches
+            // the cookie because credentials are included.
+            const response = await API.refreshFromCookie();
             this.state.tokens.access = response.access_token;
-            this.state.tokens.refresh = response.refresh_token;
             this.saveTokens();
             // The live channel authenticates with the access token, so the
             // socket has to hand the renewed one to its next handshake.
@@ -2008,15 +1998,18 @@ const App = {
                 break;
             }
             case 'logout':
+                // The refresh token is an HttpOnly cookie, so clearing memory
+                // is not enough: ask the server to revoke the session and
+                // delete the cookies. The flag covers the offline case.
+                localStorage.setItem('logged_out', '1');
+                try {
+                    await API.post('/auth/logout', {}, null);
+                } catch (error) {
+                    console.warn('[App] Server logout failed; local session cleared:', error?.message);
+                }
                 this.clearTokens();
                 this.showScreen('landing');
                 this.renderLanding();
-                break;
-            case 'activate-pro':
-                await Profile.activatePro(this.elements.pageContent);
-                break;
-            case 'toggle-pro':
-                await Profile.togglePro(this.elements.pageContent);
                 break;
             case 'show-admin':
                 this.showPage('admin');

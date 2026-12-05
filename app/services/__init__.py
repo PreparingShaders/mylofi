@@ -28,9 +28,11 @@ from app.services.nutrition import (
 )
 from app.services.limits import (
     LimitDecision,
+    is_premium_active,
     reset_daily_meal_counter,
     can_use_meal_ai,
     consume_meal_ai,
+    consume_nutrition_ai,
     can_create_workout_template,
     can_run_workout_ai,
     can_run_nutrition_ai,
@@ -81,9 +83,11 @@ __all__ = [
     "fail_stale_meals",
     "get_daily_nutrition_summary",
     "LimitDecision",
+    "is_premium_active",
     "reset_daily_meal_counter",
     "can_use_meal_ai",
     "consume_meal_ai",
+    "consume_nutrition_ai",
     "can_create_workout_template",
     "can_run_workout_ai",
     "can_run_nutrition_ai",

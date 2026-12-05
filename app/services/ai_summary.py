@@ -27,6 +27,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DailySummary, Meal, MealStatus, User
+from app.services.limits import (
+    FREE_DAILY_SUMMARY_HISTORY_DAYS,
+    can_run_nutrition_ai,
+    consume_nutrition_ai,
+    is_premium_active,
+)
 from app.services.ai_vision import (
     PERSONA_PROMPTS,
     clamp_sentences,
@@ -73,6 +79,10 @@ MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "и�
 REASON_NO_MEALS = "Нет данных за день"
 REASON_DAY_NOT_FINISHED = "Итог дня появится завтра"
 REASON_FAILED = "Не удалось составить итог дня"
+REASON_HISTORY_PRO = (
+    "Итоги за день старше недели доступны в PRO. "
+    "Сохраните итог заранее или оформите подписку."
+)
 
 
 def day_label(target_date: date) -> str:
@@ -496,6 +506,49 @@ async def get_or_create_daily_summary(
         return _summary_payload(existing, target_date, available=True, reason=None, totals=totals)
 
     local_today = local_day_of(utcnow(), tz_offset_minutes)
+    premium = is_premium_active(user)
+
+    # Free users keep every recap that has already been written, but the
+    # backfill window is bounded: generating a fresh recap for an old day is an
+    # AI call just like today's, and "scroll a year back and press generate" is
+    # exactly the pattern the paid tier is meant to lift.
+    if not premium and target_date < local_today - timedelta(
+        days=FREE_DAILY_SUMMARY_HISTORY_DAYS
+    ):
+        if existing is not None:
+            return _summary_payload(
+                existing, target_date, available=True, reason=None, totals=totals
+            )
+        return _summary_payload(
+            None,
+            target_date,
+            available=False,
+            reason=REASON_HISTORY_PRO,
+            totals=totals,
+        )
+
+    # A manual regeneration is the one recap action that spends the weekly
+    # nutrition-AI allowance on Free. The automatic first recap of a finished
+    # day stays free: it is what makes the daily card useful before paying.
+    if force and not premium:
+        decision = can_run_nutrition_ai(user)
+        if not decision.allowed:
+            if existing is not None:
+                return _summary_payload(
+                    existing,
+                    target_date,
+                    available=True,
+                    reason=decision.message,
+                    totals=totals,
+                )
+            return _summary_payload(
+                None,
+                target_date,
+                available=False,
+                reason=decision.message,
+                totals=totals,
+            )
+
     if target_date >= local_today:
         if existing is not None:
             return _summary_payload(existing, target_date, available=True, reason=None, totals=totals)
@@ -518,6 +571,11 @@ async def get_or_create_daily_summary(
         return _summary_payload(
             None, target_date, available=False, reason=REASON_NO_MEALS, totals=totals
         )
+
+    if force and not premium:
+        consume_nutrition_ai(user)
+        await db.commit()
+
     return _summary_payload(
         written,
         target_date,
@@ -589,6 +647,7 @@ __all__ = [
     "REASON_NO_MEALS",
     "REASON_DAY_NOT_FINISHED",
     "REASON_FAILED",
+    "REASON_HISTORY_PRO",
     "SUMMARY_MAX_SENTENCES",
     "SUMMARY_MIN_SENTENCES",
     "build_daily_summary_prompt",

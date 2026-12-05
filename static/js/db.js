@@ -365,21 +365,21 @@ export const DB = {
         const tx = db.transaction('auth', 'readonly');
         const store = tx.objectStore('auth');
         const access = await promisify(store.get('access_token'));
-        const refresh = await promisify(store.get('refresh_token'));
         const user = await promisify(store.get('user'));
         return {
             access: access ? access.value : null,
-            refresh: refresh ? refresh.value : null,
             user: user ? user.value : null,
         };
     },
 
-    async saveAuth({ access, refresh, user }) {
+    async saveAuth({ access, user }) {
         const db = await openDB();
         const tx = db.transaction('auth', 'readwrite');
         const store = tx.objectStore('auth');
         if (access !== undefined) store.put({ key: 'access_token', value: access });
-        if (refresh !== undefined) store.put({ key: 'refresh_token', value: refresh });
+        // Never persist the refresh token: it lives only in the HttpOnly
+        // cookie, out of reach of page scripts and IndexedDB dumps.
+        store.delete('refresh_token');
         if (user !== undefined) store.put({ key: 'user', value: user });
         await txDone(tx);
     },

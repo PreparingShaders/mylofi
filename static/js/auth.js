@@ -126,7 +126,6 @@ export const Auth = {
             // HttpOnly refresh_token cookie survives and is used for recovery.
             if (response?.access_token) {
                 app.state.tokens.access = response.access_token;
-                app.state.tokens.refresh = response.refresh_token;
                 app.saveTokens();
             }
             const user = await API.get('/users/me', app.state.tokens.access);
@@ -182,7 +181,6 @@ export const Auth = {
                 throw new Error('Сервер не вернул токен доступа');
             }
             app.state.tokens.access = response.access_token;
-            app.state.tokens.refresh = response.refresh_token;
             app.saveTokens();
             const user = await API.get('/users/me', app.state.tokens.access);
             app.state.user = user;
@@ -223,7 +221,6 @@ export const Auth = {
                     throw new Error('Сервер не вернул токен доступа');
                 }
                 app.state.tokens.access = response.access_token;
-                app.state.tokens.refresh = response.refresh_token;
                 app.saveTokens();
                 const user = await API.get('/users/me', app.state.tokens.access);
                 app.state.user = user;
@@ -305,7 +302,6 @@ export const Auth = {
 
             if (response?.access_token) {
                 app.state.tokens.access = response.access_token;
-                app.state.tokens.refresh = response.refresh_token;
                 app.saveTokens();
                 const user = await API.get('/users/me', app.state.tokens.access);
                 app.state.user = user;

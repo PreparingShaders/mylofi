@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import hashlib
-import random
 import secrets
 from jose import jwt, JWTError
 import bcrypt
@@ -20,12 +19,40 @@ settings = get_settings()
 REFRESH_ROTATION_GRACE_SECONDS = 10
 
 
+# New hashes are prefixed so a pre-SHA256 bcrypt hash can still verify and be
+# upgraded on the next successful login. Raw bcrypt truncates at 72 bytes: two
+# different long passwords with the same prefix used to be interchangeable.
+PASSWORD_HASH_PREFIX = "sha256$"
+
+
+def _password_digest(password: str) -> bytes:
+    """SHA-256 digest fed to bcrypt, so no password is ever truncated."""
+    return hashlib.sha256(password.encode("utf-8")).digest()
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode()[:72], hashed_password.encode())
+    if hashed_password.startswith(PASSWORD_HASH_PREFIX):
+        stored = hashed_password[len(PASSWORD_HASH_PREFIX):].encode()
+        try:
+            return bcrypt.checkpw(_password_digest(plain_password), stored)
+        except ValueError:
+            return False
+    # Legacy row written before the prefix existed: bcrypt truncated the input
+    # at 72 bytes. Verify it once, then login rehashes with the new scheme.
+    try:
+        return bcrypt.checkpw(plain_password.encode()[:72], hashed_password.encode())
+    except ValueError:
+        return False
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """True for hashes written by the old truncating scheme."""
+    return not hashed_password.startswith(PASSWORD_HASH_PREFIX)
 
 
 def get_password_hash(password: str) -> str:
-    return bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+    digest = bcrypt.hashpw(_password_digest(password), bcrypt.gensalt()).decode()
+    return PASSWORD_HASH_PREFIX + digest
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -98,7 +125,13 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
 
 
 async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: int) -> None:
-    """Revoke all refresh tokens for a user"""
+    """Revoke all refresh tokens for a user and drop rotation grace records.
+
+    The rotated-token table holds short-lived pairs that let concurrent refresh
+    requests replay the same result. If they survived a password reset, a
+    request already in flight could still exchange the old token for a new
+    session, so they are deleted here as well.
+    """
     result = await db.execute(
         select(RefreshToken).where(
             RefreshToken.user_id == user_id, ~RefreshToken.revoked
@@ -107,6 +140,9 @@ async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: int) -> None
     tokens = result.scalars().all()
     for token in tokens:
         token.revoked = True
+    await db.execute(
+        delete(RotatedRefreshToken).where(RotatedRefreshToken.user_id == user_id)
+    )
     await db.commit()
 
 
@@ -217,8 +253,13 @@ VERIFICATION_CODE_LENGTH = 6
 
 
 def generate_verification_code() -> str:
-    """Generate a random numeric verification code."""
-    return "".join(random.choices("0123456789", k=VERIFICATION_CODE_LENGTH))
+    """Generate a cryptographically strong numeric verification code."""
+    return "".join(str(secrets.randbelow(10)) for _ in range(VERIFICATION_CODE_LENGTH))
+
+
+def verify_verification_code(stored_code: str, provided_code: str) -> bool:
+    """Compare two codes without leaking their first differing position."""
+    return secrets.compare_digest(str(stored_code), str(provided_code))
 
 
 async def store_verification_code(

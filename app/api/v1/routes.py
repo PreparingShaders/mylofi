@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from app.core.config import get_settings
+from app.core import ratelimit
 from app.api.deps import get_current_admin_user, get_current_user, get_optional_current_user  # noqa: F401 (re-exported for callers importing from routes)
 from app.db.session import get_db
 from app.models import Feedback, User, VerificationCode
@@ -77,19 +78,21 @@ from app.services.ai_workout_service import (
 from app.services.auth import (
     create_user_tokens,
     get_password_hash,
+    password_needs_rehash,
     revoke_all_user_refresh_tokens,
     rotate_refresh_token,
     store_verification_code,
     verify_password,
+    verify_verification_code,
 )
 from app.services.email import send_verification_email
 from app.services.exercise_data import EQUIPMENT, MUSCLE_GROUPS
 from app.services.limits import (
     build_usage_snapshot,
-    can_create_workout_template,
     can_use_meal_ai,
     consume_meal_ai,
     count_workout_templates,
+    is_premium_active,
 )
 from app.services.nutrition import (
     create_meal,
@@ -161,7 +164,8 @@ from fastapi import (
     status,
 )
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 settings = get_settings()
@@ -178,17 +182,106 @@ logger = logging.getLogger(__name__)
 WS_CLOSE_UNAUTHORIZED = 4001
 
 
+# ===== Auth abuse protection =====
+# The project runs as one uvicorn process, so a small in-memory limiter is
+# enough. The values are intentionally generous for real users and tight enough
+# to make password/code guessing and email bombing impractical.
+LOGIN_IP_LIMIT = 20
+LOGIN_EMAIL_LIMIT = 5
+LOGIN_WINDOW_SECONDS = 60
+
+REGISTER_IP_LIMIT = 5
+REGISTER_EMAIL_LIMIT = 3
+REGISTER_WINDOW_SECONDS = 60 * 60
+
+RESEND_EMAIL_LIMIT = 3
+RESEND_IP_LIMIT = 10
+RESEND_WINDOW_SECONDS = 10 * 60
+
+FORGOT_EMAIL_LIMIT = 3
+FORGOT_IP_LIMIT = 10
+FORGOT_WINDOW_SECONDS = 60 * 60
+
+VERIFY_IP_LIMIT = 20
+VERIFY_WINDOW_SECONDS = 15 * 60
+CODE_ATTEMPT_LIMIT = 5
+CODE_ATTEMPT_WINDOW_SECONDS = 15 * 60
+
+
+def _client_key(request: Optional[Request]) -> str:
+    """Best-effort client identity for rate-limit keys.
+
+    The app is expected to sit behind a single reverse proxy in production; a
+    forwarded header is deliberately not trusted here, because without a known
+    trusted-proxy list any client could spoof it and reset its own bucket.
+    """
+    if request is None or request.client is None:
+        return "unknown"
+    return request.client.host or "unknown"
+
+
+def _enforce_rate_limit(key: str, limit: int, window_seconds: int, detail: str) -> None:
+    allowed, retry_after = ratelimit.hit(key, limit, window_seconds)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _code_attempt_key(email: str, purpose: str) -> str:
+    return f"code:{purpose}:{email.strip().lower()}"
+
+
+def _enforce_code_attempts(email: str, purpose: str) -> None:
+    _enforce_rate_limit(
+        _code_attempt_key(email, purpose),
+        CODE_ATTEMPT_LIMIT,
+        CODE_ATTEMPT_WINDOW_SECONDS,
+        "Слишком много попыток ввода кода. Попробуйте позже.",
+    )
+
+
+def _clear_code_attempts(email: str, purpose: str) -> None:
+    ratelimit.reset(_code_attempt_key(email, purpose))
+
+
+def _user_me(user: User) -> UserMe:
+    """Serialize a user with the tier resolved through the expiry check."""
+    payload = UserMe.model_validate(user)
+    payload.is_premium = is_premium_active(user)
+    return payload
+
+
 # ===== Auth Routes =====
 
 
 @router.post("/auth/register", response_model=VerificationResponse)
-async def register(user_data: UserRegister, db: AsyncSession = Depends(get_db)):
+async def register(
+    user_data: UserRegister,
+    request: Request = None,
+    db: AsyncSession = Depends(get_db),
+):
     """Step 1 of registration: generates a 6-digit code and emails it.
 
     The user is not created yet — only a VerificationCode row is written.
     The caller must confirm the code via /auth/verify-register before the
     account exists in the database.
     """
+    _enforce_rate_limit(
+        f"register:ip:{_client_key(request)}",
+        REGISTER_IP_LIMIT,
+        REGISTER_WINDOW_SECONDS,
+        "Слишком много попыток регистрации. Попробуйте позже.",
+    )
+    _enforce_rate_limit(
+        f"register:email:{user_data.email.strip().lower()}",
+        REGISTER_EMAIL_LIMIT,
+        REGISTER_WINDOW_SECONDS,
+        "Слишком много попыток регистрации для этого email. Попробуйте позже.",
+    )
+
     result = await db.execute(select(User).where(User.email == user_data.email))
     if result.scalar_one_or_none():
         raise HTTPException(
@@ -212,9 +305,19 @@ async def register(user_data: UserRegister, db: AsyncSession = Depends(get_db)):
 @router.post("/auth/verify-register", response_model=Token)
 async def verify_register(
     verify_data: VerificationVerify,
+    response: Response,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Step 2 of registration: confirm the 6-digit code and create the user."""
+    _enforce_rate_limit(
+        f"verify-register:ip:{_client_key(request)}",
+        VERIFY_IP_LIMIT,
+        VERIFY_WINDOW_SECONDS,
+        "Слишком много попыток подтверждения. Попробуйте позже.",
+    )
+    _enforce_code_attempts(verify_data.email, "register")
+
     result = await db.execute(
         select(VerificationCode).where(
             VerificationCode.email == verify_data.email,
@@ -234,7 +337,7 @@ async def verify_register(
             detail="Срок действия кода истёл. Запросите новый код.",
         )
 
-    if stored.code != verify_data.code:
+    if not verify_verification_code(stored.code, verify_data.code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Неверный код подтверждения",
@@ -246,7 +349,12 @@ async def verify_register(
             detail="Ошибка регистрации: данные не сохранены",
         )
 
-    # The first user on the platform becomes an admin
+    # Serialize the "first user becomes admin" decision. Two parallel
+    # confirmations used to both see zero users and both become admin.
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(918273645)"))
+
     user_count_result = await db.execute(select(func.count()).select_from(User))
     total_users = int(user_count_result.scalar() or 0)
 
@@ -258,21 +366,50 @@ async def verify_register(
         is_verified=True,
     )
     db.add(user)
-    await db.commit()
-
     await db.delete(stored)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A concurrent registration won the unique email race. The code row is
+        # rolled back with it, so the caller can request a fresh code.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered",
+        )
 
+    _clear_code_attempts(verify_data.email, "register")
     access_token, refresh_token = await create_user_tokens(db, user)
-    return Token(access_token=access_token, refresh_token=refresh_token)
+    # The refresh token is cookie-only, so a freshly verified account must get
+    # the same pair of cookies as a login; otherwise its session cannot outlive
+    # the first access token.
+    secure = request.url.is_secure if request else False
+    response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
+    response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
+    return Token(access_token=access_token)
 
 
 @router.post("/auth/resend-code", response_model=VerificationResponse)
 async def resend_code(
     resend_data: ResendCodeRequest,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Generate a new verification code and email it again."""
+    _enforce_rate_limit(
+        f"resend:ip:{_client_key(request)}",
+        RESEND_IP_LIMIT,
+        RESEND_WINDOW_SECONDS,
+        "Слишком много запросов кода. Попробуйте позже.",
+    )
+    _enforce_rate_limit(
+        f"resend:email:{resend_data.email.strip().lower()}",
+        RESEND_EMAIL_LIMIT,
+        RESEND_WINDOW_SECONDS,
+        "Слишком много запросов кода для этого email. Попробуйте позже.",
+    )
+
+    stored = None
     if resend_data.purpose == "register":
         result = await db.execute(
             select(VerificationCode).where(
@@ -281,8 +418,14 @@ async def resend_code(
             )
         )
         stored = result.scalar_one_or_none()
-    else:
-        stored = None
+        # A register code carries the password hash that becomes the account.
+        # Without a stored row there is nothing to resend, and creating a fresh
+        # hash-less code would make /auth/verify-register fail with a 500.
+        if stored is None or not stored.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Регистрация не найдена. Начните регистрацию заново.",
+            )
 
     code = await store_verification_code(
         db,
@@ -298,28 +441,51 @@ async def resend_code(
 
 @router.post("/auth/forgot-password", response_model=VerificationResponse)
 async def forgot_password(
-    request: VerificationRequest,
+    request_data: VerificationRequest,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Generate a password-reset code. Always returns success for security."""
-    result = await db.execute(select(User).where(User.email == request.email))
+    _enforce_rate_limit(
+        f"forgot:ip:{_client_key(request)}",
+        FORGOT_IP_LIMIT,
+        FORGOT_WINDOW_SECONDS,
+        "Слишком много запросов сброса пароля. Попробуйте позже.",
+    )
+    _enforce_rate_limit(
+        f"forgot:email:{request_data.email.strip().lower()}",
+        FORGOT_EMAIL_LIMIT,
+        FORGOT_WINDOW_SECONDS,
+        "Слишком много запросов сброса пароля для этого email. Попробуйте позже.",
+    )
+
+    result = await db.execute(select(User).where(User.email == request_data.email))
     user = result.scalar_one_or_none()
 
     if user:
         code = await store_verification_code(
-            db, email=request.email, purpose="reset_password"
+            db, email=request_data.email, purpose="reset_password"
         )
-        await send_verification_email(request.email, code, purpose="reset_password")
+        await send_verification_email(request_data.email, code, purpose="reset_password")
 
-    return VerificationResponse(status="code_sent", email=request.email)
+    return VerificationResponse(status="code_sent", email=request_data.email)
 
 
 @router.post("/auth/verify-reset-code")
 async def verify_reset_code(
     verify_data: VerificationVerify,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Verify a password-reset code without consuming it yet."""
+    _enforce_rate_limit(
+        f"verify-reset:ip:{_client_key(request)}",
+        VERIFY_IP_LIMIT,
+        VERIFY_WINDOW_SECONDS,
+        "Слишком много попыток подтверждения. Попробуйте позже.",
+    )
+    _enforce_code_attempts(verify_data.email, "reset_password")
+
     result = await db.execute(
         select(VerificationCode).where(
             VerificationCode.email == verify_data.email,
@@ -339,7 +505,7 @@ async def verify_reset_code(
             detail="Срок действия кода истёл. Запросите новый код.",
         )
 
-    if stored.code != verify_data.code:
+    if not verify_verification_code(stored.code, verify_data.code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Неверный код подтверждения",
@@ -351,9 +517,18 @@ async def verify_reset_code(
 @router.post("/auth/reset-password")
 async def reset_password(
     reset_data: PasswordResetConfirm,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Verify the code and update the user's password."""
+    """Verify the code, update the password and end every existing session."""
+    _enforce_rate_limit(
+        f"reset-password:ip:{_client_key(request)}",
+        VERIFY_IP_LIMIT,
+        VERIFY_WINDOW_SECONDS,
+        "Слишком много попыток сброса пароля. Попробуйте позже.",
+    )
+    _enforce_code_attempts(reset_data.email, "reset_password")
+
     result = await db.execute(
         select(VerificationCode).where(
             VerificationCode.email == reset_data.email,
@@ -373,7 +548,7 @@ async def reset_password(
             detail="Срок действия кода истёл. Запросите новый код.",
         )
 
-    if stored.code != reset_data.code:
+    if not verify_verification_code(stored.code, reset_data.code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Неверный код подтверждения",
@@ -389,7 +564,12 @@ async def reset_password(
 
     user.hashed_password = get_password_hash(reset_data.new_password)
     await db.delete(stored)
-    await db.commit()
+    await db.flush()
+    # A password reset is also the "someone stole my account" button: every
+    # refresh token and in-flight rotation record for the user is revoked, so
+    # an attacker's session cannot outlive the reset.
+    await revoke_all_user_refresh_tokens(db, user.id)
+    _clear_code_attempts(reset_data.email, "reset_password")
 
     return {"status": "password_reset", "email": reset_data.email}
 
@@ -402,6 +582,19 @@ async def login(
     request: Request = None,
 ):
     """Login with email and password"""
+    _enforce_rate_limit(
+        f"login:ip:{_client_key(request)}",
+        LOGIN_IP_LIMIT,
+        LOGIN_WINDOW_SECONDS,
+        "Слишком много попыток входа. Подождите минуту.",
+    )
+    _enforce_rate_limit(
+        f"login:email:{form_data.username.strip().lower()}",
+        LOGIN_EMAIL_LIMIT,
+        LOGIN_WINDOW_SECONDS,
+        "Слишком много попыток входа для этого аккаунта. Подождите минуту.",
+    )
+
     result = await db.execute(select(User).where(User.email == form_data.username))
     user = result.scalar_one_or_none()
 
@@ -418,12 +611,18 @@ async def login(
             detail="Inactive user",
         )
 
+    # A successful login is the one point where the old truncating bcrypt hash
+    # can be replaced without asking the user to do anything.
+    if password_needs_rehash(user.hashed_password):
+        user.hashed_password = get_password_hash(form_data.password)
+
+    ratelimit.reset(f"login:email:{form_data.username.strip().lower()}")
     user.last_seen_at = datetime.now(timezone.utc)
     access_token, refresh_token = await create_user_tokens(db, user)
     secure = request.url.is_secure if request else False
     response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
     response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
-    return Token(access_token=access_token, refresh_token=refresh_token)
+    return Token(access_token=access_token)
 
 
 @router.post("/auth/refresh", response_model=Token)
@@ -434,10 +633,10 @@ async def refresh_token(
 ):
     """Refresh access token using refresh token from cookie.
 
-    The HttpOnly refresh_token cookie is the primary source of the refresh
-    token. The response body also carries the new access_token so that the
-    frontend can cache it in localStorage for instant UI rendering on the
-    next cold start (iOS standalone PWAs evict localStorage on process kill).
+    The HttpOnly refresh_token cookie is the only source of the refresh token;
+    it is never returned in the body. The body carries just the new access
+    token so the frontend can cache it for instant UI rendering on the next
+    cold start (iOS standalone PWAs evict localStorage on process kill).
     """
     refresh = request.cookies.get("refresh_token")
     if not refresh:
@@ -449,7 +648,7 @@ async def refresh_token(
     secure = request.url.is_secure
     response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
     response.set_cookie("refresh_token", new_refresh, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
-    return Token(access_token=access_token, refresh_token=new_refresh)
+    return Token(access_token=access_token)
 
 
 @router.post("/auth/logout")
@@ -457,9 +656,13 @@ async def logout(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    """Logout - revoke refresh token"""
+    """Logout - revoke the refresh token even when the access token expired.
+
+    Requiring a live access token here made logout impossible in exactly the
+    case users need it: an expired access token. The refresh cookie is enough
+    to identify the session to revoke.
+    """
     from app.services.auth import revoke_refresh_token
 
     refresh = request.cookies.get("refresh_token")
@@ -491,7 +694,7 @@ async def get_current_user_info(
 ):
     """Get current user profile"""
     await db.refresh(current_user)
-    return UserMe.model_validate(current_user)
+    return _user_me(current_user)
 
 
 @router.patch("/users/me", response_model=UserMe)
@@ -526,7 +729,7 @@ async def update_current_user(
     current_user.updated_at = utcnow()
     await db.commit()
     await db.refresh(current_user)
-    return UserMe.model_validate(current_user)
+    return _user_me(current_user)
 
 
 @router.patch("/users/me/anthropometrics", response_model=AnthropometricsResponse)
@@ -574,7 +777,7 @@ async def update_anthropometrics(
     await db.refresh(current_user)
 
     return {
-        "user": UserMe.model_validate(current_user),
+        "user": _user_me(current_user),
         "targets": {
             "bmr": targets.bmr,
             "tdee": targets.tdee,
@@ -597,36 +800,6 @@ async def get_usage_info(
     # The snapshot may have rolled the daily counter over to the current UTC day.
     await db.commit()
     return snapshot
-
-
-@router.post("/users/me/activate-pro", response_model=UsageResponse)
-async def activate_pro(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Activate the PRO plan for the current user"""
-    current_user.is_premium = True
-    current_user.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(current_user)
-
-    template_count = await count_workout_templates(db, current_user.id)
-    return build_usage_snapshot(current_user, template_count)
-
-
-@router.post("/users/me/toggle-pro", response_model=UsageResponse)
-async def toggle_pro(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Dev/testing switch between the Free and PRO tiers"""
-    current_user.is_premium = not bool(current_user.is_premium)
-    current_user.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(current_user)
-
-    template_count = await count_workout_templates(db, current_user.id)
-    return build_usage_snapshot(current_user, template_count)
 
 
 # ===== Feedback Routes =====
@@ -1183,16 +1356,12 @@ async def create_workout_template_endpoint(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new workout template"""
-    # Free tier allows at most 3 custom templates
-    template_count = await count_workout_templates(db, current_user.id)
-    template_limit = can_create_workout_template(current_user, template_count)
-    if not template_limit.allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=template_limit.message,
-        )
+    """Create a new workout template.
 
+    Templates are unlimited on both tiers; ``created_workouts_count`` is kept
+    as an informational counter for the profile/admin screens.
+    """
+    template_count = await count_workout_templates(db, current_user.id)
     template = await create_workout_template(db, current_user.id, template_data)
     current_user.created_workouts_count = template_count + 1
     await db.commit()
@@ -1813,12 +1982,9 @@ async def ai_workout_summary(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
 
-    if not current_user.is_premium:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Анализ тренировок ИИ доступен только по подписке Premium",
-        )
-
+    # The Free/PRO gate lives in `can_run_workout_ai`, which the analyzer calls
+    # itself: Free users get one verdict per week, PRO is unlimited, and a spent
+    # quota comes back as an empty card with a reason rather than a 403.
     return await analyze_workout_session(
         db,
         current_user,
@@ -1905,7 +2071,7 @@ async def ai_synergy(
 ):
     from app.services.ai_synergy_service import run_ai_synergy
 
-    if not current_user.is_premium:
+    if not is_premium_active(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Анализ ИИ-Синергия доступен только по подписке Premium",
@@ -1958,7 +2124,7 @@ async def get_ai_synergy(
     """
     from app.services.ai_synergy_service import _get_latest_synergy, _normalise_finding
 
-    if not current_user.is_premium:
+    if not is_premium_active(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Анализ ИИ-Синергия доступен только по подписке Premium",

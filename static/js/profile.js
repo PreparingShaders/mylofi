@@ -59,7 +59,7 @@ const USAGE_LABELS = {
 
 // Quota-backed limits get a progress bar. The rest are weekly cooldowns or
 // PRO-only gates, so they read better as a short note than as a near-empty bar.
-const QUOTA_CODES = ['meal_ai', 'workout_templates'];
+const QUOTA_CODES = ['meal_ai'];
 const GATE_CODES = ['workout_ai', 'nutrition_ai', 'combined_ai'];
 
 const GENDER_LABELS = {
@@ -303,7 +303,6 @@ function renderGateRow(entry) {
 
 const PRO_FEATURES = [
     'Безлимитное распознавание блюд по фото',
-    'Любое число шаблонов тренировок',
     'ИИ-анализ тренировки и питания без ожидания',
     'Комбинированный ИИ-анализ',
 ];
@@ -328,10 +327,6 @@ function renderProPlan() {
                 Все ограничения сняты. Работайте без лимитов и очередей.
             </p>
             <ul class="flex flex-col gap-2">${features}</ul>
-            <button type="button" data-action="toggle-pro"
-                    class="w-full mt-4 flex items-center justify-center gap-2 py-3 rounded-xl bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-surface-700 dark:text-zinc-200 font-semibold text-sm transition-all btn-press">
-                <span>Сбросить до Free (Dev)</span>
-            </button>
         </div>
     `;
 }
@@ -511,10 +506,10 @@ export const Profile = {
                 <div class="glass rounded-2xl p-4 mb-4">
                     <h3 class="font-semibold mb-3">Данные пользователя</h3>
                     <p class="text-sm text-surface-600 dark:text-zinc-300 mb-1">
-                        <span class="text-surface-500">Email:</span> ${user.email}
+                        <span class="text-surface-500">Email:</span> ${escapeHtml(user.email)}
                     </p>
                     <p class="text-sm text-surface-600 dark:text-zinc-300 mb-1">
-                        <span class="text-surface-500">Имя:</span> ${user.full_name || '—'}
+                        <span class="text-surface-500">Имя:</span> ${escapeHtml(user.full_name || '—')}
                     </p>
                     <p class="text-sm text-surface-600 dark:text-zinc-300">
                         <span class="text-surface-500">Роль:</span> ${user.is_admin ? 'admin' : (user.role || 'user')}
@@ -597,38 +592,6 @@ export const Profile = {
             }
             console.error('[Profile] Save persona error:', error);
             this.app.showToast(error?.data?.detail || error?.message || 'Не удалось сохранить стиль нутрициолога', 'error');
-        }
-    },
-
-    async activatePro(container) {
-        const token = this.app.state.tokens.access;
-        try {
-            await API.post('/users/me/activate-pro', {}, token);
-            this.app.showToast('PRO активирован', 'success');
-            await this.render(container, this.app);
-        } catch (error) {
-            if (error?.offlineQueued) {
-                this.app.showToast('Нет связи. Активация PRO применится при появлении сети', 'info');
-                return;
-            }
-            console.error('[Profile] Activate PRO error:', error);
-            this.app.showToast(error?.data?.detail || error?.message || 'Не удалось активировать PRO', 'error');
-        }
-    },
-
-    async togglePro(container) {
-        const token = this.app.state.tokens.access;
-        try {
-            const usage = await API.post('/users/me/toggle-pro', {}, token);
-            this.app.showToast(usage?.is_premium ? 'Тариф PRO включён (Dev)' : 'Тариф сброшен до Free (Dev)', 'info');
-            await this.render(container, this.app);
-        } catch (error) {
-            if (error?.offlineQueued) {
-                this.app.showToast('Нет связи. Переключение тарифа применится при появлении сети', 'info');
-                return;
-            }
-            console.error('[Profile] Toggle PRO error:', error);
-            this.app.showToast(error?.data?.detail || error?.message || 'Не удалось переключить тариф', 'error');
         }
     },
 

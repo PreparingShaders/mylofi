@@ -87,8 +87,6 @@ const AI_COOLDOWN_MESSAGE = 'Подождите перед повторным з
 // Icon-only split action next to "Начать тренировку": the label lives in the
 // title and the aria-label so the button is not a mystery on a phone.
 const AI_START_ICON = '\u{1F916}';
-// Shown when a Free-tier user tries to use AI workout features.
-const AI_PREMIUM_REQUIRED_MESSAGE = 'ИИ-разбор тренировок доступен только по подписке Premium';
 
 export const Workouts = {
     app: null,
@@ -1447,7 +1445,7 @@ export const Workouts = {
                                 <h4 class="font-bold text-sm truncate mb-1" title="${this.escapeHtml(t.name)}">${this.escapeHtml(t.name)}</h4>
                                 <p class="text-[11px] text-surface-500 dark:text-surface-400 mb-1.5">${t.exercises.length} упр.</p>
                                 <div class="text-[10px] text-surface-400 truncate mb-2.5">
-                                    ${t.exercises.map(ex => ex.name).join(', ')}
+                                    ${t.exercises.map(ex => this.escapeHtml(ex.name)).join(', ')}
                                 </div>
                             </div>
                             <div class="flex gap-1.5">
@@ -2739,10 +2737,6 @@ let html = `
      */
     async startTemplateWithAi(container, app, templateId, btn) {
         if (isNaN(templateId) || templateId == null) return;
-        if (!app.state.user?.is_premium) {
-            app.showToast(AI_PREMIUM_REQUIRED_MESSAGE, 'info');
-            return;
-        }
         if (this.isGeneratingPreview) return;
         this.isGeneratingPreview = true;
         if (btn) btn.disabled = true;
@@ -2917,10 +2911,6 @@ let html = `
         if (this._aiAnalysisLoading) return null;
         if (window.App?.state?.isOnline === false || navigator.onLine === false) {
             app.showToast(AI_OFFLINE_MESSAGE, 'info');
-            return null;
-        }
-        if (!app.state.user?.is_premium) {
-            app.showToast(AI_PREMIUM_REQUIRED_MESSAGE, 'info');
             return null;
         }
 
@@ -3124,12 +3114,6 @@ let html = `
             await app.handleCompleteWorkout(event);
             return;
         }
-        if (!app.state.user?.is_premium) {
-            app.showToast(AI_PREMIUM_REQUIRED_MESSAGE, 'info');
-            app.state.completingWorkout = false;
-            await app.handleCompleteWorkout(event);
-            return;
-        }
 
         if (!await Components.confirmModal({
             title: 'Завершить и разобрать с ИИ?',
@@ -3329,7 +3313,7 @@ let html = `
             <div class="p-4">
                 <div class="flex items-center justify-between mb-4">
                     <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900">←</button>
-                    <h2 class="text-xl font-bold">${template.name}</h2>
+                    <h2 class="text-xl font-bold">${this.escapeHtml(template.name)}</h2>
                     <div class="flex gap-2">
                         <button data-action="edit-template" data-template-id="${template.id}" class="text-surface-500 hover:text-primary-600">✏️</button>
                         <button data-action="delete-template" data-template-id="${template.id}" class="text-surface-500 hover:text-red-500">🗑️</button>
@@ -3341,7 +3325,7 @@ let html = `
                     <ul class="space-y-2">
                         ${template.exercises.map(ex => `
                             <li class="text-sm py-2 border-b  last:border-0">
-                                ${ex.name} - ${ex.target_sets} подх. × ${ex.target_reps} повт.
+                                ${this.escapeHtml(ex.name)} - ${ex.target_sets} подх. × ${ex.target_reps} повт.
                             </li>
                         `).join('')}
                     </ul>
@@ -3703,7 +3687,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
              return `
               <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col space-y-3" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
                 <div class="flex justify-between items-start mb-3 gap-1.5">
-                    <h3 class="font-bold text-base text-surface-900 dark:text-surface-50 leading-tight flex-1 min-w-0 break-words" title="${ex.name}">${ex.name}</h3>
+                    <h3 class="font-bold text-base text-surface-900 dark:text-surface-50 leading-tight flex-1 min-w-0 break-words" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
                     <div class="flex items-center gap-1 flex-shrink-0">
                          <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
                                  class="reorder-handle w-7 h-7 glass rounded-xl text-xs flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors"
@@ -3803,7 +3787,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
             <div class="p-3 pt-6" id="workout-container">
                 <div class="flex items-center justify-between mb-2">
                     <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900 dark:text-surface-400 text-base">←</button>
-                    <h2 class="text-lg font-bold text-center flex-1 ${!session.name ? 'truncate' : ''}">${session.name || 'Тренировка'}</h2>
+                    <h2 class="text-lg font-bold text-center flex-1 ${!session.name ? 'truncate' : ''}">${this.escapeHtml(session.name || 'Тренировка')}</h2>
                      <span id="workout-timer" class="text-sm text-lime-600 dark:text-lime-400 font-mono tabular-nums">00:00</span>
                 </div>
 
@@ -4002,7 +3986,7 @@ ${allCards.join('')}
                     data-exercise-index="${i}"
                     data-exercise-id="${ex.id}"
                     role="tab"
-                    aria-label="Упражнение ${i + 1}: ${ex.name}"
+                    aria-label="Упражнение ${i + 1}: ${this.escapeHtml(ex.name)}"
                     class="exercise-track-circle ${state} ${isActive ? 'active' : ''}"
                     style="--fill-percent: ${fillPercent}%; --fill-color: ${this.getFillColor(state)}; --border-color: ${this.getBorderColor(state, isActive)};"
                     data-track-state="${state}"
@@ -4359,7 +4343,7 @@ ${allCards.join('')}
                 </div>
                 <span class="reorder-item-num w-6 text-center text-xs font-bold text-surface-500 dark:text-surface-400 flex-shrink-0">${index + 1}</span>
                 <div class="flex-1 min-w-0 mr-3">
-                    <span class="font-medium text-sm text-surface-900 dark:text-surface-100 truncate">${ex.name}</span>
+                    <span class="font-medium text-sm text-surface-900 dark:text-surface-100 truncate">${this.escapeHtml(ex.name)}</span>
                     <span class="ml-1 text-xs ${statusColor}">${statusDot} ${completed}/${sets.length} подх.</span>
                 </div>
                 <div class="reorder-move-btns flex flex-col gap-1 flex-shrink-0">
@@ -5448,10 +5432,6 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 e.stopPropagation();
                 const sessionId = parseInt(e.currentTarget.dataset.sessionId);
                 if (!isNaN(sessionId)) {
-                    if (!app.state.user?.is_premium) {
-                        app.showToast(AI_PREMIUM_REQUIRED_MESSAGE, 'info');
-                        return;
-                    }
                     this.analyzeWorkout(app, sessionId);
                 }
             });
@@ -5799,7 +5779,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         ${list.map(record => `
                             <div class="glass rounded-2xl p-4 flex items-center justify-between gap-3">
                                 <div class="min-w-0 flex-1">
-                                    <h3 class="font-semibold text-sm truncate" title="${record.name}">${record.name}</h3>
+                                    <h3 class="font-semibold text-sm truncate" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</h3>
                                     <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
                                         ${record.reps} повт.${record.date ? ` · ${Utils.formatDate(record.date)}` : ''}
                                     </p>
@@ -5840,7 +5820,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         ${safeTemplates.map(t => `
                             <div class="glass rounded-xl p-4 flex justify-between items-center gap-3 ${hasActiveSession ? 'opacity-60' : ''}">
                                 <div class="min-w-0">
-                                    <h3 class="font-semibold truncate">${t.name}</h3>
+                                    <h3 class="font-semibold truncate">${this.escapeHtml(t.name)}</h3>
                                     <p class="text-xs text-surface-400">${t.exercises.length} упр.</p>
                                 </div>
                                 <div class="flex items-center gap-1.5 flex-shrink-0">
@@ -5989,7 +5969,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                                     <div class="glass rounded-xl p-3 flex justify-between items-center">
                                         <div class="flex items-center gap-3">
                                             <span class="text-sm text-surface-400 w-6">${i + 1}.</span>
-                                            <span class="font-medium">${ex.name}</span>
+                                            <span class="font-medium">${this.escapeHtml(ex.name)}</span>
                                         </div>
                                         <div class="text-right">
                                             <p class="text-sm font-semibold">${ex.volume_kg.toLocaleString()} кг</p>
@@ -6161,7 +6141,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 return `
                 <label class="flex items-center gap-3 p-3.5 cursor-pointer rounded-2xl border transition-all ${isSelected ? 'border-lime-500 bg-lime-500/10 dark:bg-lime-900/20' : 'glass hover:border-zinc-300 dark:hover:border-white/20'}">
                     <div class="flex-1 min-w-0 text-left">
-                        <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${ex.name}</div>
+                        <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${this.escapeHtml(ex.name)}</div>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-left">
                             <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel}</span>
                             <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-lime-500/15 text-lime-600 dark:text-lime-300">${equipmentLabel}</span>
@@ -6272,7 +6252,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     return `
                     <div class="glass p-3.5 rounded-2xl flex items-center justify-between gap-3" data-ex-id="${ex.id}" data-index="${i}">
                         <div class="flex-1 min-w-0">
-                            <h4 class="font-bold mb-2 truncate text-sm">${ex.name}</h4>
+                            <h4 class="font-bold mb-2 truncate text-sm">${this.escapeHtml(ex.name)}</h4>
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
                                     <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Подходы</label>
@@ -6445,7 +6425,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 return `
                 <label class="flex items-center gap-3 p-3.5 cursor-pointer rounded-2xl border transition-all ${isSelected ? 'border-lime-500 bg-lime-500/10 dark:bg-lime-900/20' : 'glass hover:border-zinc-300 dark:hover:border-white/20'}">
                     <div class="flex-1 min-w-0 text-left">
-                        <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${ex.name}</div>
+                        <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${this.escapeHtml(ex.name)}</div>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-left">
                             <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel}</span>
                             <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-lime-500/15 text-lime-600 dark:text-lime-300">${equipmentLabel}</span>
@@ -6678,7 +6658,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     <input type="checkbox" data-id="${ex.id}"
                            ${selected.includes(ex.id) ? 'checked' : ''}>
                     <div class="flex-1 min-w-0">
-                        <div class="font-medium">${ex.name}</div>
+                        <div class="font-medium">${this.escapeHtml(ex.name)}</div>
                         <div class="text-xs text-surface-500 dark:text-surface-400">
                             ${meta.muscle_groups[ex.muscle_group] || ex.muscle_group} · ${meta.equipment[ex.equipment] || ex.equipment} · ${ex.is_compound ? 'компаунд' : 'изоляция'}
                         </div>

@@ -975,7 +975,8 @@ export const Components = {
     /**
      * Resolves a displayable photo URL for a meal. Server-side paths are
      * stored on disk (e.g. "./uploads/thumbnails/ab12.jpg") and served by
-     * the /uploads static mount, so only the tail after "uploads/" is needed.
+     * the authorised /uploads endpoint, so only the tail after "uploads/" is
+     * needed: the browser sends the session cookie with the image request.
      */
     mealPhotoUrl(meal) {
         if (meal.blob) {

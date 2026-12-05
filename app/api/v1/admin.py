@@ -24,6 +24,7 @@ from app.schemas import (
 )
 from app.api.deps import get_current_admin_user
 from app.services.email import send_feedback_reply_email
+from app.services.limits import is_premium_active
 
 router = APIRouter()
 
@@ -131,7 +132,7 @@ def _user_common_fields(
         role=u.role,
         is_active=u.is_active,
         is_admin=u.is_admin,
-        is_premium=u.is_premium,
+        is_premium=is_premium_active(u),
         premium_expires_at=u.premium_expires_at,
         meal_ai_daily_count=u.meal_ai_daily_count,
         created_workouts_count=u.created_workouts_count,

@@ -129,8 +129,8 @@ def generate_photo_filename(original_filename: str) -> str:
 
     The extension is forced to `.webp` regardless of what the client
     sent: `save_uploaded_photo` re-encodes every upload to WebP, and
-    the `/uploads` static mount names the content type from the
-    extension, so the two must agree.
+    the `/uploads` endpoint names the content type from the extension,
+    so the two must agree.
     """
     return f"{uuid.uuid4().hex}.webp"
 
