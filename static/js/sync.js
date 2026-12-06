@@ -6,6 +6,11 @@ const SYNC_TAG = 'mylofi-sync';
 const MAX_RETRIES = 3;
 const SYNC_TTL_MS = 6 * 60 * 60 * 1000;
 const PERIODIC_CLEANUP_INTERVAL_MS = 30 * 60 * 1000;
+// Placeholder used in queued endpoints until the real server session id is known.
+const LOCAL_SESSION_PLACEHOLDER = '__local_session__';
+// A FAILED item is kept briefly for inspection/retry, then purged so the
+// "Ошибка синхронизации" screen does not accumulate dead entries.
+const FAILED_STALE_MS = 60 * 60 * 1000;
 
 async function generatePhotoHash(blob) {
     const buffer = await blob.arrayBuffer();
@@ -544,6 +549,19 @@ export const SyncEngine = {
                         }
                     }
 
+                    // A queued request still carrying the local-session placeholder
+                    // means session creation never resolved to a real server id
+                    // (creation failed or never happened). Replaying it would hit
+                    // POST /workouts/sessions/__local_session__/complete → 422, so
+                    // drop it instead of letting it linger as a permanent failure.
+                    if (typeof item.endpoint === 'string'
+                        && item.endpoint.includes(LOCAL_SESSION_PLACEHOLDER)
+                        && !item.isSessionCreation) {
+                        await DB.deleteSyncQueue(item.id);
+                        console.warn('[SyncEngine] Dropping unresolved local-session item:', item.endpoint);
+                        continue;
+                    }
+
                     let response = null;
                     let failed = false;
 
@@ -586,6 +604,19 @@ export const SyncEngine = {
                                 console.warn('[SyncEngine] Replay deferred (transient):', error?.message || error);
                                 break;
                             }
+                        } else if (error?.status === 422) {
+                            // 422 is a permanent validation failure and is never
+                            // retryable: keeping it only clutters the sync-errors
+                            // screen. Mark FAILED for the record, then drop it.
+                            failed = true;
+                            await DB.updateSyncQueue(item.id, {
+                                status: DB.SYNC_STATUS.FAILED,
+                                error: error?.message || '422 validation error',
+                                updatedAt: Date.now(),
+                            });
+                            await DB.deleteSyncQueue(item.id);
+                            console.error('[SyncEngine] Dropping non-retryable 422 queued request:', item);
+                            continue;
                         } else {
                             failed = true;
                             await DB.updateSyncQueue(item.id, {
@@ -594,6 +625,18 @@ export const SyncEngine = {
                                 updatedAt: Date.now(),
                             });
                             console.error('[SyncEngine] Permanently failed queued request:', item, error);
+                        }
+                    }
+
+                    // A failed session creation must notify the hook so dependent
+                    // complete/cancel items learn createFailed and are dropped
+                    // (see the unresolved-placeholder guard above) instead of
+                    // waiting forever for a real server id.
+                    if (failed && item.isSessionCreation && typeof this.onItemSynced === 'function') {
+                        try {
+                            await this.onItemSynced(item, null, { failed: true });
+                        } catch (hookError) {
+                            console.error('[SyncEngine] Post-sync hook failed:', hookError);
                         }
                     }
 
@@ -696,7 +739,11 @@ export const SyncEngine = {
             }
             const stale = !item.createdAt || (now - item.createdAt > SYNC_TTL_MS);
             const stuck = (item.retryCount ?? 0) >= MAX_RETRIES;
-            if (stale || stuck) {
+            // Retained FAILED items are purged after a short window so the
+            // sync-errors screen does not accumulate dead entries.
+            const failedStale = item.status === DB.SYNC_STATUS.FAILED
+                && (now - (item.updatedAt || item.createdAt || 0) > FAILED_STALE_MS);
+            if (stale || stuck || failedStale) {
                 try { await DB.deleteSyncQueue(item.id); } catch (e) { console.warn('[SyncEngine] purge delete failed:', e); }
             }
         }

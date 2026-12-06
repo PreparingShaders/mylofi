@@ -2398,6 +2398,7 @@ const App = {
                 : null;
 
             try {
+                console.log('[handleCompleteWorkout] POST /workouts/sessions/%s/complete', sessionId);
                 const resp = await API.post(
                     `/workouts/sessions/${sessionId}/complete`,
                     durationSeconds !== null ? { duration_seconds: durationSeconds } : null,

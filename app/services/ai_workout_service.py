@@ -28,7 +28,7 @@ import logging
 import math
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import case, func, literal, or_, select
@@ -65,6 +65,13 @@ from app.services.workout import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _json_default(obj: Any) -> str:
+    """Serialize values json.dumps cannot handle natively (datetimes in history)."""
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    return str(obj)
 
 # Wall-clock budget for one coach answer. `run_text_cascade` bounds every single
 # model call; this bounds the cascade as a whole, so the request that asked for a
@@ -1190,7 +1197,7 @@ async def build_workout_preview_and_store(
             )
 
             if payload.get("available"):
-                session.ai_plan_json = json.dumps(payload, ensure_ascii=False)
+                session.ai_plan_json = json.dumps(payload, ensure_ascii=False, default=_json_default)
                 session.ai_plan_status = AI_PLAN_STATUS_AVAILABLE
                 logger.info(f"[AI Workout Preview] Stored plan for session {session_id} (available=true, status=available)")
             else:
@@ -1584,6 +1591,7 @@ async def store_workout_analysis(
             "next_workout_focus": payload.get("next_workout_focus") or [],
         },
         ensure_ascii=False,
+        default=_json_default,
     )
     session.analyzed_at = now or utcnow()
     # Resolved once here, so the verdict keeps the voice it was actually written in

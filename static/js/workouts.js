@@ -855,6 +855,14 @@ export const Workouts = {
             }
             localStorage.removeItem('active_session_id');
             localStorage.removeItem('active_workout');
+            // A server session cached under LOCAL_SESSION_KEY is just a copy; once
+            // it is closed the copy is stale and would resurrect the active card.
+            // Local completed sessions are kept for recoverCompletedSessions().
+            const cachedRaw = localStorage.getItem(LOCAL_SESSION_KEY);
+            if (cachedRaw) {
+                const cached = JSON.parse(cachedRaw);
+                if (cached && !cached.isLocal) localStorage.removeItem(LOCAL_SESSION_KEY);
+            }
         } catch (e) {}
         this.setCurrentSession(null);
         // Single source of truth: also null the app-level mirrors so a later
@@ -1302,6 +1310,13 @@ export const Workouts = {
     completeLocalSession(app) {
         const session = this.getActiveLocalSession();
         if (!session) return false;
+        // Server sessions are cached under LOCAL_SESSION_KEY too, so guard the
+        // local-only completion path: otherwise a server session (e.g. 408) is
+        // hijacked here and never POSTed to /sessions/<id>/complete.
+        if (!this.isLocalSession(session)) {
+            console.debug('[Workouts] completeLocalSession skipped: server session');
+            return false;
+        }
         // Mirror the DOM into the local session before enqueueing the completion
         // request, so offline completions carry the real tonnage.
         if (this.currentSession && this.currentSession.key === session.key) {
@@ -1325,16 +1340,21 @@ export const Workouts = {
         // ALSO persist as completed session for recovery/sync to server
         this.persistCompletedSessionLocally(session.key, session);
 
-        API.enqueueRequest(
-            'POST',
-            `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/complete`,
-            // The workout was timed here, and the server only sees it when the
-            // queue is flushed - by then every set carries the same second, so
-            // the length of the session has to travel with the request.
-            { duration_seconds: session.duration_seconds },
-            token,
-            { offlineSessionKey: session.key }
-        );
+        // If session creation already failed, the placeholder can never resolve to
+        // a real server id, so enqueueing the completion would only produce a 422.
+        // The session is still closed locally (and persisted) regardless.
+        if (!session.createFailed) {
+            API.enqueueRequest(
+                'POST',
+                `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/complete`,
+                // The workout was timed here, and the server only sees it when the
+                // queue is flushed - by then every set carries the same second, so
+                // the length of the session has to travel with the request.
+                { duration_seconds: session.duration_seconds },
+                token,
+                { offlineSessionKey: session.key }
+            );
+        }
         app?.showToast(OFFLINE_COMPLETE_MESSAGE, 'info');
         return true;
     },
