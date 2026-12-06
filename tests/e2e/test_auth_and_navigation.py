@@ -5,21 +5,56 @@ Run with: pytest tests/e2e/test_auth_and_navigation.py -v
 """
 
 import asyncio
+import base64
+import json
 import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
-from app.db.session import async_session_maker
-from app.models import VerificationCode
+from app.core.config import get_settings
+from app.models import User, VerificationCode
+from app.services.auth import create_access_token
 from playwright.async_api import BrowserContext, Page, async_playwright
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 BASE_URL = "http://localhost:8000"
+
+# A real 8x8 PNG: the upload flow runs `compressImage` first, so the bytes
+# have to be decodable or the test would exercise a different fallback path.
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGM8EaDBgA0wYRUdtBIA/ygBUMG5Z0IAAAAASUVORK5CYII="
+)
+
+
+@asynccontextmanager
+async def fresh_db():
+    """A session on its own engine, disposed with its loop.
+
+    pytest-asyncio gives every test its own event loop, while the app's global
+    engine pools asyncpg connections bound to the loop that opened them. Reusing
+    that pool here raises "attached to a different loop" on the second test, so
+    e2e helpers that read/write the DB directly open a throwaway engine.
+    """
+    engine = create_async_engine(get_settings().DATABASE_URL, echo=False)
+    maker = async_sessionmaker(
+        engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    try:
+        async with maker() as session:
+            yield session
+    finally:
+        await engine.dispose()
 
 
 async def get_latest_verification_code(email: str) -> str | None:
     """Fetch the most recent unexpired verification code for *email* from the DB."""
-    async with async_session_maker() as db:
+    async with fresh_db() as db:
         stmt = (
             select(VerificationCode.code)
             .where(
@@ -33,7 +68,7 @@ async def get_latest_verification_code(email: str) -> str | None:
         return result.scalar_one_or_none()
 
 
-@pytest_asyncio.fixture(scope="session")
+@pytest_asyncio.fixture(scope="function")
 async def browser():
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -243,10 +278,12 @@ class TestRegistrationFlow:
 
         # Verify user is on nutrition page
         await page.wait_for_selector("#page-content")
-        # Wait for nutrition page to fully render (uses h3 for title)
-        await page.wait_for_selector('h3:has-text("Питание")', timeout=10000)
-        nutrition_title = await page.locator('h3:has-text("Питание")').count()
-        assert nutrition_title > 0, "Should be on nutrition page after registration"
+        # Wait for nutrition page to fully render. The carousel is the stable
+        # page container; the old h3 title moved into the marketing slides.
+        await page.wait_for_selector("#meal-carousel", timeout=10000)
+        assert await page.locator("#meal-carousel").count() > 0, (
+            "Should be on nutrition page after registration"
+        )
 
         # Verify bottom nav is visible
         bottom_nav = await page.locator("#bottom-nav").is_visible()
@@ -360,10 +397,8 @@ class TestNavigation:
 
         # Should be on nutrition by default
         await page.wait_for_selector("#page-content")
-        # Nutrition page uses h3 for title
-        await page.wait_for_selector('h3:has-text("Питание")', timeout=10000)
-        nutrition_title = await page.locator('h3:has-text("Питание")').count()
-        assert nutrition_title > 0
+        await page.wait_for_selector("#meal-carousel", timeout=10000)
+        assert await page.locator("#meal-carousel").count() > 0
 
     async def test_navigate_to_workouts_tab(self, page: Page):
         """Test navigation to Workouts tab."""
@@ -409,6 +444,80 @@ class TestNavigation:
         profile_nav = page.locator('.nav-item[data-page="profile"]')
         await profile_nav.wait_for()
         assert "active" in await profile_nav.get_attribute("class")
+
+
+class TestTierLimits:
+    """A spent Free quota is a product limit, not a dead session."""
+
+    async def test_exhausted_photo_quota_does_not_log_the_user_out(self, page: Page):
+        """The 6th photo of the day must show the upgrade prompt, not landing.
+
+        The API answers a spent quota with a structured 403. Before the fix the
+        global 403 branch cleared the tokens, so the upload read as a logout.
+
+        The session is seeded straight into localStorage instead of going
+        through /auth/login: this test runs late in the file, and the login /
+        register rate limiters are per-email-per-minute, so a UI login here
+        would be testing the limiter rather than the quota.
+        """
+        email = f"test_tier_{uuid.uuid4().hex[:8]}@example.com"
+
+        async with fresh_db() as db:
+            user = User(
+                email=email,
+                hashed_password="x",
+                is_active=True,
+                is_verified=True,
+                is_premium=False,
+                premium_expires_at=None,
+                meal_ai_daily_count=5,
+                last_meal_ai_date=datetime.now(timezone.utc).date(),
+            )
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+            token = create_access_token(
+                {"sub": str(user.id), "email": user.email}
+            )
+
+        await page.context.add_init_script(
+            "try {"
+            f"localStorage.setItem('access_token', {json.dumps(token)});"
+            "localStorage.removeItem('logged_out');"
+            "} catch (e) {}"
+        )
+        await page.goto(BASE_URL)
+        await page.wait_for_selector("#app-splash", state="detached", timeout=15000)
+        await page.wait_for_selector("#screen-main:not(.hidden)", timeout=15000)
+        await page.wait_for_selector("#meal-carousel", timeout=15000)
+
+        await page.click('[data-action="open-add-meal-modal"]')
+        # The file input is intentionally hidden; opening the sheet is what
+        # matters, and `set_input_files` can drive a hidden input.
+        await page.wait_for_selector("#new-meal-photo-input", state="attached")
+        await page.set_input_files(
+            "#new-meal-photo-input",
+            files=[
+                {
+                    "name": "meal.png",
+                    "mimeType": "image/png",
+                    "buffer": TINY_PNG,
+                }
+            ],
+        )
+        await page.click('[data-action="set-new-meal-type"]')
+        await page.wait_for_function(
+            "() => !document.querySelector('#new-meal-submit')?.disabled",
+            timeout=5000,
+        )
+        await page.click("#new-meal-submit")
+
+        await page.wait_for_selector('h3:has-text("Лимит Free")', timeout=20000)
+        # Still signed in: the main screen is up and the landing is not.
+        assert await page.locator("#screen-main:not(.hidden)").is_visible()
+        assert await page.locator("#screen-landing:not(.hidden)").count() == 0
+
+        await page.click("[data-modal-cancel]")
 
 
 class TestLogout:

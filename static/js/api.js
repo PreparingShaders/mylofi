@@ -437,17 +437,42 @@ class APIClient {
         
         if (!response.ok) {
             let message = `HTTP ${response.status} ${response.statusText || ''}`.trim();
+            const detail = data?.detail;
             if (typeof data === 'string' && data.trim()) {
                 message = data.trim().slice(0, 200);
-            } else if (data?.detail) {
-                message = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+            } else if (detail && typeof detail === 'object') {
+                // Tier gates answer with a structured detail: use its human
+                // message, not the JSON blob, so toasts and auth banners read
+                // normally.
+                message = detail.message || detail.code || message;
+            } else if (typeof detail === 'string' && detail) {
+                message = detail;
             } else if (data?.message) {
                 message = data.message;
             }
+
             const error = new Error(message);
             error.status = response.status;
             error.data = data;
-            
+            error.detail = detail && typeof detail === 'object' ? detail : null;
+            error.isTierLimit = Boolean(
+                error.detail && ['quota_exceeded', 'premium_required'].includes(error.detail.code)
+            );
+
+            // 429 is a normal, well-formed server answer. Keep the retry hint
+            // on the error so the UI can say "through N seconds" instead of
+            // falling back to a generic network failure.
+            if (response.status === 429) {
+                const retryAfter = Number(response.headers.get('retry-after'));
+                error.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null;
+                if (!error.detail) {
+                    message = error.retryAfter
+                        ? `Слишком много запросов. Повторите через ${error.retryAfter} с.`
+                        : 'Слишком много запросов. Попробуйте позже.';
+                    error.message = message;
+                }
+            }
+
             // Detailed error logging for debugging mobile Safari issues
             console.error('[API] Request failed:', {
                 status: response.status,
@@ -774,23 +799,24 @@ class APIClient {
             return this.handleUnauthorized(method, endpoint, data, accessToken, isFormData);
         }
 
-        // Global 403 handling - clear auth and redirect to login (no refresh possible for 403)
-        if (response.status === 403 && accessToken && window.App) {
-            console.error('[API] Forbidden response, clearing auth state:', {
-                status: response.status,
-                url: response.url,
-                method: method
-            });
-            window.App.clearTokens();
-            window.App.showScreen('landing');
-            window.App.renderLanding();
-            const authError = new Error('Доступ запрещён. Пожалуйста, войдите снова.');
-            authError.status = response.status;
-            authError.authInvalidated = true;
-            if (typeof SyncEngine?.signalAuthFailure === 'function') {
-                SyncEngine.signalAuthFailure(authError);
+        // 403 means "signed in, but not allowed" - a spent Free quota, a
+        // PRO-only feature, or an admin route. It must never clear the session:
+        // doing so turned the 6th photo of the day into an apparent logout.
+        // Tier gates get a structured payload and a single global upgrade
+        // prompt; every other 403 falls through to the caller as a normal error.
+        if (response.status === 403 && window.App) {
+            let detail = null;
+            try {
+                const payload = await response.clone().json();
+                detail = payload?.detail;
+            } catch (parseError) {
+                // Non-JSON 403 (proxy, upstream) - the caller still gets the
+                // HTTP error below, there is just no upgrade prompt to show.
             }
-            throw authError;
+            if (detail && typeof detail === 'object' &&
+                ['quota_exceeded', 'premium_required'].includes(detail.code)) {
+                window.dispatchEvent(new CustomEvent('tier:limit', { detail }));
+            }
         }
 
         if (method !== 'GET') {

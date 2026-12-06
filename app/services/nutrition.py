@@ -51,6 +51,13 @@ STUCK_MEAL_ERROR = "Analysis did not report back: worker stopped mid-task (resta
 # is not a timezone, and letting it through would shift a day window by days.
 MAX_TZ_OFFSET_MINUTES = 14 * 60
 
+# The vision model does not need a 12-megapixel frame to recognise a plate, and
+# the browser eventually downloads these files. Cap the long edge and re-encode
+# a little more aggressively; a typical phone photo drops from several MB to a
+# few hundred KB without a visible loss at the sizes the app renders.
+MAX_PHOTO_DIMENSION = 1600
+PHOTO_WEBP_QUALITY = 82
+
 
 def normalize_tz_offset(raw: Optional[Any]) -> int:
     """Minutes behind UTC as the browser reports them, or 0 when unusable.
@@ -156,9 +163,16 @@ async def save_uploaded_photo(
     try:
         with Image.open(io.BytesIO(file_content)) as img:
             img.load()
+            # Downscale before encoding: `thumbnail` keeps the aspect ratio and
+            # never upscales, so small images are untouched.
+            if max(img.size) > MAX_PHOTO_DIMENSION:
+                img.thumbnail(
+                    (MAX_PHOTO_DIMENSION, MAX_PHOTO_DIMENSION),
+                    Image.Resampling.LANCZOS,
+                )
             if img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
-            img.save(photo_path, "WEBP", quality=85, optimize=True)
+            img.save(photo_path, "WEBP", quality=PHOTO_WEBP_QUALITY, optimize=True)
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

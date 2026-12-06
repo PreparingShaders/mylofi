@@ -2,17 +2,14 @@
 
 Run with: pytest tests/e2e/test_feedback_e2e.py -v
 """
-import asyncio
-import uuid
-
 import pytest
 import pytest_asyncio
-from playwright.async_api import BrowserContext, Page, async_playwright
+from playwright.async_api import BrowserContext, Page, async_playwright, expect
 
 BASE_URL = "http://localhost:8000"
 
 
-@pytest_asyncio.fixture(scope="session")
+@pytest_asyncio.fixture(scope="function")
 async def browser():
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -73,9 +70,10 @@ async def test_guest_feedback_modal_opens_from_landing(page: Page):
 async def test_guest_feedback_requires_message(page: Page):
     await open_feedback_modal_guest(page)
     await page.fill("#feedback-email", "guest@example.com")
-    await page.click('[data-action="submit-feedback"]')
-    # Should show error toast, not close modal
-    await page.wait_for_timeout(500)
+    # The submit button stays disabled until there is a message or an image,
+    # so there is no request to send and no error toast to show.
+    submit_btn = page.locator('[data-action="submit-feedback"]')
+    await expect(submit_btn).to_be_disabled()
     panel = await page.query_selector("#feedback-modal-panel")
     assert panel is not None
 

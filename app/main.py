@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import or_, select
@@ -135,6 +136,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# The shell ships ~1 MB of uncompressed JS (workouts.js alone is ~360 KB), and
+# most of it is text that compresses 4-6x. Gzip at the edge is the cheapest
+# first-load win; already-compressed WebP uploads simply gain nothing.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 @app.middleware("http")

@@ -23,16 +23,17 @@ function isTransientError(error) {
 }
 
 /**
- * Auth errors (401/403) are never transient: retrying the same expired
- * token just produces the same 401 again. When a queued item fails
- * with an auth error the caller has already failed to refresh, so the
- * queue must halt entirely and the session must be invalidated.
+ * Auth errors are never transient: retrying the same expired token just
+ * produces the same 401 again. Only 401 (or a refresh failure already marked
+ * by the API layer) counts. 403 is *not* an auth error: the backend uses it
+ * for "signed in, but not allowed" (a spent Free quota, a PRO-only feature,
+ * an admin route), and treating it as auth failure would halt the whole queue
+ * and log the user out over a quota.
  */
 function isAuthError(error) {
     if (!error) return false;
     if (error?.authInvalidated) return true;
-    const status = error.status;
-    return status === 401 || status === 403;
+    return error.status === 401;
 }
 
 /**
@@ -549,9 +550,11 @@ export const SyncEngine = {
                     try {
                         response = await this.replayFn(item);
                     } catch (error) {
-                        // Auth errors (401/403 after refresh attempt) are terminal:
-                        // every remaining item will fail the same way. Halt the
-                        // loop immediately and signal the app to sign out.
+                        // Auth errors (401 after a failed refresh attempt) are
+                        // terminal: every remaining item will fail the same
+                        // way. Halt the loop immediately and signal the app to
+                        // sign out. Quota/PRO 403s are handled as permanent
+                        // item failures instead.
                         if (isAuthError(error)) {
                             console.error('[SyncEngine] Auth failure during queue replay, halting:', error);
                             await DB.updateSyncQueue(item.id, {

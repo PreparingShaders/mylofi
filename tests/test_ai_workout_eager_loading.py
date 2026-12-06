@@ -19,8 +19,8 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import delete, inspect, select
 
-from app.api.v1 import routes as routes_module
-from app.api.v1.routes import ai_workout_preview
+from app.api.v1.routes import ai as ai_routes
+from app.api.v1.routes.ai import ai_workout_preview
 from app.db.session import async_session_maker
 from app.models import (
     User,
@@ -168,13 +168,13 @@ async def test_the_preview_endpoint_answers_for_a_session_whose_plan_is_pending(
     workout["session"].ai_plan_status = AI_PLAN_STATUS_PENDING
     await workout["db"].flush()
 
-    real_wait = routes_module.wait_for_stored_ai_plan
+    real_wait = ai_routes.wait_for_stored_ai_plan
 
     async def _short_wait(db, session_id, user_id, **kwargs):
         kwargs["timeout"] = 0.2
         return await real_wait(db, session_id, user_id, **kwargs)
 
-    monkeypatch.setattr(routes_module, "wait_for_stored_ai_plan", _short_wait)
+    monkeypatch.setattr(ai_routes, "wait_for_stored_ai_plan", _short_wait)
 
     payload = await ai_workout_preview(
         request=AIWorkoutPreviewRequest(

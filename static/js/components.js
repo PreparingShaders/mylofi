@@ -2657,16 +2657,9 @@ return `
             }
         });
 
-        modalEl.addEventListener('submit', (e) => {
-            const form = e.target.closest('form');
-            if (form) {
-                if (form.id === 'login-form') app.Auth.handleLogin(e, app);
-                else if (form.id === 'register-form') app.Auth.handleRegister(e, app);
-                else if (form.id === 'forgot-password-form') app.Auth.handleForgotPassword(e, app, modalEl);
-                else if (form.id === 'verify-code-form') app.Auth.handleVerifyCode(e, app, modalEl);
-                else if (form.id === 'new-password-form') app.Auth.handleResetPassword(e, app, modalEl);
-            }
-        });
+        // Submit is handled once by the document-level listener in app.js.
+        // Binding it here too made every auth form fire twice: the first
+        // request succeeded and the second (same one-time code) failed.
 
         // Lock body scroll
         modalEl._bodyWasLocked = document.body.classList.contains('overflow-hidden');

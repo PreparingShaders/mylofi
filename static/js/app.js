@@ -11,7 +11,6 @@ import { NetworkBanner } from './network.js';
 import { Components } from './components.js';
 import { Utils, clientTimezone } from './utils.js';
 import { Theme } from './theme.js';
-import { Admin } from './admin.js';
 
 const TOGGLE_BASE = 'flex-shrink-0 w-11 h-11 rounded-2xl text-xl font-bold transition-all flex items-center justify-center';
 const TOGGLE_COMPLETED = 'bg-lime-400 text-zinc-950 border-lime-400 shadow-[0_0_12px_rgba(163,230,53,0.4)]';
@@ -265,6 +264,7 @@ const App = {
             }
 
             this.setupEventListeners();
+            this.setupTierLimitHandling();
             this.setupOfflineSync();
             this.setupNetworkBanner();
             Nutrition.init(this);
@@ -1890,7 +1890,13 @@ const App = {
             else if (pageName === 'history') await Workouts.renderHistory(container, this);
             else if (pageName === 'statistics') await Workouts.renderStatisticsScreen(container, this);
             else if (pageName === 'templates') await Workouts.renderTemplatesScreen(container, this);
-            else if (pageName === 'admin') await Admin.render(container, this);
+            else if (pageName === 'admin') {
+                // The admin panel is ~90 KB that a normal user never opens.
+                // Import it on first visit; the service worker still precaches
+                // it so the panel keeps working offline.
+                const { Admin } = await import('./admin.js');
+                await Admin.render(container, this);
+            }
         } catch (error) {
             console.error('[App] Render error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки');
@@ -2565,12 +2571,47 @@ await Workouts.clearActiveSessionState(this);
         this.updateLandingThemeControls(mode);
     },
 
+    /**
+     * A spent Free quota or a PRO-only feature is not a dead session. The API
+     * dispatches this event from its 403 branch; the app answers with one
+     * upgrade prompt whose primary action is the support form (the temporary
+     * stand-in for checkout).
+     */
+    setupTierLimitHandling() {
+        if (this._tierLimitHandler) return;
+        this._tierLimitHandler = (event) => this.handleTierLimit(event.detail || {});
+        window.addEventListener('tier:limit', this._tierLimitHandler);
+    },
+
+    async handleTierLimit(detail = {}) {
+        if (this._tierLimitModalOpen) return;
+        this._tierLimitModalOpen = true;
+        try {
+            const premiumOnly = detail.code === 'premium_required';
+            const message = detail.message || (premiumOnly
+                ? 'Эта функция доступна только по подписке PRO.'
+                : 'Лимит Free исчерпан.');
+            const openSupport = await Components.confirmModal({
+                title: premiumOnly ? 'Только в PRO' : 'Лимит Free',
+                message: `${message}\n\nОформите PRO или напишите в поддержку — подключим вручную.`,
+                confirmText: 'Написать в поддержку',
+                cancelText: 'Позже',
+                confirmClass: 'bg-lime-500 hover:bg-lime-400 text-zinc-950 shadow-md',
+            });
+            if (openSupport) {
+                Profile.openFeedbackModal({ category: 'pro_request' });
+            }
+        } finally {
+            this._tierLimitModalOpen = false;
+        }
+    },
+
     showToast(message, type = 'info') {
         console.log(`[Toast] ${type}: ${message}`);
         const container = this.elements.toastContainer;
         if (!container) return;
         const toast = document.createElement('div');
-        toast.className = `toast-enter px-4 py-2 rounded-xl text-sm font-medium shadow-lg pointer-events-auto
+        toast.className = `toast toast-enter px-4 py-2 rounded-xl text-sm font-medium shadow-lg pointer-events-auto
             ${type === 'error' ? 'bg-red-500 text-white' : ''}
             ${type === 'success' ? 'bg-primary-600 text-white dark:bg-zinc-100 dark:text-zinc-950' : ''}
             ${type === 'info' ? 'bg-primary-600 text-white dark:bg-zinc-100 dark:text-zinc-950' : ''}`;

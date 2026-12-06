@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from app.api.v1 import routes
 from app.api.v1.admin import update_user_premium
+from app.api.v1.limit_errors import limit_error_payload, raise_limit
 from app.core import ratelimit
 from app.schemas import AdminPremiumUpdate
 from app.services.auth import (
@@ -24,9 +25,10 @@ from app.services.auth import (
     verify_verification_code,
 )
 from app.services.limits import (
-    FREE_WORKOUT_TEMPLATE_LIMIT,
+    build_usage_snapshot,
     can_run_workout_ai,
     can_use_combined_ai,
+    can_use_meal_ai,
     is_premium_active,
 )
 
@@ -36,6 +38,9 @@ def _tier_user(**overrides):
         "is_premium": False,
         "premium_expires_at": None,
         "last_workout_ai_analysis_at": None,
+        "last_nutrition_ai_analysis_at": None,
+        "meal_ai_daily_count": 0,
+        "last_meal_ai_date": None,
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
@@ -80,8 +85,40 @@ def test_expiry_is_honoured_by_every_gate():
     assert can_run_workout_ai(lapsed, now=now).allowed is True
 
 
-def test_free_template_limit_matches_the_product_offer():
-    assert FREE_WORKOUT_TEMPLATE_LIMIT == 3
+def test_workout_templates_are_not_gated_on_any_tier():
+    """Templates cost no AI call, so Free may create as many as PRO."""
+    user = _tier_user()
+    snapshot = build_usage_snapshot(user, template_count=42)
+
+    assert "workout_templates" not in snapshot["limits"]
+    assert snapshot["created_workouts_count"] == 42
+
+
+def test_spent_quota_answers_with_a_structured_403_not_an_auth_error():
+    today = datetime.now(timezone.utc).date()
+    user = _tier_user(meal_ai_daily_count=5, last_meal_ai_date=today)
+
+    decision = can_use_meal_ai(user)
+    payload = limit_error_payload(decision)
+
+    assert payload["code"] == "quota_exceeded"
+    assert payload["limit_code"] == "meal_ai"
+    assert payload["limit"] == 5
+    assert payload["remaining"] == 0
+    assert payload["resets_at"]
+
+    with pytest.raises(HTTPException) as caught:
+        raise_limit(decision)
+
+    assert caught.value.status_code == 403
+    assert caught.value.detail["code"] == "quota_exceeded"
+
+
+def test_pro_only_gate_answers_with_premium_required():
+    payload = limit_error_payload(can_use_combined_ai(_tier_user()))
+
+    assert payload["code"] == "premium_required"
+    assert payload["limit_code"] == "combined_ai"
 
 
 @pytest.mark.asyncio

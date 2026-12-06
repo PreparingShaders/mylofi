@@ -71,8 +71,22 @@ export const Auth = {
             if (typeof detail === 'string' && detail) return detail;
             return 'Проверьте правильность введённых данных';
         }
+        if (status === 429) {
+            // The API layer reads Retry-After into `retryAfter`; showing the
+            // wait is friendlier than a bare "too many requests".
+            if (error?.retryAfter) {
+                return `Слишком много запросов. Повторите через ${error.retryAfter} с.`;
+            }
+            return typeof detail === 'string' && detail
+                ? detail
+                : 'Слишком много запросов. Попробуйте позже.';
+        }
         if (status === 0 || error?.name === 'TypeError' || error?.message === 'Failed to fetch') {
             return 'Ошибка соединения с сервером. Проверьте подключение к интернету.';
+        }
+        if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+            if (typeof detail.message === 'string' && detail.message) return detail.message;
+            if (typeof detail.code === 'string' && detail.code) return detail.code;
         }
         if (typeof detail === 'string' && detail) return detail;
         if (Array.isArray(detail) && detail.length) {
@@ -204,12 +218,19 @@ export const Auth = {
 
     async handleVerifyCode(event, app, modalEl) {
         event.preventDefault();
+        // Filling the last cell auto-submits, and the user may also tap the
+        // button. A one-time code must only be sent once per modal, or the
+        // second request reports "code not found" after the first succeeded.
+        if (modalEl._verifySubmitted) return;
+        modalEl._verifySubmitted = true;
+
         const ctx = modalEl._authCtx || {};
         const email = ctx.email || '';
         const purpose = ctx.purpose || 'register';
         const code = modalEl.querySelector('[data-auth-code-value]')?.value || '';
 
         if (code.length !== 6) {
+            modalEl._verifySubmitted = false;
             this.showError(app, 'Введите 6-значный код');
             return;
         }
@@ -240,6 +261,9 @@ export const Auth = {
                 }
             }
         } catch (error) {
+            // A rejected code (typo, expired) keeps the modal open so the user
+            // can correct it; allow the next submit.
+            modalEl._verifySubmitted = false;
             console.error('[Auth] Verify code error:', error);
             this.showError(app, this.extractErrorMessage(error));
         }

@@ -136,22 +136,6 @@ def consume_nutrition_ai(user: User, now: Optional[datetime] = None) -> None:
     user.last_nutrition_ai_analysis_at = now or _utcnow()
 
 
-def can_create_workout_template(user: User, current_templates: int) -> LimitDecision:
-    """Custom templates are unlimited on every tier.
-
-    Kept as a decision-returning helper (rather than deleting the call site)
-    so the usage snapshot and the create route share one code path; the gate
-    itself never blocks.
-    """
-    return LimitDecision(
-        allowed=True,
-        used=current_templates,
-        limit=None,
-        code="workout_templates",
-        message="Без ограничений",
-    )
-
-
 def _weekly_decision(
     user: User,
     last_used: Optional[datetime],
@@ -254,7 +238,6 @@ def build_usage_snapshot(
     if not premium:
         reset_daily_meal_counter(user, moment.date())
 
-    template_limit = can_create_workout_template(user, template_count)
     meal_ai = can_use_meal_ai(user, moment.date())
     workout_ai = can_run_workout_ai(user, moment)
     nutrition_ai = can_run_nutrition_ai(user, moment)
@@ -280,7 +263,6 @@ def build_usage_snapshot(
         "created_workouts_count": template_count,
         "limits": {
             "meal_ai": entry(meal_ai),
-            "workout_templates": entry(template_limit),
             "workout_ai": entry(workout_ai),
             "nutrition_ai": entry(nutrition_ai),
             "combined_ai": entry(combined_ai),
@@ -299,7 +281,6 @@ __all__ = [
     "can_use_meal_ai",
     "consume_meal_ai",
     "consume_nutrition_ai",
-    "can_create_workout_template",
     "can_run_workout_ai",
     "can_run_nutrition_ai",
     "can_use_combined_ai",

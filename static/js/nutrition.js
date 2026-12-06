@@ -1745,6 +1745,10 @@ bindNewMealModalEvents(modalEl) {
                         newMealId = null;
                         uploadedOnline = false;
                     }
+                } else if (error?.isTierLimit) {
+                    // The global tier handler already opened the upgrade
+                    // prompt; a second toast would cover the same message.
+                    console.warn('[Nutrition] Upload stopped by tier limit:', error.detail);
                 } else {
                     console.error('[Nutrition] Upload error:', error);
                     this.app.showToast(error.data?.detail || error.message || 'Ошибка загрузки', 'error');

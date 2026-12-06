@@ -244,7 +244,6 @@ class UsageLimitEntry(BaseModel):
 
 class UsageLimits(BaseModel):
     meal_ai: UsageLimitEntry
-    workout_templates: UsageLimitEntry
     workout_ai: UsageLimitEntry
     nutrition_ai: UsageLimitEntry
     combined_ai: UsageLimitEntry
