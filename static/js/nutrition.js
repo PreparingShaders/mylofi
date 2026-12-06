@@ -685,10 +685,6 @@ const token = this.app.state.tokens.access;
         if (!existing) return;
 
         const html = Components.aiSynergyWidget({
-            period: this._state.aiSynergy.period,
-            customStart: this._state.aiSynergy.customRange.start,
-            customEnd: this._state.aiSynergy.customRange.end,
-            todayISO: this.todayISO(),
             isPremium: !!this.app.state.user?.is_premium,
             isRunning: this._state.aiSynergy.running,
             hasResult: !!this._state.aiSynergy.result,
@@ -745,36 +741,63 @@ const token = this.app.state.tokens.access;
         return periodDays >= 30 ? 'month' : 'week';
     },
 
-/** Period chip handler: update the model and refresh the shell. */
-    async selectAiSynergyPeriod(period) {
+/** Period chip handler: update the model and refresh the open filter block.
+ *  The displayed report is unchanged until the user runs or reanalyzes. */
+    selectAiSynergyPeriod(period) {
         if (this._state.aiSynergy.running) return;
         if (period === 'custom' && this._state.aiSynergy.period !== 'custom') {
             this._state.aiSynergy.customRange = { start: this.todayISO(), end: this.todayISO() };
         }
         this._state.aiSynergy.period = period;
-        // A new period is a fresh context: drop any verdict from the previous run.
-        this._state.aiSynergy.result = null;
-        this.renderAiSynergyWidget();
+        this.rerenderAiSynergyFilters();
+    },
 
-        // Pull the saved report for the new period so the widget shows a verdict
-        // instead of an empty launch button, mirroring the initial-load behaviour.
-        await this.loadAiSynergyReport();
-        this.renderAiSynergyWidget();
+    /** Re-renders the single open filter block (report modal or launch sheet)
+     *  from the current model, so switching to/from custom shows or hides the
+     *  date inputs without touching the report body underneath. */
+    rerenderAiSynergyFilters() {
+        const existing = document.querySelector('[data-ai-synergy-filters]');
+        if (!existing) return;
+        const host = document.createElement('div');
+        host.innerHTML = Components.aiSynergyFilters({
+            period: this._state.aiSynergy.period,
+            customStart: this._state.aiSynergy.customRange.start,
+            customEnd: this._state.aiSynergy.customRange.end,
+            todayISO: this.todayISO(),
+            note: 'Отчет за выбранный период обновляется раз в 7 дней',
+        }).trim();
+        const fresh = host.firstElementChild;
+        if (!fresh) return;
+        existing.replaceWith(fresh);
+        this.bindAiSynergyFilters(fresh);
+    },
+
+    /** Binds the period chips and custom date inputs within *root* (the open
+     *  filter block). Chips and inputs are re-created on every filter render,
+     *  so they are (re)bound each time. */
+    bindAiSynergyFilters(root) {
+        const scope = root || document;
+        scope.querySelectorAll('[data-action="ai-synergy-period"]').forEach((btn) => {
+            btn.onclick = () => this.selectAiSynergyPeriod(btn.dataset.period);
+        });
+        scope.querySelectorAll('[data-ai-synergy-date]').forEach((input) => {
+            input.addEventListener('change', () => this.syncAiSynergyCustomRange());
+            input.addEventListener('input', () => this.syncAiSynergyCustomRange());
+        });
     },
 
     /** Reads the custom date inputs back into the model. */
     syncAiSynergyCustomRange() {
-        const container = this.app.elements.pageContent;
-        const widget = container.querySelector('.ai-synergy-widget');
-        if (!widget) return;
-        const startInput = widget.querySelector('[data-ai-synergy-date="start"]');
-        const endInput = widget.querySelector('[data-ai-synergy-date="end"]');
+        const scope = document.querySelector('[data-ai-synergy-filters]')
+            || this.app.elements.pageContent;
+        const startInput = scope.querySelector('[data-ai-synergy-date="start"]');
+        const endInput = scope.querySelector('[data-ai-synergy-date="end"]');
         const start = startInput?.value ?? '';
         const end = endInput?.value ?? '';
         this._state.aiSynergy.customRange = { start, end };
 
         // Client-side validation: show error if custom range exceeds 90 days
-        const errorEl = widget.querySelector('[data-ai-synergy-range-error]');
+        const errorEl = scope.querySelector('[data-ai-synergy-range-error]');
         if (start && end) {
             const startDate = new Date(start + 'T00:00:00Z');
             const endDate = new Date(end + 'T00:00:00Z');
@@ -817,6 +840,10 @@ const token = this.app.state.tokens.access;
                 calories: user.target_calories,
                 protein: user.target_protein_g,
             },
+            period: this._state.aiSynergy.period,
+            customStart: this._state.aiSynergy.customRange.start,
+            customEnd: this._state.aiSynergy.customRange.end,
+            todayISO: this.todayISO(),
         });
         const host = document.createElement('div');
         host.innerHTML = html.trim();
@@ -824,6 +851,10 @@ const token = this.app.state.tokens.access;
         document.body.appendChild(modalEl);
 
         this._state.modals.aiSynergyModal = modalEl;
+
+        // Bind the time-range filter block inside the modal.
+        const filters = modalEl.querySelector('[data-ai-synergy-filters]');
+        if (filters) this.bindAiSynergyFilters(filters);
 
         // Prevent background scroll while modal is open
         document.body.classList.add('overflow-hidden');
@@ -857,37 +888,13 @@ const token = this.app.state.tokens.access;
         this._state.modals.aiSynergyModal = null;
     },
 
-    /** Re-binds the widget's controls after an in-place re-render. */
+    /** Re-binds the widget's controls after an in-place re-render.
+     *  The tile is now just header + body + one action button; the period chips
+     *  and date inputs live in the report modal / launch sheet and are bound by
+     *  bindAiSynergyFilters. The action buttons (launch / open modal) are routed
+     *  through the document-level data-action listener, so nothing is bound here. */
     bindAiSynergyWidget() {
-        const container = this.app.elements.pageContent;
-        const widget = container.querySelector('.ai-synergy-widget');
-        if (!widget) return;
-
-        // Period chips: the document-level data-action listener has no case for
-        // "ai-synergy-period", so the chip handler lives here. Chips are rebuilt
-        // on every render, so they are re-bound each time.
-        widget.querySelectorAll('[data-action="ai-synergy-period"]').forEach((btn) => {
-            btn.onclick = () => this.selectAiSynergyPeriod(btn.dataset.period);
-        });
-
-        // Reflect the live selection on the chips (aria-pressed + active look).
-        widget.querySelectorAll('.ai-synergy__chip').forEach((chip) => {
-            const active = chip.dataset.period === this._state.aiSynergy.period;
-            chip.setAttribute('aria-pressed', String(active));
-            chip.classList.toggle('is-active', active);
-        });
-
-        // Custom date inputs keep the model in sync as the user edits them so the
-        // request always carries the latest window.
-        widget.querySelectorAll('[data-ai-synergy-date]').forEach((input) => {
-            input.addEventListener('change', () => this.syncAiSynergyCustomRange());
-            input.addEventListener('input', () => this.syncAiSynergyCustomRange());
-        });
-
-        // The launch button (data-action="launch-ai-synergy") and the modal
-        // trigger (data-action="open-ai-synergy-modal") are handled by the
-        // document-level delegated listener, so they intentionally stay
-        // un-bound here to avoid a double dispatch.
+        // Intentionally empty: see the note above.
     },
 
     /**

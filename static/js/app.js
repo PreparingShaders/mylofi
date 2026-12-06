@@ -2080,29 +2080,21 @@ const App = {
             return;
         }
 
-        // A custom range needs both dates filled in before the analysis can run.
-        if (Nutrition._state.aiSynergy.period === 'custom') {
-            const data = Nutrition.getAiSynergyRequestData();
-            if (!data || !data.start_date || !data.end_date) {
-                this.showToast('Укажите кастомный диапазон дат', 'info');
-                return;
-            }
-            // Client-side validation: custom range cannot exceed 90 days
-            const start = new Date(data.start_date + 'T00:00:00Z');
-            const end = new Date(data.end_date + 'T00:00:00Z');
-            const diffDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
-            if (diffDays > 90) {
-                this.showToast('Пользовательский диапазон не может превышать 90 дней', 'error');
-                return;
-            }
-        }
-
         const host = document.getElementById('modals') || document.body;
-        const html = Components.aiSynergySleepModal();
+        const html = Components.aiSynergySleepModal({
+            period: Nutrition._state.aiSynergy.period,
+            customStart: Nutrition._state.aiSynergy.customRange.start,
+            customEnd: Nutrition._state.aiSynergy.customRange.end,
+            todayISO: Nutrition.todayISO(),
+        });
         const wrapper = document.createElement('div');
         wrapper.innerHTML = html;
         const modalEl = wrapper.firstElementChild;
         host.appendChild(modalEl);
+
+        // Bind the period chips + custom date inputs inside the sheet.
+        const filters = modalEl.querySelector('[data-ai-synergy-filters]');
+        if (filters) Nutrition.bindAiSynergyFilters(filters);
 
         this._aiSynergySleepModalState = { modalEl };
 
@@ -2161,6 +2153,23 @@ const App = {
         if (!this._aiSynergySleepModalState?.modalEl) return;
         const modalEl = this._aiSynergySleepModalState.modalEl;
 
+        // Validate the chosen time range before the long request. The period and
+        // dates are picked inside this sheet, so the check has to run here.
+        const requestData = Nutrition.getAiSynergyRequestData();
+        if (Nutrition._state.aiSynergy.period === 'custom') {
+            if (!requestData || !requestData.start_date || !requestData.end_date) {
+                this.showToast('Укажите кастомный диапазон дат', 'info');
+                return;
+            }
+            const start = new Date(requestData.start_date + 'T00:00:00Z');
+            const end = new Date(requestData.end_date + 'T00:00:00Z');
+            const diffDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
+            if (diffDays > 90) {
+                this.showToast('Пользовательский диапазон не может превышать 90 дней', 'error');
+                return;
+            }
+        }
+
         const sleepInput = modalEl.querySelector('#ai-synergy-sleep-input');
         const sleepVal = sleepInput ? parseFloat(sleepInput.value) : NaN;
         const avg_sleep_hours = (!isNaN(sleepVal) && sleepVal >= 4 && sleepVal <= 12)
@@ -2171,8 +2180,8 @@ const App = {
         // flip into its running state underneath.
         this.closeAiSynergySleepModal();
 
-        // Build the request: period selection from the widget + optional sleep.
-        const body = { ...Nutrition.getAiSynergyRequestData() };
+        // Build the request: period selection from the sheet + optional sleep.
+        const body = { ...requestData };
         if (avg_sleep_hours != null) body.avg_sleep_hours = avg_sleep_hours;
 
         const { offsetMinutes } = clientTimezone();

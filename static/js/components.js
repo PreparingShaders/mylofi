@@ -1932,16 +1932,18 @@ export const Components = {
       * result lands, so there is no separate "idle" vs "result" markup
       * to keep in sync.
       */
-aiSynergyWidget({
-        period = '14',
-        customStart = '',
-        customEnd = '',
-        todayISO = '',
-        isPremium = false,
-        isRunning = false,
-        hasResult = false,
-        result = null,
-    } = {}) {
+    /**
+     * Shared time-range filter block for the AI Synergy flow: the 14/30/custom
+     * period chips plus the custom start/end date inputs and the cooldown note.
+     * Rendered inside the report modal and the launch sheet - never in the
+     * widget tile itself, which stays compact.
+     *
+     * The custom dates use a `grid-cols-2` with `min-w-0` children: a native
+     * `input[type=date]` carries an intrinsic min width that overflows a flex
+     * row on iOS, and the grid track plus `min-w-0` is what keeps it inside the
+     * card.
+     */
+    aiSynergyFilters({ period = '14', customStart = '', customEnd = '', todayISO = '', note = '' } = {}) {
         const periodOptions = [
             { value: '14', label: '14 дней' },
             { value: '30', label: '30 дней' },
@@ -1953,7 +1955,7 @@ aiSynergyWidget({
             const active = opt.value === period;
             return `<button type="button" data-action="ai-synergy-period" data-period="${escapeHtml(opt.value)}"
                     aria-pressed="${active}"
-                    class="ai-synergy__chip select-none px-2.5 py-1 rounded-full text-xs font-medium transition-colors btn-press
+                    class="ai-synergy__chip select-none px-3 py-1.5 rounded-full text-xs font-medium transition-colors btn-press
                            ${active
                                 ? 'is-active text-surface-900 dark:text-zinc-100'
                                 : 'glass text-surface-500 dark:text-surface-400 border border-surface-200 dark:border-white/10 hover:bg-surface-100 dark:hover:bg-zinc-800'}">
@@ -1961,25 +1963,50 @@ aiSynergyWidget({
                 </button>`;
         }).join('');
 
+        const dateInputClass = 'w-full min-w-0 px-2.5 py-1.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:border-lime-500 focus:outline-none';
         const customInputs = isCustom
-            ? `<div class="ai-synergy__custom mt-2 flex items-end gap-2.5">
-                   <div class="flex-1">
+            ? `<div class="ai-synergy__custom mt-2.5 grid grid-cols-2 gap-2.5">
+                   <div class="min-w-0">
                        <label class="block text-[10px] font-semibold text-surface-500 dark:text-zinc-400 mb-1">С начала</label>
                        <input type="date" data-ai-synergy-date="start" value="${escapeHtml(customStart)}" max="${escapeHtml(todayISO)}"
-                              class="w-full px-2.5 py-1.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:border-lime-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"/>
+                              class="${dateInputClass}"/>
                    </div>
-                   <div class="flex-1">
+                   <div class="min-w-0">
                        <label class="block text-[10px] font-semibold text-surface-500 dark:text-zinc-400 mb-1">По</label>
                        <input type="date" data-ai-synergy-date="end" value="${escapeHtml(customEnd)}" max="${escapeHtml(todayISO)}"
-                              class="w-full px-2.5 py-1.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:border-lime-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"/>
+                              class="${dateInputClass}"/>
                    </div>
                </div>
                <p class="ai-synergy__range-error text-[10px] font-medium text-red-500 mt-1" data-ai-synergy-range-error hidden>Пользовательский диапазон не может превышать 90 дней</p>`
             : '';
 
-        // Explanatory note about 7-day update frequency
-        const cooldownNote = `<p class="ai-synergy__note text-[10px] text-surface-500 dark:text-surface-400 mt-2">Отчет за выбранный период обновляется раз в 7 дней</p>`;
+        const noteHtml = note
+            ? `<p class="ai-synergy__note text-[10px] text-surface-500 dark:text-surface-400 mt-2.5">${escapeHtml(note)}</p>`
+            : '';
 
+        return `
+            <div class="ai-synergy__filters" data-ai-synergy-filters>
+                <div class="ai-synergy__periods flex items-center gap-1.5 flex-wrap">
+                    ${chips}
+                </div>
+                ${customInputs}
+                ${noteHtml}
+            </div>
+        `;
+    },
+
+    /**
+     * Compact AI Synergy tile: a header (title + optional score), a body
+     * (verdict / running spinner / premium gate) and one full-width action.
+     * The time-range filters live in the report modal and the launch sheet, not
+     * here, so the tile never overflows and never shifts the carousel.
+     */
+aiSynergyWidget({
+        isPremium = false,
+        isRunning = false,
+        hasResult = false,
+        result = null,
+    } = {}) {
         let scoreBadge = '';
         if (hasResult && result) {
             const scoreNum = result.verdict?.overall_score;
@@ -2019,12 +2046,14 @@ aiSynergyWidget({
         let footer = '';
         if (hasResult && result) {
             footer = `<button type="button" data-action="open-ai-synergy-modal"
-                    class="ai-synergy__action w-full py-2 rounded-2xl bg-zinc-900 dark:bg-zinc-800 border border-zinc-700 text-zinc-100 font-semibold text-sm btn-press flex items-center justify-center hover:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors">
+                    class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-md btn-press flex items-center justify-center gap-2 transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2a4 4 0 01.88-3.35M15 17v-2a4 4 0 00-.88-3.35M12 3v1m0 16v1M5.6 5.6l.7.7m11.4 11.4l.7.7M3 12h1m16 0h1M5.6 18.4l.7-.7M17.7 6.3l.7-.7"/></svg>
                 <span>Посмотреть отчёт</span>
             </button>`;
         } else if (!isRunning && isPremium) {
             footer = `<button type="button" data-action="launch-ai-synergy"
-                    class="ai-synergy__action w-full py-2.5 rounded-2xl bg-zinc-900 dark:bg-zinc-800 border border-zinc-700 text-zinc-100 font-semibold text-sm btn-press flex items-center justify-center gap-2 hover:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors">
+                    class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-md btn-press flex items-center justify-center gap-2 transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M19 17v4m-2-2h4M13 3l1.5 4.5L19 9l-4.5 1.5L13 15l-1.5-4.5L7 9l4.5-1.5L13 3z"/></svg>
                 <span>Запустить анализ</span>
             </button>`;
         }
@@ -2034,14 +2063,6 @@ aiSynergyWidget({
                 <div class="ai-synergy__head flex items-center justify-between gap-2 min-w-0">
                     <h3 class="ai-synergy__title text-sm font-semibold text-surface-900 dark:text-zinc-100 truncate">ИИ-Синергия</h3>
                     ${scoreBadge}
-                </div>
-
-                <div class="ai-synergy__controls mt-3">
-                    <div class="ai-synergy__periods flex items-center gap-1.5 flex-wrap">
-                        ${chips}
-                    </div>
-                    ${customInputs}
-                    ${cooldownNote}
                 </div>
 
                 <div class="ai-synergy__body" data-ai-synergy-body>
@@ -2059,9 +2080,16 @@ aiSynergyWidget({
       * average-sleep figure (4–12 h). The analysis itself is kicked off by the
       * caller once the user confirms or skips.
       */
-    aiSynergySleepModal({ value = '' } = {}) {
+    aiSynergySleepModal({ value = '', period = '14', customStart = '', customEnd = '', todayISO = '' } = {}) {
         const sleepInputAttrs = 'type="number" min="4" max="12" step="0.5"';
         const sleepControlId = 'ai-synergy-sleep-input';
+        const filters = this.aiSynergyFilters({
+            period,
+            customStart,
+            customEnd,
+            todayISO,
+            note: 'Отчет за выбранный период обновляется раз в 7 дней',
+        });
 
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
@@ -2073,12 +2101,14 @@ aiSynergyWidget({
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">ИИ-СИНЕРГИЯ</div>
-                                <h3 id="ai-synergy-sleep-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Средний сон за период</h3>
+                                <h3 id="ai-synergy-sleep-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Период и сон</h3>
                             </div>
                             <button type="button" data-action="close-ai-synergy-sleep-modal" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
+
+                        ${filters}
 
                         <div class="space-y-3" data-ai-synergy-sleep-form>
                             <div>
@@ -2118,7 +2148,7 @@ aiSynergyWidget({
       *
       * `result` is the /ai/synergy payload saved by `setAiSynergyResult`.
       */
-    aiSynergyModal(result, { targets = {} } = {}) {
+    aiSynergyModal(result, { targets = {}, period = '14', customStart = '', customEnd = '', todayISO = '' } = {}) {
         const v = result?.verdict || {};
         const score = v.overall_score != null ? `${v.overall_score}` : '';
         const headline = v.headline || '';
@@ -2307,6 +2337,16 @@ return `
                         <button type="button" class="ai-synergy-modal__close" data-action="close-ai-synergy-modal" aria-label="Закрыть">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                         </button>
+                    </div>
+
+                    <div class="ai-synergy-modal__filters">
+                        ${this.aiSynergyFilters({
+                            period,
+                            customStart,
+                            customEnd,
+                            todayISO,
+                            note: 'Отчет за выбранный период обновляется раз в 7 дней',
+                        })}
                     </div>
 
                     <div class="ai-synergy-modal__body">
