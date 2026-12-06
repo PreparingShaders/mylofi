@@ -793,6 +793,27 @@ export const Workouts = {
     async trySyncCompletedSession(app, sessionId, session, storageKey) {
         const token = app?.state?.tokens?.access;
         if (token && navigator.onLine) {
+            // The durable sync queue may already carry this session (free-form
+            // completions enqueue sync-offline). Don't create a second copy -
+            // the queue will upload it. Also drop any legacy stuck
+            // `__local_session__/complete` placeholder so it stops blocking the
+            // queue, then fall through and sync via sync-offline below.
+            try {
+                const key = session.key || sessionId;
+                const queued = (await API.readQueue())
+                    .filter(item => item.offlineSessionKey === key);
+                if (queued.some(item => (item.endpoint || '').endsWith('/sync-offline'))) {
+                    return;
+                }
+                for (const item of queued) {
+                    if ((item.endpoint || '').includes(LOCAL_SESSION_PLACEHOLDER)) {
+                        await DB.deleteSyncQueue(item.id);
+                    }
+                }
+            } catch (queueError) {
+                console.warn('[Workouts] Failed to inspect queue before recovery:', queueError);
+            }
+
             try {
                 // Transform session to match backend schema
                 const syncPayload = this.buildOfflineSyncPayload(session);
@@ -1171,11 +1192,23 @@ export const Workouts = {
 
         if (!(await API.readQueue()).some(queued => queued.offlineSessionKey === session.key)) {
             this.clearLocalSession();
+            // The session now lives on the server: drop the local recovery copies
+            // so recoverCompletedSessions() does not upload it a second time.
+            try {
+                localStorage.removeItem(`completed_session_${session.key}`);
+                localStorage.removeItem(`session_${session.key}`);
+            } catch (e) {
+                console.warn('[Workouts] Failed to clear local recovery copies:', e);
+            }
         }
     },
 
     async startLocalSessionFromTemplate(app, template, createEndpoint) {
         const session = this.buildLocalSessionFromTemplate(template);
+        // Flag that a server-side creation request is queued for this session:
+        // once it syncs, the placeholder in the completion request resolves to
+        // the real id. Free-form (empty) sessions never set this.
+        session.creationPending = true;
         this.saveLocalSession(session);
         
         // CHANGE: Actually enqueue the session creation request instead of just marking
@@ -1344,16 +1377,36 @@ export const Workouts = {
         // a real server id, so enqueueing the completion would only produce a 422.
         // The session is still closed locally (and persisted) regardless.
         if (!session.createFailed) {
-            API.enqueueRequest(
-                'POST',
-                `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/complete`,
-                // The workout was timed here, and the server only sees it when the
-                // queue is flushed - by then every set carries the same second, so
-                // the length of the session has to travel with the request.
-                { duration_seconds: session.duration_seconds },
-                token,
-                { offlineSessionKey: session.key }
-            );
+            if (session.creationPending) {
+                // Template-backed workout: a creation request is queued ahead of
+                // this one and will assign the real session id, so the
+                // placeholder in the completion request resolves on replay.
+                API.enqueueRequest(
+                    'POST',
+                    `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/complete`,
+                    // The workout was timed here, and the server only sees it when
+                    // the queue is flushed - by then every set carries the same
+                    // second, so the length of the session has to travel with the
+                    // request.
+                    { duration_seconds: session.duration_seconds },
+                    token,
+                    { offlineSessionKey: session.key }
+                );
+            } else {
+                // Free-form workout: there is no server session to complete, so a
+                // `__local_session__/complete` placeholder could never resolve to
+                // a real id - it would sit pending forever and block every later
+                // queued mutation behind it. Send the whole session through
+                // sync-offline instead: one call that creates and completes it
+                // server-side, with no placeholder to resolve.
+                API.enqueueRequest(
+                    'POST',
+                    '/workouts/sessions/sync-offline',
+                    this.buildOfflineSyncPayload(session),
+                    token,
+                    { offlineSessionKey: session.key }
+                );
+            }
         }
         app?.showToast(OFFLINE_COMPLETE_MESSAGE, 'info');
         return true;
