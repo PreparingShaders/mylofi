@@ -2257,39 +2257,22 @@ input, select, textarea:focus {
 /* Verdict prose: two clamped lines by default, the full paragraph
    once expanded. The clamp carries the ellipsis; max-height is what
    actually animates, so the reveal is a smooth height transition
-   rather than a jump. The expanded state scrolls internally
-   (overflow-y-auto) within a 300px cap so a long recap does not
-   stretch the carousel slot past the other cards. */
+   rather than a jump. A long recap scrolls internally (overflow-y-auto)
+   within a 300px cap so it does not stretch the carousel slot past the
+   other cards. */
 .daily-summary__text {
     font-size: 13px;
     line-height: 1.45;
     color: var(--nut-summary-text);
     overflow-y: auto;
     max-height: 300px;
-    transition: max-height 0.28s ease;
 }
-.daily-summary__text.is-collapsed {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    max-height: 2.9em; /* two lines at the 1.45 line-height */
-    overflow: hidden;
-}
-/* Collapsible banner: the prose wrapper and the expand/collapse link
-   under it. The wrapper is plain; the clamp and its animation live
-   on the text itself. */
+/* The prose wrapper. The clamp and its animation are gone - the verdict
+   is always shown in full. */
 .daily-summary__content {
     display: flex;
     flex-direction: column;
     min-width: 0;
-}
-/* The toggle's colours, size and press feedback come from the utility
-   classes on the button (text-purple-400 et al.); the one rule needed
-   here makes the `hidden` attribute win over those utilities when a
-   short verdict has nothing to expand. */
-.daily-summary__toggle[hidden] {
-    display: none;
 }
 /* Empty state: same card, one quiet line. It keeps the slot so the meal carousel
    below does not jump once a recap arrives. */

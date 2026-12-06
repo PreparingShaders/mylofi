@@ -49,7 +49,6 @@ export const Nutrition = {
         // Flags
         flags: {
             dailySummaryLoading: false,
-            dailySummaryExpanded: false,
             mealSubmitInFlight: false,
             scrollTargetMealId: null,
             expandedCompositions: new Set(),
@@ -465,7 +464,6 @@ async loadPeriodData() {
                 : this.formatDayMonthISO(date),
             allowGenerate: Boolean(date) && date < this.todayISO(),
             generateLabel: isYesterday ? 'Сформировать итог за вчера' : 'Сформировать итог дня',
-            expanded: this._state.flags.dailySummaryExpanded,
         };
     },
 
@@ -627,7 +625,6 @@ const token = this.app.state.tokens.access;
         if (fresh) {
             section.replaceWith(fresh);
             this.bindDailySummary();
-            this.syncDailySummaryToggles();
         }
     },
 
@@ -672,47 +669,6 @@ const token = this.app.state.tokens.access;
                 }
                 this.generateDailySummary(true);
             };
-        });
-        container.querySelectorAll('[data-action="toggle-daily-summary"]').forEach((btn) => {
-            btn.onclick = () => this.toggleDailySummary(btn);
-        });
-    },
-
-    /**
-     * Expand or collapse the verdict prose in place: only the clamp and the
-     * toggle label change, so the card keeps its slot and its handlers. The
-     * choice is remembered, so a regeneration or a poll re-render restores
-     * it instead of snapping back to the two-line preview.
-     */
-    toggleDailySummary(button) {
-        const section = button.closest('.daily-summary');
-        const text = section?.querySelector('.daily-summary__text');
-        if (!section || !text) return;
-
-        const collapsed = text.classList.toggle('is-collapsed');
-        this._state.flags.dailySummaryExpanded = !collapsed;
-        button.setAttribute('aria-expanded', String(!collapsed));
-        button.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
-    },
-
-    /**
-     * A verdict that already fits the two-line preview has nothing to
-     * expand, so its toggle stays hidden rather than opening to the same
-     * text. Runs after every render of the card, regeneration included.
-     */
-    syncDailySummaryToggles() {
-        const container = this.app.elements.pageContent;
-        container.querySelectorAll('.daily-summary').forEach((section) => {
-            const text = section.querySelector('.daily-summary__text');
-            const toggle = section.querySelector('.daily-summary__toggle');
-            if (!text || !toggle) return;
-            if (text.classList.contains('is-collapsed')) {
-                // The clamped box is exactly two lines tall, so a taller
-                // scroll height means the prose continues past the preview.
-                toggle.hidden = text.scrollHeight <= text.clientHeight + 1;
-            } else {
-                toggle.hidden = false;
-            }
         });
     },
 
@@ -1413,7 +1369,6 @@ closePeriodSheet() {
         this.bindFailedItems();
         this.bindAddMealModal();
         this.bindDailySummary();
-        this.syncDailySummaryToggles();
         this.bindAiSynergyWidget();
 
         // Restore scroll position
@@ -1568,7 +1523,6 @@ const targets = {
             this.bindMealActions();
             this.bindFailedItems();
             this.bindDailySummary();
-            this.syncDailySummaryToggles();
             this.bindAiSynergyWidget();
 
             // Every poll tick rebuilds the carousel too, so the position is put

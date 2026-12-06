@@ -595,17 +595,11 @@ export const Components = {
      * (which is "Итог • 3 окт" while the header says "Сегодня"),
      * `allowGenerate` - the controller's verdict that the day is finished -
      * `generateLabel` for the trigger, so the button reads "Сформировать итог за
-     * вчера" when that is the day it writes - and `expanded`, the caller's
-     * memory of whether the verdict prose is open (the card is rebuilt by
-     * every render, so the state has to come from outside it).
+     * вчера" when that is the day it writes.
      *
-     * The verdict prose is a collapsible banner: two lines with an ellipsis
-     * by default, a "Развернуть" link under them, and the full paragraph
-     * once expanded ("Свернуть"). The clamp and its animation live in
-     * CSS (.daily-summary__text.is-collapsed); this markup only carries
-     * the initial state and the toggle the controller binds.
+     * The verdict prose is always shown in full - the tile does not collapse.
      */
-    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', expanded = false } = {}) {
+    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня' } = {}) {
         const available = payload?.available === true;
         const text = typeof payload.summary_text === 'string' ? payload.summary_text.trim() : '';
         const score = Number(payload.overall_score);
@@ -655,10 +649,7 @@ export const Components = {
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">
                 ${head}
                 <div class="daily-summary__content">
-                    <p class="daily-summary__text${expanded ? '' : ' is-collapsed'}">${escapeHtml(text)}</p>
-                    <button type="button" data-action="toggle-daily-summary"
-                            class="daily-summary__toggle text-xs text-purple-400 hover:text-purple-600 dark:hover:text-purple-300 font-medium cursor-pointer pt-1 inline-flex items-center gap-1 transition-colors btn-press"
-                            aria-expanded="${expanded}">${expanded ? 'Свернуть' : 'Развернуть'}</button>
+                    <p class="daily-summary__text">${escapeHtml(text)}</p>
                 </div>
             </section>
         `;
