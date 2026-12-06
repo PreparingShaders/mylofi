@@ -27,6 +27,26 @@ def _extract_token(request: Request) -> Optional[str]:
     return token
 
 
+async def _touch_last_seen(db: AsyncSession, user: User) -> None:
+    """Throttled update of ``last_seen_at`` (at most once per 5 minutes).
+
+    Shared by the required and optional user dependencies so both keep the
+    admin activity view equally fresh instead of only one of them writing.
+    """
+    now = datetime.now(timezone.utc)
+    last = user.last_seen_at
+    needs_update = False
+    if last is None:
+        needs_update = True
+    else:
+        last_utc = last if last.tzinfo is not None else last.replace(tzinfo=timezone.utc)
+        if last_utc < now - timedelta(minutes=5):
+            needs_update = True
+    if needs_update:
+        user.last_seen_at = now
+        await db.commit()
+
+
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -68,18 +88,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    now = datetime.now(timezone.utc)
-    last = user.last_seen_at
-    needs_update = False
-    if last is None:
-        needs_update = True
-    else:
-        last_utc = last if last.tzinfo is not None else last.replace(tzinfo=timezone.utc)
-        if last_utc < now - timedelta(minutes=5):
-            needs_update = True
-    if needs_update:
-        user.last_seen_at = now
-        await db.commit()
+    await _touch_last_seen(db, user)
 
     return user
 
@@ -122,4 +131,7 @@ async def get_optional_current_user(
     result = await db.execute(
         select(User).where(User.id == user_id, User.is_active)
     )
-    return result.scalar_one_or_none()
+    user = result.scalar_one_or_none()
+    if user is not None:
+        await _touch_last_seen(db, user)
+    return user

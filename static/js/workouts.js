@@ -857,6 +857,14 @@ export const Workouts = {
             localStorage.removeItem('active_workout');
         } catch (e) {}
         this.setCurrentSession(null);
+        // Single source of truth: also null the app-level mirrors so a later
+        // saveState() (navigation/showPage) cannot re-persist the closed
+        // session's active_session_id / active_workout and resurrect the card.
+        if (app?.state) {
+            app.state.currentSessionId = null;
+            app.state.activeWorkout = null;
+            app.state.workoutScreenDismissed = false;
+        }
         // Small delay to ensure localStorage writes complete before any subsequent reads
         await new Promise(r => setTimeout(r, 0));
     },
@@ -1868,7 +1876,7 @@ export const Workouts = {
 
         this.applyRestTimerModeUI();
         this.updateRestTimerUI();
-        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 100);
+        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
 
         if (exercise?.id) {
             this.switchExerciseTab(exercise.id, 'timer');
@@ -1983,7 +1991,7 @@ export const Workouts = {
         if (this.restTimerInterval) return;
         this.applyRestTimerModeUI();
         this.updateRestTimerUI();
-        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 100);
+        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
     },
 
     updateRestTimerUI() {
@@ -1991,7 +1999,12 @@ export const Workouts = {
         if (!sess) return;
 
         const activeExId = this.activeRestExerciseId || (this.activeRestForSetId != null ? this.findExerciseOfSet(sess, this.activeRestForSetId)?.exercise?.id : null);
-        const timerDisplays = document.querySelectorAll('[data-timer-display]');
+        // Cache the display nodes: querying the DOM 4x/second (and on every
+        // 250ms tick) is needless CPU/battery drain while a workout is open.
+        // The cache is invalidated whenever the timer panel is re-rendered.
+        const timerDisplays = (this._restTimerDisplayEls && this._restTimerDisplayEls.length)
+            ? this._restTimerDisplayEls
+            : (this._restTimerDisplayEls = document.querySelectorAll('[data-timer-display]'));
 
         timerDisplays.forEach(displayEl => {
             const exId = displayEl.getAttribute('data-timer-panel-ex-id');
@@ -2262,8 +2275,10 @@ let html = `
           console.warn('[Workouts] Timer panel content not found for exercise', exerciseId);
           return;
       }
-      panelContent.innerHTML = this.renderTimerPanel(exercise);
-     },
+       panelContent.innerHTML = this.renderTimerPanel(exercise);
+       // The timer display nodes were just replaced; drop the cached NodeList.
+       this._restTimerDisplayEls = null;
+      },
 
      refreshAllTimerPanels(container) {
          const sess = this.currentSession;
@@ -3628,15 +3643,35 @@ let html = `
             if (cachedPlan) this.aiPlan = { ...cachedPlan, sessionId: session.id || session.key };
         }
 
-        // Handle pending AI plan status - start polling if needed
+        // Handle pending AI plan status. Prefer the WebSocket push the backend
+        // already emits (workout_plan_ready); poll only as a fallback when the
+        // socket is not connected, and with fewer attempts than the start path.
         const sessionIdForPolling = session.isLocal ? session.key : session.id;
         if (session.ai_plan_status === 'pending' && sessionIdForPolling && !this.isLocalSession(session)) {
             if (window.App?.state?.isOnline !== false && navigator.onLine !== false) {
-                // Start polling in background regardless of this.aiPlan state
-                // (plan may have become available between session load and now)
-                this.pollForAiPlan(app, sessionIdForPolling, container).catch(err => {
-                    console.warn('[Workouts] AI plan polling failed:', err);
-                });
+                let wsCleanup = null;
+                const applyPlan = (plan) => {
+                    if (wsCleanup) { wsCleanup(); wsCleanup = null; }
+                    this.cancelAiPlanPoll();
+                    this.aiPlan = plan ? { ...plan, sessionId: sessionIdForPolling } : null;
+                    if (this.aiPlan) this.persistAiPlan(sessionIdForPolling, this.aiPlan);
+                    this.updateAiPlanBadges(container);
+                };
+                if (app.realtime) {
+                    const wsHandler = (payload) => {
+                        if (payload && String(payload.session_id) === String(sessionIdForPolling)) {
+                            applyPlan(payload.plan);
+                        }
+                    };
+                    wsCleanup = app.realtime.on('workout_plan_ready', wsHandler);
+                }
+                // Fallback poll only when there is no live socket to receive the
+                // push; the WS handler cancels it the moment a plan lands.
+                if (!app.realtime || !app.realtime.isConnected()) {
+                    this.pollForAiPlan(app, sessionIdForPolling, container, { maxAttempts: 8 }).catch(err => {
+                        console.warn('[Workouts] AI plan polling failed:', err);
+                    });
+                }
             }
         }
 
@@ -3766,13 +3801,9 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         const sessionKey = session.isLocal ? session.key : session.id;
          const completeCard = `
             <div class="workout-card snap-center glass rounded-2xl p-6 flex flex-col items-center justify-center gap-3 min-h-[520px]">
-                <button data-action="complete-workout-ai" data-session-id="${sessionKey}"
-                        class="w-full py-4 border-2 border-dashed border-primary-500/60 dark:border-primary-400/40 rounded-2xl text-primary-600 dark:text-primary-400 font-bold text-base btn-press">
-                    Завершить и разобрать с ИИ
-                </button>
                 <button data-action="complete-workout" data-session-id="${sessionKey}"
-                        class="w-full py-4 bg-primary-600 text-white dark:bg-white dark:text-zinc-950 rounded-2xl font-bold text-base">
-                    Завершить тренировку
+                        class="workout-complete-pill btn-press w-full">
+                    <span>Завершить тренировку</span>
                 </button>
             </div>
         `;

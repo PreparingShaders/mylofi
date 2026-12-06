@@ -9,6 +9,7 @@ import time
 from datetime import datetime, date, timedelta, timezone
 from typing import Any, Optional, List
 from fastapi import HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -154,12 +155,26 @@ async def save_uploaded_photo(
     are not a decodable image, so the upload route rejects them instead of
     storing a `.webp` file that the background task would later fail on.
     Returns (photo_path, thumbnail_path).
+
+    The Pillow decode/encode and file I/O run in a worker thread: doing them
+    inline would block the event loop for every other request in the single
+    uvicorn worker.
     """
     upload_dir = await ensure_upload_dir()
     filename = generate_photo_filename(original_filename)
     photo_path = os.path.join(upload_dir, filename)
     thumbnail_path = os.path.join(upload_dir, "thumbnails", filename)
+    return await run_in_threadpool(
+        _save_uploaded_photo_sync, file_content, photo_path, thumbnail_path
+    )
 
+
+def _save_uploaded_photo_sync(
+    file_content: bytes,
+    photo_path: str,
+    thumbnail_path: str,
+) -> tuple[str, str]:
+    """Decode, downscale, and encode an upload. Blocking; run in a threadpool."""
     try:
         with Image.open(io.BytesIO(file_content)) as img:
             img.load()
@@ -186,6 +201,28 @@ async def save_uploaded_photo(
         img.save(thumbnail_path, "WEBP", quality=80, optimize=True)
 
     return photo_path, thumbnail_path
+
+
+def _compress_image_for_ai(path: str) -> str:
+    """Resize and encode a stored photo to a base64 JPEG for the vision model.
+
+    Blocking (Pillow decode/resize/encode + file read); callers run it through
+    `run_in_threadpool` so it never stalls the event loop. Raises
+    `UnidentifiedImageError` for a non-image file, which the background task
+    turns into a failed meal.
+    """
+    with Image.open(path) as img:
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGB")
+        max_dim = 512
+        if max(img.size) > max_dim:
+            ratio = max_dim / max(img.size)
+            new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
+            img = img.resize(new_size, Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        img.save(buffer, format="JPEG", quality=60, optimize=True)
+        buffer.seek(0)
+        return base64.b64encode(buffer.read()).decode("utf-8")
 
 
 async def create_meal(
@@ -400,62 +437,6 @@ async def get_meals_for_range(
 ) -> MealListResponse:
     """Get meals for an arbitrary inclusive date range (custom period)."""
     return await load_meals_for_range(db, user_id, start_date, end_date, tz_offset_minutes)
-
-
-async def get_meals_by_status(
-    db: AsyncSession,
-    user_id: int,
-    status: MealStatus,
-) -> List[Meal]:
-    """Get meals by status for a user"""
-    result = await db.execute(
-        select(Meal)
-        .where(Meal.user_id == user_id, Meal.status == status)
-        .order_by(Meal.created_at.desc())
-    )
-    return result.scalars().all()
-
-
-async def update_meal_analysis_result(
-    db: AsyncSession,
-    meal_id: int,
-    calories: float,
-    protein_g: float,
-    fat_g: float,
-    carbs_g: float,
-    dish_name: str,
-    tags: List[str],
-    fiber_g: Optional[float] = None,
-    sugar_g: Optional[float] = None,
-    sodium_mg: Optional[float] = None,
-    quality_score: Optional[float] = None,
-    quality_reason: Optional[str] = None,
-    ai_insight: Optional[str] = None,
-) -> Optional[Meal]:
-    """Update meal with analysis results from vision API"""
-    result = await db.execute(select(Meal).where(Meal.id == meal_id))
-    meal = result.scalar_one_or_none()
-    if not meal:
-        return None
-
-    meal.calories = calories
-    meal.protein_g = protein_g
-    meal.fat_g = fat_g
-    meal.carbs_g = carbs_g
-    meal.fiber_g = fiber_g
-    meal.sugar_g = sugar_g
-    meal.sodium_mg = sodium_mg
-    meal.dish_name = dish_name
-    meal.tags = json.dumps(tags)
-    meal.status = MealStatus.COMPLETED
-    meal.quality_score = quality_score
-    meal.quality_reason = quality_reason
-    meal.ai_insight = ai_insight
-    meal.updated_at = utcnow()
-
-    await db.commit()
-    await db.refresh(meal)
-    return meal
 
 
 async def mark_meal_failed(
@@ -941,20 +922,12 @@ async def process_meal_photo_task(
             # actually written in even if the profile changes later.
             persona = normalize_persona(persona)
 
-            # Compress for AI (512px JPEG q60)
+            # Compress for AI (512px JPEG q60) in a worker thread so the
+            # Pillow resize/encode does not block the event loop.
             try:
-                with Image.open(meal.photo_path) as img:
-                    if img.mode in ("RGBA", "LA", "P"):
-                        img = img.convert("RGB")
-                    max_dim = 512
-                    if max(img.size) > max_dim:
-                        ratio = max_dim / max(img.size)
-                        new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
-                        img = img.resize(new_size, Image.Resampling.LANCZOS)
-                    buffer = io.BytesIO()
-                    img.save(buffer, format="JPEG", quality=60, optimize=True)
-                    buffer.seek(0)
-                    base64_img = base64.b64encode(buffer.read()).decode("utf-8")
+                base64_img = await run_in_threadpool(
+                    _compress_image_for_ai, meal.photo_path
+                )
             except UnidentifiedImageError:
                 await mark_meal_failed(
                     db,
@@ -1036,7 +1009,9 @@ async def process_meal_photo_task(
             await mark_meal_failed(db, meal_id, "File not found", "Фото не найдено на сервере")
         except Exception as e:
             logger.exception(f"[AI Task] Meal {meal_id} failed: {e}")
-            await mark_meal_failed(db, meal_id, f"{type(e).__name__}: {e}", _user_facing_error(e))
+            # The raw exception text goes to the logs only; the DB keeps a
+            # generic message so a read of the row cannot leak internals.
+            await mark_meal_failed(db, meal_id, STUCK_MEAL_ERROR, _user_facing_error(e))
         finally:
             # Ensure meal is not stuck in PROCESSING
             try:

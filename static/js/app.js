@@ -1978,9 +1978,6 @@ const App = {
             case 'complete-workout':
                 await this.handleCompleteWorkout(event);
                 break;
-            case 'complete-workout-ai':
-                await Workouts.completeWorkoutWithAi(this, event);
-                break;
             case 'cancel-workout':
                 await this.handleCancelWorkout(event);
                 break;
@@ -2306,151 +2303,171 @@ const App = {
     },
 
     async handleCompleteWorkout(event) {
+        // Re-entry guard: a second click while a completion is in flight is ignored.
+        if (this.state.completingWorkout) return;
         this.state.completingWorkout = true;
-        const sessionId = event.target.closest('[data-session-id]')?.dataset.sessionId;
-        if (!sessionId) return;
 
-        // Validate workout has exercises with completed sets before confirmation
-        const session = Workouts.currentSession;
-        if (session) {
-            const hasValidExercises = session.exercises?.some(ex =>
-                ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration > 0 || s.distance > 0))
-            );
-
-            if (!hasValidExercises) {
-                if (!await Components.confirmModal({
-                    title: 'Пустая тренировка',
-                    message: 'В тренировке нет выполненных подходов. Завершить всё равно?',
-                    confirmText: 'Да, завершить',
-                    confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
-                    cancelText: 'Добавить подходы',
-                })) {
-                    this.state.completingWorkout = false;
-                    return;
-                }
-            }
+        // Reflect progress on the trigger button and block repeat clicks.
+        const button = event.target.closest('[data-action="complete-workout"]');
+        const buttonLabel = button?.querySelector('span') || null;
+        const originalLabel = buttonLabel?.textContent ?? null;
+        if (button) {
+            button.disabled = true;
+            button.classList.add('opacity-70', 'cursor-wait');
+            button.setAttribute('aria-busy', 'true');
         }
-
-        if (!await Components.confirmModal({
-            title: 'Завершить тренировку?',
-            message: 'Все невыполненные подходы не будут сохранены.',
-            confirmText: 'Завершить',
-            confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
-            cancelText: 'Назад'
-         })) {
-            this.state.completingWorkout = false;
-            return;
-        }
-
-        // Save session reference BEFORE clearing state
-        const sessionToComplete = Workouts.currentSession;
-
-        // Мгновенный сброс активной сессии — плашка «Активная тренировка»
-        // должна исчезнуть сразу после клика, не дожидаясь ответа сервера.
-        Workouts.markSessionClosedLocally(sessionId);
-
-        // Sync DOM to session BEFORE template prompt so local sessions
-        // have latest exercises when completeLocalSession reads from localStorage
-        const workoutContainer = document.getElementById('carousel') || document.querySelector('.workout-carousel');
-        Workouts.syncSessionFromDOM(workoutContainer);
-
-        // Prompt for template update BEFORE clearing session state
-        await Workouts.promptTemplateUpdateIfNeeded(this, sessionToComplete);
-
-        // Persist any in-flight rest timer so its elapsed seconds are recorded
-        // on the previous set before the session is closed.
-        await Workouts.stopAndSaveRestTimer();
-
-        // A session created offline has no server id yet: close it locally and queue the request
-        if (Workouts.completeLocalSession(this)) {
-            await Workouts.clearActiveSessionState(this);
-            this.state.completingWorkout = false;
-            this.state.workoutScreenDismissed = false;
-            await this.renderPage('workouts');
-            return;
-        }
-
-        // Sync the DOM into the in-memory session synchronously before anything
-        // else, so a network failure still preserves the real tonnage in
-        // localStorage and flushPendingSetEdits sends exactly what was synced.
-        const workoutContainer2 = document.getElementById('carousel') || document.querySelector('.workout-carousel');
-        Workouts.syncSessionFromDOM(workoutContainer2);
-
-        // Wait for any pending drum picker saves to complete
-        await new Promise(r => setTimeout(r, 500));
-
-        // Flush all active weight and rep inputs into session state before completing
-        await this.flushPendingSetEdits();
-
-        // Ensure we have a valid token before the completion call
-        await this.ensureFreshToken();
-
-        const durationSeconds = Workouts.sessionStartTimestamp
-            ? Math.max(0, Math.floor((Date.now() - Workouts.sessionStartTimestamp) / 1000))
-            : null;
+        if (buttonLabel) buttonLabel.textContent = 'Завершаем...';
 
         try {
-            const resp = await API.post(
-                `/workouts/sessions/${sessionId}/complete`,
-                durationSeconds !== null ? { duration_seconds: durationSeconds } : null,
-                this.state.tokens.access,
-            );
-            console.log('[handleCompleteWorkout] Complete endpoint response:', resp);
-            Workouts.forgetAiPlan(sessionId);
-await Workouts.clearActiveSessionState(this);
-            this.showToast('Тренировка завершена!', 'success');
-        } catch (e) {
-            if (e?.offlineQueued) {
-                // Session is closed locally, the request goes out as soon as the network is back
-                await Workouts.clearActiveSessionState(this);
-                // Use saved session reference since currentSession is now null
-                await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
-                this.showToast('Тренировка завершена! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                await this.renderPage('workouts');
-                this.state.completingWorkout = false;
-                this.state.workoutScreenDismissed = false;
-                return;
-            }
-            // Network failure: preserve local state, queue completion for retry, clear active session
-            if (e?.isNetworkError) {
-                await Workouts.clearActiveSessionState(this);
-                // Use saved session reference since currentSession is now null
-                await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
-                // Enqueue the completion request so it is retried when the connection returns
-                const token = this.state.tokens.access;
-                API.enqueueRequest(
-                    'POST',
-                    `/workouts/sessions/${sessionId}/complete`,
-                    { with_ai_analysis: true, duration_seconds: durationSeconds },
-                    token,
-                    { offlineSessionKey: null }
+            const sessionId = event.target.closest('[data-session-id]')?.dataset.sessionId;
+            if (!sessionId) return;
+
+            // Validate workout has exercises with completed sets before confirmation
+            const session = Workouts.currentSession;
+            if (session) {
+                const hasValidExercises = session.exercises?.some(ex =>
+                    ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration > 0 || s.distance > 0))
                 );
-                this.showToast('Тренировка завершена локально! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                await this.renderPage('workouts');
-                this.state.completingWorkout = false;
-                this.state.workoutScreenDismissed = false;
+
+                if (!hasValidExercises) {
+                    if (!await Components.confirmModal({
+                        title: 'Пустая тренировка',
+                        message: 'В тренировке нет выполненных подходов. Завершить всё равно?',
+                        confirmText: 'Да, завершить',
+                        confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
+                        cancelText: 'Добавить подходы',
+                    })) {
+                        return;
+                    }
+                }
+            }
+
+            if (!await Components.confirmModal({
+                title: 'Завершить тренировку?',
+                message: 'Все невыполненные подходы не будут сохранены.',
+                confirmText: 'Завершить',
+                confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
+                cancelText: 'Назад'
+             })) {
                 return;
             }
-            // 401/404 or other HTTP error: persist locally so data survives a
-            // token refresh or a missing session, then show a clear toast and
-            // keep the workout screen intact for retry.
-            console.error('[handleCompleteWorkout] Failed:', { status: e?.status, message: e?.message });
+
+            // Save session reference BEFORE clearing state
+            const sessionToComplete = Workouts.currentSession;
+
+            // Мгновенный сброс активной сессии — плашка «Активная тренировка»
+            // должна исчезнуть сразу после клика, не дожидаясь ответа сервера.
+            Workouts.markSessionClosedLocally(sessionId);
+
+            // Sync DOM to session BEFORE template prompt so local sessions
+            // have latest exercises when completeLocalSession reads from localStorage
             const workoutContainer = document.getElementById('carousel') || document.querySelector('.workout-carousel');
             Workouts.syncSessionFromDOM(workoutContainer);
-            await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
-            await Workouts.clearActiveSessionState(this);
-            const msg = e?.status === 401
-                ? 'Сессия истекла. Проверьте подключение и войдите снова.'
-                : e?.status === 404
-                ? 'Тренировка не найдена на сервере.'
-                : (e?.message || 'Ошибка завершения тренировки');
-            this.showToast(msg, 'error');
+
+            // Prompt for template update BEFORE clearing session state
+            await Workouts.promptTemplateUpdateIfNeeded(this, sessionToComplete);
+
+            // Persist any in-flight rest timer so its elapsed seconds are recorded
+            // on the previous set before the session is closed.
+            await Workouts.stopAndSaveRestTimer();
+
+            // A session created offline has no server id yet: close it locally and queue the request
+            if (Workouts.completeLocalSession(this)) {
+                await Workouts.clearActiveSessionState(this);
+                await this.renderPage('workouts');
+                return;
+            }
+
+            // Sync the DOM into the in-memory session synchronously before anything
+            // else, so a network failure still preserves the real tonnage in
+            // localStorage and flushPendingSetEdits sends exactly what was synced.
+            const workoutContainer2 = document.getElementById('carousel') || document.querySelector('.workout-carousel');
+            Workouts.syncSessionFromDOM(workoutContainer2);
+
+            // Wait for any pending drum picker saves to complete
+            await new Promise(r => setTimeout(r, 500));
+
+            // Flush all active weight and rep inputs into session state before completing
+            await this.flushPendingSetEdits();
+
+            // Ensure we have a valid token before the completion call
+            await this.ensureFreshToken();
+
+            const durationSeconds = Workouts.sessionStartTimestamp
+                ? Math.max(0, Math.floor((Date.now() - Workouts.sessionStartTimestamp) / 1000))
+                : null;
+
+            try {
+                const resp = await API.post(
+                    `/workouts/sessions/${sessionId}/complete`,
+                    durationSeconds !== null ? { duration_seconds: durationSeconds } : null,
+                    this.state.tokens.access,
+                );
+                console.log('[handleCompleteWorkout] Complete endpoint response:', resp);
+                Workouts.forgetAiPlan(sessionId);
+                await Workouts.clearActiveSessionState(this);
+                this.showToast('Тренировка завершена!', 'success');
+            } catch (e) {
+                if (e?.offlineQueued) {
+                    // Session is closed locally, the request goes out as soon as the network is back
+                    await Workouts.clearActiveSessionState(this);
+                    // Use saved session reference since currentSession is now null
+                    await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
+                    this.showToast('Тренировка завершена! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
+                    await this.renderPage('workouts');
+                    return;
+                }
+                // Network failure: preserve local state, queue completion for retry, clear active session.
+                // No with_ai_analysis here: completion must never auto-trigger the coach.
+                if (e?.isNetworkError) {
+                    await Workouts.clearActiveSessionState(this);
+                    // Use saved session reference since currentSession is now null
+                    await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
+                    // Enqueue the completion request so it is retried when the connection returns
+                    const token = this.state.tokens.access;
+                    API.enqueueRequest(
+                        'POST',
+                        `/workouts/sessions/${sessionId}/complete`,
+                        durationSeconds !== null ? { duration_seconds: durationSeconds } : null,
+                        token,
+                        { offlineSessionKey: null }
+                    );
+                    this.showToast('Тренировка завершена локально! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
+                    await this.renderPage('workouts');
+                    return;
+                }
+                // 401/404 or other HTTP error: persist locally so data survives a
+                // token refresh or a missing session, then show a clear toast and
+                // re-render the dashboard so the stale card does not linger.
+                console.error('[handleCompleteWorkout] Failed:', { status: e?.status, message: e?.message });
+                const workoutContainer = document.getElementById('carousel') || document.querySelector('.workout-carousel');
+                Workouts.syncSessionFromDOM(workoutContainer);
+                await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
+                await Workouts.clearActiveSessionState(this);
+                const msg = e?.status === 401
+                    ? 'Сессия истекла. Проверьте подключение и войдите снова.'
+                    : e?.status === 404
+                    ? 'Тренировка не найдена на сервере.'
+                    : (e?.message || 'Ошибка завершения тренировки');
+                this.showToast(msg, 'error');
+                await this.renderPage('workouts');
+                return;
+            }
+
+            await this.renderPage('workouts');
+        } finally {
+            // Always release the guard and the button, whatever path was taken.
             this.state.completingWorkout = false;
-            return;
+            this.state.workoutScreenDismissed = false;
+            if (button) {
+                button.disabled = false;
+                button.classList.remove('opacity-70', 'cursor-wait');
+                button.removeAttribute('aria-busy');
+            }
+            if (buttonLabel && originalLabel !== null) {
+                buttonLabel.textContent = originalLabel;
+            }
         }
-        this.state.completingWorkout = false;
-        this.state.workoutScreenDismissed = false;
-        await this.renderPage('workouts');
     },
 
     /**

@@ -183,11 +183,15 @@ async def _record_rotation(
     db: AsyncSession,
     user_id: int,
     old_token_hash: str,
-    access_token: str,
-    new_refresh_token: str,
     rotated_at: datetime,
-) -> tuple[str, str]:
-    """Persist a rotation so duplicate concurrent requests can be replayed idempotently."""
+) -> None:
+    """Persist a rotation so duplicate concurrent requests are detected.
+
+    Only the hash of the consumed token is stored - never the new access or
+    refresh token - so a read of this table cannot yield a working credential.
+    A replay within the grace window is answered by issuing a fresh pair (see
+    ``rotate_refresh_token``), not by replaying stored tokens.
+    """
     # Purge expired records to keep the table small.
     await db.execute(
         delete(RotatedRefreshToken).where(RotatedRefreshToken.expires_at < rotated_at)
@@ -199,40 +203,37 @@ async def _record_rotation(
             RotatedRefreshToken(
                 user_id=user_id,
                 old_token_hash=old_token_hash,
-                new_access_token=access_token,
-                new_refresh_token=new_refresh_token,
                 expires_at=expires_at,
             )
         )
         await db.commit()
-        return access_token, new_refresh_token
     except IntegrityError:
         # Another concurrent request already recorded this rotation. Roll back
-        # our insert and return the existing pair so both callers get the same
-        # valid tokens instead of a 500 UniqueViolationError.
+        # our insert; the caller keeps the valid pair it just created.
         await db.rollback()
-        existing = await _find_recent_rotation(db, old_token_hash, rotated_at)
-        if existing:
-            return existing.new_access_token, existing.new_refresh_token
-        raise
 
 
 async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[str, str]:
-    """Validate refresh token, revoke it, and create new token pair.
+    """Validate refresh token, revoke it, and issue a new token pair.
 
     Idempotent under concurrency: if the same refresh token was already rotated
-    by a parallel request within the grace window, the same new token pair is
-    returned instead of raising 401, so duplicate refreshes do not invalidate a
-    live session.
+    by a parallel request within the grace window, a freshly issued valid pair
+    is returned instead of raising 401, so duplicate refreshes do not invalidate
+    a live session. No token is ever read back from the rotation table - only
+    the old token's hash is stored there.
     """
     token_hash = hash_token(refresh_token)
     now = datetime.now(timezone.utc)
 
-    # A concurrent request may have rotated this token moments ago: hand back
-    # the same new pair rather than failing the duplicate.
+    # A concurrent request may have rotated this token moments ago: issue a new
+    # valid pair for the same user rather than failing the duplicate.
     rotated = await _find_recent_rotation(db, token_hash, now)
     if rotated:
-        return rotated.new_access_token, rotated.new_refresh_token
+        result = await db.execute(select(User).where(User.id == rotated.user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise ValueError("Invalid or expired refresh token")
+        return await create_user_tokens(db, user)
 
     user = await validate_refresh_token(db, refresh_token)
     if not user:
@@ -241,10 +242,9 @@ async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[st
     # Revoke the old refresh token
     await revoke_refresh_token(db, refresh_token)
 
-    # Create new token pair
+    # Create the new token pair, then record only the consumed token's hash.
     access_token, new_refresh = await create_user_tokens(db, user)
-
-    access_token, new_refresh = await _record_rotation(db, user.id, token_hash, access_token, new_refresh, now)
+    await _record_rotation(db, user.id, token_hash, now)
     return access_token, new_refresh
 
 

@@ -18,7 +18,7 @@
 - **Аутентификация:** JWT (python-jose) + хеширование паролей bcrypt, ротация refresh-токенов
 - **ИИ и компьютерное зрение:** Google Gemini API / OpenRouter (каскад текстовых и визуальных моделей через прокси Cloudflare Worker) для распознавания фото еды и ИИ-анализа тренировок; Pillow для обработки изображений
 - **В реальном времени:** WebSocket-обновления статуса приёма пищи (websockets)
-- **Фоновые задачи:** Redis + ARQ
+- **Фоновые задачи:** `asyncio.create_task` (single-process, без внешнего брокера)
 - **Email:** Brevo API (верификация, ответы на обратную связь)
 - **Push-уведомления:** Web Push (VAPID)
 - **Сервер:** Uvicorn ASGI сервер
@@ -90,7 +90,6 @@ mylofi/
 ### Предварительные требования
 - Python 3.10+
 - PostgreSQL 15+
-- Redis (фоновые задачи)
 - (Опционально) Node.js/npm только если вы хотите самому хостить Tailwind вместо сборки через CDN
 
 ### 1. Клонирование и настройка окружения
@@ -105,14 +104,14 @@ pip install -r requirements.txt
 
 ### 2. Настройка переменных окружения
 
-Скопируйте `.env.example` в `.env` и настройте URL базы данных, JWT-секрет, Redis и ключи API для ИИ:
+Скопируйте `.env.example` в `.env` и настройте URL базы данных, JWT-секрет и ключи API для ИИ:
 
 ```bash
 cp .env.example .env
 # Отредактируйте .env с вашими учётными данными
 ```
 
-Обязательные переменные: `DATABASE_URL`, `SECRET_KEY`. Рекомендуемые (опционально): `GEMINI_API_KEY`, `OPEN_ROUTER_API_KEY`, `BREVO_API_KEY`, `REDIS_URL`.
+Обязательные переменные: `DATABASE_URL`, `SECRET_KEY` (минимум 32 символа, не placeholder). Рекомендуемые (опционально): `GEMINI_API_KEY`, `OPEN_ROUTER_API_KEY`, `BREVO_API_KEY`.
 
 ### 3. Применение миграций базы данных
 

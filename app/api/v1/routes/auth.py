@@ -191,9 +191,12 @@ async def verify_register(
     _clear_code_attempts(verify_data.email, "register")
     access_token, refresh_token = await create_user_tokens(db, user)
     # The refresh token is cookie-only, so a freshly verified account must get
-    # the same pair of cookies as a login; otherwise its session cannot outlive
-    # the first access token.
-    secure = request.url.is_secure if request else False
+    # the same pair of cookies as a login; otherwise its
+    # session cannot outlive the first access token.
+    # `Secure` is decided by config, not by the request URL: behind a TLS-
+    # terminating proxy `request.url.is_secure` is False and the cookies would
+    # ship without Secure in production.
+    secure = settings.ENVIRONMENT == "production"
     response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
     response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
     return Token(access_token=access_token)
@@ -429,7 +432,7 @@ async def login(
     ratelimit.reset(f"login:email:{form_data.username.strip().lower()}")
     user.last_seen_at = datetime.now(timezone.utc)
     access_token, refresh_token = await create_user_tokens(db, user)
-    secure = request.url.is_secure if request else False
+    secure = settings.ENVIRONMENT == "production"
     response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
     response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
     return Token(access_token=access_token)
@@ -455,7 +458,7 @@ async def refresh_token(
         access_token, new_refresh = await rotate_refresh_token(db, refresh)
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
-    secure = request.url.is_secure
+    secure = settings.ENVIRONMENT == "production"
     response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
     response.set_cookie("refresh_token", new_refresh, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
     return Token(access_token=access_token)

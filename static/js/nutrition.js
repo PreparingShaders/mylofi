@@ -491,12 +491,72 @@ async loadDailySummary() {
             const data = await API.dedupeGet(this.withTimezone(endpoint), token);
             const summary = (data && typeof data === 'object') ? data : null;
             this._state.cache.dailySummary = summary;
+            // A finished day with no recap is generated in the background now:
+            // the card shows a loading state and refreshes on the WS push (or a
+            // short fallback re-fetch if the socket is down).
+            if (summary && summary.reason === 'generating') {
+                this.watchDailySummaryGenerating(this.recapDate());
+            }
             return summary;
         } catch (error) {
             console.warn('[Nutrition] Daily summary unavailable:', error?.message);
             this._state.cache.dailySummary = null;
             return null;
         }
+    },
+
+    /**
+     * Wait for a background daily-summary generation to finish and refresh the
+     * card in place. Listens for the `daily_summary_ready` push, with a delayed
+     * re-fetch as a fallback when the socket is not connected. Idempotent per
+     * day: a second call for the same day reuses the existing watcher.
+     */
+    watchDailySummaryGenerating(dateISO) {
+        if (this._dailySummaryWatch && this._dailySummaryWatch.date === dateISO) return;
+        if (this._dailySummaryWatch?.cleanup) this._dailySummaryWatch.cleanup();
+
+        let done = false;
+        let wsCleanup = null;
+        let timer = null;
+
+        const refresh = async () => {
+            if (done) return;
+            done = true;
+            if (wsCleanup) { wsCleanup(); wsCleanup = null; }
+            if (timer) { clearTimeout(timer); timer = null; }
+            this._dailySummaryWatch = null;
+            try {
+                const token = this.app.state.tokens.access;
+                const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
+                API.invalidateReadCache('/nutrition/daily-summary');
+                const data = await API.get(this.withTimezone(endpoint), token);
+                const payload = (data && typeof data === 'object') ? data : null;
+                this._state.cache.dailySummary = payload;
+                if (payload && payload.reason !== 'generating') {
+                    this.renderDailySummaryCard(payload);
+                }
+            } catch (error) {
+                console.warn('[Nutrition] Daily summary refresh failed:', error?.message);
+            }
+        };
+
+        if (this.app.realtime) {
+            const handler = (payload) => {
+                if (!payload || !payload.date || payload.date === dateISO) {
+                    refresh();
+                }
+            };
+            wsCleanup = this.app.realtime.on('daily_summary_ready', handler);
+        }
+        // Fallback re-fetch if the push never arrives (socket down / missed).
+        timer = setTimeout(refresh, 6000);
+        this._dailySummaryWatch = {
+            date: dateISO,
+            cleanup: () => {
+                if (wsCleanup) wsCleanup();
+                if (timer) clearTimeout(timer);
+            },
+        };
     },
 
     /**

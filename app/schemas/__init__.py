@@ -113,15 +113,6 @@ class UserRegister(BaseModel):
     full_name: Optional[str] = Field(None, max_length=255)
 
 
-class UserLogin(BaseModel):
-    email: TestEmailStr
-    password: str
-
-
-class RefreshTokenRequest(BaseModel):
-    refresh_token: str
-
-
 # Verification & password reset schemas
 class VerificationRequest(BaseModel):
     email: TestEmailStr
@@ -164,10 +155,6 @@ class UserBase(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
-
-
-class UserCreate(UserBase):
-    password: str = Field(min_length=8, max_length=128)
 
 
 class UserUpdate(BaseModel):
@@ -365,13 +352,6 @@ class FeedbackCategory(str, Enum):
 class FeedbackStatus(str, Enum):
     NEW = "new"
     RESOLVED = "resolved"
-
-
-class FeedbackCreate(BaseModel):
-    category: FeedbackCategory
-    message: str = Field(min_length=1, max_length=5000)
-    email: Optional[TestEmailStr] = None
-    # images are handled via multipart form data
 
 
 class FeedbackResponse(BaseModel):
@@ -816,6 +796,7 @@ class WSMessageType(str, Enum):
     PING = "ping"
     PONG = "pong"
     WORKOUT_PLAN_READY = "workout_plan_ready"
+    DAILY_SUMMARY_READY = "daily_summary_ready"
 
 
 class WSMessage(BaseModel):
@@ -861,15 +842,12 @@ __all__ = [
     "Token",
     "TokenPayload",
     "UserRegister",
-    "UserLogin",
-    "RefreshTokenRequest",
     "VerificationRequest",
     "VerificationVerify",
     "ResendCodeRequest",
     "PasswordResetConfirm",
     "VerificationResponse",
     "UserBase",
-    "UserCreate",
     "UserUpdate",
     "UserResponse",
     "UserMe",
@@ -939,7 +917,6 @@ __all__ = [
     "WorkoutCompletionResponse",
     "FeedbackCategory",
     "FeedbackStatus",
-    "FeedbackCreate",
     "FeedbackResponse",
     "AdminFeedbackItem",
     "AdminFeedbackListResponse",

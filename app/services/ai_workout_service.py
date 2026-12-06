@@ -167,6 +167,21 @@ def _get_ai_preview_lock(session_id: int) -> "asyncio.Lock":
             logger.debug(f"[AI Workout Preview] Created lock for session {session_id}")
         return lock
 
+
+def _release_ai_preview_lock(session_id: int) -> None:
+    """Drop the per-session lock once no preview request is using it.
+
+    Without this the dict grows one asyncio.Lock per session for the life of the
+    process. A lock that is still held (a sibling request is inside the guarded
+    section) is left in place, so eviction never removes a lock another caller
+    is waiting on; the next request recreates it.
+    """
+    with _ai_preview_locks_guard:
+        lock = _ai_preview_locks.get(session_id)
+        if lock is not None and not lock.locked():
+            _ai_preview_locks.pop(session_id, None)
+            logger.debug(f"[AI Workout Preview] Released lock for session {session_id}")
+
 # Which group an exercise that is not in the catalog is filed under. The session
 # stores free-text names, so this is the honest bucket: it is counted, but the
 # model is told it is an unnamed group rather than being given a fake name.

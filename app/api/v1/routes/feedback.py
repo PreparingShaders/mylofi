@@ -18,10 +18,20 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     UploadFile,
     status,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from ._common import (
+    FEEDBACK_IP_LIMIT,
+    FEEDBACK_USER_LIMIT,
+    FEEDBACK_WINDOW_SECONDS,
+    _client_key,
+    _enforce_rate_limit,
+    _read_limited,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -34,9 +44,18 @@ ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 async def validate_and_save_feedback_images(
     images: list[UploadFile],
+    request: Request | None = None,
 ) -> list[str]:
-    """Validate and save uploaded images, return list of saved paths."""
+    """Validate and save uploaded images, return list of saved paths.
+
+    Each image is read through the shared byte-capped helper, so an oversized
+    upload is rejected before it is buffered whole. The request-wide
+    ``Content-Length`` is not used as a per-file pre-check here because it
+    covers all images plus the form fields together; the streaming cap is the
+    real guard.
+    """
     saved_paths = []
+    max_size = MAX_IMAGE_SIZE_MB * 1024 * 1024
     for image in images:
         if not image.content_type or image.content_type not in ALLOWED_IMAGE_TYPES:
             raise HTTPException(
@@ -44,12 +63,9 @@ async def validate_and_save_feedback_images(
                 detail=f"Invalid file type: {image.content_type}. Allowed: JPEG, PNG, WebP, GIF",
             )
 
-        content = await image.read()
-        if len(content) > MAX_IMAGE_SIZE_MB * 1024 * 1024:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File too large. Max size: {MAX_IMAGE_SIZE_MB}MB",
-            )
+        content = await _read_limited(
+            image, max_size, request, check_content_length=False
+        )
 
         photo_path, _ = await save_uploaded_photo(content, image.filename or "photo.jpg")
         saved_paths.append(photo_path)
@@ -59,6 +75,7 @@ async def validate_and_save_feedback_images(
 
 @router.post("/feedback", response_model=FeedbackResponse, status_code=status.HTTP_201_CREATED)
 async def create_feedback(
+    request: Request = None,
     category: str = Form(...),
     message: str = Form(...),
     email: str | None = Form(None),
@@ -67,6 +84,20 @@ async def create_feedback(
     current_user: User | None = Depends(get_optional_current_user),
 ):
     """Create a feedback/support ticket from authenticated user or guest."""
+    _enforce_rate_limit(
+        f"feedback:ip:{_client_key(request)}",
+        FEEDBACK_IP_LIMIT,
+        FEEDBACK_WINDOW_SECONDS,
+        "Слишком много сообщений в поддержку. Попробуйте позже.",
+    )
+    if current_user is not None:
+        _enforce_rate_limit(
+            f"feedback:user:{current_user.id}",
+            FEEDBACK_USER_LIMIT,
+            FEEDBACK_WINDOW_SECONDS,
+            "Слишком много сообщений в поддержку. Попробуйте позже.",
+        )
+
     # Validate category
     try:
         feedback_category = FeedbackCategory(category)
@@ -125,7 +156,7 @@ async def create_feedback(
     # Save images
     image_paths = []
     if images:
-        image_paths = await validate_and_save_feedback_images(images)
+        image_paths = await validate_and_save_feedback_images(images, request)
 
     # Create feedback record
     feedback = Feedback(

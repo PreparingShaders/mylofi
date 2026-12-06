@@ -33,6 +33,20 @@ VERIFY_WINDOW_SECONDS = 15 * 60
 CODE_ATTEMPT_LIMIT = 5
 CODE_ATTEMPT_WINDOW_SECONDS = 15 * 60
 
+# ===== Feedback / upload / AI abuse protection =====
+# Generous enough for real users, tight enough to make spamming feedback,
+# flooding uploads, or burning the paid AI quota impractical.
+FEEDBACK_IP_LIMIT = 10
+FEEDBACK_USER_LIMIT = 5
+FEEDBACK_WINDOW_SECONDS = 60 * 60
+
+UPLOAD_IP_LIMIT = 30
+UPLOAD_USER_LIMIT = 20
+UPLOAD_WINDOW_SECONDS = 60 * 60
+
+AI_USER_LIMIT = 20
+AI_WINDOW_SECONDS = 60 * 60
+
 
 def _client_key(request: Optional[Request]) -> str:
     """Best-effort client identity for rate-limit keys.
@@ -71,6 +85,52 @@ def _enforce_code_attempts(email: str, purpose: str) -> None:
 
 def _clear_code_attempts(email: str, purpose: str) -> None:
     ratelimit.reset(_code_attempt_key(email, purpose))
+
+
+async def _read_limited(
+    file,
+    max_size: int,
+    request: Optional[Request] = None,
+    *,
+    check_content_length: bool = True,
+) -> bytes:
+    """Read an upload without ever buffering more than ``max_size`` bytes.
+
+    A client that lies about ``Content-Length`` (or omits it) cannot force the
+    server to read an oversized body into memory: the file is consumed in 1 MB
+    chunks and the read aborts with 413 the moment the running total crosses the
+    limit. When ``check_content_length`` is set and a ``Content-Length`` header
+    is present and already over the limit, the request is rejected before any
+    body is read.
+    """
+    if check_content_length and request is not None:
+        raw_length = request.headers.get("content-length")
+        if raw_length:
+            try:
+                if int(raw_length) > max_size:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File too large. Max size: {max_size // (1024 * 1024)}MB",
+                    )
+            except ValueError:
+                # A non-numeric Content-Length is not trusted; the streaming
+                # check below is the real guard.
+                pass
+
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_size:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File too large. Max size: {max_size // (1024 * 1024)}MB",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 # Shared by the nutrition and synergy endpoints: both accept the client's

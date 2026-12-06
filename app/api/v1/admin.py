@@ -441,9 +441,12 @@ async def get_admin_stats(
 
 
 # ===== Feedback Admin Routes =====
-async def _build_feedback_item(db: AsyncSession, f: Feedback) -> AdminFeedbackItem:
-    user_email = None
-    if f.user_id:
+async def _build_feedback_item(
+    db: AsyncSession, f: Feedback, user_email: str | None = None
+) -> AdminFeedbackItem:
+    # When the caller already resolved the email (the list path batches one
+    # lookup for the whole page), use it instead of a per-row query.
+    if user_email is None and f.user_id:
         result = await db.execute(select(User).where(User.id == f.user_id))
         user = result.scalar_one_or_none()
         if user:
@@ -489,8 +492,17 @@ async def list_feedback(
     result = await db.execute(stmt)
     feedback_items = result.scalars().all()
 
+    # Resolve every linked user's email in one query instead of one per row.
+    user_ids = {f.user_id for f in feedback_items if f.user_id}
+    email_map: dict[int, str] = {}
+    if user_ids:
+        user_result = await db.execute(
+            select(User.id, User.email).where(User.id.in_(user_ids))
+        )
+        email_map = {uid: email for uid, email in user_result.all()}
+
     return AdminFeedbackListResponse(
-        items=[await _build_feedback_item(db, f) for f in feedback_items],
+        items=[await _build_feedback_item(db, f, email_map.get(f.user_id)) for f in feedback_items],
         total=total,
         page=page,
         page_size=page_size,

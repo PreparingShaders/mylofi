@@ -190,7 +190,10 @@ class Meal(Base):
 
     user: Mapped["User"] = relationship("User", back_populates="meals")
 
-    __table_args__ = (Index("ix_meals_user_eaten_at", "user_id", "eaten_at"),)
+    __table_args__ = (
+        Index("ix_meals_user_eaten_at", "user_id", "eaten_at"),
+        Index("ix_meals_status_created", "status", "created_at"),
+    )
 
 
 class DailySummary(Base):
@@ -455,15 +458,18 @@ class Feedback(Base):
 
     user: Mapped[Optional["User"]] = relationship("User", backref="feedback")
 
+    __table_args__ = (Index("ix_feedback_created", "created_at"),)
+
 
 class RotatedRefreshToken(Base):
     """Short-lived record of a recently rotated refresh token.
 
     Used to make refresh-token rotation idempotent under concurrency: when two
     requests present the same (already rotated) refresh token within the grace
-    window, the second one receives the same new token pair that the first
-    rotation issued instead of a 401. Records expire quickly and are purged on
-    each rotation.
+    window, the second one is handed a freshly issued, valid token pair instead
+    of a 401. Only the *hash* of the old token is stored - never a live access
+    or refresh token - so a read of this table cannot leak a working credential.
+    Records expire quickly and are purged on each rotation.
     """
 
     __tablename__ = "rotated_refresh_tokens"
@@ -473,8 +479,6 @@ class RotatedRefreshToken(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     old_token_hash: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    new_access_token: Mapped[str] = mapped_column(String(1024), nullable=False)
-    new_refresh_token: Mapped[str] = mapped_column(String(1024), nullable=False)
     rotated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 

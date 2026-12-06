@@ -19,6 +19,7 @@ from app.schemas.ai_synergy import (
 from app.services.ai_workout_service import (
     AI_PLAN_STATUS_PENDING,
     _get_ai_preview_lock,
+    _release_ai_preview_lock,
     analyze_workout_session,
     build_workout_preview,
     get_workout_analysis,
@@ -46,7 +47,10 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ._common import (
+    AI_USER_LIMIT,
+    AI_WINDOW_SECONDS,
     TZ_OFFSET_DESCRIPTION,
+    _enforce_rate_limit,
 )
 
 router = APIRouter()
@@ -77,6 +81,12 @@ async def ai_workout_preview(
     `with_ai_plan`), it is read from the database instead of recomputing it, so
     the preview survives across page loads while the workout is in progress.
     """
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ-плана. Попробуйте позже.",
+    )
     template = None
     if request.template_id is not None:
         template = await get_workout_template(db, request.template_id, current_user.id)
@@ -104,23 +114,28 @@ async def ai_workout_preview(
     # on demand. The lock keeps two concurrent callers from both doing it.
     if request.session_id is not None:
         lock = _get_ai_preview_lock(request.session_id)
-        async with lock:
-            # Re-check under the lock: the background task may have landed while
-            # we waited for it, or a sibling caller may have just stored a plan.
-            session = await get_workout_session(db, request.session_id, current_user.id)
-            if session is not None:
-                stored = load_stored_ai_plan(session)
-                if stored is not None:
-                    return stored
-            return await build_workout_preview(
-                db,
-                current_user,
-                template=template,
-                exercises=request.exercises,
-                goal=request.goal,
-                name=request.name,
-                reduce=request.reduce,
-            )
+        try:
+            async with lock:
+                # Re-check under the lock: the background task may have landed
+                # while we waited for it, or a sibling caller may have just
+                # stored a plan.
+                session = await get_workout_session(db, request.session_id, current_user.id)
+                if session is not None:
+                    stored = load_stored_ai_plan(session)
+                    if stored is not None:
+                        return stored
+                return await build_workout_preview(
+                    db,
+                    current_user,
+                    template=template,
+                    exercises=request.exercises,
+                    goal=request.goal,
+                    name=request.name,
+                    reduce=request.reduce,
+                )
+        finally:
+            # Drop the per-session lock so the registry does not grow forever.
+            _release_ai_preview_lock(request.session_id)
 
     return await build_workout_preview(
         db,
@@ -153,6 +168,12 @@ async def ai_workout_summary(
     answer `available: false` with a reason, and a failed re-analysis keeps the
     verdict that was already stored.
     """
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ-анализа. Попробуйте позже.",
+    )
     data = request or AIWorkoutSummaryRequest()
     session = await get_workout_session(db, workout_id, current_user.id)
     if not session:
@@ -201,6 +222,12 @@ async def ai_synergy(
 ):
     from app.services.ai_synergy_service import run_ai_synergy
 
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ-синергии. Попробуйте позже.",
+    )
     synergy_gate = can_use_combined_ai(current_user)
     if not synergy_gate.allowed:
         raise_limit(synergy_gate)

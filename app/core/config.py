@@ -1,6 +1,22 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Substrings that mark a value as an example/placeholder rather than a real
+# secret. A production start must never run with one of these in SECRET_KEY.
+_PLACEHOLDER_SECRET_MARKERS = (
+    "your-",
+    "your_",
+    "change-in-production",
+    "change_in_production",
+    "your-super-secret",
+    "placeholder",
+    "changeme",
+)
+
+# A signing key shorter than this is brute-forceable; HS256 needs real entropy.
+_MIN_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -26,14 +42,34 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     DATABASE_ECHO: bool = False
 
-    # Redis
-    REDIS_URL: str = "redis://localhost:6379/0"
-
     # JWT
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def _validate_secret_key(cls, value: str) -> str:
+        """Reject empty, placeholder, or too-short signing secrets.
+
+        The field has no default, so a missing value already fails startup. This
+        guards the other failure mode: a value that is present but is the
+        example placeholder (or simply too short), which would let anyone forge
+        access/refresh JWTs.
+        """
+        if not value or len(value) < _MIN_SECRET_KEY_LENGTH:
+            raise ValueError(
+                f"SECRET_KEY must be at least {_MIN_SECRET_KEY_LENGTH} characters long"
+            )
+        lowered = value.lower()
+        for marker in _PLACEHOLDER_SECRET_MARKERS:
+            if marker in lowered:
+                raise ValueError(
+                    "SECRET_KEY is a placeholder value; generate a real secret "
+                    'with: python -c "import secrets;print(secrets.token_urlsafe(48))"'
+                )
+        return value
 
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:8000", "http://127.0.0.1:8000"]

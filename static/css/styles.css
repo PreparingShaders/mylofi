@@ -3025,6 +3025,98 @@ input, select, textarea:focus {
     background-size: 100% 100%, 220% 100%;
 }
 
+/* ============ Workout complete pill CTA ============ */
+/* Full-width capsule that finishes the active workout. Mirrors .meal-add-pill
+   structurally (double background: surface on padding-box, shimmer band on
+   border-box, soft edge shadow, hover sweep, active-scale, focus-visible,
+   calm disabled variant, reduced-motion) but in a green palette so the single
+   completion action reads as the primary, positive step. */
+.workout-complete-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem 1.25rem;
+    border-radius: 9999px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #365314;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background:
+        linear-gradient(#f7fee7, #f7fee7) padding-box,
+        linear-gradient(100deg,
+            rgba(132, 204, 22, 0.55) 0%,
+            rgba(163, 230, 53, 0.85) 35%,
+            rgba(217, 249, 157, 0.95) 55%,
+            rgba(163, 230, 53, 0.85) 75%,
+            rgba(132, 204, 22, 0.55) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 10px 30px -12px rgba(132, 204, 22, 0.45);
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background-position 0.5s ease;
+}
+.dark .workout-complete-pill {
+    color: #ecfccb;
+    background:
+        linear-gradient(#1a2e05, #1a2e05) padding-box,
+        linear-gradient(100deg,
+            rgba(132, 204, 22, 0.55) 0%,
+            rgba(163, 230, 53, 0.85) 35%,
+            rgba(217, 249, 157, 0.95) 55%,
+            rgba(163, 230, 53, 0.85) 75%,
+            rgba(132, 204, 22, 0.55) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 10px 34px -12px rgba(132, 204, 22, 0.5);
+}
+.workout-complete-pill:hover {
+    background-position: 0 0, 100% 0;
+}
+.workout-complete-pill:active {
+    transform: scale(0.985);
+}
+.workout-complete-pill:focus-visible {
+    outline: 2px solid rgba(132, 204, 22, 0.8);
+    outline-offset: 2px;
+}
+.workout-complete-pill:disabled,
+.workout-complete-pill[disabled] {
+    cursor: not-allowed;
+    color: #a1a1aa;
+    box-shadow: none;
+    transform: none;
+    animation: none;
+    background:
+        linear-gradient(#f4f4f5, #f4f4f5) padding-box,
+        linear-gradient(100deg, rgba(161, 161, 170, 0.35), rgba(161, 161, 170, 0.55), rgba(161, 161, 170, 0.35)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+.dark .workout-complete-pill:disabled,
+.dark .workout-complete-pill[disabled] {
+    cursor: not-allowed;
+    color: #71717a;
+    box-shadow: none;
+    background:
+        linear-gradient(#27272a, #27272a) padding-box,
+        linear-gradient(100deg, rgba(113, 113, 122, 0.4), rgba(113, 113, 122, 0.6), rgba(113, 113, 122, 0.4)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+    .workout-complete-pill {
+        transition: none;
+    }
+    .workout-complete-pill:active {
+        transform: none;
+    }
+    .workout-complete-pill:hover {
+        background-position: 0% 0;
+    }
+}
+
 /* ============ AI Synergy Full-Screen Modal ============ */
 /* Full-screen overlay for the detailed AI Synergy report. Opens as a
    bottom-sheet on mobile and a centered modal on desktop. The body scrolls

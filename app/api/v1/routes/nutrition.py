@@ -44,13 +44,22 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ._common import (
+    AI_USER_LIMIT,
+    AI_WINDOW_SECONDS,
     TZ_OFFSET_DESCRIPTION,
+    UPLOAD_IP_LIMIT,
+    UPLOAD_USER_LIMIT,
+    UPLOAD_WINDOW_SECONDS,
+    _client_key,
+    _enforce_rate_limit,
+    _read_limited,
 )
 
 router = APIRouter()
@@ -64,6 +73,7 @@ settings = get_settings()
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_meal_photo(
+    request: Request = None,
     file: UploadFile = File(...),
     eaten_at: str | None = Form(None),
     notes: str | None = Form(None),
@@ -81,6 +91,19 @@ async def upload_meal_photo(
     happened; the offset says which local day it belongs to, which is what the
     day view and the "already eaten today" balance are built from.
     """
+    _enforce_rate_limit(
+        f"upload:ip:{_client_key(request)}",
+        UPLOAD_IP_LIMIT,
+        UPLOAD_WINDOW_SECONDS,
+        "Слишком много загрузок фото. Попробуйте позже.",
+    )
+    _enforce_rate_limit(
+        f"upload:user:{current_user.id}",
+        UPLOAD_USER_LIMIT,
+        UPLOAD_WINDOW_SECONDS,
+        "Слишком много загрузок фото. Попробуйте позже.",
+    )
+
     # Validate file type. HEIC/HEIF (iPhone/Mac) are accepted explicitly:
     # the server decodes and re-encodes them to WebP in save_uploaded_photo.
     # Strip any parameters and normalize casing so `image/jpg` or
@@ -106,14 +129,10 @@ async def upload_meal_photo(
     if not meal_ai_limit.allowed:
         raise_limit(meal_ai_limit)
 
-    # Read file content (validates size at same time)
-    file_content = await file.read()
+    # Read file content with a hard byte cap, before it is buffered whole.
+    # `_read_limited` raises 413 with the configured max in its detail.
     max_size = settings.MAX_FILE_SIZE_MB * 1024 * 1024
-    if len(file_content) > max_size:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File too large. Max size: {settings.MAX_FILE_SIZE_MB}MB",
-        )
+    file_content = await _read_limited(file, max_size, request)
 
     # The client's offset decides how a naive timestamp is read and which local
     # day the meal is filed under; a client that sends neither keeps UTC.
@@ -212,6 +231,12 @@ async def get_nutrition_daily_summary(
     rewrites its stored recap in place (the manual trigger on the card); a
     forced run that fails keeps the last known recap.
     """
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ-итога. Попробуйте позже.",
+    )
     offset = normalize_tz_offset(tz_offset)
     target_date = _parse_target_date(date, offset)
     payload = await get_or_create_daily_summary(
