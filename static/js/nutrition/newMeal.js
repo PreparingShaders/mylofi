@@ -1,0 +1,278 @@
+/**
+ * New meal flow: the add-meal sheet, the photo picker, the submit state and the
+ * analysis overlay (camera capture, offline queueing and status polling).
+ *
+ * Methods are mixed into the `Nutrition` singleton, so `this._state`,
+ * `this.render` and the date helpers resolve exactly as before.
+ */
+import { API } from '../api.js';
+import { Components } from '../components.js';
+import { Utils } from '../utils.js';
+import { Camera } from '../camera.js';
+import { NewMealSheet } from '../baseSheet.js';
+
+export const newMealMethods = {
+    bindAddMealModal() {
+        const container = this.app.elements.pageContent;
+
+        // The action tile lives inside the carousel, so bind every match.
+        container.querySelectorAll('[data-action="open-add-meal-modal"]').forEach((btn) => {
+            btn.onclick = () => this.openNewMealModal();
+        });
+    },
+
+openNewMealModal() {
+        if (this._state.modals.newMeal || this._state.modals.newMealClosing) return;
+
+        this._state.modals.newMeal = new NewMealSheet(this);
+        this._state.modals.newMeal.open();
+        this._state.modals.newMealClosing = this._state.modals.newMeal.modalEl;
+    },
+
+    closeNewMealModal() {
+        if (this._state.modals.newMeal) {
+            this._state.modals.newMeal.close();
+            this._state.modals.newMeal = null;
+        }
+        if (this._state.modals.newMealClosing) {
+            this._state.modals.newMealClosing = null;
+        }
+    },
+
+bindNewMealModalEvents(modalEl) {
+        // Now handled by NewMealSheet class
+    },
+
+    handleNewMealFileSelect(file, modalEl, state) {
+        // Validate file type
+        if (!file.type.startsWith('image/')) {
+            this.app.showToast('Выберите изображение', 'error');
+            return;
+        }
+
+        state.selectedFile = file;
+
+        const previewContainer = modalEl.querySelector('#new-meal-preview-container');
+        const preview = modalEl.querySelector('#new-meal-img');
+        const sourceBtns = modalEl.querySelector('#new-meal-source-btns');
+
+        // Revoke the previous preview so re-picking a photo does not leak.
+        if (state.previewUrl) {
+            URL.revokeObjectURL(state.previewUrl);
+        }
+        state.previewUrl = URL.createObjectURL(file);
+
+        preview.src = state.previewUrl;
+        previewContainer.classList.remove('hidden');
+        sourceBtns.classList.add('hidden');
+
+        this.updateNewMealSubmitState(modalEl, state);
+    },
+
+    clearNewMealImage(modalEl, state) {
+        const previewContainer = modalEl.querySelector('#new-meal-preview-container');
+        const preview = modalEl.querySelector('#new-meal-img');
+        const sourceBtns = modalEl.querySelector('#new-meal-source-btns');
+        const photoInput = modalEl.querySelector('#new-meal-photo-input');
+
+        if (state.previewUrl) {
+            URL.revokeObjectURL(state.previewUrl);
+            state.previewUrl = null;
+        }
+        preview.removeAttribute('src');
+        previewContainer.classList.add('hidden');
+        sourceBtns.classList.remove('hidden');
+        photoInput.value = '';
+        state.selectedFile = null;
+
+        this.updateNewMealSubmitState(modalEl, state);
+    },
+
+    updateNewMealSubmitState(modalEl, state) {
+        const submitBtn = modalEl.querySelector('#new-meal-submit');
+        if (submitBtn) {
+            const hasFile = !!state.selectedFile;
+            const hasMealType = !!state.selectedMealType;
+            submitBtn.disabled = !(hasFile && hasMealType);
+        }
+    },
+
+    async handleNewMealSubmit(modalEl, state) {
+        // Prevent double-submit
+        if (this._state.flags.mealSubmitInFlight) return;
+        this._state.flags.mealSubmitInFlight = true;
+
+        try {
+            if (!state.selectedFile || !state.selectedMealType) return;
+
+            // Disable submit button immediately - before any async work
+            const submitBtn = modalEl.querySelector('#new-meal-submit');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = `
+                <svg class="animate-spin w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                <span class="text-sm font-semibold">Подготовка...</span>
+            `;
+
+            const isOffline = !window.App?.state?.isOnline || !navigator.onLine;
+            if (isOffline) {
+                const notesInput = modalEl.querySelector('#new-meal-notes');
+                const notes = notesInput ? notesInput.value.trim() || null : null;
+                await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
+                this.app.showToast('Сохранено локально. Отправим при появлении связи', 'info');
+                this.closeNewMealModal();
+                this._state.flags.scrollTargetMealId = null;
+                await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+                return;
+            }
+
+            // Validate file before sending
+            if (!state.selectedFile.type.startsWith('image/')) {
+                this.app.showToast('Выберите изображение', 'error');
+                return;
+            }
+
+            // Show the blurred loading overlay synchronously to
+            // eliminate UI jumping and lock the modal during the upload.
+            const overlayState = Camera.showLoadingOverlay(modalEl);
+
+            const notesInput = modalEl.querySelector('#new-meal-notes');
+            const notes = notesInput ? notesInput.value.trim() || null : null;
+            const token = this.app.state.tokens.access;
+
+            // Compress to WebP before sending when the browser can decode the
+            // source. On failure (e.g. HEIC in Chrome) fall back to the raw
+            // file; the server now decodes HEIC/HEIF and normalizes to WebP.
+            let uploadFile = state.selectedFile;
+            let uploadName = state.selectedFile.name || 'photo.webp';
+            try {
+                const blob = await Utils.compressImage(state.selectedFile);
+                if (blob && blob !== state.selectedFile) {
+                    uploadFile = blob;
+                    uploadName = 'photo.webp';
+                }
+            } catch (compressError) {
+                console.warn('[Nutrition] compressImage failed, sending original:', compressError);
+            }
+
+            const formData = new FormData();
+            formData.append('file', uploadFile, uploadName);
+            formData.append('meal_type', state.selectedMealType);
+            if (notes) formData.append('notes', notes);
+            // The instant of the shot plus the device's offset: the server buckets
+            // meals into the user's local days, and it can only do that if it is
+            // told where local midnight is.
+            for (const [key, value] of Object.entries(Camera.mealTimeFields())) {
+                formData.append(key, value);
+            }
+
+            // The analysis takes tens of seconds, so the carousel gets its slot
+            // before the request leaves; the id it scrolls to is only known once
+            // the server (or the local queue) has answered.
+            let newMealId = null;
+            let uploadedOnline = false;
+            this.showAnalyzingSkeleton();
+
+            try {
+                const response = await API.post('/nutrition/photos', formData, token, true);
+                newMealId = response?.meal_id ?? null;
+                uploadedOnline = Boolean(newMealId);
+                this.app.showToast('Фото загружено, идёт анализ', 'success');
+                // The sheet and its overlay stay up: the 201 only means the
+                // background analysis started, not that it finished.
+            } catch (error) {
+                if (error?.isNetworkError || error?.offlineQueued) {
+                    try {
+                        newMealId = await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
+                        this.app.showToast('Нет связи. Фото сохранено локально и будет загружено при появлении связи', 'info');
+                    } catch (qerr) {
+                        console.error('[Nutrition] Offline queue failed:', qerr);
+                        this.app.showToast(qerr?.message || 'Не удалось сохранить оффлайн', 'error');
+                        newMealId = null;
+                        uploadedOnline = false;
+                    }
+                } else if (error?.isTierLimit) {
+                    // The global tier handler already opened the upgrade
+                    // prompt; a second toast would cover the same message.
+                    console.warn('[Nutrition] Upload stopped by tier limit:', error.detail);
+                } else {
+                    console.error('[Nutrition] Upload error:', error);
+                    this.app.showToast(error.data?.detail || error.message || 'Ошибка загрузки', 'error');
+                }
+            } finally {
+                this.removeAnalyzingSkeleton();
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = `
+                    <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+                    <span class="text-sm font-semibold">Отправить</span>
+                `;
+            }
+
+            // The overlay stays up through the whole analysis: the meal status
+            // is polled until the background task lands a terminal status, and
+            // only then does the checkmark appear. An offline-queued meal has
+            // nothing to poll yet - it syncs later - and a failed upload leaves
+            // nothing to wait for.
+            if (uploadedOnline) {
+                const outcome = await Camera.pollMealAnalysisStatus(newMealId, token);
+                if (outcome === 'completed') {
+                    Camera.markLoadingComplete(overlayState.overlay);
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                } else {
+                    Camera.reportAnalysisOutcome(outcome, this.app);
+                }
+            }
+
+            Camera.hideLoadingOverlay(overlayState);
+            this.closeNewMealModal();
+
+            // The reload brings the real card (pending, then analysed); the carousel only
+            // knows its id once the render that produced it is done, so the target
+            // is handed over instead of scrolled to here.
+            this._state.flags.scrollTargetMealId = newMealId;
+            await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+        } catch (err) {
+            console.error('[Nutrition] handleNewMealSubmit error:', err);
+            try { this.removeAnalyzingSkeleton(); } catch (_) {}
+            const submitBtn = modalEl && modalEl.querySelector('#new-meal-submit');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span class="text-sm font-semibold">Отправить</span>';
+            }
+            try { Camera.hideLoadingOverlay(modalEl); } catch (_) {}
+            this.app.showToast(err?.message || 'Не удалось сохранить блюдо', 'error');
+        } finally {
+            this._state.flags.mealSubmitInFlight = false;
+        }
+    },
+
+    /**
+     * Claim a carousel slot for the meal being uploaded. The tile is inserted
+     * after the add tile and scrolled to, so the wait happens on a card instead
+     * of on a screen that does not react.
+     */
+    showAnalyzingSkeleton() {
+        const carousel = this.app.elements.pageContent.querySelector('#meal-carousel');
+        if (!carousel || carousel.querySelector('[data-meal-skeleton]')) return;
+
+        const holder = document.createElement('div');
+        holder.innerHTML = Components.mealCardAnalyzingSkeleton();
+        const slot = holder.firstElementChild;
+        if (!slot) return;
+
+        // The add-meal action column (Zone 2) is always present; the new meal
+        // lands immediately after it so it never appears between the recap and
+        // the action button.
+        const actionTile = carousel.querySelector('.meal-action-stack-slot');
+        carousel.insertBefore(slot, actionTile ? actionTile.nextElementSibling : (carousel.firstElementChild || null));
+        this.scrollCarouselToSlot(slot);
+    },
+
+    /**
+     * Drop the optimistic tile. It only lives until the next render, which
+     * replaces the whole carousel, but an upload that failed without a reload
+     * would otherwise leave a spinner behind forever.
+     */
+    removeAnalyzingSkeleton() {
+        this.app.elements.pageContent.querySelector('#meal-carousel [data-meal-skeleton]')?.remove();
+    },
+};
