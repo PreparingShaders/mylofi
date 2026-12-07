@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v30';
-const RUNTIME_CACHE = 'mylofi-runtime-v30';
-const CATALOG_CACHE = 'mylofi-catalog-v30';
+const SHELL_CACHE = 'mylofi-shell-v31';
+const RUNTIME_CACHE = 'mylofi-runtime-v31';
+const CATALOG_CACHE = 'mylofi-catalog-v31';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -43,6 +43,7 @@ const SHELL_ASSETS = [
     '/static/js/workouts/constants.js',
     '/static/js/workouts/history.js',
     '/static/js/workouts/offline.js',
+    '/static/js/workouts/screen.js',
     '/static/js/workouts/storage.js',
     '/static/js/workouts/timer.js',
     '/static/js/workouts/tonnage.js',
