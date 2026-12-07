@@ -9,9 +9,20 @@ import { Components } from '../components.js';
 import { Camera } from '../camera.js';
 import { OFFLINE_COMPLETE_MESSAGE } from './constants.js';
 
+// The coach answers at the two ends of a session and both calls are refused
+// offline: the plan is wanted before the first set and the verdict right after
+// the last one, and neither is worth a queued request the user would read hours
+// later. The offline queue stays for what the user typed.
 const AI_OFFLINE_MESSAGE = 'ИИ-тренер работает только с подключением к интернету';
+// Shown when the plan is asked for and does not arrive. The workout continues
+// either way: a plan is an addition to a session, never a condition for it.
 const AI_PLAN_UNAVAILABLE_MESSAGE = 'ИИ-план недоступен, тренировка без него';
+// Shown inside the AI advice panel while the plan is still arriving (or has not
+// been requested yet) so the tab is never silently empty.
 const AI_PLAN_LOADING_MESSAGE = 'ИИ-план загружается...';
+// One verdict ask per workout per half minute. The weekly allowance is spent
+// by the server; this keeps a thumb held down on the trigger from asking
+// again while the answer may still be on its way.
 const AI_ANALYSIS_COOLDOWN_MS = 30000;
 const AI_COOLDOWN_MESSAGE = 'Подождите перед повторным запросом';
 

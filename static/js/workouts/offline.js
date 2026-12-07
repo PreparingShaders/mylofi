@@ -1,0 +1,470 @@
+/**
+ * Offline workout lifecycle: the purely local session built from a template or
+ * from scratch, set patches recorded against temporary ids, replayed queue
+ * items, and the local complete/cancel paths that build the sync payload.
+ *
+ * Methods are mixed into the `Workouts` singleton, so `this` and shared state
+ * resolve exactly as before.
+ */
+import { API } from '../api.js';
+import {
+    LOCAL_SESSION_KEY,
+    LOCAL_SESSION_PLACEHOLDER,
+    OFFLINE_START_MESSAGE,
+    OFFLINE_COMPLETE_MESSAGE,
+    TEMP_EXERCISE_ID_BASE,
+    TEMP_SET_ID_BASE,
+} from './constants.js';
+
+export const offlineMethods = {
+    isLocalSession(session) {
+        return !!session && session.isLocal === true;
+    },
+
+    buildLocalSessionFromTemplate(template) {
+        let setCounter = 0;
+        const exercises = [...(template.exercises || [])]
+            .sort((a, b) => (a.order || 0) - (b.order || 0))
+            .map((ex, index) => {
+                const exerciseId = TEMP_EXERCISE_ID_BASE - index;
+                const targetSets = Math.max(1, ex.target_sets || 1);
+                return {
+                    id: exerciseId,
+                    name: ex.name,
+                    order: ex.order ?? index,
+                    notes: ex.notes ?? null,
+                    sets: Array.from({ length: targetSets }, (_, i) => {
+                        setCounter += 1;
+                        return {
+                            id: TEMP_SET_ID_BASE - setCounter,
+                            exercise_id: exerciseId,
+                            set_number: i + 1,
+                            weight_kg: i === 0 ? (ex.target_weight_kg ?? 0) : 0,
+                            reps: ex.target_reps || 10,
+                            rest_seconds: ex.rest_seconds ?? null,
+                            is_completed: false,
+                        };
+                    }),
+                };
+            });
+
+        return {
+            key: `local-${Date.now()}`,
+            isLocal: true,
+            status: 'active',
+            name: template.name || 'Тренировка',
+            started_at: new Date().toISOString(),
+            completed_at: null,
+            duration_seconds: null,
+            exercises,
+            pendingPatches: [],
+            remoteSessionId: null,
+            setIdMap: {},
+        };
+    },
+
+    /**
+     * Create a completely empty local workout session (no exercises).
+     * Used for "Free-form Workout" / "Blank Slate" flow.
+     */
+    buildEmptyLocalSession() {
+        return {
+            key: `local-${Date.now()}`,
+            isLocal: true,
+            status: 'active',
+            name: 'Свободная тренировка',
+            started_at: new Date().toISOString(),
+            completed_at: null,
+            duration_seconds: null,
+            exercises: [],
+            pendingPatches: [],
+            remoteSessionId: null,
+            setIdMap: {},
+        };
+    },
+
+    recordLocalSetPatch(sessionKey, setId, patch) {
+        const session = this.getLocalSession();
+        if (!session || session.key !== sessionKey) return;
+        const pending = session.pendingPatches || [];
+        const existing = pending.find(item => item.setId === setId);
+        if (existing) {
+            Object.assign(existing.patch, patch);
+        } else {
+            pending.push({ setId, patch: { ...patch } });
+        }
+        session.pendingPatches = pending;
+        this.saveLocalSession(session);
+    },
+
+    mapLocalSetId(session, setId) {
+        if (!this.isLocalSession(session)) return setId;
+        return session.setIdMap?.[String(setId)] ?? null;
+    },
+
+    // Check if a set ID is a real server-assigned ID (positive integer)
+    isRealSetId(setId) {
+        return typeof setId === 'number' && setId > 0 && Number.isInteger(setId);
+    },
+
+    // Queue items referring to a not-yet-synced local session are rewritten once the
+    // real session (and its set ids) are known; `false` means "not ready yet".
+    resolveQueuedItem(item) {
+        if (!item?.offlineSessionKey) return item;
+        if (!item.endpoint.includes(LOCAL_SESSION_PLACEHOLDER)) return item;
+        const session = this.getLocalSession();
+        const remoteSessionId = session?.remoteSessionId ?? null;
+        
+        // If this IS the session creation request, it doesn't need placeholder replacement
+        // The server will create the session and return the real ID
+        if (item.isSessionCreation) {
+            return item;  // Send as-is to create session on server
+        }
+        
+        if (!remoteSessionId) {
+            // Session creation failed or not processed yet
+            return session?.createFailed ? item : false;
+        }
+        
+        // Replace placeholder with real session ID for completion/patches
+        return {
+            ...item,
+            endpoint: item.endpoint.replace(LOCAL_SESSION_PLACEHOLDER, String(remoteSessionId)),
+        };
+    },
+
+    async handleSyncedItem(item, response, { failed = false } = {}) {
+        if (!item?.offlineSessionKey) {
+            const closedMatch = item?.endpoint?.match(/^\/workouts\/sessions\/(\d+)\/(complete|cancel)$/);
+            if (closedMatch && !failed) this.forgetLocallyClosedSession(parseInt(closedMatch[1]));
+            return;
+        }
+        const session = this.getLocalSession();
+        if (!session || session.key !== item.offlineSessionKey) {
+            this.clearLocalSession();
+            return;
+        }
+
+        if (failed && !session.remoteSessionId) {
+            session.createFailed = true;
+            this.saveLocalSession(session);
+        }
+
+        // NEW: Handle session creation response
+        if (!failed && item.isSessionCreation && response?.id) {
+            const session = this.getLocalSession();
+            if (session && session.key === item.offlineSessionKey) {
+                session.remoteSessionId = response.id;
+                // Also capture exercise/set IDs from response for patch mapping
+                const remoteExercises = response.exercises || [];
+                const setIdMap = {};
+                (session.exercises || []).forEach((localEx, exIndex) => {
+                    const remoteEx = remoteExercises[exIndex]; // Template order matches
+                    if (remoteEx) {
+                        (localEx.sets || []).forEach((localSet, setIndex) => {
+                            const remoteSet = (remoteEx.sets || [])[setIndex];
+                            if (remoteSet) setIdMap[String(localSet.id)] = remoteSet.id;
+                        });
+                    }
+                });
+                session.setIdMap = setIdMap;
+                this.saveLocalSession(session);
+                console.log(`[Workouts] Session creation synced: local ${session.key} → server ${response.id}`);
+            }
+        }
+
+        // Existing completion response path (when completion is the first response)
+        if (!failed && response?.id && !session.remoteSessionId) {
+            const remoteExercises = response.exercises || [];
+            const findRemoteExercise = (localEx, exIndex) =>
+                remoteExercises.find(remote => remote.name === localEx.name) || remoteExercises[exIndex];
+
+            // The server creates exercises in template order, which may differ from the local one
+            const setIdMap = {};
+            (session.exercises || []).forEach((localEx, exIndex) => {
+                const remoteEx = findRemoteExercise(localEx, exIndex);
+                if (!remoteEx) return;
+                (localEx.sets || []).forEach((localSet, setIndex) => {
+                    const remoteSet = (remoteEx.sets || [])[setIndex];
+                    if (remoteSet) setIdMap[String(localSet.id)] = remoteSet.id;
+                });
+            });
+
+            session.remoteSessionId = response.id;
+            session.setIdMap = setIdMap;
+            const pendingPatches = session.pendingPatches || [];
+            session.pendingPatches = [];
+            this.saveLocalSession(session);
+
+            const token = this.app?.state?.tokens?.access || null;
+
+            // Replay offline edits against the real sets before any queued complete/cancel request
+            for (const { setId, patch } of pendingPatches) {
+                const realSetId = setIdMap[String(setId)];
+                if (!realSetId) {
+                    console.warn('[Workouts] Skipping offline patch for unmapped set', setId);
+                    continue;
+                }
+                if (!this.isRealSetId(realSetId)) {
+                    console.warn('[Workouts] Skipping offline patch for non-real set ID', realSetId);
+                    continue;
+                }
+                await API.enqueueRequest('PATCH', `/workouts/sets/${realSetId}`, patch, token, { prepend: true });
+            }
+
+            const localOrder = (session.exercises || []).map(ex => ex.name);
+            const remoteOrder = remoteExercises.map(ex => ex.name);
+            const orderChanged = remoteOrder.length === localOrder.length
+                && remoteOrder.some((name, i) => name !== localOrder[i]);
+            if (orderChanged) {
+                const reordered = (session.exercises || []).map((localEx, i) => {
+                    const remoteEx = findRemoteExercise(localEx, i);
+                    return remoteEx ? { id: remoteEx.id, order: i } : null;
+                }).filter(Boolean);
+                await API.enqueueRequest('PATCH', `/workouts/sessions/${response.id}`, { exercises: reordered }, token, { prepend: true });
+            }
+
+            console.log(`[Workouts] Local session "${session.key}" synced to session ${response.id}`);
+            window.dispatchEvent(new CustomEvent('mylofi:local-session-synced', {
+                detail: { sessionId: response.id },
+            }));
+        }
+
+        if (!(await API.readQueue()).some(queued => queued.offlineSessionKey === session.key)) {
+            this.clearLocalSession();
+            // The session now lives on the server: drop the local recovery copies
+            // so recoverCompletedSessions() does not upload it a second time.
+            try {
+                localStorage.removeItem(`completed_session_${session.key}`);
+                localStorage.removeItem(`session_${session.key}`);
+            } catch (e) {
+                console.warn('[Workouts] Failed to clear local recovery copies:', e);
+            }
+        }
+    },
+
+    async startLocalSessionFromTemplate(app, template, createEndpoint) {
+        const session = this.buildLocalSessionFromTemplate(template);
+        // Flag that a server-side creation request is queued for this session:
+        // once it syncs, the placeholder in the completion request resolves to
+        // the real id. Free-form (empty) sessions never set this.
+        session.creationPending = true;
+        this.saveLocalSession(session);
+        
+        // CHANGE: Actually enqueue the session creation request instead of just marking
+        await API.enqueueRequest(
+            'POST',
+            createEndpoint,
+            {},  // Empty body - server creates from template
+            app?.state?.tokens?.access || null,
+            { 
+                offlineSessionKey: session.key,
+                isSessionCreation: true,  // NEW: Flag for resolver
+                prepend: false  // Normal ordering
+            }
+        );
+        
+        app?.showToast(OFFLINE_START_MESSAGE, 'info');
+        return session;
+    },
+
+    /**
+     * Pull every live value off the rendered set rows and update the in-memory
+     * session so a completion request (or its failure) always carries what the
+     * coach actually typed. Without this, a network failure after the DOM was
+     * edited would leave the local cache holding stale or zeroed tonnage.
+     * 
+     * @param {HTMLElement|null} container - Optional workout container to scope the query.
+     *   Defaults to the workout carousel/screen container.
+     */
+    syncSessionFromDOM(container) {
+        if (!this.currentSession) return;
+
+        // Default to the workout screen container if not provided
+        const root = container || document.getElementById('carousel') || document.querySelector('.workout-carousel') || document;
+
+        // Get exercise cards ONLY from the workout container
+        const exerciseCards = root.querySelectorAll('[data-exercise-id]');
+        const newExercises = [];
+        const seenSetIds = new Set();
+
+        exerciseCards.forEach(card => {
+            const exId = card.dataset.exerciseId;
+            const nameEl = card.querySelector('[data-exercise-name]') || card.querySelector('h3, h4');
+            const name = nameEl?.textContent?.trim() || '';
+
+            // Find existing exercise in session to get exercise_type and sets
+            const existingEx = this.currentSession.exercises?.find(e => String(e.id) === String(exId));
+
+            const setRows = card.querySelectorAll('[data-set-id]');
+            const sets = [];
+
+            setRows.forEach(row => {
+                const setId = parseInt(row.dataset.setId, 10);
+                if (isNaN(setId)) return;
+
+                // Deduplicate: skip if we've already processed this setId
+                if (seenSetIds.has(setId)) return;
+                seenSetIds.add(setId);
+
+                const weightInput = row.querySelector('[data-field="weight"]');
+                const repsInput = row.querySelector('[data-field="reps"]');
+                const durationInput = row.querySelector('[data-field="duration"]');
+                const distanceInput = row.querySelector('[data-field="distance"]');
+                const toggleBtn = row.querySelector('[data-action="toggle-set"]');
+
+                const weight_kg = weightInput ? parseFloat(weightInput.value) : null;
+                const reps = repsInput ? parseInt(repsInput.value, 10) : null;
+                const duration = durationInput ? parseInt(durationInput.value, 10) : null;
+                const distance = distanceInput ? parseFloat(distanceInput.value) : null;
+                const is_completed = toggleBtn?.dataset.completed === 'true';
+
+                // AUTO-COMPLETE: If weight and reps are filled (for weight_reps exercises)
+                // or duration is filled (for duration_only/duration_distance exercises),
+                // treat as completed even without checkbox.
+                const exType = existingEx?.exercise_type || 'weight_reps';
+                const hasWeightRepsData = weight_kg !== null && !isNaN(weight_kg) && reps !== null && !isNaN(reps);
+                const hasDurationData = duration !== null && !isNaN(duration);
+                let inferredCompleted = false;
+                if (exType === 'weight_reps') {
+                    inferredCompleted = hasWeightRepsData;
+                } else if (exType === 'duration_only' || exType === 'duration_distance') {
+                    inferredCompleted = hasDurationData;
+                }
+
+                // Find existing set in session to preserve set_number, exercise_id, rest_seconds, etc.
+                let existingSet = null;
+                if (existingEx?.sets) {
+                    existingSet = existingEx.sets.find(s => s.id === setId);
+                }
+
+                // Merge DOM values into existing set (preserving set_number, exercise_id, rest_seconds, etc.)
+                const mergedSet = existingSet ? { ...existingSet } : { id: setId };
+                mergedSet.weight_kg = weight_kg;
+                mergedSet.reps = reps;
+                mergedSet.duration = duration;
+                mergedSet.distance = distance;
+                mergedSet.is_completed = is_completed || inferredCompleted;
+
+                sets.push(mergedSet);
+            });
+
+            if (sets.length > 0) {
+                newExercises.push({
+                    id: existingEx?.id || exId,
+                    name: existingEx?.name || name,
+                    order: existingEx?.order || newExercises.length,
+                    notes: existingEx?.notes,
+                    sets,
+                    exercise_type: existingEx?.exercise_type || 'weight_reps',
+                });
+            }
+        });
+
+        if (newExercises.length > 0) {
+            this.currentSession.exercises = newExercises;
+        }
+
+        // Persist to localStorage so the values survive a refresh even when the
+        // session lives on the server (cache it under the same key for simplicity),
+        // plus a session-specific key so server-session data is never clobbered by
+        // the local-only session slot.
+        try {
+            localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(this.currentSession));
+            const sessionId = this.currentSession.isLocal ? this.currentSession.key : String(this.currentSession.id);
+            if (sessionId) {
+                localStorage.setItem(`session_${sessionId}`, JSON.stringify(this.currentSession));
+            }
+        } catch (error) {
+            console.error('[Workouts] Failed to persist synced session:', error);
+        }
+    },
+
+    completeLocalSession(app) {
+        const session = this.getActiveLocalSession();
+        if (!session) return false;
+        // Server sessions are cached under LOCAL_SESSION_KEY too, so guard the
+        // local-only completion path: otherwise a server session (e.g. 408) is
+        // hijacked here and never POSTed to /sessions/<id>/complete.
+        if (!this.isLocalSession(session)) {
+            console.debug('[Workouts] completeLocalSession skipped: server session');
+            return false;
+        }
+        // Mirror the DOM into the local session before enqueueing the completion
+        // request, so offline completions carry the real tonnage.
+        if (this.currentSession && this.currentSession.key === session.key) {
+            session.exercises = this.currentSession.exercises;
+        }
+
+        // Validate: free-form workout must have at least one exercise
+        if (!session.exercises || session.exercises.length === 0) {
+            app?.showToast('Добавьте хотя бы одно упражнение перед завершением', 'error');
+            return false;
+        }
+
+        const token = app?.state?.tokens?.access || null;
+        session.status = 'completed';
+        session.completed_at = new Date().toISOString();
+        session.duration_seconds = this.getElapsedSeconds(session);
+
+        // Save as active session (for immediate UI)
+        this.saveLocalSession(session);
+
+        // ALSO persist as completed session for recovery/sync to server
+        this.persistCompletedSessionLocally(session.key, session);
+
+        // If session creation already failed, the placeholder can never resolve to
+        // a real server id, so enqueueing the completion would only produce a 422.
+        // The session is still closed locally (and persisted) regardless.
+        if (!session.createFailed) {
+            if (session.creationPending) {
+                // Template-backed workout: a creation request is queued ahead of
+                // this one and will assign the real session id, so the
+                // placeholder in the completion request resolves on replay.
+                API.enqueueRequest(
+                    'POST',
+                    `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/complete`,
+                    // The workout was timed here, and the server only sees it when
+                    // the queue is flushed - by then every set carries the same
+                    // second, so the length of the session has to travel with the
+                    // request.
+                    { duration_seconds: session.duration_seconds },
+                    token,
+                    { offlineSessionKey: session.key }
+                );
+            } else {
+                // Free-form workout: there is no server session to complete, so a
+                // `__local_session__/complete` placeholder could never resolve to
+                // a real id - it would sit pending forever and block every later
+                // queued mutation behind it. Send the whole session through
+                // sync-offline instead: one call that creates and completes it
+                // server-side, with no placeholder to resolve.
+                API.enqueueRequest(
+                    'POST',
+                    '/workouts/sessions/sync-offline',
+                    this.buildOfflineSyncPayload(session),
+                    token,
+                    { offlineSessionKey: session.key }
+                );
+            }
+        }
+        app?.showToast(OFFLINE_COMPLETE_MESSAGE, 'info');
+        return true;
+    },
+
+    cancelLocalSession(app) {
+        const session = this.getActiveLocalSession();
+        if (!session) return false;
+        const token = app?.state?.tokens?.access || null;
+        session.status = 'cancelled';
+        this.saveLocalSession(session);
+        API.enqueueRequest(
+            'POST',
+            `/workouts/sessions/${LOCAL_SESSION_PLACEHOLDER}/cancel`,
+            null,
+            token,
+            { offlineSessionKey: session.key }
+        );
+        return true;
+    },
+};
