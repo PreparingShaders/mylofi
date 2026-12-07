@@ -885,11 +885,16 @@ async def create_exercise(
     the user's own rows. Allowing a personal copy of a global name made every
     tonnage/AI join by name match twice and double-counted the exercise; a
     clear validation error is better than that silent inflation.
+
+    Both sides are folded by the database, not by Python: on a cluster whose
+    default collation is C/POSIX, ``lower()`` leaves Cyrillic untouched, so a
+    Python-folded name could never equal the stored one and the guard silently
+    did nothing.
     """
     existing = await db.execute(
         select(ExerciseCatalog.id)
         .where(
-            func.lower(ExerciseCatalog.name) == exercise_data.name.strip().lower(),
+            func.lower(ExerciseCatalog.name) == func.lower(exercise_data.name.strip()),
             or_(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.user_id == user_id,
