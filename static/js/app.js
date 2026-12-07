@@ -13,6 +13,7 @@ import { Utils, clientTimezone } from './utils.js';
 import { Theme } from './theme.js';
 import { Landing } from './landing.js';
 import { realtimeMethods } from './app/realtime.js';
+import { sessionMethods } from './app/session.js';
 
 const TOGGLE_BASE = 'flex-shrink-0 w-11 h-11 rounded-2xl text-xl font-bold transition-all flex items-center justify-center';
 const TOGGLE_COMPLETED = 'bg-lime-400 text-zinc-950 border-lime-400 shadow-[0_0_12px_rgba(163,230,53,0.4)]';
@@ -22,10 +23,6 @@ const TOGGLE_UNCOMPLETED = 'glass text-surface-400 dark:text-surface-500';
 // through `visibilitychange` and through `focus`, and both fire within a
 // fraction of a second of each other.
 const RESUME_DEBOUNCE_MS = 1000;
-
-// How long a confirmed session is trusted. A window focus and a visibility
-// change report the same resume, and every request checks the token anyway.
-const SESSION_REVALIDATE_INTERVAL_MS = 60000;
 
 const App = {
     state: {
@@ -135,72 +132,6 @@ const App = {
                 console.warn('[App] Failed to auto-resume workout session:', e);
             }
         }
-    },
-
-    /**
-     * Attempt to recover the session via the HttpOnly refresh_token cookie.
-     *
-     * iOS standalone PWAs evict localStorage on process kill, so on cold start
-     * there is no access_token to read. The refresh_token HttpOnly cookie,
-     * however, survives — it is managed by the browser, not the page's storage.
-     * This calls /auth/refresh with credentials: 'include' so the browser
-     * attaches the cookie; the server reads it, issues a fresh access token,
-     * and returns it in the response body.
-     */
-    async attemptCookieRefresh() {
-        try {
-            // An explicit logout leaves the HttpOnly cookie behind when the
-            // logout request could not reach the server (offline). The flag
-            // keeps a reload from silently signing the user back in; a fresh
-            // login clears it.
-            if (localStorage.getItem('logged_out') === '1') {
-                this.showLanding();
-                return;
-            }
-            console.log('[App] Attempting cookie-based silent refresh...');
-            const tokens = await API.refreshFromCookie();
-            this.state.tokens.access = tokens.access_token;
-            this.saveTokens();
-            this.showMainAndValidate();
-        } catch (e) {
-            // Silent failure: no console.error for 401/403, just log at warn level
-            if (e?.status === 401 || e?.status === 403) {
-                console.warn('[App] Cookie refresh failed (no session):', e.message);
-            } else {
-                console.log('[App] Cookie refresh failed, falling back to landing:', e);
-            }
-            this.showLanding();
-        }
-    },
-
-    /**
-     * Show the main screen immediately and validate the token in the background.
-     *
-     * Unlike a blocking validation, a network hiccup does NOT drop the user to
-     * the landing screen — the cached session stays valid. Only a hard 401
-     * (token truly invalid) triggers a final cookie-refresh attempt before
-     * signing out.
-     */
-    showMainAndValidate() {
-        this.showScreen('main');
-        this.loadStateAndShowPage();
-        this.validateToken().then(() => this.initSyncEngine()).catch((e) => {
-            console.error('[App] Token validation failed:', e);
-            if (e?.isNetworkError || !navigator.onLine) {
-                console.warn('[App] Network error during token validation; retaining offline session');
-            } else if (e?.status === 401) {
-                // Token rejected but a cookie session may still be alive (iOS PWA)
-                this.attemptCookieRefresh().catch(() => this.showLanding());
-            } else {
-                this.showLanding();
-            }
-        });
-    },
-
-    showLanding() {
-        this.clearTokens();
-        this.showScreen('landing');
-        this.renderLanding();
     },
 
     async init() {
@@ -544,47 +475,6 @@ const App = {
     },
 
     /**
-     * Check that the session is still alive without touching the view.
-     *
-     * `validateToken()` re-renders the page it validates, which is exactly
-     * what a resume must not do, so the resume path asks this quiet check
-     * instead. Returns false when the session is gone for good.
-     */
-    async revalidateSession() {
-        try {
-            const user = await API.getFresh('/users/me', this.state.tokens.access);
-            if (user) this.state.user = user;
-            return true;
-        } catch (error) {
-            if (error?.isNetworkError || !navigator.onLine) {
-                // The network is down: the cached session stays valid.
-                return true;
-            }
-            console.warn('[App] Session revalidation failed:', error);
-            // A failed renewal has already signed the user out.
-            if (!this.state.tokens?.access) return false;
-            this.clearTokens();
-            this.showScreen('landing');
-            this.renderLanding();
-            return false;
-        }
-    },
-
-    /**
-     * Make sure the session is still alive, but not on every single event.
-     *
-     * A window focus and a visibility change report the same resume, and
-     * every request the app makes checks the token anyway, so a session
-     * that was confirmed a moment ago does not have to be confirmed again.
-     */
-    async ensureSessionAlive() {
-        if (Date.now() - this._lastValidatedAt < SESSION_REVALIDATE_INTERVAL_MS) return true;
-        const alive = await this.revalidateSession();
-        if (alive) this._lastValidatedAt = Date.now();
-        return alive;
-    },
-
-    /**
      * Bring the app back after it was in the background.
      *
      * Single flight: `visibilitychange` and `focus` both report the same
@@ -851,101 +741,6 @@ const App = {
         return this.state.isOnline;
     },
 
-    loadTokens() {
-        const access = localStorage.getItem('access_token');
-        // Older builds wrote the refresh token to localStorage. It now lives
-        // only in the HttpOnly cookie; purge any stale copy on startup.
-        localStorage.removeItem('refresh_token');
-        const userRaw = localStorage.getItem('user');
-        let user = null;
-        if (userRaw) {
-            try { user = JSON.parse(userRaw); } catch (e) { user = null; }
-        }
-        this.state.tokens.access = access;
-        this.state.tokens.refresh = null;
-        if (user) this.state.user = user;
-    },
-    
-    saveState() {
-        // Skip persisting active session/workout during completion flow to avoid
-        // overwriting the cleared state from clearActiveSessionState().
-        if (this.state.completingWorkout) {
-            if (this.state.currentPage) {
-                localStorage.setItem('last_active_page', this.state.currentPage);
-            }
-            return;
-        }
-        if (this.state.currentPage) {
-            localStorage.setItem('last_active_page', this.state.currentPage);
-        }
-        // A workout that was started offline lives in the local storage
-        // until the queue syncs it. Its marker has to survive a navigation:
-        // without it a cold start would not find the session any more.
-        const activeWorkout = this.state.activeWorkout || this.localWorkoutMarker();
-        if (activeWorkout) {
-            try {
-                localStorage.setItem('active_workout', JSON.stringify(activeWorkout));
-            } catch (e) {
-                localStorage.removeItem('active_workout');
-            }
-        } else {
-            localStorage.removeItem('active_workout');
-        }
-        if (this.state.currentSessionId) {
-            localStorage.setItem('active_session_id', String(this.state.currentSessionId));
-        } else {
-            localStorage.removeItem('active_session_id');
-        }
-    },
-    
-    loadState() {
-        const lastPage = localStorage.getItem('last_active_page');
-        const activeWorkout = localStorage.getItem('active_workout');
-        const activeSessionId = localStorage.getItem('active_session_id');
-        let parsedWorkout = null;
-        if (activeWorkout) {
-            try {
-                parsedWorkout = JSON.parse(activeWorkout);
-            } catch (e) {
-                parsedWorkout = null;
-                localStorage.removeItem('active_workout');
-            }
-        }
-        return {
-            page: lastPage || 'nutrition',
-            workout: parsedWorkout,
-            sessionId: activeSessionId || null
-        };
-    },
-    
-    saveTokens() {
-        if (this.state.tokens.access) {
-            localStorage.setItem('access_token', this.state.tokens.access);
-            // A live session means the user signed in again after a logout.
-            localStorage.removeItem('logged_out');
-        } else {
-            localStorage.removeItem('access_token');
-        }
-        // The refresh token is HttpOnly-cookie only. Remove the legacy key so
-        // an old install stops leaking it to page scripts.
-        localStorage.removeItem('refresh_token');
-        if (this.state.user) localStorage.setItem('user', JSON.stringify(this.state.user));
-        else localStorage.removeItem('user');
-    },
-
-    clearTokens() {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
-        this.state.tokens = { access: null, refresh: null };
-        this.state.user = null;
-        this.disconnectRealtime();
-        
-        // Clean up module-level listeners
-        if (window.Nutrition?.destroy) Nutrition.destroy();
-        if (window.Workouts?.destroy) Workouts.destroy();
-    },
-
     /**
      * Full cleanup for the App module. Call on page unload or when completely
      * tearing down the application.
@@ -985,83 +780,6 @@ const App = {
         this.state.user = null;
     },
 
-    async refreshAccessToken() {
-        try {
-            // The refresh token is HttpOnly-cookie only, so there is nothing to
-            // read from localStorage or send in the body. The browser attaches
-            // the cookie because credentials are included.
-            const response = await API.refreshFromCookie();
-            this.state.tokens.access = response.access_token;
-            this.saveTokens();
-            // The live channel authenticates with the access token, so the
-            // socket has to hand the renewed one to its next handshake.
-            this.realtime?.setToken(response.access_token);
-            // A successful refresh means the session is valid again: clear
-            // any auth-failed flag the sync engine may have set.
-            window.dispatchEvent(new Event('auth:logged-in'));
-            return true;
-        } catch (error) {
-            console.error('[App] Token refresh failed:', error);
-            // Network errors should not wipe tokens — the user is still authenticated,
-            // just temporarily offline. Re-throw so handleUnauthorized can preserve them.
-            if (error?.isNetworkError) {
-                throw error;
-            }
-            this.clearTokens();
-            return false;
-        }
-    },
-
-    /**
-     * Proactively refresh the access token shortly before it expires so
-     * critical actions (starting or saving a workout) do not surface a 401
-     * mid-flight. Reads the JWT `exp` claim without verifying the signature;
-     * only the server can verify, but the expiry claim is enough to know a
-     * refresh is due soon. A failed proactive refresh is non-fatal: the
-     * action still proceeds with the current token and the standard 401
-     * flow handles a genuinely expired token.
-     */
-    async ensureFreshToken() {
-        const token = this.state.tokens?.access || null;
-        if (!token || !API.isTokenExpiring(token)) return true;
-        try {
-            return await this.refreshAccessToken();
-        } catch (error) {
-            console.warn('[App] Proactive token refresh skipped:', error?.message);
-            return false;
-        }
-    },
-
-    async validateToken() {
-        console.log('[App] validateToken() starting');
-        try {
-            const user = await API.get('/users/me', this.state.tokens.access);
-            if (user) {
-                this.state.user = user;
-                this.saveTokens();
-                console.log('[App] validateToken() success, user loaded');
-            }
-            return user;
-        } catch (error) {
-            console.error('[App] Token validation error:', error);
-            if (error?.isNetworkError || !navigator.onLine) {
-                // Temporary network drop: the cached session stays valid.
-                console.warn('[App] Network error during token validation; retaining offline session.');
-                if (!this.state.user) {
-                    const cachedUser = localStorage.getItem('user');
-                    if (cachedUser) {
-                        try { this.state.user = JSON.parse(cachedUser); } catch(e) {}
-                    }
-                }
-                // Don't throw — the caller (showMainAndValidate) treats network
-                // errors as recoverable and keeps the session alive.
-                return null;
-            }
-            // Auth failure (401) or other HTTP error — let the caller decide.
-            throw error;
-        }
-    },
-    
     // The landing view lives in `landing.js`; these delegates keep the
     // historical `App.renderLanding()` entry point working for the global
     // action router and for `api.js` after a hard 401.
@@ -1898,7 +1616,7 @@ const App = {
     },
 };
 
-Object.assign(App, realtimeMethods);
+Object.assign(App, realtimeMethods, sessionMethods);
 
 document.addEventListener('DOMContentLoaded', () => App.init());
 window.App = App;
