@@ -334,20 +334,33 @@
                 
                 <!-- Bottom Navigation -->
                 <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-50 glass-strong border-t border-surface-200 dark:border-white/10 safe-area-inset-bottom" style="display: none;">
-                 <div class="grid grid-cols-3 gap-1 px-2 py-2">
-                         <button data-page="nutrition" class="nav-item flex flex-col items-center gap-1 text-surface-500 dark:text-surface-400 btn-press transition-colors" aria-label="Питание">
-                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
-                             <span class="text-xs font-medium">Питание</span>
-                         </button>
-                         <button data-page="workouts" class="nav-item flex flex-col items-center gap-1 text-surface-500 dark:text-surface-400 btn-press transition-colors" aria-label="Тренировки">
-                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                             <span class="text-xs font-medium">Тренировки</span>
-                         </button>
-                         <button data-page="profile" class="nav-item flex flex-col items-center gap-1 text-surface-500 dark:text-surface-400 btn-press transition-colors" aria-label="Профиль">
-                             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                             <span class="text-xs font-medium">Профиль</span>
-                         </button>
-                     </div>
+                    <div class="bottom-nav__grid">
+                        <button data-page="nutrition" class="nav-item btn-press transition-colors text-surface-500 dark:text-surface-400" aria-label="Питание">
+                            <svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 8.4C11.2 7.3 9.8 6.9 8.6 7.4C6.4 8.2 4.9 10.2 4.9 12.6C4.9 16.4 7.4 19.7 10.2 20.3C11 20.5 11.8 20.2 12 19.6C12.2 20.2 13 20.5 13.8 20.3C16.6 19.7 19.1 16.4 19.1 12.6C19.1 10.2 17.6 8.2 15.4 7.4C14.2 6.9 12.8 7.3 12 8.4Z"/>
+                                <path d="M12 8.4C12 7.3 12.1 6.3 12.3 5.5"/>
+                                <path d="M12.4 5.7C12.9 4.1 14.6 3.2 16.3 3.6C15.9 5.2 14.5 6.3 12.9 6.2Z"/>
+                            </svg>
+                            <span class="nav-item__label">Питание</span>
+                        </button>
+                        <button data-page="workouts" class="nav-item btn-press transition-colors text-surface-500 dark:text-surface-400" aria-label="Тренировки">
+                            <svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4.2 9.6V14.4"/>
+                                <path d="M7.6 6.7V17.3"/>
+                                <path d="M16.4 6.7V17.3"/>
+                                <path d="M19.8 9.6V14.4"/>
+                                <path d="M7.6 12H16.4"/>
+                            </svg>
+                            <span class="nav-item__label">Тренировки</span>
+                        </button>
+                        <button data-page="profile" class="nav-item btn-press transition-colors text-surface-500 dark:text-surface-400" aria-label="Профиль">
+                            <svg class="nav-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="8" r="3.6"/>
+                                <path d="M4.9 20.2C4.9 16.6 8.1 13.6 12 13.6C15.9 13.6 19.1 16.6 19.1 20.2"/>
+                            </svg>
+                            <span class="nav-item__label">Профиль</span>
+                        </button>
+                    </div>
                 </nav>
             </div>
         </div>

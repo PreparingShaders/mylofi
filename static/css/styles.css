@@ -1447,7 +1447,43 @@ html.dark,
     display: none !important;
 }
 
-/* Bottom nav active state */
+/* ============ Bottom navigation ============ */
+/* Three tabs (nutrition, workouts, profile) sit on the bottom edge. The bar is
+   deliberately short: the icon and its caption are one tight stack rather than
+   two separated rows, so the strip costs the least height it can while every
+   tab stays a comfortable tap target. The icon carries the meaning; the caption
+   is small enough to read at a glance without competing with it. */
+.bottom-nav__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px 6px;
+}
+.nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-height: 44px;
+    padding: 1px 2px 2px;
+    border-radius: 12px;
+}
+.nav-item__icon {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+}
+.nav-item__label {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+/* Active state: the tab darkens to the app's ink. No fill and no pill - the bar
+   itself is the surface, and a second highlight would compete with the cards
+   above it. */
 .nav-item.active {
     color: #18181b;
 }
