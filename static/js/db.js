@@ -314,14 +314,13 @@ export const DB = {
         const tx = db.transaction('sync_queue', 'readonly');
         const store = tx.objectStore('sync_queue');
         const index = store.index('status');
-        let request;
-        if (limit && limit > 0) {
-            request = index.getAll(IDBKeyRange.only(SYNC_STATUS.PENDING), limit);
-        } else {
-            request = index.getAll(IDBKeyRange.only(SYNC_STATUS.PENDING));
-        }
-        const items = await promisify(request);
-        return items.sort((a, b) => a.createdAt - b.createdAt);
+        // Read the whole pending set before applying the limit: the status
+        // index yields primary-key order, not createdAt order, so slicing
+        // first made `prepend` a no-op and replayed completion before the set
+        // patches that belonged in front of it.
+        const items = await promisify(index.getAll(IDBKeyRange.only(SYNC_STATUS.PENDING)));
+        items.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+        return limit && limit > 0 ? items.slice(0, limit) : items;
     },
 
     async updateSyncQueue(id, updates) {

@@ -355,7 +355,9 @@ export const SyncEngine = {
             isFormData: entry.isFormData || Boolean(entry.formData),
             tempId: entry.tempId ?? null,
             store: entry.store ?? null,
-            accessToken: entry.accessToken ?? null,
+            // Never persist a credential with the mutation. Replay uses the
+            // current session token, so a queue cannot outlive its account.
+            accessToken: null,
             offlineSessionKey: entry.offlineSessionKey ?? null,
             isSessionCreation: entry.isSessionCreation || false,
             status: DB.SYNC_STATUS.PENDING,
@@ -737,13 +739,14 @@ export const SyncEngine = {
             if (item.status === DB.SYNC_STATUS.UPLOADED_AWAITING_ANALYSIS) {
                 continue;
             }
-            const stale = !item.createdAt || (now - item.createdAt > SYNC_TTL_MS);
+            // A PENDING item is work that has not been sent yet - a workout
+            // recorded on a plane or in a basement. Deleting it after six
+            // hours silently loses the user's data. Only genuinely stuck
+            // items (retry limit) or retained FAILED entries are purged.
             const stuck = (item.retryCount ?? 0) >= MAX_RETRIES;
-            // Retained FAILED items are purged after a short window so the
-            // sync-errors screen does not accumulate dead entries.
             const failedStale = item.status === DB.SYNC_STATUS.FAILED
                 && (now - (item.updatedAt || item.createdAt || 0) > FAILED_STALE_MS);
-            if (stale || stuck || failedStale) {
+            if (stuck || failedStale) {
                 try { await DB.deleteSyncQueue(item.id); } catch (e) { console.warn('[SyncEngine] purge delete failed:', e); }
             }
         }

@@ -2,3 +2,12 @@
 .env
 __pycache__/
 uploads/
+
+# Local artifacts and nested agent worktrees
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+test.db
+.kilo/

@@ -200,9 +200,15 @@ async def serve_uploaded_file(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
     suffix = os.path.relpath(requested, UPLOAD_ROOT).replace(os.sep, "/")
+    # DB rows were written with the platform separator (``./uploads\thumbnails\x``)
+    # while the request suffix arrives with ``/``. Both spellings and the
+    # normalized form are checked; without the first candidate every thumbnail
+    # (which lives one directory deeper) answered 404 on Windows.
+    native_suffix = suffix.replace("/", os.sep)
     stored_candidates = (
+        os.path.join(settings.UPLOAD_DIR, native_suffix),
         os.path.join(settings.UPLOAD_DIR, suffix),
-        os.path.normpath(os.path.join(settings.UPLOAD_DIR, suffix)),
+        os.path.normpath(os.path.join(settings.UPLOAD_DIR, native_suffix)),
     )
 
     meal = (

@@ -113,10 +113,20 @@ def day_bounds_utc(start_date: date, end_date: date, tz_offset_minutes: int = 0)
     the comparison in SQL is between instants and not between local readings.
     """
     shift = timedelta(minutes=tz_offset_minutes)
-    return (
-        as_utc(datetime.combine(start_date, datetime.min.time())) + shift,
-        as_utc(datetime.combine(end_date, datetime.max.time())) + shift,
-    )
+    start = as_utc(datetime.combine(start_date, datetime.min.time()))
+    end = as_utc(datetime.combine(end_date, datetime.max.time()))
+    # A client can send date.min/date.max. Shifting the last representable day
+    # by a real UTC+14 offset overflows ``datetime.max`` and used to answer
+    # 500; clamp to the representable instant instead.
+    try:
+        start += shift
+    except OverflowError:
+        start = datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        end += shift
+    except OverflowError:
+        end = datetime.max.replace(tzinfo=timezone.utc)
+    return start, end
 
 
 def local_day_of(value: datetime, tz_offset_minutes: int = 0) -> date:
@@ -285,20 +295,35 @@ async def update_meal(
     return meal
 
 
+def delete_photo_files(*paths: Optional[str]) -> None:
+    """Best-effort removal of stored photo files.
+
+    Used when a meal is deleted and when an upload is rejected after its image
+    was already decoded and written (for example, a quota race lost between the
+    pre-check and the locked re-check).
+    """
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("[Nutrition] Could not remove photo file %s", path)
+
+
 async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
     """Delete a meal record"""
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return False
 
-    # Delete photo files if they exist
-    if meal.photo_path and os.path.exists(meal.photo_path):
-        os.remove(meal.photo_path)
-    if meal.photo_thumbnail_path and os.path.exists(meal.photo_thumbnail_path):
-        os.remove(meal.photo_thumbnail_path)
-
+    # Commit the row first: removing the files before a failed commit would
+    # leave a meal pointing at a photo that no longer exists.
+    photo_path = meal.photo_path
+    thumbnail_path = meal.photo_thumbnail_path
     await db.delete(meal)
     await db.commit()
+    delete_photo_files(photo_path, thumbnail_path)
     return True
 
 
@@ -388,6 +413,11 @@ async def load_meals_for_range(
     """
     if end_date < start_date:
         start_date, end_date = end_date, start_date
+    # The list endpoint accepts an arbitrary range, unlike /nutrition/range,
+    # which already clamps. Without the same cap a single request can ask for
+    # the entire history (photos paths included) in one response.
+    if (end_date - start_date).days + 1 > MAX_RANGE_DAYS:
+        end_date = start_date + timedelta(days=MAX_RANGE_DAYS - 1)
 
     # Heal meals whose analysis died with the worker before answering, so this
     # read never hands the dashboard a meal that can only stay pending forever.
@@ -473,15 +503,41 @@ async def mark_meal_failed(
     return meal
 
 
+def meal_needs_retry(
+    meal: Meal,
+    now: Optional[datetime] = None,
+) -> bool:
+    """Whether re-running the analysis is meaningful for this meal.
+
+    FAILED always is. PENDING/PROCESSING only when the row has stopped making
+    progress for longer than ``STUCK_MEAL_TIMEOUT``: a task that is still alive
+    must not be started a second time in parallel. COMPLETED never is - a retry
+    would overwrite a result the user may already have edited.
+    """
+    if meal.status == MealStatus.FAILED:
+        return True
+    if meal.status not in (MealStatus.PENDING, MealStatus.PROCESSING):
+        return False
+    last_progress = meal.updated_at or meal.created_at
+    if last_progress is None:
+        return True
+    if last_progress.tzinfo is None:
+        last_progress = last_progress.replace(tzinfo=timezone.utc)
+    return last_progress <= (now or utcnow()) - STUCK_MEAL_TIMEOUT
+
+
 async def retry_meal_analysis(
     db: AsyncSession,
     meal_id: int,
     user_id: int,
 ) -> Optional[Meal]:
-    """Reset a FAILED (or stuck) meal to PENDING so the analysis task can run again.
+    """Reset a FAILED (or genuinely stuck) meal to PENDING for re-analysis.
 
     Only meals with a photo can be retried: without the source image the
-    background task has nothing to feed to the vision cascade.
+    background task has nothing to feed to the vision cascade. ``None`` means
+    there is nothing to retry - completed meals and analyses that are still
+    running are deliberately left untouched so the endpoint cannot start a
+    duplicate AI call or overwrite a finished result.
     """
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
@@ -491,9 +547,11 @@ async def retry_meal_analysis(
         logger.error(f"[Retry] Photo file missing for meal {meal_id}")
         return None
 
-    if meal.status not in (MealStatus.FAILED, MealStatus.PENDING, MealStatus.PROCESSING):
-        logger.info(f"[Retry] Meal {meal_id} already {meal.status}, no retry needed")
-        return meal
+    if not meal_needs_retry(meal):
+        logger.info(
+            f"[Retry] Meal {meal_id} is {meal.status} and not stuck, no retry needed"
+        )
+        return None
 
     meal.status = MealStatus.PENDING
     meal.error_message = None
@@ -560,7 +618,7 @@ async def _has_stale_meals(
         select(Meal.id)
         .where(
             Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
-            Meal.created_at < cutoff,
+            Meal.updated_at < cutoff,
         )
         .limit(1)
     )
@@ -573,9 +631,11 @@ async def fail_stale_meals(
 ) -> int:
     """Fail every meal a dead worker left behind, returning how many were healed.
 
-    Age comes from `created_at`, which the app never writes and which therefore
-    always holds a true instant, and the cutoff is timezone-aware for the same
-    reason: it is compared against the aware UTC stamps this module writes.
+    Age comes from `updated_at`, not `created_at`: a retry of a meal uploaded
+    hours ago moves the row back to PENDING and stamps `updated_at`, while
+    `created_at` stays old. Using creation time made every retry look stuck and
+    the cleanup pass immediately failed it again. The cutoff is timezone-aware
+    and compared against the aware UTC stamps this module writes.
 
     One bulk UPDATE covers every user, which is what makes it cheap enough to
     run on the nutrition read path as well as at startup. Matching rows already
@@ -588,7 +648,7 @@ async def fail_stale_meals(
         update(Meal)
         .where(
             Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
-            Meal.created_at < cutoff,
+            Meal.updated_at < cutoff,
         )
         .values(
             status=MealStatus.FAILED,

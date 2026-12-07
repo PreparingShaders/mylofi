@@ -98,6 +98,11 @@ export const actionMethods = {
                 } catch (error) {
                     console.warn('[App] Server logout failed; local session cleared:', error?.message);
                 }
+                // Remove this account's cached reads and unsynced writes, not
+                // just the token: the next user on the device must not see
+                // them, and a queued write must never be replayed with the
+                // previous account's credentials.
+                await this.clearLocalUserData();
                 this.clearTokens();
                 this.showScreen('landing');
                 this.renderLanding();

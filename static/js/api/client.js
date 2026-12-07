@@ -290,7 +290,16 @@ export class APIClient {
     }
 
     async replayQueuedItem(item) {
-        const accessToken = item.accessToken || window.App?.state?.tokens?.access || null;
+        // Always use the live session token. Tokens used to be persisted with
+        // each queue item, so a queue left by account A was replayed with A's
+        // token after account B signed in on the same device.
+        const accessToken = window.App?.state?.tokens?.access || null;
+        if (!accessToken) {
+            const authError = new Error('No active session for queued request');
+            authError.status = 401;
+            authError.authInvalidated = true;
+            throw authError;
+        }
         let data = item.payload ?? item.data ?? null;
         const isFormData = Boolean(item.isFormData || item.formData);
 
@@ -470,10 +479,16 @@ export class APIClient {
             const newToken = await this.refreshPromise;
             return this.request(method, endpoint, data, newToken, isFormData);
         } catch (error) {
-            // Network errors during refresh must not wipe tokens — the user is
-            // still authenticated; they simply can't reach the server right now.
-            if (error?.isNetworkError) {
-                console.error('[API] Token refresh failed (network), preserving session:', {
+            // Network errors and upstream 5xx/429 responses during refresh must
+            // not wipe tokens — the user is still authenticated; the server is
+            // just temporarily unreachable or overloaded.
+            const transient = error?.isNetworkError
+                || !error?.status
+                || error.status === 408
+                || error.status === 429
+                || error.status >= 500;
+            if (transient) {
+                console.error('[API] Token refresh failed (transient), preserving session:', {
                     error: error?.message,
                     status: error?.status,
                 });
@@ -551,12 +566,33 @@ export class APIClient {
      * enqueued or retried recursively.
      */
     async refreshFromCookie() {
-        const response = await fetch(`${this.baseURL}/auth/refresh`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({}),
-        });
+        // A timeout is mandatory here: a half-open TCP connection (captive
+        // portal, dropped mobile link) otherwise leaves the shared refresh
+        // promise pending forever, and every queued/401 request waits on it.
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), DEFAULT_REQUEST_TIMEOUT_MS);
+        let response;
+        try {
+            response = await fetch(`${this.baseURL}/auth/refresh`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({}),
+                signal: controller.signal,
+            });
+        } catch (error) {
+            const normalized = new Error(
+                error?.name === 'AbortError'
+                    ? 'Token refresh timed out'
+                    : 'Network unavailable during token refresh'
+            );
+            normalized.status = 0;
+            normalized.isNetworkError = true;
+            normalized.cause = error;
+            throw normalized;
+        } finally {
+            clearTimeout(timeoutId);
+        }
         if (!response.ok) {
             const error = new Error(`Cookie refresh failed: ${response.status}`);
             error.status = response.status;

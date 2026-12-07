@@ -7,7 +7,7 @@
  * (currentSession, app, rest timer helpers) resolve exactly as before.
  */
 import { API } from '../api.js';
-import { Components } from '../components.js';
+import { Components, escapeHtml } from '../components.js';
 import {
     AI_START_ICON,
     CAROUSEL_GAP_PX,
@@ -1961,8 +1961,8 @@ ${allCards.join('')}
                 <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
                 <div class="flex items-start justify-between gap-3 px-4 pt-1 pb-2 drum-sheet-header">
                     <div class="min-w-0">
-                        <div class="drum-sheet-eyebrow text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">${exerciseName}</div>
-                        <div class="drum-sheet-title text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">${field === 'reps' ? 'Повторения' : 'Вес'}${setNumber ? ` · подход ${setNumber}` : ''}</div>
+                        <div class="drum-sheet-eyebrow text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">${escapeHtml(exerciseName)}</div>
+                        <div class="drum-sheet-title text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">${field === 'reps' ? 'Повторения' : 'Вес'}${setNumber ? ` · подход ${escapeHtml(setNumber)}` : ''}</div>
                     </div>
                     <button type="button" data-action="drum-picker-close" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
                 </div>

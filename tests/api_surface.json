@@ -279,6 +279,7 @@
     "WorkoutSessionStatus",
     "WorkoutSessionUpdate",
     "WorkoutSetCreate",
+    "WorkoutSetItem",
     "WorkoutSetResponse",
     "WorkoutSetUpdate",
     "WorkoutTemplateCreate",

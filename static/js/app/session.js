@@ -7,8 +7,37 @@
  * screen helpers resolve exactly as before.
  */
 import { API } from '../api.js';
+import { DB } from '../db.js';
+import { READ_CACHE_PREFIX } from '../api/constants.js';
 import { Nutrition } from '../nutrition.js';
 import { Workouts } from '../workouts.js';
+
+// Everything that stores one account's data on the device. Kept in one place
+// because a logout (or a different user signing in) must remove all of it:
+// otherwise the next account can read the previous one's cached meals,
+// workouts and queued offline writes.
+const USER_DATA_LOCAL_KEYS = new Set([
+    'active_session_id',
+    'active_workout',
+    'last_closed_session_id',
+    'offline_local_session',
+    'offline_closed_sessions',
+    'offline_sync_queue',
+]);
+const USER_DATA_LOCAL_PREFIXES = [
+    READ_CACHE_PREFIX,
+    'completed_session_',
+    'session_',
+];
+const USER_DATA_DB_STORES = [
+    'sync_queue',
+    'meals',
+    'workouts',
+    'templates',
+    'PRs',
+    'exercise_catalog',
+    'pendingPhotos',
+];
 
 // How long a confirmed session is trusted. A window focus and a visibility
 // change report the same resume, and every request checks the token anyway.
@@ -31,6 +60,18 @@ export const sessionMethods = {
     },
     
     saveTokens() {
+        // If a different account is signing in on this device, every cached
+        // read and queued mutation belongs to the previous account. Wipe them
+        // before the new session starts making requests.
+        const nextUserId = this.state.user?.id != null ? String(this.state.user.id) : null;
+        const previousUserId = localStorage.getItem('mylofi_user_id');
+        if (nextUserId && previousUserId && nextUserId !== previousUserId) {
+            this.clearLocalUserData().catch((error) =>
+                console.warn('[App] Failed to clear the previous account data:', error)
+            );
+        }
+        if (nextUserId) localStorage.setItem('mylofi_user_id', nextUserId);
+
         if (this.state.tokens.access) {
             localStorage.setItem('access_token', this.state.tokens.access);
             // A live session means the user signed in again after a logout.
@@ -43,6 +84,35 @@ export const sessionMethods = {
         localStorage.removeItem('refresh_token');
         if (this.state.user) localStorage.setItem('user', JSON.stringify(this.state.user));
         else localStorage.removeItem('user');
+    },
+
+    /**
+     * Remove every user-scoped cache and offline queue entry from this device.
+     * Called on explicit logout and before a different account signs in.
+     */
+    clearLocalUserData() {
+        try {
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i += 1) {
+                const key = localStorage.key(i);
+                if (!key) continue;
+                if (USER_DATA_LOCAL_KEYS.has(key)
+                    || USER_DATA_LOCAL_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+                    keys.push(key);
+                }
+            }
+            keys.forEach((key) => localStorage.removeItem(key));
+        } catch (error) {
+            console.warn('[App] Failed to clear local storage user data:', error);
+        }
+
+        return Promise.all(
+            USER_DATA_DB_STORES.map((store) =>
+                DB.clear(store).catch((error) => {
+                    console.warn(`[App] Failed to clear IndexedDB store ${store}:`, error);
+                })
+            )
+        );
     },
 
     clearTokens() {
@@ -127,9 +197,16 @@ export const sessionMethods = {
             return true;
         } catch (error) {
             console.error('[App] Token refresh failed:', error);
-            // Network errors should not wipe tokens — the user is still authenticated,
-            // just temporarily offline. Re-throw so handleUnauthorized can preserve them.
-            if (error?.isNetworkError) {
+            // Only an explicit auth rejection (401/403) ends the session.
+            // Offline, a timeout, 429 or a 5xx from the proxy is temporary:
+            // wiping tokens there logs the user out and destroys the queue
+            // over a server hiccup.
+            const transient = error?.isNetworkError
+                || !error?.status
+                || error.status === 408
+                || error.status === 429
+                || error.status >= 500;
+            if (transient) {
                 throw error;
             }
             this.clearTokens();

@@ -18,15 +18,18 @@ from app.api.v1.limit_errors import raise_limit
 from app.services.limits import (
     can_use_meal_ai,
     consume_meal_ai,
+    lock_user_for_quota,
 )
 from app.services.nutrition import (
     create_meal,
     delete_meal,
+    delete_photo_files,
     get_daily_nutrition_summary,
     get_meal,
     get_meals_for_date,
     get_meals_for_range,
     get_period_nutrition_summary,
+    meal_needs_retry,
     meal_to_response,
     normalize_tz_offset,
     process_meal_photo_task,
@@ -149,12 +152,21 @@ async def upload_meal_photo(
         file_content, file.filename or "photo.jpg"
     )
 
-    # Create meal record
+    # Re-check the quota under a row lock. The early check above avoids
+    # decoding an oversized file, but two simultaneous uploads can both pass
+    # it; only the locked read-modify-write below makes the daily cap exact.
+    locked_user = await lock_user_for_quota(db, current_user.id)
+    locked_decision = can_use_meal_ai(locked_user or current_user)
+    if not locked_decision.allowed:
+        await db.rollback()
+        delete_photo_files(photo_path, thumbnail_path)
+        raise_limit(locked_decision)
+
+    # The counter and the meal are written by the same commit inside
+    # create_meal, so a failure cannot charge a quota without a meal.
+    consume_meal_ai(locked_user or current_user)
     meal_data = MealCreate(eaten_at=parsed_eaten_at, notes=notes)
     meal = await create_meal(db, current_user.id, meal_data, photo_path, thumbnail_path)
-
-    consume_meal_ai(current_user)
-    await db.commit()
 
     # Trigger async vision API processing
     background_tasks.add_task(process_meal_photo_task, meal.id, tz_offset_minutes, meal_type)
@@ -393,25 +405,38 @@ async def retry_meal_analysis_endpoint(
             detail="Meal not found",
         )
 
-    # A retry of a *failed* analysis is another model call, so it spends the
-    # same daily quota as the original upload. Meals that are already pending
-    # or processing are not charged twice: the service returns them unchanged.
-    retrying_failed = existing.status == MealStatus.FAILED
-    if retrying_failed:
-        meal_ai_limit = can_use_meal_ai(current_user)
-        if not meal_ai_limit.allowed:
-            raise_limit(meal_ai_limit)
+    if existing.status == MealStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Meal analysis is already complete",
+        )
 
+    # A task that is still running must not be started a second time: that
+    # would double the model call and let two workers race over the same row.
+    # Answer with the current state and let the client keep polling.
+    if not meal_needs_retry(existing):
+        return meal_to_response(existing)
+
+    # Any real retry is another model call, so it spends the same daily quota
+    # as the original upload - including a stuck pending/processing analysis.
+    # The row lock makes the check-and-consume atomic against another retry or
+    # upload for the same user.
+    locked_user = await lock_user_for_quota(db, current_user.id)
+    meal_ai_limit = can_use_meal_ai(locked_user or current_user)
+    if not meal_ai_limit.allowed:
+        await db.rollback()
+        raise_limit(meal_ai_limit)
+
+    consume_meal_ai(locked_user or current_user)
     meal = await retry_meal_analysis(db, meal_id, current_user.id)
     if not meal:
+        # The retry refused (missing photo), so the quota increment above must
+        # not survive.
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Meal not found or cannot be retried",
         )
-
-    if retrying_failed:
-        consume_meal_ai(current_user)
-        await db.commit()
 
     # Re-queue the background analysis. The meal was reset to PENDING in the
     # service call above, so the task picks up from the initial processing step.

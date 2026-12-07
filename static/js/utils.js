@@ -29,7 +29,15 @@ export const Utils = {
         for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
         return outputArray;
     },
-    formatDate(dateString) { return new Date(dateString).toLocaleDateString('ru-RU'); },
+    formatDate(dateString) {
+        // A bare YYYY-MM-DD is a calendar day, not an instant. `new Date()`
+        // parses it as UTC midnight, which renders as the previous day for
+        // users west of UTC; appending midnight keeps it local.
+        const value = typeof dateString === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateString)
+            ? `${dateString}T00:00:00`
+            : dateString;
+        return new Date(value).toLocaleDateString('ru-RU');
+    },
     formatDayMonth(date) { return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); },
     formatTime(dateString) { return new Date(dateString).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); },
     formatDuration(seconds) {

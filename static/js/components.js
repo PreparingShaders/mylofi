@@ -22,11 +22,13 @@ export const Components = {
     },
 
     errorState(message = 'Что-то пошло не так', onRetry = null) {
-        return `<div class="p-8 text-center text-red-500">${message}</div>`;
+        // `message` may be a raw proxy HTML page or a server detail echoing
+        // user input; it is data, never markup.
+        return `<div class="p-8 text-center text-red-500">${escapeHtml(message)}</div>`;
     },
 
     emptyState(message = 'Нет данных', actionText = null, onAction = null) {
-        return `<div class="p-8 text-center text-surface-500 dark:text-surface-400">${message}</div>`;
+        return `<div class="p-8 text-center text-surface-500 dark:text-surface-400">${escapeHtml(message)}</div>`;
     },
 };
 

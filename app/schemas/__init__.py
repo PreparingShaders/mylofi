@@ -32,10 +32,16 @@ def _validate_test_email(v: str) -> str:
     # Also allow example.com which is reserved for documentation
     if any(domain.endswith(tld) for tld in reserved_tlds) or domain == "example.com":
         return v
-    # For other domains, use standard email validation
+    # For other domains, use standard email validation.
+    #
+    # Deliverability (a DNS/MX lookup) is deliberately disabled: this validator
+    # runs on *response* serialization too (UserMe, admin lists), so a domain
+    # with a temporarily unreachable DNS server would turn every profile read
+    # into a 500 after a multi-second stall. Syntax validation is what the API
+    # contract needs.
     from email_validator import validate_email
     try:
-        validate_email(v)
+        validate_email(v, check_deliverability=False)
     except Exception as e:
         raise ValueError(str(e))
     return v
@@ -358,7 +364,10 @@ class FeedbackResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    email: TestEmailStr
+    # Stored verbatim from a guest submission. A stricter output type would
+    # turn a merely unusual address that passed the input check into a 500
+    # *after* the ticket was already committed.
+    email: str
     category: FeedbackCategory
     message: str
     images: Optional[List[str]] = None
@@ -415,6 +424,11 @@ class MealCreate(MealBase):
 
 
 class MealUpdate(BaseModel):
+    # JSON allows the NaN/Infinity literals. PostgreSQL stores them in FLOAT,
+    # and Starlette refuses to serialize them back, so one PATCH used to poison
+    # the meal and every daily summary containing it with a persistent 500.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     calories: Optional[float] = None
     protein_g: Optional[float] = None
     fat_g: Optional[float] = None
@@ -584,6 +598,9 @@ class WorkoutTemplateResponse(WorkoutTemplateBase):
 
 
 class WorkoutSetBase(BaseModel):
+    # See MealUpdate: NaN/Infinity must be rejected at the boundary.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     set_number: int = Field(ge=1)
     weight_kg: Optional[float] = None
     reps: int = Field(ge=1)
@@ -600,7 +617,20 @@ class WorkoutSetCreate(WorkoutSetBase):
     pass
 
 
+class WorkoutSetItem(WorkoutSetCreate):
+    """A set inside a session update: an existing id or a new set without one.
+
+    The update payload used ``WorkoutSetCreate`` here, which has no ``id``
+    field, while the service read ``set_data.id``. Any request that carried
+    sets therefore failed with AttributeError instead of updating them.
+    """
+
+    id: Optional[int] = Field(None, gt=0)
+
+
 class WorkoutSetUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     weight_kg: Optional[float] = None
     reps: Optional[int] = Field(None, ge=1)
     rpe: Optional[float] = Field(None, ge=1, le=10)
@@ -652,7 +682,7 @@ class WorkoutSessionExerciseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
     order: Optional[int] = None
     notes: Optional[str] = None
-    sets: Optional[List[WorkoutSetCreate]] = None
+    sets: Optional[List[WorkoutSetItem]] = None
 
 
 class WorkoutSessionExerciseResponse(WorkoutSessionExerciseBase):
@@ -677,13 +707,22 @@ class OfflineSessionSyncRequest(WorkoutSessionBase):
     """Full session data from an offline-completed workout."""
     started_at: datetime
     completed_at: datetime
-    duration_seconds: int = Field(ge=0)
-    exercises: List[WorkoutSessionExerciseCreate] = []
+    # 24 hours is already implausible for one workout; without an upper bound
+    # a single replay inflated every "total hours" statistic.
+    duration_seconds: int = Field(ge=0, le=86_400)
+    exercises: List[WorkoutSessionExerciseCreate] = Field(default_factory=list, max_length=200)
 
 
 class WorkoutSessionUpdate(BaseModel):
+    """Editable session fields.
+
+    ``status`` is deliberately absent: closing, cancelling and starting have
+    dedicated endpoints with their own side effects. Allowing the raw field let
+    a client set ``active`` on a finished session (the invariant "one active
+    workout" then broke) or ``completed`` without a completion timestamp.
+    """
+
     name: Optional[str] = Field(None, max_length=255)
-    status: Optional[WorkoutSessionStatus] = None
     notes: Optional[str] = None
     exercises: Optional[List[WorkoutSessionExerciseUpdate]] = None
 

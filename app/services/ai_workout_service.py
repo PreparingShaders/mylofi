@@ -1156,6 +1156,10 @@ async def build_workout_preview_and_store(
         nonlocal session_id
         # session_obj is the db/session to use
         fresh_db = session_obj
+        # Bound before the first query: if that query itself raises, the
+        # handler below still needs a value to test instead of hitting
+        # UnboundLocalError and leaving ai_plan_status stuck on "pending".
+        session = None
         try:
             result = await fresh_db.execute(
                 select(WorkoutSession)

@@ -13,6 +13,7 @@ import {
     LOCAL_CLOSED_SESSIONS_KEY,
     LOCAL_AI_PLAN_KEY,
     LOCAL_AI_ANALYSIS_KEY,
+    LOCAL_SESSION_PLACEHOLDER,
 } from './constants.js';
 
 export const storageMethods = {
@@ -211,12 +212,23 @@ export const storageMethods = {
             // queue, then fall through and sync via sync-offline below.
             try {
                 const key = session.key || sessionId;
-                const queued = (await API.readQueue())
-                    .filter(item => item.offlineSessionKey === key);
-                if (queued.some(item => (item.endpoint || '').endsWith('/sync-offline'))) {
+                const queue = await API.readQueue();
+                // Any queued completion for this session (including the one
+                // auto-enqueued by the API layer, which has no
+                // offlineSessionKey) means the server already has a request
+                // that will close it. Syncing the same data through
+                // /sync-offline would create a second workout in history.
+                const completionQueued = queue.some((item) => {
+                    if (item.method !== 'POST') return false;
+                    const endpoint = item.endpoint || '';
+                    return endpoint.endsWith('/sync-offline')
+                        || endpoint === `/workouts/sessions/${sessionId}/complete`
+                        || (item.offlineSessionKey === key && endpoint.endsWith('/complete'));
+                });
+                if (completionQueued) {
                     return;
                 }
-                for (const item of queued) {
+                for (const item of queue) {
                     if ((item.endpoint || '').includes(LOCAL_SESSION_PLACEHOLDER)) {
                         await DB.deleteSyncQueue(item.id);
                     }

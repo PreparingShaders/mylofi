@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
@@ -145,7 +146,17 @@ class VerificationCode(Base):
     password_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     full_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
-    __table_args__ = (Index("ix_verification_codes_email_purpose", "email", "purpose"),)
+    __table_args__ = (
+        # One live code per (email, purpose). Without the constraint two
+        # parallel register/reset requests inserted two rows, and every later
+        # scalar_one_or_none() read failed with MultipleResultsFound.
+        Index(
+            "ux_verification_codes_email_purpose",
+            "email",
+            "purpose",
+            unique=True,
+        ),
+    )
 
 
 class Meal(Base):
@@ -192,7 +203,10 @@ class Meal(Base):
 
     __table_args__ = (
         Index("ix_meals_user_eaten_at", "user_id", "eaten_at"),
-        Index("ix_meals_status_created", "status", "created_at"),
+        # The stale-meal sweep looks at status + last activity. It must use
+        # updated_at, because a retry of an old upload resets the row to
+        # PENDING without changing created_at.
+        Index("ix_meals_status_updated", "status", "updated_at"),
     )
 
 
@@ -430,7 +444,29 @@ class ExerciseCatalog(Base):
 
     user: Mapped[Optional["User"]] = relationship("User", backref="exercises")
 
-    __table_args__ = (Index("ix_exercise_catalog_muscle_equipment", "muscle_group", "equipment"),)
+    __table_args__ = (
+        Index("ix_exercise_catalog_muscle_equipment", "muscle_group", "equipment"),
+        # The catalog used a single global unique index on name. That made it
+        # impossible to create a personal exercise whose name already exists
+        # in the seeded catalog ("Bench Press", "Squat", ...): PostgreSQL
+        # raised a unique violation and the endpoint answered 500. Global names
+        # stay unique among global rows; personal names are unique per user.
+        Index(
+            "ux_exercise_catalog_global_name",
+            "name",
+            unique=True,
+            postgresql_where=text("user_id IS NULL"),
+            sqlite_where=text("user_id IS NULL"),
+        ),
+        Index(
+            "ux_exercise_catalog_user_name",
+            "user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL"),
+            sqlite_where=text("user_id IS NOT NULL"),
+        ),
+    )
 
 
 class FeedbackStatus(str, enum.Enum):
@@ -474,17 +510,28 @@ class RotatedRefreshToken(Base):
 
     __tablename__ = "rotated_refresh_tokens"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    old_token_hash: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    old_token_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     rotated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
     user: Mapped["User"] = relationship("User")
 
-    __table_args__ = (Index("ix_rotated_refresh_tokens_user_rotated", "user_id", "rotated_at"),)
+    __table_args__ = (
+        Index("ix_rotated_refresh_tokens_user_rotated", "user_id", "rotated_at"),
+        # One rotation record per consumed token. The index is declared here
+        # (rather than via ``unique=True, index=True`` on the column) so the
+        # name matches the one migration 021 created. The old duplicate
+        # non-unique ``ix_...`` index is dropped by migration 025.
+        Index(
+            "ux_rotated_refresh_tokens_old_token_hash",
+            "old_token_hash",
+            unique=True,
+        ),
+    )
 
 
 __all__ = [

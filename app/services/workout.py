@@ -142,7 +142,18 @@ async def create_workout_session(
     user_id: int,
     session_data: WorkoutSessionCreate,
 ) -> WorkoutSession:
-    """Create a new workout session"""
+    """Create a new workout session.
+
+    A client-supplied ``template_id`` is checked against the caller's own
+    templates: accepting a foreign id linked the session to someone else's
+    template (and leaked its target reps), and a missing id surfaced as a raw
+    foreign-key 500 instead of a validation error.
+    """
+    if session_data.template_id is not None:
+        template = await get_workout_template(db, session_data.template_id, user_id)
+        if template is None:
+            raise ValueError("Template not found")
+
     session = WorkoutSession(
         user_id=user_id,
         template_id=session_data.template_id,
@@ -188,6 +199,11 @@ async def sync_offline_session(
 ) -> WorkoutSession:
     """Create a server session from offline-completed workout data."""
     from app.models import WorkoutSession, WorkoutSessionExercise, WorkoutSet, WorkoutSessionStatus
+
+    if session_data.template_id is not None:
+        template = await get_workout_template(db, session_data.template_id, user_id)
+        if template is None:
+            raise ValueError("Template not found")
 
     session = WorkoutSession(
         user_id=user_id,
@@ -259,6 +275,10 @@ async def get_active_workout_session(db: AsyncSession, user_id: int) -> Optional
             selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets)
         )
         .order_by(WorkoutSession.started_at.desc())
+        # Two concurrent starts used to be able to insert two ACTIVE rows.
+        # ``scalar_one_or_none`` then turned every workout request into a 500
+        # (MultipleResultsFound); the newest row is the one the user is on.
+        .limit(1)
     )
     session = result.scalar_one_or_none()
     logger.info(
@@ -308,8 +328,15 @@ async def update_workout_session(
                     if exercise_data.sets is not None:
                         for set_data in exercise_data.sets:
                             if set_data.id:
+                                # Scope the lookup to this exercise: the id
+                                # arrives from the client, and a set that
+                                # belongs to another session (or another user)
+                                # must not be editable through this payload.
                                 set_result = await db.execute(
-                                    select(WorkoutSet).where(WorkoutSet.id == set_data.id)
+                                    select(WorkoutSet).where(
+                                        WorkoutSet.id == set_data.id,
+                                        WorkoutSet.exercise_id == exercise.id,
+                                    )
                                 )
                                 workout_set = set_result.scalar_one_or_none()
                                 if workout_set:
@@ -345,7 +372,7 @@ async def update_workout_session(
                 db.add(exercise)
                 await db.flush()
 
-                for set_data in exercise_data.sets:
+                for set_data in (exercise_data.sets or []):
                     workout_set = WorkoutSet(
                         exercise_id=exercise.id,
                         set_number=set_data.set_number,
@@ -383,6 +410,11 @@ async def complete_workout_session(
     session = await get_workout_session(db, session_id, user_id)
     if not session:
         return None
+
+    # Completion is idempotent: a double tap or a retried request must not
+    # move completed_at forward or recompute the duration from a later clock.
+    if getattr(session, "status", None) == WorkoutSessionStatus.COMPLETED:
+        return session
 
     completed_sets = [s for ex in session.exercises for s in ex.sets if s.is_completed]
     total_sets = [s for ex in session.exercises for s in ex.sets]
@@ -847,7 +879,27 @@ async def create_exercise(
     user_id: int,
     exercise_data: ExerciseCatalogCreate,
 ) -> ExerciseCatalog:
-    """Create a personal exercise for the user."""
+    """Create a personal exercise for the user.
+
+    Names are compared case-insensitively against both the global catalog and
+    the user's own rows. Allowing a personal copy of a global name made every
+    tonnage/AI join by name match twice and double-counted the exercise; a
+    clear validation error is better than that silent inflation.
+    """
+    existing = await db.execute(
+        select(ExerciseCatalog.id)
+        .where(
+            func.lower(ExerciseCatalog.name) == exercise_data.name.strip().lower(),
+            or_(
+                ExerciseCatalog.user_id.is_(None),
+                ExerciseCatalog.user_id == user_id,
+            ),
+        )
+        .limit(1)
+    )
+    if existing.first() is not None:
+        raise ValueError("Упражнение с таким названием уже есть в каталоге")
+
     exercise = ExerciseCatalog(
         user_id=user_id,
         name=exercise_data.name,
@@ -1296,6 +1348,9 @@ TONNAGE_PERIOD_DAYS = {"week": 7, "month": 30, "all": None}
 # Day buckets stay readable for the 7/30 day presets; a multi-year "all time"
 # range would otherwise produce thousands of unusable bars.
 TONNAGE_BUCKET = {"week": "day", "month": "day", "all": "month"}
+# A custom tonnage range is bounded like the nutrition range: a request for
+# year 0001 to 9999 used to build millions of daily buckets in one worker.
+MAX_TONNAGE_RANGE_DAYS = 366
 MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
 
 
@@ -1518,6 +1573,8 @@ def resolve_tonnage_range(
         start, end = explicit_start, explicit_end
         if end <= start:
             end = start + timedelta(days=1)
+        if (end - start).days > MAX_TONNAGE_RANGE_DAYS:
+            end = start + timedelta(days=MAX_TONNAGE_RANGE_DAYS)
         return start, end
 
     if period == "month":
@@ -1538,6 +1595,15 @@ def resolve_tonnage_range(
 
     if end <= start:
         end = start + timedelta(days=1)
+
+    # Only explicit custom bounds need the cap: the "all" preset intentionally
+    # starts at the epoch but uses monthly buckets, which stay small.
+    if (explicit_start or explicit_end) and (end - start).days > MAX_TONNAGE_RANGE_DAYS:
+        if explicit_start and not explicit_end:
+            start = end - timedelta(days=MAX_TONNAGE_RANGE_DAYS)
+        else:
+            end = start + timedelta(days=MAX_TONNAGE_RANGE_DAYS)
+
     return start, end
 
 

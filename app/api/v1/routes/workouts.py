@@ -37,6 +37,7 @@ from fastapi import (
     Query,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
@@ -73,7 +74,20 @@ async def create_exercise_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Create a personal exercise for the current user"""
-    return await create_exercise(db, current_user.id, exercise_data)
+    try:
+        return await create_exercise(db, current_user.id, exercise_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except IntegrityError as exc:
+        # The per-user unique index on (user_id, name) rejected a duplicate.
+        # A 400 with a readable message is the correct answer, not a 500.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="У вас уже есть упражнение с таким названием",
+        ) from exc
 
 
 @router.put("/workouts/exercises/{exercise_id}", response_model=ExerciseCatalogResponse)

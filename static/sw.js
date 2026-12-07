@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v58';
-const RUNTIME_CACHE = 'mylofi-runtime-v58';
-const CATALOG_CACHE = 'mylofi-catalog-v58';
+const SHELL_CACHE = 'mylofi-shell-v59';
+const RUNTIME_CACHE = 'mylofi-runtime-v59';
+const CATALOG_CACHE = 'mylofi-catalog-v59';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -143,11 +143,13 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
 
     if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
-        if (CATALOG_PATHS.has(url.pathname)) {
-            event.respondWith(staleWhileRevalidate(request, CATALOG_CACHE));
-        } else {
-            event.respondWith(networkFirst(request, RUNTIME_CACHE));
-        }
+        // API responses are private and user-specific (profile, meals,
+        // workouts, even the "catalog" includes personal exercises). A
+        // service-worker cache is keyed by URL only and is not cleared on
+        // logout, so it used to serve one account's data to the next account
+        // on the same device. The app has its own user-scoped offline cache
+        // (cleared by App.clearLocalUserData), so the SW stays out of the way.
+        event.respondWith(fetch(request));
         return;
     }
 

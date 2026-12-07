@@ -123,7 +123,12 @@ async def create_workout_session_endpoint(
             detail="You already have an active workout session. Complete or cancel it first.",
         )
 
-    session = await create_workout_session(db, current_user.id, session_data)
+    try:
+        session = await create_workout_session(db, current_user.id, session_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     return session
 
 
@@ -138,7 +143,12 @@ async def sync_offline_session_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Sync a workout session completed offline."""
-    session = await sync_offline_session(db, current_user.id, session_data)
+    try:
+        session = await sync_offline_session(db, current_user.id, session_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     return session
 
 

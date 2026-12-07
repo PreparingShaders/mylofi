@@ -219,6 +219,25 @@ def _next_utc_midnight(now: Optional[datetime] = None) -> datetime:
     return start_of_day + timedelta(days=1)
 
 
+async def lock_user_for_quota(db: AsyncSession, user_id: int) -> Optional[User]:
+    """Load the user row with a row lock for a quota check-and-consume.
+
+    ``can_use_meal_ai`` reads a counter and ``consume_meal_ai`` writes it back.
+    Without a lock two concurrent uploads both read "4 used", both pass the
+    check, and the daily limit of 5 is exceeded. Holding the row lock until the
+    caller's commit serialises that read-modify-write per user.
+    """
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        # The caller may already hold this instance with a stale counter from
+        # an earlier check; refresh it from the now-locked row.
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def count_workout_templates(db: AsyncSession, user_id: int) -> int:
     result = await db.execute(
         select(func.count()).select_from(WorkoutTemplate).where(WorkoutTemplate.user_id == user_id)
@@ -284,6 +303,7 @@ __all__ = [
     "can_run_workout_ai",
     "can_run_nutrition_ai",
     "can_use_combined_ai",
+    "lock_user_for_quota",
     "count_workout_templates",
     "build_usage_snapshot",
 ]

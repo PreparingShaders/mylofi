@@ -557,6 +557,13 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
         if field not in result:
             raise ValueError(f"Missing required field: {field}")
 
+    # `tags` is stored as JSON and later validated as List[str] by the response
+    # schema. A model that answers a bare string or a list of numbers used to
+    # poison the meal: every later read of that card and its day answered 500.
+    tags = result.get("tags")
+    if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+        raise ValueError("tags must be a list of strings")
+
     result["quality_score"] = normalise_score(result["quality_score"])
 
     qm = result.get("quality_metrics", [])

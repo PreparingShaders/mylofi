@@ -136,7 +136,19 @@ export const offlineMethods = {
     async handleSyncedItem(item, response, { failed = false } = {}) {
         if (!item?.offlineSessionKey) {
             const closedMatch = item?.endpoint?.match(/^\/workouts\/sessions\/(\d+)\/(complete|cancel)$/);
-            if (closedMatch && !failed) this.forgetLocallyClosedSession(parseInt(closedMatch[1]));
+            if (closedMatch && !failed) {
+                const sessionId = parseInt(closedMatch[1], 10);
+                this.forgetLocallyClosedSession(sessionId);
+                // The server has now seen the completion, so the local
+                // recovery copy must go too; otherwise recoverCompletedSessions
+                // uploads it again through /sync-offline on the next render.
+                try {
+                    localStorage.removeItem(`completed_session_${sessionId}`);
+                    localStorage.removeItem(`session_${sessionId}`);
+                } catch (error) {
+                    console.warn('[Workouts] Failed to clear completed session copy:', error);
+                }
+            }
             return;
         }
         const session = this.getLocalSession();
@@ -250,20 +262,36 @@ export const offlineMethods = {
         // the real id. Free-form (empty) sessions never set this.
         session.creationPending = true;
         this.saveLocalSession(session);
-        
-        // CHANGE: Actually enqueue the session creation request instead of just marking
-        await API.enqueueRequest(
-            'POST',
-            createEndpoint,
-            {},  // Empty body - server creates from template
-            app?.state?.tokens?.access || null,
-            { 
+
+        // The failed POST that brought us here was already queued by the API
+        // layer. Enqueueing it again created two server sessions for one tap
+        // (and one orphan ACTIVE row). Claim the existing item when present.
+        const pending = await API.readQueue().catch(() => []);
+        const alreadyQueued = [...pending]
+            .reverse()
+            .find((item) => item.method === 'POST'
+                && item.endpoint === createEndpoint
+                && !item.offlineSessionKey);
+
+        if (alreadyQueued) {
+            await API.markQueuedRequest('POST', createEndpoint, {
                 offlineSessionKey: session.key,
-                isSessionCreation: true,  // NEW: Flag for resolver
-                prepend: false  // Normal ordering
-            }
-        );
-        
+                isSessionCreation: true,
+            });
+        } else {
+            await API.enqueueRequest(
+                'POST',
+                createEndpoint,
+                {},  // Empty body - server creates from template
+                app?.state?.tokens?.access || null,
+                {
+                    offlineSessionKey: session.key,
+                    isSessionCreation: true,
+                    prepend: false,
+                }
+            );
+        }
+
         app?.showToast(OFFLINE_START_MESSAGE, 'info');
         return session;
     },

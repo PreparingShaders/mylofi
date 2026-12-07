@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import hashlib
+import logging
 import secrets
 from jose import jwt, JWTError
 import bcrypt
+from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +15,7 @@ from app.models import RefreshToken, RotatedRefreshToken, User, VerificationCode
 from app.schemas import TokenPayload
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # How long a rotated refresh token pair is replayed to duplicate concurrent
 # refresh requests before those requests are treated as invalid.
@@ -81,7 +84,10 @@ def decode_token(token: str) -> Optional[TokenPayload]:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         return TokenPayload(**payload)
-    except JWTError:
+    except (JWTError, ValidationError):
+        # A correctly signed token can still be unusable: an old format may
+        # lack ``sub``/``type`` and Pydantic rejects it. That is an invalid
+        # credential, not a server error, so it must answer 401, not 500.
         return None
 
 
@@ -163,6 +169,11 @@ async def validate_refresh_token(db: AsyncSession, refresh_token: str) -> Option
 
     result = await db.execute(select(User).where(User.id == db_token.user_id))
     user = result.scalar_one_or_none()
+    # Deactivation must also end refresh-based sessions. Without this check a
+    # disabled account could keep minting access tokens; every API call would
+    # then answer 401, and the client would retry refresh forever.
+    if user is None or not user.is_active:
+        return None
     return user
 
 
@@ -207,10 +218,20 @@ async def _record_rotation(
             )
         )
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         # Another concurrent request already recorded this rotation. Roll back
         # our insert; the caller keeps the valid pair it just created.
         await db.rollback()
+        sqlstate = getattr(exc.orig, "sqlstate", None) or getattr(
+            exc.orig, "pgcode", None
+        )
+        if sqlstate != "23505":
+            # Anything other than a duplicate-key race is a real database
+            # problem. It must not be swallowed silently: doing so hid a broken
+            # schema and turned refresh rotation into a no-op replay failure.
+            logger.exception(
+                "Could not record refresh rotation for user %s", user_id
+            )
 
 
 async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[str, str]:
@@ -231,7 +252,7 @@ async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[st
     if rotated:
         result = await db.execute(select(User).where(User.id == rotated.user_id))
         user = result.scalar_one_or_none()
-        if user is None:
+        if user is None or not user.is_active:
             raise ValueError("Invalid or expired refresh token")
         return await create_user_tokens(db, user)
 
@@ -298,5 +319,25 @@ async def store_verification_code(
         )
         db.add(db_code)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A parallel request for the same (email, purpose) inserted first.
+        # Replace its row with this code instead of leaving two live codes
+        # (which would make the next read raise MultipleResultsFound).
+        await db.rollback()
+        result = await db.execute(
+            select(VerificationCode).where(
+                VerificationCode.email == email,
+                VerificationCode.purpose == purpose,
+            )
+        )
+        existing = result.scalar_one_or_none()
+        if existing is None:
+            raise
+        existing.code = code
+        existing.expires_at = expires_at
+        existing.password_hash = password_hash
+        existing.full_name = full_name
+        await db.commit()
     return code
