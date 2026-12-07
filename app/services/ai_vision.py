@@ -91,6 +91,11 @@ DEFAULT_PERSONA = "kind"
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
 
+# Room for the whole answer, not just the numbers: the JSON carries a verdict of
+# 2-3 sentences plus a quality breakdown, and a tighter cap cut the response off
+# mid-string, which threw away an otherwise complete analysis.
+LLM_MAX_OUTPUT_TOKENS = 4096
+
 UNIFIED_MODEL_CASCADE = [
     "gemini-3.5-flash-lite",           # Heavy - moved down
     "gemini-3.1-flash-lite",           # Fast, stable - FIRST
@@ -315,8 +320,66 @@ def _extract_json_object(text: str) -> Optional[str]:
     return text[start:end + 1]
 
 
+def _close_truncated_json(text: str) -> Optional[str]:
+    """Close a JSON object the model cut off mid-value.
+
+    A response that runs into the output-token limit ends inside a string -
+    `"ai_verdict": "Серьезно, ты собрался...` - so `json.loads` reports
+    "Unterminated string" and the whole answer is thrown away even though every
+    field before the cut is intact. The fragment is therefore finished here:
+    terminate the open string, drop a dangling comma, and close whatever
+    containers are still open. The verdict is clamped and trimmed downstream
+    anyway, so a shortened one is worth keeping.
+
+    Returns None when the text is not a simple truncation (no opening brace,
+    already balanced, or a closer that matches nothing), leaving the caller to
+    report the failure as before.
+    """
+    start = text.find("{")
+    if start == -1:
+        return None
+
+    fragment = text[start:]
+    stack = []
+    in_string = False
+    escaped = False
+
+    for char in fragment:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append("}" if char == "{" else "]")
+        elif char in "}]":
+            if not stack or stack[-1] != char:
+                return None
+            stack.pop()
+
+    if not stack:
+        return None
+
+    repaired = fragment.rstrip()
+    if in_string:
+        # An odd run of trailing backslashes would escape the quote we add.
+        trailing_slashes = len(repaired) - len(repaired.rstrip("\\"))
+        if trailing_slashes % 2 == 1:
+            repaired = repaired[:-1]
+        repaired += '"'
+    repaired = repaired.rstrip().rstrip(",")
+    if repaired.endswith(":"):
+        repaired += " null"
+    return repaired + "".join(reversed(stack))
+
+
 def _parse_llm_json(text: str) -> Dict[str, Any]:
-    """Parse JSON from LLM response, handling markdown wrappers."""
+    """Parse JSON from LLM response, handling markdown wrappers and truncation."""
     cleaned = _strip_markdown_json(text)
     try:
         return json.loads(cleaned)
@@ -327,6 +390,18 @@ def _parse_llm_json(text: str) -> Dict[str, Any]:
                 return json.loads(candidate)
             except json.JSONDecodeError:
                 pass
+        repaired = _close_truncated_json(cleaned)
+        if repaired is not None:
+            try:
+                parsed = json.loads(repaired)
+            except json.JSONDecodeError:
+                pass
+            else:
+                logger.warning(
+                    "[AI Vision] LLM answer was cut off; kept the complete fields "
+                    f"and closed the JSON ({len(cleaned)} chars)"
+                )
+                return parsed
         logger.error(f"Failed to parse JSON from LLM, raw: {text[:500]}")
         raise
 
@@ -401,7 +476,7 @@ async def _call_gemini(model_name: str, base64_img: str, client: httpx.AsyncClie
         }],
         "generationConfig": {
             "temperature": 0.1,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": LLM_MAX_OUTPUT_TOKENS,
             "topP": 0.95,
             "topK": 40,
         }
@@ -443,7 +518,7 @@ async def _call_openrouter(model_name: str, base64_img: str, client: httpx.Async
             ]
         }],
         "temperature": 0.1,
-        "max_tokens": 2048,
+        "max_tokens": LLM_MAX_OUTPUT_TOKENS,
         "top_p": 0.95,
     }
     payload_size = len(json.dumps(payload))
@@ -477,7 +552,7 @@ async def _call_gemini_text(model_name: str, client: httpx.AsyncClient, prompt: 
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.1,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": LLM_MAX_OUTPUT_TOKENS,
             "topP": 0.95,
             "topK": 40,
         }
@@ -506,7 +581,7 @@ async def _call_openrouter_text(model_name: str, client: httpx.AsyncClient, prom
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.1,
-        "max_tokens": 2048,
+        "max_tokens": LLM_MAX_OUTPUT_TOKENS,
         "top_p": 0.95,
     }
     logger.debug(

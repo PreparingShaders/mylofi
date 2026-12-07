@@ -233,6 +233,25 @@ def test_parse_still_raises_on_unparsable_text():
         _parse_llm_json("наверное это салат")
 
 
+def test_parse_keeps_the_complete_fields_when_the_answer_is_cut_off():
+    """Hitting the output-token limit must not throw the analysis away.
+
+    The response ends inside the verdict string, so a plain parse reports
+    "Unterminated string" even though every figure before it is intact.
+    """
+    raw = "```json\n" + json.dumps(MOCK_ANALYSIS, ensure_ascii=False)[:-40]
+    parsed = _parse_llm_json(raw)
+
+    assert parsed["dish_name"] == MOCK_ANALYSIS["dish_name"]
+    assert parsed["protein_g"] == MOCK_ANALYSIS["protein_g"]
+    assert parsed["ai_verdict"].startswith(MOCK_ANALYSIS["ai_verdict"][:20])
+
+
+def test_parse_closes_a_dangling_key_with_null():
+    parsed = _parse_llm_json('{"dish_name": "Салат", "calories":')
+    assert parsed == {"dish_name": "Салат", "calories": None}
+
+
 # --- a prompt is prose, not a template: no stray markup -----------------------
 
 def test_prompt_has_no_unrendered_braces():
