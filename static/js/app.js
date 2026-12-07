@@ -1,20 +1,19 @@
 
 import { API } from './api.js';
 import { Auth } from './auth.js';
-import { Nutrition } from './nutrition.js';
-import { Workouts } from './workouts.js';
-import { Profile, THEME_OPTION_BASE, THEME_OPTION_ACTIVE, THEME_OPTION_IDLE } from './profile.js';
-import { Camera } from './camera.js';
-import { SyncEngine } from './sync.js';
-import { NetworkBanner } from './network.js';
 import { Components } from './components.js';
-import { Utils, clientTimezone } from './utils.js';
-import { Theme } from './theme.js';
 import { Landing } from './landing.js';
+import { Nutrition } from './nutrition.js';
+import { Profile, THEME_OPTION_BASE, THEME_OPTION_ACTIVE, THEME_OPTION_IDLE } from './profile.js';
+import { SyncEngine } from './sync.js';
+import { clientTimezone } from './utils.js';
+import { Theme } from './theme.js';
+import { Workouts } from './workouts.js';
 import { realtimeMethods } from './app/realtime.js';
 import { sessionMethods } from './app/session.js';
 import { workoutMethods } from './app/workout.js';
 import { syncMethods } from './app/sync.js';
+import { uiMethods } from './app/ui.js';
 
 const TOGGLE_BASE = 'flex-shrink-0 w-11 h-11 rounded-2xl text-xl font-bold transition-all flex items-center justify-center';
 const TOGGLE_COMPLETED = 'bg-lime-400 text-zinc-950 border-lime-400 shadow-[0_0_12px_rgba(163,230,53,0.4)]';
@@ -188,74 +187,6 @@ const App = {
     },
 
     /**
-     * Re-render the current page after a data change.
-     *
-     * The workout tracking screen is skipped on purpose: a re-render there
-     * would throw away the values the user typed and the position of the
-     * exercise carousel.
-     */
-    refreshCurrentView() {
-        if (this.state.currentScreen !== 'main') return;
-        if (this.isWorkoutScreenOpen()) return;
-        this.renderPage(this.state.currentPage).catch((error) => {
-            console.error('[App] View refresh failed:', error);
-        });
-    },
-
-    /**
-     * Highlight a page in the bottom navigation without rendering it.
-     */
-    markPageActive(pageName) {
-        this.state.currentPage = pageName;
-        this.elements.navItems?.forEach(item => item.classList.toggle('active', item.dataset.page === pageName));
-    },
-
-    cacheElements() {
-        this.elements = {
-            screens: {
-                landing: document.getElementById('screen-landing'),
-                auth: document.getElementById('screen-auth'),
-                main: document.getElementById('screen-main'),
-            },
-            pageContent: document.getElementById('page-content'),
-            bottomNav: document.getElementById('bottom-nav'),
-            navItems: document.querySelectorAll('.nav-item'),
-            toastContainer: document.getElementById('toast-container'),
-            modals: document.getElementById('modals'),
-            splash: document.getElementById('app-splash'),
-        };
-        console.log('[App] Cache elements:', this.elements);
-    },
-
-    setupNetworkBanner() {
-        this.state.isOnline = navigator.onLine;
-        NetworkBanner.init();
-
-        // The offline banner follows real connectivity, not the live socket.
-        // The socket 'open'/'closed' statuses are filtered in the realtime
-        // listener; these are the authoritative connectivity signals.
-        this._offlineHandler = () => {
-            this.state.isOnline = false;
-            NetworkBanner.showOffline();
-        };
-        window.addEventListener('offline', this._offlineHandler);
-
-        this._onlineHandler = () => {
-            this.state.isOnline = true;
-            this.updateNetworkBanner(true);
-        };
-        window.addEventListener('online', this._onlineHandler);
-    },
-
-    updateNetworkBanner(skipHostCheck = false) {
-        NetworkBanner.refresh(skipHostCheck);
-    },
-
-    isAIOnline() {
-        return this.state.isOnline;
-    },
-
-    /**
      * Full cleanup for the App module. Call on page unload or when completely
      * tearing down the application.
      */
@@ -292,93 +223,6 @@ const App = {
         // Clear state
         this.state.tokens = { access: null, refresh: null };
         this.state.user = null;
-    },
-
-    // The landing view lives in `landing.js`; these delegates keep the
-    // historical `App.renderLanding()` entry point working for the global
-    // action router and for `api.js` after a hard 401.
-    renderLanding() {
-        Landing.render(this);
-    },
-
-    applyLandingTheme() {
-        Landing.applyTheme(this);
-    },
-
-    updateLandingThemeControls(mode) {
-        Landing.updateControls(mode);
-    },
-
-    toggleLandingMenu(force) {
-        Landing.toggleMenu(this, force);
-    },
-
-    showScreen(screenName) {
-        console.log(`[App] Showing screen: ${screenName}`);
-        if (!this.elements.screens[screenName]) {
-            console.error(`[App] Screen ${screenName} not found!`);
-            return;
-        }
-
-        Object.values(this.elements.screens).forEach(screen => {
-            if (screen) screen.classList.add('hidden');
-        });
-
-        this.elements.screens[screenName].classList.remove('hidden');
-        this.state.currentScreen = screenName;
-
-        // The live channel is authenticated with the access token, so it
-        // lives exactly as long as the signed-in shell does.
-        if (screenName === 'main') {
-            this.connectRealtime();
-        } else if (screenName === 'landing') {
-            this.disconnectRealtime();
-        }
-
-        if (this.elements.bottomNav) {
-            this.elements.bottomNav.style.display = (screenName === 'main') ? 'block' : 'none';
-        }
-    },
-
-    hideSplash() {
-        const splash = this.elements.splash;
-        if (splash) {
-            splash.style.opacity = '0';
-            splash.style.pointerEvents = 'none';
-            setTimeout(() => splash.remove(), 200);
-        }
-    },
-    
-    showPage(pageName) {
-        console.log(`[App] Showing page: ${pageName}`);
-        this.markPageActive(pageName);
-        this.saveState();
-        this.renderPage(pageName);
-    },
-    
-    async renderPage(pageName) {
-        const container = this.elements.pageContent;
-        if (!container) return;
-        container.innerHTML = Components.loadingSpinner();
-        try {
-            if (pageName === 'nutrition') await Nutrition.render(container, this);
-            else if (pageName === 'workouts') await Workouts.render(container, this);
-            else if (pageName === 'camera') await Camera.render(container, this);
-            else if (pageName === 'profile') await Profile.render(container, this);
-            else if (pageName === 'history') await Workouts.renderHistory(container, this);
-            else if (pageName === 'statistics') await Workouts.renderStatisticsScreen(container, this);
-            else if (pageName === 'templates') await Workouts.renderTemplatesScreen(container, this);
-            else if (pageName === 'admin') {
-                // The admin panel is ~90 KB that a normal user never opens.
-                // Import it on first visit; the service worker still precaches
-                // it so the panel keeps working offline.
-                const { Admin } = await import('./admin.js');
-                await Admin.render(container, this);
-            }
-        } catch (error) {
-            console.error('[App] Render error:', error);
-            container.innerHTML = Components.errorState('Ошибка загрузки');
-        }
     },
 
     setupEventListeners() {
@@ -1062,75 +906,9 @@ const App = {
         this.state.workoutScreenDismissed = false;
         await this.renderPage('workouts');
     },
-
-    updateThemeControls(mode) {
-        document.querySelectorAll('[data-action="set-theme"]').forEach(btn => {
-            // The landing header has its own compact theme switcher; let
-            // updateLandingThemeControls own its highlight instead of
-            // flattening these buttons into the profile toggle classes.
-            if (btn.hasAttribute('data-landing-theme-btn')) return;
-            const isActive = btn.dataset.theme === mode;
-            btn.className = THEME_OPTION_BASE + ' ' + (isActive ? THEME_OPTION_ACTIVE : THEME_OPTION_IDLE);
-            btn.setAttribute('aria-pressed', String(isActive));
-        });
-        this.updateLandingThemeControls(mode);
-    },
-
-    /**
-     * A spent Free quota or a PRO-only feature is not a dead session. The API
-     * dispatches this event from its 403 branch; the app answers with one
-     * upgrade prompt whose primary action is the support form (the temporary
-     * stand-in for checkout).
-     */
-    setupTierLimitHandling() {
-        if (this._tierLimitHandler) return;
-        this._tierLimitHandler = (event) => this.handleTierLimit(event.detail || {});
-        window.addEventListener('tier:limit', this._tierLimitHandler);
-    },
-
-    async handleTierLimit(detail = {}) {
-        if (this._tierLimitModalOpen) return;
-        this._tierLimitModalOpen = true;
-        try {
-            const premiumOnly = detail.code === 'premium_required';
-            const message = detail.message || (premiumOnly
-                ? 'Эта функция доступна только по подписке PRO.'
-                : 'Лимит Free исчерпан.');
-            const openSupport = await Components.confirmModal({
-                title: premiumOnly ? 'Только в PRO' : 'Лимит Free',
-                message: `${message}\n\nОформите PRO или напишите в поддержку — подключим вручную.`,
-                confirmText: 'Написать в поддержку',
-                cancelText: 'Позже',
-                confirmClass: 'bg-lime-500 hover:bg-lime-400 text-zinc-950 shadow-md',
-            });
-            if (openSupport) {
-                Profile.openFeedbackModal({ category: 'pro_request' });
-            }
-        } finally {
-            this._tierLimitModalOpen = false;
-        }
-    },
-
-    showToast(message, type = 'info') {
-        console.log(`[Toast] ${type}: ${message}`);
-        const container = this.elements.toastContainer;
-        if (!container) return;
-        const toast = document.createElement('div');
-        toast.className = `toast toast-enter px-4 py-2 rounded-xl text-sm font-medium shadow-lg pointer-events-auto
-            ${type === 'error' ? 'bg-red-500 text-white' : ''}
-            ${type === 'success' ? 'bg-primary-600 text-white dark:bg-zinc-100 dark:text-zinc-950' : ''}
-            ${type === 'info' ? 'bg-primary-600 text-white dark:bg-zinc-100 dark:text-zinc-950' : ''}`;
-        toast.textContent = message;
-        container.appendChild(toast);
-        setTimeout(() => {
-            toast.classList.remove('toast-enter');
-            toast.classList.add('toast-exit');
-            setTimeout(() => container.removeChild(toast), 200);
-        }, 3000);
-    },
 };
 
-Object.assign(App, realtimeMethods, sessionMethods, workoutMethods, syncMethods);
+Object.assign(App, realtimeMethods, sessionMethods, workoutMethods, syncMethods, uiMethods);
 
 document.addEventListener('DOMContentLoaded', () => App.init());
 window.App = App;
