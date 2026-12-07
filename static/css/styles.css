@@ -2290,18 +2290,13 @@ input, select, textarea:focus {
     background: var(--nut-score-bg);
     box-shadow: 0 0 10px var(--nut-score-glow);
 }
-/* Verdict prose: two clamped lines by default, the full paragraph
-   once expanded. The clamp carries the ellipsis; max-height is what
-   actually animates, so the reveal is a smooth height transition
-   rather than a jump. A long recap scrolls internally (overflow-y-auto)
-   within a 300px cap so it does not stretch the carousel slot past the
-   other cards. */
+/* The recap prose. No clamp and no height cap: the card grows to fit whatever
+   the model wrote, so the text is never cut and the card never scrolls inside
+   the page's own scroll. */
 .daily-summary__text {
     font-size: 13px;
     line-height: 1.45;
     color: var(--nut-summary-text);
-    overflow-y: auto;
-    max-height: 300px;
 }
 /* The prose wrapper. The clamp and its animation are gone - the verdict
    is always shown in full. */
