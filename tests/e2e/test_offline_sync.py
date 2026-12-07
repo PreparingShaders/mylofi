@@ -176,11 +176,26 @@ class TestOfflinePhotoQueue:
             "() => !document.querySelector('#new-meal-submit')?.disabled",
             timeout=5000,
         )
+        # Record the confirmation overlay while the submit runs: it lives for
+        # about a second, so a selector wait afterwards would race it.
+        await page.evaluate("""() => {
+            window.__sentSeen = false;
+            const observer = new MutationObserver(() => {
+                if (document.querySelector('.sent-overlay')) window.__sentSeen = true;
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+        }""")
+
         await page.click("#new-meal-submit")
 
-        # The offline branch must announce itself and close the sheet instead
-        # of spinning on a request that cannot leave the device.
-        await page.wait_for_selector('.toast:has-text("Сохранено локально")', timeout=10000)
+        # The offline branch must park the photo and put the user back on the
+        # day view: the sheet closes and a short "saved" confirmation shows
+        # instead of a request that cannot leave the device and a stopwatch
+        # over an analysis nobody can start yet.
+        await page.wait_for_selector(".drum-sheet-panel", state="detached", timeout=10000)
+        assert await page.evaluate("() => window.__sentSeen === true"), (
+            "the sent confirmation never appeared"
+        )
 
         await page.wait_for_function(
             """async () => {

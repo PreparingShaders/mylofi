@@ -1,6 +1,7 @@
 /**
  * New meal flow: the add-meal sheet, the photo picker, the submit state and the
- * analysis overlay (camera capture, offline queueing and status polling).
+ * "sent" confirmation (camera capture and offline queueing). The analysis runs
+ * in the background; the day view's card watches it.
  *
  * Methods are mixed into the `Nutrition` singleton, so `this._state`,
  * `this.render` and the date helpers resolve exactly as before.
@@ -118,10 +119,11 @@ bindNewMealModalEvents(modalEl) {
                 const notesInput = modalEl.querySelector('#new-meal-notes');
                 const notes = notesInput ? notesInput.value.trim() || null : null;
                 await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
-                this.app.showToast('Сохранено локально. Отправим при появлении связи', 'info');
                 this.closeNewMealModal();
                 this._state.flags.scrollTargetMealId = null;
+                const sent = Camera.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' });
                 await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+                await sent;
                 return;
             }
 
@@ -130,10 +132,6 @@ bindNewMealModalEvents(modalEl) {
                 this.app.showToast('Выберите изображение', 'error');
                 return;
             }
-
-            // Show the blurred loading overlay synchronously to
-            // eliminate UI jumping and lock the modal during the upload.
-            const overlayState = Camera.showLoadingOverlay(modalEl);
 
             const notesInput = modalEl.querySelector('#new-meal-notes');
             const notes = notesInput ? notesInput.value.trim() || null : null;
@@ -169,26 +167,31 @@ bindNewMealModalEvents(modalEl) {
             // before the request leaves; the id it scrolls to is only known once
             // the server (or the local queue) has answered.
             let newMealId = null;
-            let uploadedOnline = false;
+            // Whether there is anything to show the user afterwards: an accepted
+            // upload, or a photo parked in the offline queue. A refused upload
+            // has nothing to confirm and the toast already said why.
+            let delivered = false;
+            let queuedOffline = false;
             this.showAnalyzingSkeleton();
 
             try {
                 const response = await API.post('/nutrition/photos', formData, token, true);
                 newMealId = response?.meal_id ?? null;
-                uploadedOnline = Boolean(newMealId);
-                this.app.showToast('Фото загружено, идёт анализ', 'success');
-                // The sheet and its overlay stay up: the 201 only means the
-                // background analysis started, not that it finished.
+                delivered = Boolean(newMealId);
+                // The 201 only means the background analysis started. The meal
+                // card on the day view watches it from here, so the sheet does
+                // not wait for it.
             } catch (error) {
                 if (error?.isNetworkError || error?.offlineQueued) {
                     try {
                         newMealId = await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
-                        this.app.showToast('Нет связи. Фото сохранено локально и будет загружено при появлении связи', 'info');
+                        delivered = true;
+                        queuedOffline = true;
                     } catch (qerr) {
                         console.error('[Nutrition] Offline queue failed:', qerr);
                         this.app.showToast(qerr?.message || 'Не удалось сохранить оффлайн', 'error');
                         newMealId = null;
-                        uploadedOnline = false;
+                        delivered = false;
                     }
                 } else if (error?.isTierLimit) {
                     // The global tier handler already opened the upgrade
@@ -207,29 +210,20 @@ bindNewMealModalEvents(modalEl) {
                 `;
             }
 
-            // The overlay stays up through the whole analysis: the meal status
-            // is polled until the background task lands a terminal status, and
-            // only then does the checkmark appear. An offline-queued meal has
-            // nothing to poll yet - it syncs later - and a failed upload leaves
-            // nothing to wait for.
-            if (uploadedOnline) {
-                const outcome = await Camera.pollMealAnalysisStatus(newMealId, token);
-                if (outcome === 'completed') {
-                    Camera.markLoadingComplete(overlayState.overlay);
-                    await new Promise((resolve) => setTimeout(resolve, 500));
-                } else {
-                    Camera.reportAnalysisOutcome(outcome, this.app);
-                }
-            }
+            if (!delivered) return;
 
-            Camera.hideLoadingOverlay(overlayState);
+            // The photo is away: the sheet closes and the user gets a short
+            // confirmation instead of a stopwatch over the analysis. The reload
+            // brings the real card (pending, then analysed); the carousel only
+            // knows its id once the render that produced it is done, so the
+            // target is handed over instead of scrolled to here.
+            const sent = queuedOffline
+                ? Camera.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' })
+                : Camera.showSentOverlay();
             this.closeNewMealModal();
-
-            // The reload brings the real card (pending, then analysed); the carousel only
-            // knows its id once the render that produced it is done, so the target
-            // is handed over instead of scrolled to here.
             this._state.flags.scrollTargetMealId = newMealId;
             await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+            await sent;
         } catch (err) {
             console.error('[Nutrition] handleNewMealSubmit error:', err);
             try { this.removeAnalyzingSkeleton(); } catch (_) {}
@@ -238,7 +232,6 @@ bindNewMealModalEvents(modalEl) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<span class="text-sm font-semibold">Отправить</span>';
             }
-            try { Camera.hideLoadingOverlay(modalEl); } catch (_) {}
             this.app.showToast(err?.message || 'Не удалось сохранить блюдо', 'error');
         } finally {
             this._state.flags.mealSubmitInFlight = false;

@@ -8,9 +8,9 @@ export const Camera = {
     app: null,
 
     /**
-     * Hint messages cycled through while the upload and analysis run. Each one
-     * names a stage of the work the server is doing, so the wait reads as
-     * progress rather than a frozen spinner.
+     * Default hint messages for `showLoadingOverlay`: the stages of a food
+     * analysis. They are only the fallback text of a wait overlay now - the
+     * meal upload itself no longer blocks on the result.
      */
     loadingHints: [
         'Определяем продукты...',
@@ -45,10 +45,14 @@ export const Camera = {
     },
 
     /**
-     * Render the blurred loading overlay on top of the upload form. It locks the
-     * underlying controls, starts the stopwatch and rotates the hint messages
-     * while the upload and analysis run. Returns the overlay element plus the
-     * timer handle the caller must stop and remove.
+     * Render a blurred loading overlay that locks the controls underneath.
+     *
+     * It carries a live stopwatch and rotating hint messages, so it is only for
+     * a wait the user has to sit through - today that is the AI plan being
+     * generated when a template is started. Uploading a meal photo no longer
+     * uses it: the analysis is a background job and the confirmation is
+     * `showSentOverlay`. Returns the overlay element plus the timer handles the
+     * caller must stop and remove.
      */
     showLoadingOverlay(container, hints = this.loadingHints) {
         const overlay = document.createElement('div');
@@ -143,6 +147,43 @@ export const Camera = {
             el.classList.remove('pointer-events-none');
         });
         if (onDone) onDone();
+    },
+
+    /**
+     * The "photo is on its way" acknowledgement.
+     *
+     * Sending a photo used to pin the user to a stopwatch until the analysis
+     * finished. The analysis is a background job and the day view already
+     * watches the card it lands on, so nothing here needs to wait for it: the
+     * tick draws itself, and the overlay removes itself a beat later. The
+     * returned promise settles once it is gone, and the caller is free to send
+     * the user back to the nutrition page in the meantime.
+     */
+    showSentOverlay({ title = 'Отправлено', hint = 'Анализ идёт в фоне', holdMs = 950, fadeMs = 280 } = {}) {
+        const overlay = document.createElement('div');
+        overlay.className = 'sent-overlay';
+        overlay.setAttribute('role', 'status');
+        overlay.setAttribute('aria-live', 'polite');
+        overlay.innerHTML = `
+            <div class="sent-overlay__disc">
+                <svg class="sent-overlay__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 13l4 4L19 7"/>
+                </svg>
+            </div>
+            <p class="sent-overlay__title">${title}</p>
+            <p class="sent-overlay__hint">${hint}</p>
+        `;
+        document.body.appendChild(overlay);
+
+        return new Promise((resolve) => {
+            setTimeout(() => {
+                overlay.classList.add('sent-overlay--out');
+                setTimeout(() => {
+                    overlay.remove();
+                    resolve();
+                }, fadeMs);
+            }, holdMs);
+        });
     },
 
     /**
@@ -287,10 +328,11 @@ export const Camera = {
 
     /**
      * Toast for a poll outcome that did not reach `completed`.
-     * A timeout is informational: the backend task may still be
-     * running, and the nutrition page keeps watching the card.
-     * `app` is passed in because the camera page may never have
-     * been rendered (the nutrition sheet calls this too).
+     *
+     * A timeout is informational: the backend task may still be running, and
+     * the nutrition page keeps watching the card. Nothing in the app waits on
+     * an analysis any more, so this stays as the reporting hook for a caller
+     * that polls on its own.
      */
     reportAnalysisOutcome(outcome, app) {
         if (!app) return;
@@ -393,16 +435,17 @@ export const Camera = {
                 }
 
                 await this.queueOfflineMeal(compressedBlob, notes);
-                this.app.showToast('Сохранено локально. Отправим при появлении связи.', 'info');
                 input.value = '';
                 selectedFile = null;
                 uploadBtn.disabled = true;
                 uploadBtn.classList.add('opacity-50', 'cursor-not-allowed');
                 uploadBtn.classList.remove('bg-primary-600', 'dark:bg-white');
                 uploadBtn.classList.add('bg-surface-400', 'dark:bg-surface-700');
+                const sent = this.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' });
                 if (window.App && window.App.showPage) {
                     window.App.showPage('nutrition');
                 }
+                await sent;
                 return;
             }
 
@@ -437,7 +480,6 @@ export const Camera = {
                     compressedBlob = selectedFile;
                 }
                 await this.queueOfflineMeal(compressedBlob, notes);
-                this.app.showToast('Сохранено локально. Отправим при появлении связи.', 'info');
                 input.value = '';
                 selectedFile = null;
                 uploadBtn.disabled = true;
@@ -445,9 +487,11 @@ export const Camera = {
                 uploadBtn.classList.remove('bg-primary-600', 'dark:bg-white');
                 uploadBtn.classList.add('bg-surface-400', 'dark:bg-surface-700');
                 uploadBtn.textContent = 'Готово — загрузить';
+                const sent = this.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' });
                 if (window.App && window.App.showPage) {
                     window.App.showPage('nutrition');
                 }
+                await sent;
                 return;
             }
 
@@ -467,11 +511,12 @@ export const Camera = {
                 compressedBlob = selectedFile;
             }
 
-            // The overlay takes over the form while the upload and analysis
-            // run, so the user sees a live timer and rotating hints instead
-            // of a frozen button. It is torn down only once the analysis
-            // reaches a terminal status, not when the upload answers.
-            const overlayState = this.showLoadingOverlay(container);
+            // The upload itself is quick; the analysis that follows is not, and
+            // the user is not made to watch it. The button carries the sending
+            // state, and the acknowledgement is the short "sent" overlay, after
+            // which the day view is where the result shows up.
+            uploadBtn.disabled = true;
+            uploadBtn.textContent = 'Отправляем…';
             const token = this.app?.state?.tokens?.access || window.App?.state?.tokens?.access || null;
             try {
                 const formData = new FormData();
@@ -481,48 +526,41 @@ export const Camera = {
                     formData.append(key, value);
                 }
 
-                const response = await API.post('/nutrition/photos', formData, token, true);
-                const mealId = response?.meal_id ?? null;
+                await API.post('/nutrition/photos', formData, token, true);
 
-                this.app.showToast('Фото загружено, идёт анализ', 'success');
                 input.value = '';
                 selectedFile = null;
-                uploadBtn.disabled = false;
                 uploadBtn.textContent = 'Готово — загрузить';
 
-                // The 201 only means the background analysis started: keep
-                // the overlay up until the meal reaches a terminal status
-                // (pushed over the live channel, polled as a fallback), so
-                // the checkmark marks the finished analysis.
-                if (mealId) {
-                    const outcome = await this.pollMealAnalysisStatus(mealId, token);
-                    if (outcome === 'completed') {
-                        this.markLoadingComplete(overlayState.overlay);
-                        await new Promise((resolve) => setTimeout(resolve, 500));
-                    } else {
-                        this.reportAnalysisOutcome(outcome, this.app);
-                    }
-                }
-
-                this.hideLoadingOverlay(overlayState);
-
+                // The 201 only means the background analysis started. The meal
+                // card on the day view watches it from here (live push, with a
+                // polled backstop), so the user is sent back immediately.
+                const sent = this.showSentOverlay();
                 if (window.App && window.App.showPage) {
                     window.App.showPage('nutrition');
                 }
+                await sent;
             } catch (error) {
-                this.hideLoadingOverlay(overlayState);
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Готово — загрузить';
                 if (error?.isNetworkError || error?.offlineQueued) {
-                    await this.queueOfflineMeal(compressedBlob, notes);
-                    this.app.showToast('Сохранено локально. Отправим при появлении связи.', 'info');
+                    try {
+                        await this.queueOfflineMeal(compressedBlob, notes);
+                    } catch (qerr) {
+                        console.error('[Camera] Offline queue failed:', qerr);
+                        this.app.showToast(qerr?.message || 'Не удалось сохранить оффлайн', 'error');
+                        return;
+                    }
                     input.value = '';
                     selectedFile = null;
-                    uploadBtn.disabled = false;
-                    uploadBtn.textContent = 'Готово — загрузить';
+                    const sent = this.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' });
+                    if (window.App && window.App.showPage) {
+                        window.App.showPage('nutrition');
+                    }
+                    await sent;
                 } else {
                     console.error('[Camera] Upload error:', error);
                     this.app.showToast(error.data?.detail || 'Ошибка загрузки', 'error');
-                    uploadBtn.disabled = false;
-                    uploadBtn.textContent = 'Готово — загрузить';
                 }
             }
         });

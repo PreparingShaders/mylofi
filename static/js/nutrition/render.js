@@ -298,6 +298,10 @@ const targets = {
             this.settleCarouselScroll(previousCarouselLeft);
             this.bindMealNav();
 
+            // A meal still being analysed needs a backstop in case the live
+            // channel is down; the watcher stops itself once none is pending.
+            this.watchPendingAnalysis();
+
         } catch (error) {
             console.error('[Nutrition] Render error:', error);
             // Extract technical error details for debugging
@@ -596,5 +600,9 @@ const targets = {
         // Restore scroll position
         this.settleCarouselScroll(previousCarouselLeft);
         this.bindMealNav();
+
+        // Re-arm the analysis backstop against the freshly loaded meals: it
+        // clears itself when nothing is pending any more.
+        this.watchPendingAnalysis();
     },
 };

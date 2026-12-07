@@ -8,6 +8,7 @@
  */
 import { Components } from './components.js';
 import { MealCard } from './mealCard.js';
+import { API } from './api.js';
 import { dateMethods } from './nutrition/dates.js';
 import { summaryMethods } from './nutrition/summary.js';
 import { synergyMethods } from './nutrition/synergy.js';
@@ -19,6 +20,9 @@ import { editMealMethods } from './nutrition/editMeal.js';
 export const Nutrition = {
     app: null,
     _mealCard: null,
+
+    // Handle for the pending-analysis backstop (see watchPendingAnalysis).
+    _pendingWatch: { timer: null, delay: 0 },
 
     // Structured state object replacing 20+ loose properties
     _state: {
@@ -75,6 +79,105 @@ export const Nutrition = {
         );
     },
 
+    /**
+     * Meals the server is still analysing, as `{ id, status }` pairs.
+     *
+     * A local (offline-queued) meal is not included: it has not been uploaded
+     * yet, so there is nothing to probe - the sync engine owns it.
+     */
+    analyzingMeals() {
+        const meals = this._state?.cache?.meals;
+        const pending = [];
+        if (!meals || typeof meals.values !== 'function') return pending;
+        for (const meal of meals.values()) {
+            if (meal?.status !== 'pending' && meal?.status !== 'processing') continue;
+            if (meal.id != null) pending.push({ id: meal.id, status: meal.status });
+        }
+        return pending;
+    },
+
+    hasAnalyzingMeal() {
+        return this.analyzingMeals().length > 0;
+    },
+
+    /**
+     * Ask the server for the status of every meal still being analysed.
+     *
+     * Returns true as soon as one of them has left pending/processing - the
+     * only moment the carousel has anything new to show. The probe is one
+     * small GET per meal and touches no DOM, so a long analysis costs a few
+     * quiet requests instead of a re-render of the whole carousel.
+     */
+    async refreshAnalyzingMeals() {
+        const token = this.app?.state?.tokens?.access || null;
+        let settled = false;
+        for (const { id, status } of this.analyzingMeals()) {
+            try {
+                // The read cache is skipped: a stale "processing" answer would
+                // hide the completion this probe exists to find.
+                const fresh = await API.getFresh(`/nutrition/meals/${id}`, token);
+                const next = fresh?.status;
+                if (next && next !== status && next !== 'pending' && next !== 'processing') {
+                    settled = true;
+                }
+            } catch (error) {
+                // A failed probe is not a reason to stop watching: the meal may
+                // still be running, and the next tick tries again.
+                console.warn('[Nutrition] Analysis status probe failed:', error?.message);
+            }
+        }
+        return settled;
+    },
+
+    /**
+     * Backstop for a meal whose analysis is still running.
+     *
+     * The live channel normally pushes the terminal status, and the update is
+     * applied in place when it arrives. Nothing else watches the card, though:
+     * the user is no longer held on the upload screen, so a client without a
+     * socket would sit in front of a pending card until the page was reopened.
+     *
+     * The tick only asks for the meal statuses and rebuilds the carousel when
+     * one of them has settled. Rebuilding it on every tick - which is what a
+     * naive poll does - re-creates every card and its photo, and the carousel
+     * visibly blinks for the whole length of the analysis.
+     */
+    watchPendingAnalysis() {
+        const FIRST_DELAY_MS = 4000;
+        const MAX_DELAY_MS = 15000;
+        const watch = this._pendingWatch;
+
+        if (!this.hasAnalyzingMeal()) {
+            this.stopPendingAnalysisWatch();
+            return;
+        }
+        if (watch.timer) return;
+
+        const delay = watch.delay || FIRST_DELAY_MS;
+        watch.timer = setTimeout(async () => {
+            watch.timer = null;
+            watch.delay = Math.min(Math.round(delay * 1.5), MAX_DELAY_MS);
+            try {
+                if (this.app?.state?.currentPage !== 'nutrition') {
+                    this.stopPendingAnalysisWatch();
+                    return;
+                }
+                if (!this.hasOpenOverlay() && await this.refreshAnalyzingMeals()) {
+                    await this.updateCarouselInPlace();
+                }
+            } catch (error) {
+                console.warn('[Nutrition] Pending analysis refresh failed:', error);
+            }
+            this.watchPendingAnalysis();
+        }, delay);
+    },
+
+    stopPendingAnalysisWatch() {
+        if (this._pendingWatch.timer) clearTimeout(this._pendingWatch.timer);
+        this._pendingWatch.timer = null;
+        this._pendingWatch.delay = 0;
+    },
+
 init(app) {
         this.app = app;
         this.Components = Components;
@@ -122,6 +225,7 @@ init(app) {
             this._mealUpdateHandler = null;
         }
         // Clean up any open modals
+        this.stopPendingAnalysisWatch();
         this.closeNewMealModal();
         this.closePeriodSheet();
         this.closeEditMealModal();
