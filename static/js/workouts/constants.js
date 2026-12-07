@@ -19,3 +19,5 @@ export const LOCAL_SESSION_PLACEHOLDER = '__local_session__';
 export const LOCAL_AI_PLAN_KEY = 'ai_plan_session_';
 export const LOCAL_AI_ANALYSIS_KEY = 'ai_analysis_session_';
 export const OFFLINE_START_MESSAGE = 'Нет подключения к интернету. Тренировка создана локально и будет синхронизирована при появлении связи';
+export const REST_TIMER_MODE_KEY = 'restTimerMode';
+export const REST_TIMER_PRESET_KEY = 'restTimerLastPreset';
