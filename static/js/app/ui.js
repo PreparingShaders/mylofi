@@ -14,6 +14,13 @@ import { Nutrition } from '../nutrition.js';
 import { Profile, THEME_OPTION_BASE, THEME_OPTION_ACTIVE, THEME_OPTION_IDLE } from '../profile.js';
 import { Workouts } from '../workouts.js';
 
+// Several "data changed" signals describe the same sync: a queue flush emits
+// `mylofi:offline-sync`, a synced photo also emits `mylofi:meal-synced`, and
+// the service worker can post `SYNC_COMPLETE`. They arrive as a burst, so a
+// refresh request that follows another one within this window is dropped
+// instead of re-rendering the page and repeating every read request.
+const REFRESH_COALESCE_MS = 500;
+
 export const uiMethods = {
     // The landing view lives in `landing.js`; these delegates keep the
     // historical `App.renderLanding()` entry point working for the global
@@ -166,6 +173,13 @@ export const uiMethods = {
     refreshCurrentView() {
         if (this.state.currentScreen !== 'main') return;
         if (this.isWorkoutScreenOpen()) return;
+
+        const now = Date.now();
+        if (this._lastViewRefreshAt && now - this._lastViewRefreshAt < REFRESH_COALESCE_MS) {
+            return;
+        }
+        this._lastViewRefreshAt = now;
+
         this.renderPage(this.state.currentPage).catch((error) => {
             console.error('[App] View refresh failed:', error);
         });

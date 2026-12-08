@@ -183,19 +183,6 @@ init(app) {
         this.Components = Components;
         this._mealCard = new MealCard(this);
 
-        this._syncCompletedHandler = async (event) => {
-            try {
-                if (this.app?.state?.currentPage !== 'nutrition') return;
-                if (this._state.flags.mealSubmitInFlight) return;
-                if (this.hasOpenOverlay()) return;
-                const container = this.app.elements?.pageContent;
-                if (!container) return;
-                await this.updateCarouselInPlace();
-            } catch (error) {
-                console.error('[Nutrition] sync-completed handler error:', error);
-            }
-        };
-
         this._mealUpdateHandler = async (event) => {
             try {
                 const status = event?.detail?.status;
@@ -211,15 +198,10 @@ init(app) {
             }
         };
 
-        window.addEventListener('mylofi:sync-completed', this._syncCompletedHandler);
         window.addEventListener('mylofi:meal-update', this._mealUpdateHandler);
     },
 
     destroy() {
-        if (this._syncCompletedHandler) {
-            window.removeEventListener('mylofi:sync-completed', this._syncCompletedHandler);
-            this._syncCompletedHandler = null;
-        }
         if (this._mealUpdateHandler) {
             window.removeEventListener('mylofi:meal-update', this._mealUpdateHandler);
             this._mealUpdateHandler = null;

@@ -184,17 +184,13 @@ export const SyncEngine = {
                 }
                 
                 console.log('[SyncEngine] Photo analysis completed, sync finalized:', item.id);
-                
-                // Trigger UI refresh
+
+                // Single "data changed" signal. The app coalesces bursts of
+                // these into one render, and the previous version also fired
+                // `mylofi:sync-completed` (an in-place carousel rebuild) plus a
+                // direct `renderPage('nutrition')`, so one synced photo used to
+                // re-render the page three times and repeat the read requests.
                 window.dispatchEvent(new CustomEvent('mylofi:offline-sync', { detail: { synced: 1 } }));
-                window.dispatchEvent(new CustomEvent('mylofi:sync-completed', { detail: { syncedCount: 1 } }));
-                
-                const app = window.App;
-                if (app?.state?.currentScreen === 'main' && app?.state?.currentPage === 'nutrition') {
-                    if (typeof app.renderPage === 'function') {
-                        await app.renderPage('nutrition');
-                    }
-                }
             } else {
                 // Analysis failed/timed out - keep item in queue for retry
                 await DB.updateSyncQueue(item.id, {
@@ -702,17 +698,11 @@ export const SyncEngine = {
                     if (typeof app?.showToast === 'function') {
                         app.showToast(`Синхронизировано изменений: ${synced}`, 'success');
                     }
+                    // One event per flush. `mylofi:offline-sync` makes the app
+                    // refresh the current view; the extra explicit
+                    // `renderPage('nutrition')` that used to sit here raced
+                    // with that refresh and doubled every read request.
                     window.dispatchEvent(new CustomEvent('mylofi:offline-sync', { detail: { synced } }));
-                    window.dispatchEvent(new CustomEvent('mylofi:sync-completed', { detail: { syncedCount: synced } }));
-                    try {
-                        if (app?.state?.currentScreen === 'main' && app?.state?.currentPage === 'nutrition') {
-                            if (typeof app.renderPage === 'function') {
-                                await app.renderPage('nutrition');
-                            }
-                        }
-                    } catch (e) {
-                        console.error('[SyncEngine] Direct nutrition refresh failed:', e);
-                    }
                 }
 
                 return synced > 0;
