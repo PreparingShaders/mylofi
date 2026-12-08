@@ -74,6 +74,7 @@ export const uiMethods = {
         console.log(`[App] Showing page: ${pageName}`);
         this.markPageActive(pageName);
         this.saveState();
+        this.updateHash(pageName);
         this.renderPage(pageName);
     },
     
@@ -215,6 +216,53 @@ export const uiMethods = {
             }
         } finally {
             this._tierLimitModalOpen = false;
+        }
+    },
+
+    // Hash-based routing for deep linking and browser history
+    setupHashRouting() {
+        window.addEventListener('hashchange', () => this.handleHashChange());
+        // Handle initial hash on load
+        this.handleHashChange();
+    },
+
+    handleHashChange() {
+        const hash = window.location.hash.slice(1); // Remove #
+        if (!hash) return;
+
+        const [page, ...params] = hash.split('/');
+        const routeMap = {
+            'workouts': 'workouts',
+            'history': 'history',
+            'statistics': 'statistics',
+            'templates': 'templates',
+            'nutrition': 'nutrition',
+            'camera': 'camera',
+            'profile': 'profile',
+            'admin': 'admin',
+        };
+
+        const pageName = routeMap[page];
+        if (pageName && pageName !== this.state.currentPage) {
+            console.log('[App] Hash route:', pageName);
+            this.showPage(pageName);
+        }
+    },
+
+    updateHash(pageName) {
+        const reverseMap = {
+            'workouts': 'workouts',
+            'history': 'history',
+            'statistics': 'statistics',
+            'templates': 'templates',
+            'nutrition': 'nutrition',
+            'camera': 'camera',
+            'profile': 'profile',
+            'admin': 'admin',
+        };
+        const hash = reverseMap[pageName] || pageName;
+        if (window.location.hash.slice(1) !== hash) {
+            window.location.hash = hash;
         }
     },
 

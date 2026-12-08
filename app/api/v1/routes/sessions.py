@@ -47,6 +47,7 @@ from app.services.workout import (
     sync_offline_session,
     update_set_completion,
     update_workout_session,
+    get_exercise_progress,
 )
 from fastapi import (
     APIRouter,
@@ -415,6 +416,22 @@ async def get_workout_history_detail_endpoint(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
     return detail
+
+
+@router.get("/workouts/exercise-progress")
+async def get_exercise_progress_endpoint(
+    exercise_name: str = Query(..., description="Exercise name to get progress for"),
+    limit: int = Query(20, ge=1, le=100, description="Number of sessions to include"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get progress data for a specific exercise: 1RM trend, volume, best sets, weekly volume."""
+    progress = await get_exercise_progress(db, current_user.id, exercise_name, limit_sessions=limit)
+    if not progress:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found in your history"
+        )
+    return progress
 
 
 @router.patch("/workouts/sets/{set_id}")

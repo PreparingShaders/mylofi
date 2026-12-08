@@ -9,6 +9,7 @@
 import { API } from '../api.js';
 import { DB } from '../db.js';
 import { TEMP_EXERCISE_ID_BASE, TEMP_SET_ID_BASE } from './constants.js';
+import { ExercisePicker } from './exercisePicker.js';
 
 export const builderMethods = {
     // Fullscreen builder sheet: the name/muscle-group block collapses out of the way
@@ -56,201 +57,108 @@ export const builderMethods = {
     async showBuildWorkout(app) {
         this.app = app;
         const token = app.state.tokens.access;
-        let meta = { muscle_groups: {}, equipment: {} };
-        let exercises = [];
-        let selected = [];
-        let filterGroup = '';
-        let search = '';
 
-        const buildHtml = () => `
-            <div id="build-modal" class="fixed inset-0 z-50 flex items-end justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto">
-                <div id="bw-sheet" class="w-full max-w-lg h-[100dvh] sm:h-[90vh] flex flex-col rounded-t-2xl sm:rounded-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-white/10 shadow-2xl pt-safe-top" role="dialog" aria-modal="true" aria-labelledby="bw-title">
-                    <div class="w-12 h-1 bg-zinc-300 dark:bg-zinc-700 rounded-full mx-auto mt-2 mb-1 flex-shrink-0"></div>
+        // Step 1: Use ExercisePicker for multi-select exercise picking
+        const pickedExercises = await ExercisePicker.open({
+            app,
+            token,
+            multi: true,
+            title: 'Собрать тренировку',
+            selectButtonText: 'Настроить',
+            onSelect: null, // handled by promise
+            onClose: null,
+        });
 
-                    <div class="px-4 pb-2 flex justify-between items-start gap-3 flex-shrink-0">
-                        <div class="min-w-0">
-                            <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Шаблон</div>
-                            <h3 id="bw-title" class="text-base font-bold">Собрать тренировку</h3>
+        if (!pickedExercises || pickedExercises.length === 0) {
+            // User cancelled or closed picker
+            return;
+        }
+
+        // Step 2: Ask for template name
+        const templateName = await this.promptTemplateName(app);
+        if (!templateName) return;
+
+        // Step 3: Configuration screen (existing logic)
+        this.renderConfigurationScreen(app, pickedExercises, async (configuredExercises) => {
+            const saveBtn = document.getElementById('bw-save-final');
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Сохраняем...';
+            }
+            const payload = {
+                name: templateName,
+                exercises: configuredExercises
+            };
+            try {
+                await API.post('/workouts/templates', payload, token);
+                this.closeBuildModal();
+                await this.render(app.elements.pageContent, app);
+                app.showToast('Шаблон тренировки сохранен!', 'success');
+            } catch (err) {
+                app.showToast(err.message || 'Ошибка сохранения шаблона', 'error');
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = 'Сохранить';
+                }
+            }
+        }, null);
+    },
+
+    promptTemplateName(app) {
+        return new Promise((resolve) => {
+            const modalHtml = `
+                <div id="template-name-modal" class="fixed inset-0 z-50 flex items-center justify-center min-h-screen p-4 modal-backdrop pointer-events-auto opacity-0 transition-opacity duration-200">
+                    <div class="w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl flex flex-col overflow-hidden transform transition-all duration-200 scale-95 opacity-0">
+                        <div class="px-4 py-4 border-b border-zinc-200 dark:border-white/10">
+                            <h3 class="text-lg font-bold">Название шаблона</h3>
                         </div>
-                        <button type="button" data-action="close-build-workout" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
-                    </div>
-
-                    <div id="bw-collapsible-header"
-                         class="px-4 pb-1 flex-shrink-0 space-y-2.5 max-h-96 opacity-100 mb-3 overflow-hidden transition-all duration-300 ease-in-out origin-top">
-                        <div>
-                            <label class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1" for="bw-name">Название тренировки</label>
-                            <input id="bw-name" type="text" placeholder="Название тренировки" value="Моя тренировка"
-                                   class="w-full px-3 py-2.5 text-sm glass-input rounded-xl font-medium">
+                        <div class="px-4 py-4">
+                            <input id="template-name-input" type="text" placeholder="Название тренировки" value="Моя тренировка"
+                                   class="w-full px-3 py-2.5 text-sm glass-input rounded-xl font-medium" autofocus>
                         </div>
-
-                        <div>
-                            <label class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1" for="bw-group">Группа мышц</label>
-                            <select id="bw-group" class="w-full px-3 py-2.5 text-sm glass-input rounded-xl"></select>
+                        <div class="px-4 py-4 border-t border-zinc-200 dark:border-white/10 flex gap-2">
+                            <button id="template-name-cancel" class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Отмена</button>
+                            <button id="template-name-confirm" class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md btn-press">Продолжить</button>
                         </div>
-                    </div>
-
-                    <div class="px-4 pb-2 flex-shrink-0 z-10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md">
-                        <div>
-                            <label class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1" for="bw-search">Поиск и добавление</label>
-                            <div class="flex items-center gap-2">
-                                <input id="bw-search" type="text" placeholder="Поиск упражнения..."
-                                       class="flex-1 min-w-0 px-3 py-2.5 text-sm glass-input rounded-xl">
-                                <button id="bw-add-own" type="button" title="Добавить своё упражнение"
-                                        class="w-11 h-11 flex-shrink-0 flex items-center justify-center rounded-xl bg-lime-500 text-zinc-950 font-bold text-xl shadow-md btn-press">+</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="bw-exercise-list" class="flex-1 min-h-0 overflow-y-auto px-4 py-2 space-y-2">
-                        <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Доступные упражнения</div>
-                        <div id="bw-list" class="space-y-2"></div>
-                    </div>
-
-                    <div class="sticky bottom-0 p-4 border-t border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center gap-2 flex-shrink-0 drum-sheet-safe">
-                        <button type="button" id="bw-reset"
-                                class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Сбросить</button>
-                        <button id="bw-next"
-                                class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none" disabled>
-                            Далее (выбрано: 0)
-                        </button>
                     </div>
                 </div>
-            </div>
-        `;
+            `;
+            const modal = document.createElement('div');
+            modal.innerHTML = modalHtml;
+            const root = modal.firstElementChild;
+            (document.getElementById('modals') || document.body).appendChild(root);
+            const panel = root.querySelector(':scope > div');
+            document.body.style.overflow = 'hidden';
 
-        app.elements.modals.innerHTML = buildHtml();
-        const groupEl = document.getElementById('bw-group');
-        const searchEl = document.getElementById('bw-search');
-        const listEl = document.getElementById('bw-list');
-        const nextBtn = document.getElementById('bw-next');
-        const resetBtn = document.getElementById('bw-reset');
-        const ownBtn = document.getElementById('bw-add-own');
-        this.bindCollapsibleHeader(document.getElementById('bw-sheet'));
-
-        const renderGroupOptions = () => {
-            groupEl.innerHTML = '';
-            const allOpt = document.createElement('option');
-            allOpt.value = '';
-            allOpt.textContent = 'Любая';
-            groupEl.appendChild(allOpt);
-            Object.entries(meta.muscle_groups || {}).forEach(([slug, label]) => {
-                const opt = document.createElement('option');
-                opt.value = slug;
-                opt.textContent = label;
-                groupEl.appendChild(opt);
+            requestAnimationFrame(() => {
+                root.classList.add('opacity-100');
+                panel.classList.remove('scale-95', 'opacity-0');
+                panel.classList.add('scale-100', 'opacity-100');
+                root.querySelector('#template-name-input')?.focus();
             });
-            groupEl.value = filterGroup;
-        };
 
-        const updateCreateLabel = () => {
-            nextBtn.disabled = selected.length === 0;
-            nextBtn.textContent = `Далее (выбрано: ${selected.length})`;
-        };
-
-        const renderList = () => {
-            const rows = exercises.filter(ex => {
-                const g = !filterGroup || ex.muscle_group === filterGroup;
-                const s = !search || ex.name.toLowerCase().includes(search.toLowerCase());
-                return g && s;
+            root.querySelector('#template-name-cancel')?.addEventListener('click', () => {
+                root.remove();
+                document.body.style.overflow = '';
+                resolve(null);
             });
-            listEl.innerHTML = rows.map(ex => {
-                const isSelected = selected.includes(ex.id);
-                const groupLabel = meta.muscle_groups?.[ex.muscle_group] || ex.muscle_group;
-                const equipmentLabel = meta.equipment?.[ex.equipment] || ex.equipment;
-                return `
-                <label class="flex items-center gap-3 p-3.5 cursor-pointer rounded-2xl border transition-all ${isSelected ? 'border-lime-500 bg-lime-500/10 dark:bg-lime-900/20' : 'glass hover:border-zinc-300 dark:hover:border-white/20'}">
-                    <div class="flex-1 min-w-0 text-left">
-                        <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${this.escapeHtml(ex.name)}</div>
-                        <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-left">
-                            <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel}</span>
-                            <span class="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-lg bg-lime-500/15 text-lime-600 dark:text-lime-300">${equipmentLabel}</span>
-                        </div>
-                    </div>
-                    <span class="flex-shrink-0 w-6 h-6 rounded-lg border flex items-center justify-center text-[11px] font-bold transition-all ${isSelected ? 'bg-lime-500 border-lime-500 text-zinc-950' : 'border-zinc-300 dark:border-white/15 text-transparent'}">✓</span>
-                    <input type="checkbox" data-id="${ex.id}" class="sr-only"
-                           ${isSelected ? 'checked' : ''}>
-                </label>`;
-            }).join('') || '<div class="text-sm text-zinc-400 dark:text-zinc-500 text-center py-6">Ничего не найдено</div>';
-
-            listEl.querySelectorAll('input[data-id]').forEach(cb => {
-                cb.addEventListener('change', (e) => {
-                    const id = parseInt(e.target.dataset.id);
-                    if (e.target.checked) { selected.push(id); }
-                    else { selected = selected.filter(i => i !== id); }
-                    updateCreateLabel();
-                    renderList();
-                });
+            root.querySelector('#template-name-confirm')?.addEventListener('click', () => {
+                const name = root.querySelector('#template-name-input').value.trim();
+                root.remove();
+                document.body.style.overflow = '';
+                resolve(name || 'Моя тренировка');
             });
-        };
-
-        groupEl.addEventListener('change', () => {
-            filterGroup = groupEl.value;
-            renderList();
-        });
-        resetBtn.addEventListener('click', () => {
-            selected = [];
-            renderList();
-            updateCreateLabel();
-        });
-        searchEl.addEventListener('input', () => {
-            search = searchEl.value.trim();
-            renderList();
-        });
-        ownBtn.addEventListener('click', () => {
-            this.showCreateExerciseModal(app, (newEx) => {
-                exercises.push(newEx);
-                selected.push(newEx.id);
-                renderList();
-                updateCreateLabel();
-            });
-        });
-        nextBtn.addEventListener('click', () => {
-            const selectedExercises = selected.map(id => exercises.find(ex => ex.id === id)).filter(Boolean);
-            const templateName = document.getElementById('bw-name')?.value.trim() || 'Мой шаблон';
-            this.renderConfigurationScreen(app, selectedExercises, async (configuredExercises) => {
-                const saveBtn = document.getElementById('bw-save-final');
-                if (saveBtn) {
-                    saveBtn.disabled = true;
-                    saveBtn.textContent = 'Сохраняем...';
+            root.querySelector('#template-name-input')?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    root.querySelector('#template-name-confirm').click();
+                } else if (e.key === 'Escape') {
+                    root.querySelector('#template-name-cancel').click();
                 }
-                const payload = {
-                    name: templateName,
-                    exercises: configuredExercises
-                };
-                try {
-                    await API.post('/workouts/templates', payload, token);
-                    this.closeBuildModal();
-                    await this.render(app.elements.pageContent, app);
-                    app.showToast('Шаблон тренировки сохранен!', 'success');
-                } catch (err) {
-                    app.showToast(err.message || 'Ошибка сохранения шаблона', 'error');
-                    if (saveBtn) {
-                        saveBtn.disabled = false;
-                        saveBtn.textContent = 'Сохранить';
-                    }
-                }
-            }, null);
+            });
+            root.addEventListener('click', (e) => {
+                if (e.target === root) root.querySelector('#template-name-cancel').click();
+            });
         });
-
-        try {
-            const { meta: resMeta, exercises: resExercises } = await this.fetchExerciseCatalog(token);
-            meta = resMeta;
-            exercises = resExercises;
-            renderGroupOptions();
-            renderList();
-        } catch (err) {
-            // Only show an error toast if there is genuinely no cached catalog to fall back to
-            try {
-                const cachedCount = await DB.getExerciseCatalogCount();
-                if (cachedCount > 0) {
-                    app.showToast('Каталог загружен из кэша (оффлайн)', 'info');
-                    return;
-                }
-            } catch (cacheError) {
-                // ignore
-            }
-            app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
-        }
     },
 
     renderConfigurationScreen(app, selectedExercises, onSave, template = null) {

@@ -137,6 +137,9 @@
     "/api/v1/workouts/history/{session_id}": {
       "get": "get_workout_history_detail_endpoint_api_v1_workouts_history__session_id__get"
     },
+    "/api/v1/workouts/exercise-progress": {
+      "get": "get_exercise_progress_endpoint_api_v1_workouts_exercise_progress_get"
+    },
     "/api/v1/workouts/sessions": {
       "post": "create_workout_session_endpoint_api_v1_workouts_sessions_post"
     },

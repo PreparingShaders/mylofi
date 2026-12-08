@@ -2215,3 +2215,169 @@ async def get_last_exercise_sets(db: AsyncSession, user_id: int, exercise_name: 
             return sorted(ex.sets, key=lambda s: s.set_number)
 
     return []
+
+
+
+async def get_exercise_progress(
+    db: AsyncSession,
+    user_id: int,
+    exercise_name: str,
+    limit_sessions: int = 20,
+) -> Optional[dict]:
+    """Get comprehensive progress data for a specific exercise.
+
+    Returns 1RM trend, volume trend, best sets, weekly volume, and progression alerts.
+    """
+    from sqlalchemy import func, and_, or_
+    from datetime import datetime, timedelta
+
+    target = exercise_name.strip().lower()
+
+    # Get all completed sessions with this exercise, ordered chronologically
+    sessions_result = await db.execute(
+        select(WorkoutSession)
+        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .where(
+            WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSessionExercise.name.ilike(exercise_name.strip()),
+        )
+        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
+        .order_by(WorkoutSession.started_at.asc())
+    )
+    sessions = sessions_result.scalars().all()
+
+    if not sessions:
+        return None
+
+    # Build progress data points
+    e1rm_points = []
+    volume_points = []
+    best_sets = []
+    weekly_volume = {}  # iso_week_key -> volume_kg
+
+    for session in sessions:
+        session_date = session.started_at
+        if not session_date:
+            continue
+
+        # Find the exercise in this session
+        exercise = None
+        for ex in session.exercises:
+            if ex.name.strip().lower() == target:
+                exercise = ex
+                break
+
+        if not exercise:
+            continue
+
+        completed_sets = [s for s in exercise.sets if s.is_completed and s.weight_kg and s.weight_kg > 0 and s.reps]
+        if not completed_sets:
+            # Bodyweight or no weighted sets
+            continue
+
+        # Calculate 1RM for each set, take the best
+        session_best_e1rm = 0
+        session_best_weight = 0
+        session_best_reps = 0
+        session_best_rpe = None
+        session_volume = 0
+
+        for s in completed_sets:
+            e1rm = estimate_one_rep_max(s.weight_kg, s.reps)
+            if e1rm > session_best_e1rm:
+                session_best_e1rm = e1rm
+                session_best_weight = s.weight_kg
+                session_best_reps = s.reps
+                session_best_rpe = s.rpe
+            session_volume += s.weight_kg * s.reps
+
+        # Add to trend points (with session date)
+        ts_iso = session_date.isoformat() if session_date else None
+        e1rm_points.append({
+            "session_id": session.id,
+            "value": round(session_best_e1rm, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+        volume_points.append({
+            "session_id": session.id,
+            "value": round(session_volume, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+
+        # Track best sets overall
+        best_sets.append({
+            "session_id": session.id,
+            "weight_kg": session_best_weight,
+            "reps": session_best_reps,
+            "e1rm": round(session_best_e1rm, 1),
+            "rpe": session_best_rpe,
+            "date": session_date.strftime("%d.%m.%Y"),
+        })
+
+        # Weekly volume aggregation
+        if session_date:
+            iso_year, iso_week, _ = session_date.isocalendar()
+            week_key = f"{iso_year}-W{iso_week:02d}"
+            weekly_volume[week_key] = weekly_volume.get(week_key, 0) + session_volume
+
+    # Sort best sets by e1rm descending
+    best_sets.sort(key=lambda x: x["e1rm"], reverse=True)
+    top_best_sets = best_sets[:5]
+
+    # Weekly volume array for chart
+    weekly_volume_series = [
+        {"week": week, "volume_kg": round(vol, 1)}
+        for week, vol in sorted(weekly_volume.items())
+    ]
+
+    # Progression alert: compare last two sessions
+    progression_alert = None
+    if len(e1rm_points) >= 2:
+        last = e1rm_points[-1]
+        prev = e1rm_points[-2]
+        if last["value"] > 0 and prev["value"] > 0:
+            delta = last["value"] - prev["value"]
+            delta_pct = (delta / prev["value"]) * 100
+            if delta > 0:
+                progression_alert = {
+                    "type": "progress",
+                    "message": f"1RM вырос на {delta:.1f} кг (+{delta_pct:.0f}%) с прошлой тренировки",
+                    "last_e1rm": last["value"],
+                    "prev_e1rm": prev["value"],
+                }
+            elif delta < 0:
+                progression_alert = {
+                    "type": "regress",
+                    "message": f"1RM снизился на {abs(delta):.1f} кг ({delta_pct:.0f}%) с прошлой тренировки",
+                    "last_e1rm": last["value"],
+                    "prev_e1rm": prev["value"],
+                }
+
+    # Suggested next weight (based on last best set)
+    suggested_next = None
+    if best_sets:
+        last_best = best_sets[0]
+        # Standard progression: +2.5kg for upper, +5kg for lower (heuristic)
+        suggested_next = {
+            "weight_kg": round(last_best["weight_kg"] + 2.5, 1),
+            "reps": last_best["reps"],
+            "based_on": f"{last_best['weight_kg']}×{last_best['reps']} ({last_best['date']})",
+        }
+
+    return {
+        "exercise_name": exercise_name,
+        "total_sessions": len(sessions),
+        "sessions_with_weight": len(e1rm_points),
+        "e1rm_series": e1rm_points[-limit_sessions:],
+        "volume_series": volume_points[-limit_sessions:],
+        "best_sets": top_best_sets,
+        "weekly_volume": weekly_volume_series,
+        "current_1rm": round(e1rm_points[-1]["value"], 1) if e1rm_points else 0,
+        "progression_alert": progression_alert,
+        "suggested_next": suggested_next,
+    }
+
+

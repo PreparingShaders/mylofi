@@ -534,6 +534,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         </div>
                     </div>
 
+                    ${!isBodyweight(exercise) ? `
+                        <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
+                                class="w-full py-2 glass rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 transition-colors flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                            Прогресс упражнения
+                        </button>
+                    ` : ''}
+
                     <div class="space-y-3">
                         ${tonnagePoints.length > 0 ? Components.sparkline(tonnagePoints, 60, 'Тоннаж по упражнению (кг)') : ''}
                         ${e1rmPoints.length > 0 ? Components.sparkline(e1rmPoints, 60, 'Оценка 1 ПМ (кг)') : ''}
@@ -608,6 +616,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
         container.querySelector('[data-action="history-detail-back"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
             this.renderHistory(container, app, { limit: this.historyState?.limit || 20 });
+        });
+
+        container.querySelectorAll('[data-action="view-exercise-progress"]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const exerciseName = e.currentTarget.dataset.exerciseName;
+                this.renderExerciseProgress(container, app, exerciseName);
+            });
         });
 
         // Soft-delete a completed/cancelled session: confirm, call the delete
