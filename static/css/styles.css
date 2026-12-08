@@ -1666,6 +1666,35 @@ input, select, textarea:focus {
     transform: scale(0.98);
 }
 
+/* ============ Touch: no double-tap zoom ============ */
+/* Quick repeated taps on steppers, preset chips and toggles used to be read as
+   double-tap-to-zoom on iOS/Android. `manipulation` keeps panning (so scrolling
+   still works), keeps pinch-zoom, and removes the 300ms click delay, but drops
+   the double-tap gesture. Controls get it explicitly; the shell and sheet
+   layers get it as a safety net for taps that land in the gaps between them. */
+button,
+[role="button"],
+[data-action],
+[data-preset],
+input,
+select,
+textarea {
+    touch-action: manipulation;
+}
+
+#app,
+#page-content,
+.screen,
+#modals,
+.drum-sheet,
+.drum-sheet-panel {
+    touch-action: manipulation;
+}
+
+/* The drum keeps its own `touch-action: pan-y` (see the drum picker styles), so
+   vertical scroll and snap are unaffected. Its preset chips live outside the
+   drum and pick up `manipulation` above. */
+
 /* ============ Neon & Depth Button Shadows ============ */
 /* Rich, soft neon shadows on glass surfaces and primary/lime accents to give
    a premium depth. The glass shadow is an ambient lift; the accent shadow
