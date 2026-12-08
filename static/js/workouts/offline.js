@@ -311,8 +311,9 @@ export const offlineMethods = {
         // Default to the workout screen container if not provided
         const root = container || document.getElementById('carousel') || document.querySelector('.workout-carousel') || document;
 
-        // Get exercise cards ONLY from the workout container
-        const exerciseCards = root.querySelectorAll('[data-exercise-id]');
+        // Get exercise cards ONLY from the workout container. The tracker circles
+        // also carry data-exercise-id, so scope to the card class.
+        const exerciseCards = root.querySelectorAll('.workout-card[data-exercise-id]');
         const newExercises = [];
         const seenSetIds = new Set();
 

@@ -207,6 +207,8 @@ export const Workouts = {
         // stopwatch without persisting and clear all timer state so a fresh
         // workout screen starts from a clean slate.
         this.dismissRestTimer();
+        // Any RPE popover belongs to the screen that is being replaced.
+        this.closeRpePicker();
     },
 
     /**
@@ -222,6 +224,8 @@ export const Workouts = {
         
         // Release the drum picker's global key listener if it survived.
         this.cleanupDrumPicker();
+        // Drop an open RPE popover and its global listeners.
+        this.closeRpePicker();
         
         // Clear current session reference
         this.setCurrentSession(null);

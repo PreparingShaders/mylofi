@@ -247,6 +247,15 @@ export const screenMethods = {
             });
         });
 
+        // --- RPE picker ---
+        const rpeButton = row.querySelector('[data-action="rpe-picker"]');
+        if (rpeButton) {
+            rpeButton.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.openRpePicker(rpeButton, { app });
+            });
+        }
+
         // --- Toggle set completion handler ---
         const toggleBtn = row.querySelector('[data-action="toggle-set"]');
         if (toggleBtn) {
@@ -319,6 +328,7 @@ export const screenMethods = {
                     }
                     if (session) {
                         const { exercise: ex, set: sessionSet } = this.findExerciseOfSet(session, setId);
+                        // Only start rest timer if this is NOT the last set of the exercise
                         if (ex && sessionSet && sessionSet.set_number < (ex.sets || []).length) {
                             if (!(this.restAutoStart && this.restAutoStart.get(ex.id) === false)) {
                                 this.startRestTimer(sessionSet, ex, session);
@@ -487,7 +497,7 @@ export const screenMethods = {
     // so it can be reused both in full screen renders and in DOM insertions.
      renderSetRowHtml(set, setIndex, setsArr, prevText) {
         return `
-            <div class="flex items-center gap-2 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
+            <div class="set-row flex items-center gap-2 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
                 
                     <button type="button"
                             data-action="delete-set"
@@ -498,12 +508,12 @@ export const screenMethods = {
                     </button>
                 
                 <span class="font-bold w-6 text-center text-xs ${set.is_completed ? SET_DIM.join(' ') : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
-                <div class="w-14 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
+                <div class="set-prev w-14 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
                     <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
                     <span class="text-[11px] font-semibold text-surface-600 dark:text-surface-300 h-8 flex items-center justify-center truncate leading-tight">${prevText}</span>
                 </div>
 
-                <div class="flex-1 min-w-[60px] flex flex-col">
+                <div class="set-field flex-1 min-w-[60px] flex flex-col">
                     <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Вес</label>
                     <input type="number" min="0" step="0.1" placeholder="—" inputmode="none" readonly
                            value="${set.weight_kg != null && set.weight_kg > 0 ? set.weight_kg : ''}"
@@ -511,7 +521,7 @@ export const screenMethods = {
                            data-field="weight">
                 </div>
 
-                <div class="flex-1 min-w-[60px] flex flex-col">
+                <div class="set-field flex-1 min-w-[60px] flex flex-col">
                     <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Повт</label>
                     <input type="number" min="1" placeholder="—" inputmode="none" readonly
                            value="${set.reps != null && set.reps > 0 ? set.reps : ''}"
@@ -519,19 +529,19 @@ export const screenMethods = {
                            data-field="reps">
                 </div>
 
-                
-                    <div class="flex-1 min-w-[50px] flex flex-col">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
-                        <select class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none cursor-pointer" data-field="rpe">
-                            <option value="">—</option>
-                            <option value="6"${set.rpe === 6 ? ' selected' : ''}>6</option>
-                            <option value="7"${set.rpe === 7 ? ' selected' : ''}>7</option>
-                            <option value="8"${set.rpe === 8 ? ' selected' : ''}>8</option>
-                            <option value="9"${set.rpe === 9 ? ' selected' : ''}>9</option>
-                            <option value="10"${set.rpe === 10 ? ' selected' : ''}>10</option>
-                        </select>
+                <div class="set-field set-field--rpe flex-1 min-w-[50px] flex flex-col">
+                    <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
+                    <div class="set-rpe">
+                        <button type="button" data-action="rpe-picker"
+                                class="set-rpe__btn glass-input${set.is_completed ? ' ' + SET_DIM.join(' ') : ''}"
+                                aria-haspopup="listbox" aria-expanded="false"
+                                aria-label="RPE подхода ${set.set_number}">
+                            <span data-rpe-value>${set.rpe != null ? set.rpe : '—'}</span>
+                            <svg class="set-rpe__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                        </button>
+                        <input type="hidden" data-field="rpe" value="${set.rpe != null ? set.rpe : ''}">
                     </div>
-                
+                </div>
 
                 <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
                         class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
@@ -542,10 +552,19 @@ export const screenMethods = {
         `;
     },
 
+    // Resolve the exercise card for an id. The exercise track circles above the
+    // carousel also carry `data-exercise-id`, and they come first in the DOM, so
+    // a plain `[data-exercise-id="..."]` query picks the circle instead of the
+    // card. Every card lookup has to be scoped to `.workout-card`.
+    findExerciseCard(exId, root = document) {
+        if (!root || exId == null) return null;
+        return root.querySelector(`.workout-card[data-exercise-id="${exId}"]`);
+    },
+
     // Insert a single set row into an exercise card with a slide-down animation
     // and keep rest-time lines in sync (the prior last set may now show one).
     insertSetRow(container, exId, set, exercise) {
-        const card = container.querySelector(`[data-exercise-id="${exId}"]`);
+        const card = this.findExerciseCard(exId, container);
         if (!card) {
             console.warn('[insertSetRow] Exercise card not found for exId:', exId);
             return false;
@@ -969,6 +988,8 @@ ${allCards.join('')}
         `;
         console.log('[Workouts] renderWorkoutScreen inserting HTML, container:', container?.tagName, container?.id);
         container.innerHTML = html;
+        // The previous timer faces are gone; force the tick to re-query the DOM.
+        this._restTimerDisplayEls = null;
         console.log('[Workouts] HTML inserted, calling bindWorkoutScreenEvents');
 
         // Scroll to first exercise card (exercises are the first cards now)
@@ -1803,6 +1824,13 @@ ${allCards.join('')}
             if (modal) modal.remove();
 
 
+            // If the removed set owns the running rest timer, stop it before the
+            // set disappears from the session — otherwise the timer keeps ticking
+            // against a row that no longer exists.
+            if (this.activeRestForSetId === removedSet.id) {
+                this.dismissRestTimer();
+            }
+
             // Remove from state immediately
             exercise.sets = exercise.sets.filter((s, i) => i !== setIndex);
             exercise.sets.forEach((s, i) => { s.set_number = i + 1; });
@@ -1919,21 +1947,7 @@ ${allCards.join('')}
     _handleWorkoutInput(e) {
         const customInput = e.target.closest('[data-action="rest-timer-custom"]');
         if (customInput) {
-            const value = parseInt(customInput.value);
-            const panel = customInput.closest('[data-tab-panel="timer"]') || customInput.closest('.space-y-1');
-            if (panel) {
-                panel.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-                    const presetSec = parseInt(btn.dataset.preset);
-                    const isActive = !isNaN(value) && presetSec === value;
-                    if (isActive) {
-                        btn.className = 'flex-shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors bg-primary-600 text-white dark:bg-primary-500 dark:text-zinc-950 shadow-[0_0_0_1px_rgba(132,204,22,0.5)] shadow-sm';
-                        btn.setAttribute('aria-pressed', 'true');
-                    } else {
-                        btn.className = 'flex-shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors bg-white/5 dark:bg-white/10 text-surface-600 dark:text-surface-300 hover:bg-white/10 dark:hover:bg-white/20';
-                        btn.setAttribute('aria-pressed', 'false');
-                    }
-                });
-            }
+            this.syncRestTimerPresetChips(customInput);
         }
     },
 
@@ -1961,6 +1975,112 @@ ${allCards.join('')}
     // Renders a weight in tenths without float noise: 12.5 -> "12.5", 12 -> "12".
     formatDrumWeight(value) {
         return drumTenthsToWeight(drumWeightToTenths(value)).toFixed(1).replace(/\.0$/, '') || '0';
+    },
+
+    // Close the custom RPE picker and detach its global listeners.
+    closeRpePicker() {
+        document.getElementById('rpePickerPopover')?.remove();
+        const backdrop = document.querySelector('.rpe-popover-backdrop');
+        if (backdrop) backdrop.remove();
+        document.querySelectorAll('[data-action="rpe-picker"][aria-expanded="true"]').forEach(btn => {
+            btn.setAttribute('aria-expanded', 'false');
+        });
+        if (this._rpePickerCleanup) {
+            this._rpePickerCleanup();
+            this._rpePickerCleanup = null;
+        }
+    },
+
+    // App-styled alternative to the native <select>: a small glass popover with
+    // the RPE scale. Writes into the hidden input so the regular persistence
+    // pipeline (input/change → scheduleSave) keeps working untouched.
+    openRpePicker(button, { app } = {}) {
+        if (!button) return;
+        const row = button.closest('[data-set-id]');
+        const input = row?.querySelector('[data-field="rpe"]');
+        if (!input) return;
+
+        const toggle = row.querySelector('[data-action="toggle-set"]');
+        if (toggle?.dataset.completed === 'true') {
+            app?.showToast(SET_LOCKED_MESSAGE, 'info');
+            return;
+        }
+
+        this.closeRpePicker();
+
+        const options = [null, 6, 7, 8, 9, 10];
+        const current = input.value ? parseInt(input.value, 10) : null;
+
+        const backdrop = document.createElement('div');
+        backdrop.className = 'rpe-popover-backdrop';
+        document.body.appendChild(backdrop);
+
+        const panel = document.createElement('div');
+        panel.id = 'rpePickerPopover';
+        panel.className = 'rpe-popover';
+        panel.setAttribute('role', 'listbox');
+        panel.setAttribute('aria-label', 'RPE подхода');
+        panel.innerHTML = options.map(value => `
+            <button type="button" role="option"
+                    class="rpe-popover__option${value === current ? ' is-selected' : ''}"
+                    data-rpe-option="${value == null ? '' : value}"
+                    aria-selected="${value === current}">
+                ${value == null ? '—' : value}
+            </button>
+        `).join('');
+        document.body.appendChild(panel);
+
+        // Anchor to the button, but keep the whole menu on screen: the card can
+        // sit near either edge of a phone viewport.
+        const rect = button.getBoundingClientRect();
+        const panelW = panel.offsetWidth || 112;
+        const panelH = panel.offsetHeight || 236;
+        const margin = 8;
+        const left = Math.min(
+            Math.max(margin, rect.right - panelW),
+            window.innerWidth - panelW - margin
+        );
+        let top = rect.bottom + 6;
+        if (top + panelH > window.innerHeight - margin) {
+            top = Math.max(margin, rect.top - panelH - 6);
+        }
+        panel.style.left = `${left}px`;
+        panel.style.top = `${top}px`;
+
+        button.setAttribute('aria-expanded', 'true');
+
+        const onScroll = () => this.closeRpePicker();
+        const onResize = () => this.closeRpePicker();
+        const onKey = (event) => {
+            if (event.key === 'Escape') this.closeRpePicker();
+        };
+        this._rpePickerCleanup = () => {
+            document.removeEventListener('scroll', onScroll, true);
+            window.removeEventListener('resize', onResize);
+            document.removeEventListener('keydown', onKey);
+        };
+        document.addEventListener('scroll', onScroll, true);
+        window.addEventListener('resize', onResize);
+        document.addEventListener('keydown', onKey);
+
+        backdrop.addEventListener('click', (event) => {
+            event.preventDefault();
+            this.closeRpePicker();
+        });
+
+        panel.querySelectorAll('[data-rpe-option]').forEach(optionEl => {
+            optionEl.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const raw = optionEl.dataset.rpeOption;
+                input.value = raw || '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                const label = button.querySelector('[data-rpe-value]');
+                if (label) label.textContent = raw || '—';
+                this.closeRpePicker();
+            });
+        });
     },
 
     // Drum picker bottom sheet: whole weight (0-300), tenths (.0-.9) and reps (1-50).

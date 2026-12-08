@@ -29,13 +29,30 @@ export const timerMethods = {
         if (oldMode === mode) return;
 
         // Calculate elapsed time before switching modes
+        const wasRunning = this.restTimerStartTime != null;
         let elapsedMs = 0;
-        if (this.restTimerStartTime != null) {
+        if (wasRunning) {
             elapsedMs = Math.max(0, Date.now() - this.restTimerStartTime);
         }
 
         this.restTimerMode = mode;
         try { localStorage.setItem(REST_TIMER_MODE_KEY, mode); } catch (e) {}
+
+        if (!wasRunning) {
+            // Changing the mode when no rest is being measured only changes the
+            // preference; it must not arm a timer out of nowhere.
+            this.restTimerOvertime = false;
+            if (mode === 'stopwatch') {
+                this.restTimerTargetTimestamp = null;
+                this.restTimerPlannedDuration = null;
+            } else {
+                const presetSec = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
+                this.restTimerPlannedDuration = presetSec * 1000;
+                this.restTimerTargetTimestamp = null;
+            }
+            this.applyRestTimerModeUI();
+            return;
+        }
 
         // Reset timer state for the new mode, preserving elapsed time
         this.restTimerStartTime = Date.now() - elapsedMs;
@@ -53,7 +70,6 @@ export const timerMethods = {
         }
 
         this.applyRestTimerModeUI();
-        this.updateRestTimerUI();
     },
 
     saveRestTimerPreset(seconds) {
@@ -74,54 +90,154 @@ export const timerMethods = {
             this.restTimerPlannedDuration = seconds * 1000;
             this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
             this.restTimerOvertime = false;
-            this.updateRestTimerUI();
         }
+        this.updateRestTimerUI();
+    },
+
+    // The set (or, for a manually started timer, the exercise) whose rest is
+    // currently being measured. Kept in one place so the panel and the ticking
+    // display always agree on which card is active.
+    getActiveRestExerciseId(session = this.currentSession) {
+        if (this.activeRestExerciseId != null) return this.activeRestExerciseId;
+        if (this.activeRestForSetId != null && session) {
+            return this.findExerciseOfSet(session, this.activeRestForSetId)?.exercise?.id ?? null;
+        }
+        return null;
+    },
+
+    isRestTimerActiveFor(exerciseId) {
+        if (this.restTimerStartTime == null) return false;
+        const activeExId = this.getActiveRestExerciseId();
+        return activeExId != null && String(activeExId) === String(exerciseId);
+    },
+
+    // Cached NodeList of the timer faces. The cache is dropped when a panel is
+    // re-rendered; the connectedness check also covers full screen re-renders
+    // that replace the DOM without going through updateTimerPanel().
+    getRestTimerDisplayEls() {
+        const cached = this._restTimerDisplayEls;
+        if (cached && cached.length && cached[0].isConnected) return cached;
+        this._restTimerDisplayEls = document.querySelectorAll('[data-timer-display]');
+        return this._restTimerDisplayEls;
+    },
+
+    // One source of truth for the numbers and the state label of a timer face.
+    // `isActive` is decided by the caller, which knows its exercise id.
+    buildRestTimerViewModel(isActive) {
+        const mode = this.restTimerMode || this.getStoredRestTimerMode();
+        const presetSeconds = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
+
+        if (!isActive || this.restTimerStartTime == null) {
+            return {
+                active: false,
+                overtime: false,
+                showProgress: false,
+                progress: 0,
+                value: mode === 'stopwatch' ? '00:00' : this.formatTimer(presetSeconds),
+                ms: '00',
+                state: 'Отдых не запущен',
+            };
+        }
+
+        const now = Date.now();
+
+        if (mode === 'stopwatch') {
+            const elapsedMs = Math.max(0, now - this.restTimerStartTime);
+            return {
+                active: true,
+                overtime: false,
+                showProgress: false,
+                progress: 0,
+                value: this.formatTimer(Math.floor(elapsedMs / 1000)),
+                ms: String(Math.floor(elapsedMs / 10) % 100).padStart(2, '0'),
+                state: 'Секундомер',
+            };
+        }
+
+        if (this.restTimerTargetTimestamp == null) {
+            return {
+                active: true,
+                overtime: false,
+                showProgress: false,
+                progress: 0,
+                value: '00:00',
+                ms: '00',
+                state: 'Отдых',
+            };
+        }
+
+        const remaining = Math.max(0, Math.ceil((this.restTimerTargetTimestamp - now) / 1000));
+        const elapsed = Math.max(0, Math.floor((now - this.restTimerStartTime) / 1000));
+
+        if (remaining <= 0) {
+            this.restTimerOvertime = true;
+            return {
+                active: true,
+                overtime: true,
+                showProgress: false,
+                progress: 100,
+                value: this.formatTimer(elapsed),
+                ms: String(Math.floor((now - this.restTimerStartTime) / 10) % 100).padStart(2, '0'),
+                state: 'Перерыв просрочен',
+            };
+        }
+
+        this.restTimerOvertime = false;
+        const totalSeconds = this.restTimerPlannedDuration ? this.restTimerPlannedDuration / 1000 : presetSeconds;
+        return {
+            active: true,
+            overtime: false,
+            showProgress: true,
+            progress: Math.min(100, Math.max(0, (elapsed / totalSeconds) * 100)),
+            value: this.formatTimer(remaining),
+            ms: String(Math.floor((this.restTimerTargetTimestamp - now) / 10) % 100).padStart(2, '0'),
+            state: 'Отдых',
+        };
     },
 
     updateAllTimerControlsUI() {
         const mode = this.restTimerMode || this.getStoredRestTimerMode();
         const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-        const presetValues = [30, 60, 90, 120, 180];
-        const activePreset = presetValues.includes(currentPreset) ? currentPreset : null;
 
-        document.querySelectorAll('[data-tab-panel="timer"]').forEach(panel => {
-            const panelContent = panel.querySelector('.timer-panel-content[data-timer-panel-content]');
-            if (!panelContent) return;
+        document.querySelectorAll('[data-rest-timer-widget]').forEach(widget => {
+            widget.querySelectorAll('[data-action="rest-timer-mode"]').forEach(btn => {
+                const isActive = btn.dataset.mode === mode;
+                btn.classList.toggle('is-active', isActive);
+                btn.setAttribute('aria-pressed', String(isActive));
+            });
 
-            const modeToggle = panelContent.querySelector('.relative.flex.rounded-md.glass');
-            if (modeToggle) {
-                const indicator = modeToggle.querySelector('span.absolute.inset-y-0\\.5');
-                if (indicator) {
-                    indicator.style.transform = mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)';
-                }
+            const thumb = widget.querySelector('[data-timer-mode-thumb]');
+            if (thumb) {
+                thumb.style.transform = mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)';
             }
 
-            panelContent.querySelectorAll('[data-action="rest-timer-mode"]').forEach(btn => {
-                const btnMode = btn.dataset.mode;
-                const isActive = btnMode === mode;
-                if (isActive) {
-                    btn.className = 'relative z-10 flex-1 py-1 px-1.5 rounded-[6px] text-[10px] font-semibold transition-all duration-200 text-white shadow-sm';
-                } else {
-                    btn.className = 'relative z-10 flex-1 py-1 px-1.5 rounded-[6px] text-[10px] font-semibold transition-all duration-200 text-surface-600 dark:text-surface-300';
-                }
+            widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
+                const isActive = parseInt(btn.dataset.preset) === currentPreset;
+                btn.classList.toggle('is-active', isActive);
                 btn.setAttribute('aria-pressed', String(isActive));
             });
 
-            panelContent.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-                const presetSec = parseInt(btn.dataset.preset);
-                const isActive = !isNaN(presetSec) && presetSec === activePreset;
-                if (isActive) {
-                    btn.className = 'flex-shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors bg-primary-600 text-white dark:bg-primary-500 dark:text-zinc-950 shadow-[0_0_0_1px_rgba(132,204,22,0.5)] shadow-sm';
-                } else {
-                    btn.className = 'flex-shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors bg-white/5 dark:bg-white/10 text-surface-600 dark:text-surface-300 hover:bg-white/10 dark:hover:bg-white/20';
-                }
-                btn.setAttribute('aria-pressed', String(isActive));
-            });
+            const presets = widget.querySelector('[data-timer-presets]');
+            if (presets) presets.classList.toggle('hidden', mode === 'stopwatch');
 
-            const customInput = panelContent.querySelector('[data-action="rest-timer-custom"]');
-            if (customInput) {
+            const customInput = widget.querySelector('[data-action="rest-timer-custom"]');
+            if (customInput && document.activeElement !== customInput) {
                 customInput.value = String(currentPreset);
             }
+        });
+    },
+
+    // Keeps the preset chips in sync while the user types a custom duration.
+    // Unlike updateAllTimerControlsUI this never rewrites the input value, so
+    // typing is not interrupted.
+    syncRestTimerPresetChips(input) {
+        const widget = input?.closest?.('[data-rest-timer-widget]');
+        if (!widget) return;
+        const value = parseInt(input.value);
+        widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
+            const isActive = !isNaN(value) && parseInt(btn.dataset.preset) === value;
+            btn.classList.toggle('is-active', isActive);
+            btn.setAttribute('aria-pressed', String(isActive));
         });
     },
 
@@ -144,20 +260,22 @@ export const timerMethods = {
             this.restTimerPlannedDuration = null;
         } else {
             // Timer mode: count down from the configured preset
-            const durationSec = this.restTimerPresetSeconds || (set.rest_seconds || 90);
+            const durationSec = this.restTimerPresetSeconds || set?.rest_seconds || 90;
             this.restTimerPlannedDuration = durationSec * 1000;
             this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
         }
 
         this.applyRestTimerModeUI();
-        this.updateRestTimerUI();
-        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
 
         if (exercise?.id) {
             this.switchExerciseTab(exercise.id, 'timer');
             const container = this.app?.elements?.pageContent || document;
             this.updateTimerPanel(exercise.id, exercise, container);
+        } else {
+            this.updateRestTimerUI();
         }
+
+        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
     },
 
     // Low-level: stop the interval without saving.
@@ -273,108 +391,36 @@ export const timerMethods = {
         const sess = this.currentSession;
         if (!sess) return;
 
-        const activeExId = this.activeRestExerciseId || (this.activeRestForSetId != null ? this.findExerciseOfSet(sess, this.activeRestForSetId)?.exercise?.id : null);
-        // Cache the display nodes: querying the DOM 4x/second (and on every
-        // 250ms tick) is needless CPU/battery drain while a workout is open.
-        // The cache is invalidated whenever the timer panel is re-rendered.
-        const timerDisplays = (this._restTimerDisplayEls && this._restTimerDisplayEls.length)
-            ? this._restTimerDisplayEls
-            : (this._restTimerDisplayEls = document.querySelectorAll('[data-timer-display]'));
+        const activeExId = this.getActiveRestExerciseId(sess);
+        const timerDisplays = this.getRestTimerDisplayEls();
 
         timerDisplays.forEach(displayEl => {
             const exId = displayEl.getAttribute('data-timer-panel-ex-id');
-            const isActiveForThisEx = this.restTimerStartTime != null && activeExId != null && String(exId) === String(activeExId);
+            const isActive = this.restTimerStartTime != null
+                && activeExId != null
+                && String(exId) === String(activeExId);
 
-            if (!isActiveForThisEx) {
-                if (!displayEl.textContent.includes('Таймер отдыха не запущен')) {
-                    displayEl.innerHTML = `<div class="text-center py-2 text-xs text-surface-500">Таймер отдыха не запущен</div>`;
-                }
-                return;
-            }
+            const vm = this.buildRestTimerViewModel(isActive);
 
-            const mode = this.restTimerMode || 'timer';
-            const now = Date.now();
-            let displayValue, displayMs, cssClass, stateText, showProgress, progressPercent;
+            const valueEl = displayEl.querySelector('[data-timer-value]');
+            const msEl = displayEl.querySelector('[data-timer-ms]');
+            const stateEl = displayEl.querySelector('[data-timer-state]');
+            const progressWrapEl = displayEl.querySelector('[data-timer-progress-wrap]');
+            const progressEl = displayEl.querySelector('[data-timer-progress]');
+            const startBtn = displayEl.querySelector('[data-action="start-rest-timer"]');
+            const saveBtn = displayEl.querySelector('[data-action="dismiss-rest-timer"]');
 
-            if (mode === 'stopwatch') {
-                const elapsedMs = Math.max(0, now - this.restTimerStartTime);
-                const elapsed = Math.floor(elapsedMs / 1000);
-                displayValue = this.formatTimer(elapsed);
-                displayMs = Math.floor(elapsedMs / 10) % 100;
-                cssClass = 'font-mono text-3xl font-bold tabular-nums text-lime-600 dark:text-lime-400';
-                stateText = 'Секундомер';
-                showProgress = false;
-            } else {
-                if (this.restTimerTargetTimestamp == null) {
-                    displayValue = '00:00';
-                    displayMs = 0;
-                    cssClass = 'font-mono text-3xl font-bold tabular-nums text-lime-600 dark:text-lime-400';
-                    stateText = 'Отдых';
-                    showProgress = false;
-                } else {
-                    const remaining = Math.max(0, Math.ceil((this.restTimerTargetTimestamp - now) / 1000));
-                    const elapsed = Math.max(0, Math.floor((now - this.restTimerStartTime) / 1000));
+            if (valueEl) valueEl.textContent = vm.value;
+            if (msEl) msEl.textContent = vm.ms;
+            if (stateEl) stateEl.textContent = vm.state;
 
-                    if (remaining <= 0) {
-                        this.restTimerOvertime = true;
-                        const overtimeDisplay = elapsed;
-                        displayValue = this.formatTimer(overtimeDisplay);
-                        displayMs = Math.floor((now - this.restTimerStartTime) / 10) % 100;
-                        cssClass = 'font-mono text-3xl font-bold tabular-nums text-rose-500 dark:text-rose-400 animate-pulse';
-                        stateText = 'Перерыв просрочен';
-                        showProgress = false;
-                    } else {
-                        this.restTimerOvertime = false;
-                        displayValue = this.formatTimer(remaining);
-                        displayMs = Math.floor((this.restTimerTargetTimestamp - now) / 10) % 100;
-                        cssClass = 'font-mono text-3xl font-bold tabular-nums text-lime-600 dark:text-lime-400';
-                        stateText = 'Отдых';
-                        showProgress = true;
-                        const totalSeconds = this.restTimerPlannedDuration ? this.restTimerPlannedDuration / 1000 : 90;
-                        progressPercent = Math.min(100, (elapsed / totalSeconds) * 100);
-                    }
-                }
-            }
+            displayEl.classList.toggle('is-active', vm.active);
+            displayEl.classList.toggle('is-overtime', vm.overtime);
 
-            let remainingEl = displayEl.querySelector(`[id^="rest-timer-remaining-"]`);
-            if (!remainingEl) {
-                const exerciseId = exId;
-                const isOvertime = this.restTimerOvertime === true;
-                displayEl.innerHTML = `
-                    <div class="p-3 rounded-2xl glass flex flex-col items-center justify-center space-y-2">
-                        <div class="flex items-center gap-2 text-xs text-surface-500 dark:text-surface-400">
-                            <span class="w-2 h-2 rounded-full bg-lime-500 animate-pulse"></span>
-                            <span id="rest-timer-state-${exerciseId}">${stateText}</span>
-                        </div>
-                        <div class="flex items-baseline gap-1 font-mono text-3xl font-bold tabular-nums ${isOvertime ? 'text-rose-500 dark:text-rose-400 animate-pulse' : 'text-lime-600 dark:text-lime-400'}">
-                            <span id="rest-timer-remaining-${exerciseId}">00:00</span>
-                            <span class="text-xs font-normal text-surface-400" id="rest-timer-ms-${exerciseId}">00</span>
-                        </div>
-                        <div class="w-full bg-surface-200 dark:bg-zinc-800 h-1.5 rounded-full overflow-hidden" id="rest-timer-progress-wrap-${exerciseId}">
-                            <div class="h-full bg-lime-500 transition-all duration-100" id="rest-timer-progress-${exerciseId}" style="width: 0%"></div>
-                        </div>
-                        <button type="button" data-action="dismiss-rest-timer"
-                                class="w-full py-2 bg-lime-600 hover:bg-lime-700 text-white dark:bg-lime-500 dark:hover:bg-lime-600 rounded-xl font-semibold text-xs transition-colors">
-                            Готов / Сохранить
-                        </button>
-                    </div>
-                `;
-                remainingEl = displayEl.querySelector(`[id^="rest-timer-remaining-"]`);
-            }
-
-            const msEl = displayEl.querySelector(`[id^="rest-timer-ms-"]`);
-            const stateEl = displayEl.querySelector(`[id^="rest-timer-state-"]`);
-            const progressEl = displayEl.querySelector(`[id^="rest-timer-progress-"]`);
-            const progressWrapEl = displayEl.querySelector(`[id^="rest-timer-progress-wrap-"]`);
-
-            if (remainingEl) {
-                remainingEl.textContent = displayValue;
-                remainingEl.className = cssClass;
-            }
-            if (msEl) msEl.textContent = String(displayMs).padStart(2, '0');
-            if (stateEl) stateEl.textContent = stateText;
-            if (progressWrapEl) progressWrapEl.style.display = showProgress ? 'block' : 'none';
-            if (progressEl && showProgress) progressEl.style.width = `${progressPercent}%`;
+            if (progressWrapEl) progressWrapEl.classList.toggle('hidden', !vm.showProgress);
+            if (progressEl) progressEl.style.width = vm.showProgress ? `${vm.progress}%` : '0%';
+            if (startBtn) startBtn.classList.toggle('hidden', vm.active);
+            if (saveBtn) saveBtn.classList.toggle('hidden', !vm.active);
         });
     },
 
@@ -386,100 +432,77 @@ export const timerMethods = {
              + `<span class="font-semibold">Отдых</span>`;
      },
 
-     // Render the Timer tab panel content for an exercise card: inline timer controls
-     // (mode toggle, presets, active timer countdown/stopwatch, progress bar, stop/save)
-     // plus history of measured rest times per completed set.
+     // Render the Timer tab panel content for an exercise card: the mode switch,
+     // the quick presets and the timer face with start/save actions. The face is
+     // always rendered with the same nodes so updateRestTimerUI() only has to
+     // write values and toggle classes — no mid-run innerHTML replacement.
      renderTimerPanel(exercise) {
-         const sets = exercise.sets || [];
-         const sess = this.currentSession;
-         const activeExId = this.activeRestExerciseId || (this.activeRestForSetId != null && sess ? this.findExerciseOfSet(sess, this.activeRestForSetId)?.exercise?.id : null);
-         const timerActive = (this.activeRestForSetId != null || this.restTimerStartTime != null) &&
-             (activeExId == null || String(activeExId) === String(exercise.id));
          const mode = this.restTimerMode || this.getStoredRestTimerMode();
          const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-         const presetValues = [30, 60, 90, 120, 180];
-         const activePreset = presetValues.includes(currentPreset) ? currentPreset : null;
+         const presets = [30, 60, 90, 120, 180];
+         const presetLabels = { 30: '30с', 60: '1м', 90: '1.5м', 120: '2м', 180: '3м' };
+         const isActive = this.isRestTimerActiveFor(exercise.id);
+         const vm = this.buildRestTimerViewModel(isActive);
 
-let html = `
-              <div class="space-y-1 p-1">
-                 <div class="relative flex rounded-md glass p-0.5 gap-0.5">
-                     <span class="absolute inset-y-0.5 w-[calc(50%-2px)] bg-primary-600 rounded-[6px] shadow-[0_2px_4px_rgba(132,204,22,0.4)] transition-transform duration-200 ease-out ${mode === 'stopwatch' ? 'translate-x-full' : 'translate-x-0'}"></span>
+         return `
+             <div class="rest-timer-widget" data-rest-timer-widget>
+                 <div class="rest-timer-mode" role="group" aria-label="Режим таймера отдыха">
+                     <span class="rest-timer-mode__thumb"
+                           data-timer-mode-thumb
+                           style="transform: ${mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)'}"></span>
                      <button type="button" data-action="rest-timer-mode" data-mode="timer"
-                             class="relative z-10 flex-1 py-1 px-1.5 rounded-[6px] text-[10px] font-semibold transition-all duration-200 ${mode === 'timer' ? 'text-white shadow-sm' : 'text-surface-600 dark:text-surface-300'}"
-                             aria-pressed="${mode === 'timer'}">
-                         Таймер
-                     </button>
+                             class="rest-timer-mode__btn${mode === 'timer' ? ' is-active' : ''}"
+                             aria-pressed="${mode === 'timer'}">Таймер</button>
                      <button type="button" data-action="rest-timer-mode" data-mode="stopwatch"
-                             class="relative z-10 flex-1 py-1 px-1.5 rounded-[6px] text-[10px] font-semibold transition-all duration-200 ${mode === 'stopwatch' ? 'text-white shadow-sm' : 'text-surface-600 dark:text-surface-300'}"
-                             aria-pressed="${mode === 'stopwatch'}">
-                         Секундомер
-                     </button>
+                             class="rest-timer-mode__btn${mode === 'stopwatch' ? ' is-active' : ''}"
+                             aria-pressed="${mode === 'stopwatch'}">Секундомер</button>
                  </div>
-         `;
 
-          const showPresets = true;
-          if (showPresets) {
-              const presets = [30, 60, 90, 120, 180];
-             const presetLabels = { 30: '30с', 60: '1м', 90: '1.5м', 120: '2м', 180: '3м' };
-             html += `
-                 <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1" data-timer-presets>
+                 <div class="rest-timer-presets${mode === 'stopwatch' ? ' hidden' : ''}" data-timer-presets>
                      ${presets.map(sec => `
                          <button type="button" data-action="rest-timer-preset" data-preset="${sec}"
-                                 class="flex-shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold transition-colors ${activePreset === sec 
-                                     ? 'bg-primary-600 text-white dark:bg-primary-500 dark:text-zinc-950 shadow-[0_0_0_1px_rgba(132,204,22,0.5)] shadow-sm' 
-                                     : 'bg-white/5 dark:bg-white/10 text-surface-600 dark:text-surface-300 hover:bg-white/10 dark:hover:bg-white/20'}"
-                                 aria-pressed="${activePreset === sec}">
+                                 class="rest-timer-preset${currentPreset === sec ? ' is-active' : ''}"
+                                 aria-pressed="${currentPreset === sec}">
                              ${presetLabels[sec] || (sec + 'с')}
                          </button>
                      `).join('')}
-                     <div class="flex-shrink-0 flex items-center gap-1" data-timer-custom>
-                         <input type="number" min="1" max="600" data-action="rest-timer-custom"
+                     <label class="rest-timer-custom">
+                         <input type="number" min="1" max="600" inputmode="numeric"
+                                data-action="rest-timer-custom" aria-label="Своя длительность отдыха, секунды"
                                 value="${currentPreset}" placeholder="Сек"
-                                class="w-14 glass-input rounded-md px-2 py-1 text-[10px] font-mono tabular-nums text-center">
-                         <span class="text-[10px] text-surface-500 whitespace-nowrap">сек</span>
+                                class="glass-input rest-timer-custom__input">
+                         <span>сек</span>
+                     </label>
+                 </div>
+
+                 <div class="rest-timer-face${vm.active ? ' is-active' : ''}${vm.overtime ? ' is-overtime' : ''}"
+                      data-timer-display data-timer-panel-ex-id="${exercise.id}">
+                     <div class="rest-timer-face__status">
+                         <span class="rest-timer-face__dot" aria-hidden="true"></span>
+                         <span data-timer-state>${vm.state}</span>
+                     </div>
+                     <div class="rest-timer-face__time">
+                         <span class="rest-timer-face__value" data-timer-value>${vm.value}</span>
+                         <span class="rest-timer-face__ms" data-timer-ms>${vm.ms}</span>
+                     </div>
+                     <div class="rest-timer-face__bar${vm.showProgress ? '' : ' hidden'}" data-timer-progress-wrap>
+                         <div class="rest-timer-face__bar-fill" data-timer-progress style="width: ${vm.progress}%"></div>
+                     </div>
+                     <div class="rest-timer-face__actions">
+                         <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
+                                 class="rest-timer-btn rest-timer-btn--start${vm.active ? ' hidden' : ''}">
+                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.02-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14z"/></svg>
+                             <span>Старт</span>
+                         </button>
+                         <button type="button" data-action="dismiss-rest-timer"
+                                 class="rest-timer-btn rest-timer-btn--save${vm.active ? '' : ' hidden'}">
+                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+                             <span>Готово</span>
+                         </button>
                      </div>
                  </div>
-             `;
-         }
-
-         let timerDisplayHtml = '';
-         const displayValue = mode === 'stopwatch' ? '00:00' : this.formatTimer(currentPreset);
-
-         if (timerActive) {
-             const isOvertime = this.restTimerOvertime === true;
-             timerDisplayHtml = `
-                 <div class="p-1 rounded-md glass flex flex-col items-center justify-center space-y-0.5">
-                     <div class="flex items-baseline gap-0.5 font-mono text-lg font-bold tabular-nums ${isOvertime ? 'text-rose-500 dark:text-rose-400 animate-pulse' : 'text-lime-400 dark:text-lime-300'}">
-                         <span id="rest-timer-remaining-${exercise.id}">00:00</span>
-                         <span class="text-[8px] font-normal text-surface-400" id="rest-timer-ms-${exercise.id}">00</span>
-                     </div>
-                     <div class="w-full bg-surface-200 dark:bg-zinc-800 h-1 rounded-full overflow-hidden" id="rest-timer-progress-wrap-${exercise.id}">
-                         <div class="h-full bg-lime-400 dark:bg-lime-300 transition-all duration-100" id="rest-timer-progress-${exercise.id}" style="width: 0%"></div>
-                     </div>
-                     <button type="button" data-action="dismiss-rest-timer"
-                             class="w-full py-1 bg-primary-600 hover:bg-primary-700 text-white dark:bg-primary-500 dark:hover:bg-primary-600 rounded-md font-semibold text-[10px] transition-colors">
-                         Готов / Сохранить
-                     </button>
-                 </div>
-             `;
-         } else {
-             timerDisplayHtml = `
-                 <div class="p-1 rounded-md glass flex flex-col items-center justify-center space-y-0.5">
-                     <div class="flex items-baseline gap-0.5 font-mono text-lg font-bold tabular-nums text-lime-400 dark:text-lime-300">
-                         <span id="rest-timer-remaining-${exercise.id}">${displayValue}</span>
-                         <span class="text-[8px] font-normal text-surface-400" id="rest-timer-ms-${exercise.id}">00</span>
-                     </div>
-                     <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
-                             class="w-full py-1 bg-lime-600 hover:bg-lime-700 text-white dark:bg-primary-500 dark:hover:bg-primary-600 rounded-md font-semibold text-[10px] transition-colors">
-                         Старт
-                     </button>
-                 </div>
-             `;
-         }
-         html += `<div data-timer-display data-timer-panel-ex-id="${exercise.id}">${timerDisplayHtml}</div>`;
-
-         html += '</div>';
-         return html;
+             </div>
+         `;
      },
 
   storeTabState(exerciseId, targetTab) {
@@ -509,7 +532,10 @@ let html = `
 
   // Switch the active tab for a specific exercise card with state persistence.
   switchExerciseTab(exerciseId, targetTab, cardElement) {
-      const card = cardElement?.closest?.('[data-exercise-id]') || cardElement || document.querySelector(`[data-exercise-id="${exerciseId}"]`) || document.querySelector('.workout-card');
+      const card = cardElement?.closest?.('[data-exercise-id]')
+          || cardElement
+          || this.findExerciseCard(exerciseId)
+          || document.querySelector('.workout-card');
       if (!card) return;
 
       card.querySelectorAll('[data-tab]').forEach(btn => {
@@ -552,7 +578,8 @@ let html = `
 
      // Refresh the Timer panel content for an exercise (e.g. after the timer state changes).
      updateTimerPanel(exerciseId, exercise, container) {
-         const card = container?.querySelector(`[data-exercise-id="${exerciseId}"]`) || document.querySelector(`[data-exercise-id="${exerciseId}"]`);
+         const card = this.findExerciseCard(exerciseId, container)
+             || this.findExerciseCard(exerciseId);
          if (!card) return;
       const panelContent = card.querySelector('[data-tab-panel="timer"] > .timer-panel-content[data-timer-panel-content]');
       if (!panelContent) {

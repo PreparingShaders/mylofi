@@ -4892,6 +4892,8 @@ body.has-network-banner main {
    colors so it reads as metadata, not a control. */
 .rest-time-inline {
     margin-left: 1rem;
+    font-size: 0.75rem; /* Increased from 10px to be clearer */
+    font-weight: 500;
 }
 @keyframes rest-time-fade-in {
     from { opacity: 0; transform: translateY(-2px); }
@@ -5019,3 +5021,489 @@ body.has-network-banner main {
     transform: scale(0.98);
     transition: transform 0.05s ease;
 }
+
+/* ===== Rest timer widget (Таймер tab of an exercise card) ===== */
+.rest-timer-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+/* Mode switch: a graphite track with a lime thumb. */
+.rest-timer-mode {
+    position: relative;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.75rem;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .rest-timer-mode {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+.rest-timer-mode__thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc(50% - 4px);
+    border-radius: 0.6rem;
+    background: linear-gradient(135deg, #a3e635 0%, #65a30d 100%);
+    box-shadow: 0 2px 12px rgba(132, 204, 22, 0.4);
+    transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    pointer-events: none;
+}
+.rest-timer-mode__btn {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.6rem;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: #71717a;
+    transition: color 0.18s ease;
+}
+.dark .rest-timer-mode__btn {
+    color: #a1a1aa;
+}
+.rest-timer-mode__btn.is-active {
+    color: #ffffff;
+}
+.dark .rest-timer-mode__btn.is-active {
+    color: #0a0a0a;
+}
+
+/* Preset chips + custom seconds input. */
+.rest-timer-presets {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    overflow-x: auto;
+    padding-bottom: 1px;
+    scrollbar-width: none;
+}
+.rest-timer-presets::-webkit-scrollbar {
+    display: none;
+}
+.rest-timer-presets.hidden {
+    display: none !important;
+}
+.rest-timer-preset {
+    flex-shrink: 0;
+    padding: 0.28rem 0.6rem;
+    border-radius: 0.6rem;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: #52525b;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid transparent;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.dark .rest-timer-preset {
+    color: #d4d4d8;
+    background: rgba(255, 255, 255, 0.06);
+}
+.rest-timer-preset:hover {
+    background: rgba(24, 24, 27, 0.09);
+}
+.dark .rest-timer-preset:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+.rest-timer-preset.is-active {
+    color: #ffffff;
+    background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
+    border-color: rgba(132, 204, 22, 0.55);
+    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.3);
+}
+.dark .rest-timer-preset.is-active {
+    color: #0a0a0a;
+}
+.rest-timer-custom {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    margin-left: auto;
+    padding-left: 0.25rem;
+    font-size: 0.625rem;
+    color: #71717a;
+}
+.dark .rest-timer-custom {
+    color: #a1a1aa;
+}
+.rest-timer-custom__input {
+    width: 3.5rem;
+    padding: 0.3rem 0.25rem;
+    border-radius: 0.55rem;
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The timer face: dim and quiet when idle, lit lime while counting down,
+   rose once the rest is overdue. */
+.rest-timer-face {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    overflow: hidden;
+    padding: 0.7rem 0.8rem 0.8rem;
+    border-radius: 1rem;
+    background: linear-gradient(160deg, rgba(24, 24, 27, 0.055), rgba(24, 24, 27, 0.015));
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.dark .rest-timer-face {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.012));
+    border-color: rgba(255, 255, 255, 0.08);
+}
+.rest-timer-face::before {
+    content: '';
+    position: absolute;
+    top: -55%;
+    left: 50%;
+    width: 130%;
+    height: 100%;
+    transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(132, 204, 22, 0.16), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+.rest-timer-face.is-active {
+    border-color: rgba(132, 204, 22, 0.38);
+    box-shadow: 0 0 0 1px rgba(132, 204, 22, 0.1), 0 10px 30px rgba(132, 204, 22, 0.12);
+}
+.rest-timer-face.is-active::before {
+    opacity: 1;
+}
+.rest-timer-face.is-overtime {
+    border-color: rgba(244, 63, 94, 0.42);
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.1), 0 10px 30px rgba(244, 63, 94, 0.12);
+}
+.rest-timer-face.is-overtime::before {
+    background: radial-gradient(closest-side, rgba(244, 63, 94, 0.16), transparent 70%);
+    opacity: 1;
+}
+
+.rest-timer-face__status {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .rest-timer-face__status {
+    color: #a1a1aa;
+}
+.rest-timer-face__dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 999px;
+    background: #a1a1aa;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.rest-timer-face.is-active .rest-timer-face__dot {
+    background: #84cc16;
+    box-shadow: 0 0 0 4px rgba(132, 204, 22, 0.16);
+    animation: rest-timer-pulse 1.4s ease-in-out infinite;
+}
+.rest-timer-face.is-overtime .rest-timer-face__dot {
+    background: #f43f5e;
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.16);
+    animation: rest-timer-pulse 1s ease-in-out infinite;
+}
+
+.rest-timer-face__time {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.3rem;
+    font-family: 'Inter', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+.rest-timer-face__value {
+    font-size: clamp(1.75rem, 6.2vw, 2.15rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #3f3f46;
+    transition: color 0.2s ease;
+}
+.dark .rest-timer-face__value {
+    color: #e4e4e7;
+}
+.rest-timer-face__ms {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #a1a1aa;
+}
+.dark .rest-timer-face__ms {
+    color: #71717a;
+}
+.rest-timer-face.is-active .rest-timer-face__value {
+    color: #4d7c0f;
+}
+.dark .rest-timer-face.is-active .rest-timer-face__value {
+    color: #a3e635;
+}
+.rest-timer-face.is-overtime .rest-timer-face__value {
+    color: #e11d48;
+    animation: rest-timer-pulse 1.2s ease-in-out infinite;
+}
+.dark .rest-timer-face.is-overtime .rest-timer-face__value {
+    color: #fb7185;
+}
+
+.rest-timer-face__bar {
+    width: 100%;
+    height: 0.375rem;
+    margin-top: 0.15rem;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.08);
+    overflow: hidden;
+}
+.dark .rest-timer-face__bar {
+    background: rgba(255, 255, 255, 0.09);
+}
+.rest-timer-face__bar.hidden {
+    display: none !important;
+}
+.rest-timer-face__bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #65a30d 0%, #a3e635 100%);
+    box-shadow: 0 0 10px rgba(132, 204, 22, 0.45);
+    transition: width 0.2s linear;
+}
+
+.rest-timer-face__actions {
+    position: relative;
+    width: 100%;
+    margin-top: 0.2rem;
+}
+.rest-timer-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    width: 100%;
+    height: 2.125rem;
+    border-radius: 0.7rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    transition: transform 0.12s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+.rest-timer-btn.hidden {
+    display: none !important;
+}
+.rest-timer-btn:active {
+    transform: scale(0.985);
+}
+.rest-timer-btn svg {
+    width: 1rem;
+    height: 1rem;
+}
+.rest-timer-btn--start {
+    color: #ffffff;
+    background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
+    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
+}
+.dark .rest-timer-btn--start {
+    color: #0a0a0a;
+}
+.rest-timer-btn--save {
+    color: #0a0a0a;
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
+}
+.rest-timer-btn--start:hover,
+.rest-timer-btn--save:hover {
+    filter: brightness(1.06);
+}
+
+@keyframes rest-timer-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+}
+
+/* ===== RPE picker (set row) =====
+   The native <select> opened an OS-styled list with a blue selection band that
+   ignored the app theme. The row now renders a glass button plus a hidden
+   input, and this popover supplies the menu in the app's own colours. */
+.set-rpe {
+    position: relative;
+    width: 100%;
+}
+.set-rpe__btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    width: 100%;
+    height: 2.5rem;
+    border-radius: 0.75rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+.set-rpe__btn:hover {
+    border-color: rgba(132, 204, 22, 0.45);
+}
+.set-rpe__chevron {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+    opacity: 0.45;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+}
+.set-rpe__btn[aria-expanded="true"] .set-rpe__chevron {
+    transform: rotate(180deg);
+    opacity: 0.8;
+}
+
+.rpe-popover-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 124;
+    background: transparent;
+}
+.rpe-popover {
+    position: fixed;
+    z-index: 125;
+    width: 112px;
+    padding: 4px;
+    border-radius: 14px;
+    background: rgba(24, 24, 27, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    animation: rpe-popover-in 0.14s ease-out;
+}
+html:not(.dark) .rpe-popover {
+    background: rgba(255, 255, 255, 0.98);
+    border-color: rgba(24, 24, 27, 0.08);
+    box-shadow: 0 18px 44px rgba(24, 24, 27, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.rpe-popover__option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #d4d4d8;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+html:not(.dark) .rpe-popover__option {
+    color: #3f3f46;
+}
+.rpe-popover__option:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+html:not(.dark) .rpe-popover__option:hover {
+    background: rgba(24, 24, 27, 0.06);
+}
+.rpe-popover__option.is-selected {
+    color: #0a0a0a;
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.3);
+}
+.rpe-popover__option.is-selected:hover {
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+}
+@keyframes rpe-popover-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ===== Narrow phones (iPhone 13 mini ≈ 375px … 18 Pro Max ≈ 440px) =====
+   The set row has seven controls; below ~460px the default paddings and the
+   50-60px field minimums push the row past the card edge. Tighten the fixed
+   cells and let the three value fields share the remaining width. */
+@media (max-width: 460px) {
+    .set-row {
+        gap: 0.375rem;
+        padding: 0.35rem;
+    }
+    .set-row .delete-set-btn-start {
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 0.5rem;
+    }
+    .set-row .delete-set-btn-start span {
+        font-size: 0.625rem;
+    }
+    .set-row [data-set-number] {
+        width: 1.15rem;
+        font-size: 0.6875rem;
+    }
+    .set-row .set-prev {
+        width: 2.5rem;
+    }
+    .set-row .set-prev label,
+    .set-row .set-field > label {
+        font-size: 8px;
+    }
+    .set-row .set-prev span {
+        font-size: 0.625rem;
+    }
+    .set-row .set-field {
+        min-width: 0;
+    }
+    .set-row .set-field input,
+    .set-row .set-rpe__btn {
+        height: 2.2rem;
+        border-radius: 0.6rem;
+        font-size: 1rem;
+    }
+    .set-row .set-rpe__btn {
+        gap: 0.05rem;
+    }
+    .set-row .set-rpe__chevron {
+        width: 0.625rem;
+        height: 0.625rem;
+    }
+    .set-row [data-action="toggle-set"] {
+        width: 2rem;
+        height: 2rem;
+    }
+    .rest-timer-widget {
+        gap: 0.4rem;
+    }
+    .rest-timer-face {
+        padding: 0.6rem 0.7rem 0.7rem;
+        gap: 0.25rem;
+    }
+    .rest-timer-face__status {
+        font-size: 0.5625rem;
+    }
+    .rest-timer-face__value {
+        font-size: 1.75rem;
+    }
+    .rest-timer-face__ms {
+        font-size: 0.75rem;
+    }
+    .rest-timer-btn {
+        height: 2rem;
+        font-size: 0.6875rem;
+    }
+}
+
