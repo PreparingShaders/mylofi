@@ -536,9 +536,13 @@ async def get_workout_history_stats(
     # Determine date filter based on period
     now = datetime.now(timezone.utc)
     if period == "week":
-        start_date = now - timedelta(days=7)
+        # ISO week: Monday to Sunday of the current week
+        today = now.date()
+        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+        start_date = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
     elif period == "month":
-        start_date = now - timedelta(days=30)
+        # Calendar month
+        start_date = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     else:  # 'all'
         start_date = None
     
@@ -1216,8 +1220,12 @@ async def get_workout_statistics(
     from datetime import datetime, timedelta
 
     now = datetime.now(timezone.utc)
-    week_ago = now - timedelta(days=7)
-    month_ago = now - timedelta(days=30)
+    # ISO week: Monday to Sunday of the current week
+    today = now.date()
+    this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+    this_week_start_dt = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
+    # Calendar month start
+    month_start_dt = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     year_ago = now - timedelta(days=365)
 
     # Total / this week / this month in one pass: the three counts share the
@@ -1225,8 +1233,8 @@ async def get_workout_statistics(
     counts_result = await db.execute(
         select(
             func.count(WorkoutSession.id).label("total"),
-            func.count().filter(WorkoutSession.completed_at >= week_ago).label("week"),
-            func.count().filter(WorkoutSession.completed_at >= month_ago).label("month"),
+            func.count().filter(WorkoutSession.completed_at >= this_week_start_dt).label("week"),
+            func.count().filter(WorkoutSession.completed_at >= month_start_dt).label("month"),
         ).where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
@@ -1307,7 +1315,43 @@ async def get_workout_statistics(
         for row in muscle_group_result.all()
     ]
 
+    # Personal records (best estimated 1RM per exercise across all completed sessions)
+    records_result = await db.execute(
+        select(
+            WorkoutSessionExercise.name,
+            func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).label("best_e1rm"),
+            func.max(WorkoutSet.weight_kg).label("best_weight"),
+            func.max(WorkoutSet.reps).label("best_reps"),
+            func.max(WorkoutSession.completed_at).label("achieved_at"),
+        )
+        .select_from(WorkoutSessionExercise)
+        .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
+        .join(WorkoutSession, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .where(
+            WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSet.is_completed.is_(True),
+            WorkoutSet.weight_kg.isnot(None),
+            WorkoutSet.weight_kg > 0,
+            WorkoutSet.reps.isnot(None),
+        )
+        .group_by(WorkoutSessionExercise.name)
+        .order_by(func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).desc())
+        .limit(10)
+    )
+    personal_records = [
+        {
+            "name": row.name,
+            "best_e1rm": round(float(row.best_e1rm or 0), 1),
+            "best_weight_kg": float(row.best_weight or 0),
+            "best_reps": int(row.best_reps or 0),
+            "achieved_at": row.achieved_at.isoformat() if row.achieved_at else None,
+        }
+        for row in records_result.all()
+    ]
+
     # Workout streak (consecutive ISO weeks with at least 1 completed workout)
+    # No time window limit - streak can span years. We only need completed_at dates.
     streak_result = await db.execute(
         select(
             WorkoutSession.completed_at,
@@ -1316,29 +1360,36 @@ async def get_workout_statistics(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
             WorkoutSession.completed_at.isnot(None),
-            WorkoutSession.completed_at >= year_ago,
         )
     )
-    active_iso_weeks = set()
+    active_week_starts = set()
     for row in streak_result.all():
         completed_utc = as_utc(row.completed_at)
         if completed_utc:
-            iso_year, iso_week, _ = completed_utc.isocalendar()
-            active_iso_weeks.add((iso_year, iso_week))
+            # ISO week start = Monday of that week
+            d = completed_utc.date()
+            week_start = d - timedelta(days=d.weekday())
+            active_week_starts.add(week_start)
 
     current_streak = 0
-    curr_date = now.date()
-    # If this week has no workout yet, check if last week had one to keep the streak alive
-    curr_year, curr_week, _ = curr_date.isocalendar()
-    if (curr_year, curr_week) not in active_iso_weeks:
-        prev_date = curr_date - timedelta(days=7)
-        curr_year, curr_week, _ = prev_date.isocalendar()
+    today = now.date()
+    this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
 
-    while (curr_year, curr_week) in active_iso_weeks:
+    # If this week has no workout yet, check if last week had one to keep the streak alive
+    anchor_week_start = this_week_start
+    if this_week_start not in active_week_starts:
+        last_week_start = this_week_start - timedelta(days=7)
+        if last_week_start in active_week_starts:
+            anchor_week_start = last_week_start
+        else:
+            # No workout this week or last week = streak is 0
+            current_streak = 0
+
+    # Count consecutive weeks backwards from anchor
+    cursor = anchor_week_start
+    while cursor in active_week_starts:
         current_streak += 1
-        # Move back 7 days to get the previous ISO week
-        curr_date = curr_date - timedelta(days=7)
-        curr_year, curr_week, _ = curr_date.isocalendar()
+        cursor -= timedelta(days=7)
 
     return {
         "total_workouts": total_workouts,
@@ -1346,13 +1397,11 @@ async def get_workout_statistics(
         "workouts_this_month": workouts_this_month,
         "total_volume_kg": round(total_volume_kg, 1),
         "total_sets": total_sets,
-        "total_duration_hours": round(total_duration_seconds / 3600, 1),
-        # The average is over the sessions that carry a measured duration: a
-        # session the server could not measure would otherwise drag the figure
-        # down with a zero it never earned.
-        "avg_workout_duration_min": round((total_duration_seconds / 60) / measured_sessions, 1) if measured_sessions > 0 else 0,
+        "total_duration_seconds": total_duration_seconds,
+        "avg_workout_duration_seconds": round(total_duration_seconds / measured_sessions) if measured_sessions > 0 else 0,
         "current_streak_weeks": current_streak,
         "top_exercises": top_exercises,
+        "personal_records": personal_records,
     }
 
 
@@ -1612,7 +1661,10 @@ def resolve_tonnage_range(
     elif period == "all":
         preset_start = datetime(1970, 1, 1, tzinfo=timezone.utc)
     else:
-        preset_start = now - timedelta(days=7)
+        # ISO week: Monday to Sunday of the current week
+        today = now.date()
+        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+        preset_start = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
 
     if explicit_start:
         start = explicit_start
@@ -2059,8 +2111,10 @@ async def get_workout_session_detail(
             exercise_entry = per_session.get(history_entry["id"], {}).get(exercise_key)
             if not exercise_entry:
                 continue
-            tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1)})
-            e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1)})
+            ts = history_entry["timestamp"]
+            ts_iso = ts.isoformat() if ts else None
+            tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1), "timestamp": ts_iso})
+            e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1), "timestamp": ts_iso})
 
         exercise_details.append(
             {

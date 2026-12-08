@@ -54,7 +54,9 @@ export const screenMethods = {
                 const pastSets = [...(pastEx.sets || [])].sort((a, b) => a.set_number - b.set_number);
                 const pastSet = pastSets.find(s => s.set_number === setIndex + 1) || pastSets[setIndex];
                 if (pastSet && pastSet.weight_kg != null && pastSet.reps != null) {
-                    prevText = `${pastSet.weight_kg}\u00d7${pastSet.reps}`;
+                    const w = pastSet.weight_kg;
+                    const r = pastSet.reps;
+                    prevText = w > 0 ? `${w}\u00d7${r}` : `${r} повт.`;
                 }
             }
         }
@@ -904,13 +906,23 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         const initialPercent = initialMetrics.total > 0
             ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
             : 0;
+        const hasExercises = (session.exercises || []).length > 0;
 
         let html = `
             <div class="p-3 pt-6" id="workout-container">
                 <div class="flex items-center justify-between mb-2">
                     <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900 dark:text-surface-400 text-base">←</button>
                     <h2 class="text-lg font-bold text-center flex-1 ${!session.name ? 'truncate' : ''}">${this.escapeHtml(session.name || 'Тренировка')}</h2>
-                     <span id="workout-timer" class="text-sm text-lime-600 dark:text-lime-400 font-mono tabular-nums">00:00</span>
+                    <div class="flex items-center gap-2">
+                        <span id="workout-timer" class="text-sm text-lime-600 dark:text-lime-400 font-mono tabular-nums">00:00</span>
+                        <button type="button" data-action="cancel-workout" data-session-id="${sessionKey}"
+                                class="w-8 h-8 rounded-xl glass text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center justify-center transition-colors"
+                                aria-label="Отменить тренировку" title="Отменить тренировку">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="mb-2">
@@ -1057,41 +1069,21 @@ ${allCards.join('')}
      buildExerciseTrackCircles(session) {
         const exercises = this.currentSession?.exercises || session.exercises || [];
         const activeIdx = this.findActiveExerciseIndex(session);
-        const sessionKey = session.isLocal ? session.key : session.id;
 
         const circles = [];
 
-        // 1. Cancel button (always first)
-        circles.push(this.renderCancelCircle(sessionKey));
-
-        // 2. Exercise circles (liquid fill)
+        // 1. Exercise circles (liquid fill)
         exercises.forEach((ex, i) => {
             circles.push(this.renderExerciseCircle(ex, i, activeIdx));
         });
 
-        // 3. Add exercise button (always last)
+        // 2. Add exercise button (always last)
         circles.push(this.renderAddCircle());
 
         return circles.join('');
     },
 
-    // Render the cancel (×) circle at the start of the track.
-    renderCancelCircle(sessionKey) {
-        return `
-            <button type="button"
-                    data-action="cancel-workout"
-                    data-session-id="${sessionKey}"
-                    role="tab"
-                    aria-label="Отменить тренировку"
-                    class="exercise-track-circle cancel">
-                <div class="circle-content">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </div>
-            </button>
-        `;
-    },
+
 
     // Render a single exercise circle with liquid-fill progress.
     renderExerciseCircle(ex, i, activeIdx) {

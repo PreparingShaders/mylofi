@@ -46,6 +46,21 @@ export const Utils = {
         const s = Math.floor(seconds % 60).toString().padStart(2, '0');
         return `${h}:${m}:${s}`;
     },
+
+    /**
+     * Human-readable duration formatting:
+     * - < 60 sec → "<1 мин"
+     * - < 3600 sec → "N мин"
+     * - otherwise → "Ч ч М мин"
+     */
+    formatDurationHuman(seconds) {
+        if (!seconds || seconds <= 0) return '0 мин';
+        if (seconds < 60) return '<1 мин';
+        if (seconds < 3600) return `${Math.round(seconds / 60)} мин`;
+        const h = Math.floor(seconds / 3600);
+        const m = Math.floor((seconds % 3600) / 60);
+        return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
+    },
     calculateRemainingMacros(consumed, targets) {
         return {
             calories: Math.max(0, (targets.target_calories || 0) - (consumed.total_calories || 0)),

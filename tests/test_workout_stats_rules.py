@@ -514,8 +514,8 @@ async def test_the_duration_of_a_session_is_counted_once_and_not_once_per_set(
     stats = await get_workout_statistics(db_session, normal_user.id)
 
     # 45 minutes of training, counted once.
-    assert stats["total_duration_hours"] == 0.8
-    assert stats["avg_workout_duration_min"] == 45.0
+    assert stats["total_duration_seconds"] == 2700
+    assert stats["avg_workout_duration_seconds"] == 2700
     # The volume of the sets is untouched by the fix.
     assert stats["total_sets"] == 9
     assert stats["total_volume_kg"] == 4320.0

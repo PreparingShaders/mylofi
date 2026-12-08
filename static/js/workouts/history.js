@@ -21,13 +21,6 @@ export const historyMethods = {
             console.error('[Workouts] History stats load error:', error);
         }
 
-        const formatDuration = (seconds) => {
-            if (!seconds) return '0 мин';
-            const h = Math.floor(seconds / 3600);
-            const m = Math.floor((seconds % 3600) / 60);
-            return h > 0 ? `${h} ч ${m} мин` : `${m} мин`;
-        };
-
         const formatTonnage = (kg) => {
             if (kg >= 1000) return `${(kg / 1000).toFixed(1)} т`;
             return `${Math.round(kg)} кг`;
@@ -37,22 +30,7 @@ export const historyMethods = {
 
         return `
             <div class="history-summary-panel mb-4" data-period="${period}">
-                <div class="flex items-center justify-between mb-3">
-                    <h3 class="text-sm font-semibold text-surface-700 dark:text-surface-300">Сводка за ${periodLabels[period] || periodLabels.all}</h3>
-                    <div class="flex items-center gap-1" role="tablist" aria-label="Период">
-                        ${Object.entries(periodLabels).map(([key, label]) => `
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected="${key === period}"
-                                data-period="${key}"
-                                class="history-period-tab px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors ${key === period
-                                    ? 'bg-primary-600 text-white shadow-sm'
-                                    : 'text-surface-500 hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200 bg-surface-100 dark:bg-white/5'}"
-                            >${label}</button>
-                        `).join('')}
-                    </div>
-                </div>
+                <h3 class="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-3">Сводка за ${periodLabels[period] || periodLabels.all}</h3>
                 <div class="grid grid-cols-2 gap-3">
                     <div class="glass rounded-2xl p-3">
                         <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Тренировок</div>
@@ -64,11 +42,11 @@ export const historyMethods = {
                     </div>
                     <div class="glass rounded-2xl p-3">
                         <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Общее время</div>
-                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${formatDuration(stats?.total_duration_seconds ?? 0)}</div>
+                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${Utils.formatDurationHuman(stats?.total_duration_seconds ?? 0)}</div>
                     </div>
                     <div class="glass rounded-2xl p-3">
                         <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Ср. длительность</div>
-                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${formatDuration(stats?.avg_duration_seconds ?? 0)}</div>
+                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${Utils.formatDurationHuman(stats?.avg_duration_seconds ?? 0)}</div>
                     </div>
                     <div class="glass rounded-2xl p-3 col-span-2">
                         <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Подходы</div>
@@ -187,9 +165,17 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
         const now = new Date();
         let periodStart = null;
         if (period === 'week') {
-            periodStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            // ISO week: Monday to Sunday of the current week
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const dayOfWeek = today.getDay(); // 0 = Sunday, 1 = Monday, ...
+            const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; // Monday = 0
+            const weekStart = new Date(today);
+            weekStart.setDate(today.getDate() + mondayOffset);
+            weekStart.setHours(0, 0, 0, 0);
+            periodStart = weekStart;
         } else if (period === 'month') {
-            periodStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+            // Calendar month
+            periodStart = new Date(now.getFullYear(), now.getMonth(), 1);
         }
 
         const filteredSessions = allSessions.filter(session => {
@@ -313,7 +299,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                                         </div>
                                     </div>
                                     <div class="flex items-center gap-2 mt-2 text-[11px] text-surface-400">
-                                        <span>${Utils.formatDuration(session.duration_seconds || 0)}</span>
+                                        <span>${Utils.formatDurationHuman(session.duration_seconds || 0)}</span>
                                         <span>·</span>
                                         <span>${(session.exercises || []).length} упр.</span>
                                         <span>·</span>
@@ -491,14 +477,46 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     <span class="font-normal opacity-70 truncate max-w-[80px]">к прошлой</span>
                 </span>`;
 
+        // Helper: parse equipment from exercise notes (format: "muscle_group / equipment | description")
+        const getEquipmentFromNotes = (notes) => {
+            if (!notes) return null;
+            const parts = notes.split('/');
+            if (parts.length >= 2) {
+                const equipmentPart = parts[1].split('|')[0].trim();
+                return equipmentPart;
+            }
+            return null;
+        };
+
+        const isBodyweight = (exercise) => getEquipmentFromNotes(exercise.notes) === 'bodyweight';
+
+        const formatSetLoad = (set) => {
+            const w = Number(set.weight_kg) || 0;
+            const r = set.reps ?? '—';
+            return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
+        };
+
+        const formatE1RM = (exercise) => {
+            if (isBodyweight(exercise)) return '—';
+            const e1rm = Math.round(exercise.best_e1rm || 0);
+            return e1rm > 0 ? `${e1rm} кг` : '—';
+        };
+
+        const formatTonnage = (exercise) => {
+            if (isBodyweight(exercise)) return '—';
+            const tonnage = Math.round(exercise.tonnage_kg || 0);
+            return tonnage > 0 ? `${tonnage} кг` : '—';
+        };
+
         const exerciseBlocks = (detail.exercises || []).map(exercise => {
-            const tonnagePoints = (exercise.tonnage_series || []).map(point => point.value);
-            const e1rmPoints = (exercise.e1rm_series || []).map(point => point.value);
+            const tonnagePoints = exercise.tonnage_series || [];
+            const e1rmPoints = exercise.e1rm_series || [];
+            const bw = isBodyweight(exercise);
             return `
                 <div class="glass rounded-2xl p-4">
                     <div class="flex items-start justify-between gap-3 mb-3">
                         <h4 class="font-semibold text-sm min-w-0 flex-1 break-words" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
-                        <span class="text-sm font-bold text-primary-600 dark:text-primary-400 flex-shrink-0">${Math.round(exercise.tonnage_kg || 0)} кг</span>
+                        <span class="text-sm font-bold text-primary-600 dark:text-primary-400 flex-shrink-0">${formatTonnage(exercise)}</span>
                     </div>
 
                     <div class="grid grid-cols-3 gap-2 text-center mb-3">
@@ -512,7 +530,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         </div>
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
                             <div class="text-[10px] text-surface-400">≈1 ПМ</div>
-                            <div class="text-sm font-bold">${Math.round(exercise.best_e1rm || 0)} кг</div>
+                            <div class="text-sm font-bold">${formatE1RM(exercise)}</div>
                         </div>
                     </div>
 
@@ -526,7 +544,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                             ${[...(exercise.sets || [])].sort((a, b) => a.set_number - b.set_number).map((set, setIndex, arr) => `
                                 <div class="flex items-center gap-2 text-xs ${set.is_completed ? '' : 'text-surface-400'}">
                                     <span class="w-5 text-center font-semibold">${set.set_number}</span>
-                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${(Number(set.weight_kg) || 0) > 0 ? `${Number(set.weight_kg)} кг × ${set.reps ?? '—'}` : `${set.reps ?? '—'} повт.`}</span>
+                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set)}</span>
                                     ${set.rpe ? `<span class="text-surface-400">RPE ${set.rpe}</span>` : ''}
                                 </div>
                                 ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
@@ -564,7 +582,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     </div>
                     <div class="glass rounded-2xl p-3">
                         <p class="text-xs text-surface-500 dark:text-surface-400">Длительность</p>
-                        <p class="text-2xl font-bold">${Math.round(metrics.duration_min || 0)} мин</p>
+                        <p class="text-2xl font-bold">${Utils.formatDurationHuman(metrics.duration_seconds || 0)}</p>
                     </div>
                     <div class="glass rounded-2xl p-3">
                         <p class="text-xs text-surface-500 dark:text-surface-400">Подходы</p>

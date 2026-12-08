@@ -316,23 +316,50 @@ export const chartComponents = {
         `;
     },
 
+    /**
+     * Sparkline for exercise progress (tonnage or e1RM).
+     * Accepts either an array of numbers or an array of objects { value, timestamp, session_id }.
+     * Shows first/last dates, period, and delta from previous point.
+     */
     sparkline(data, height = 72, label = 'Динамика тоннажа (кг)') {
         if (!data || data.length === 0) return '<div class="text-xs text-surface-400 h-20 flex items-center justify-center">Нет истории тренировок</div>';
 
+        // Normalize data to array of { value, label, timestamp }
+        const points = data.map(d => {
+            if (typeof d === 'number') return { value: d, label: '', timestamp: null };
+            return {
+                value: d.value ?? d,
+                label: d.label ?? '',
+                timestamp: d.timestamp ?? d.date ?? null,
+            };
+        });
+
         const formatNum = (n) => Math.round(n).toLocaleString();
-        const min = Math.min(...data);
-        const max = Math.max(...data);
+        const values = points.map(p => Number(p.value) || 0);
+        const min = Math.min(...values);
+        const max = Math.max(...values);
         const range = max - min || 1;
-        const last = data[data.length - 1];
-        const first = data[0];
+        const last = values[values.length - 1];
+        const first = values[0];
         const trend = last > first ? '↑' : last < first ? '↓' : '→';
         const trendColor = last > first ? 'text-lime-600 dark:text-lime-400' : last < first ? 'text-rose-500 dark:text-rose-400' : 'text-surface-500 dark:text-surface-400';
 
+        // Delta from previous point (not from first)
+        const prev = values.length > 1 ? values[values.length - 2] : first;
+        const deltaAbs = last - prev;
+        const deltaPct = prev !== 0 ? Math.round((deltaAbs / prev) * 100) : 0;
+        const deltaStr = deltaAbs !== 0 ? `${deltaAbs > 0 ? '+' : ''}${formatNum(deltaAbs)} кг (${deltaPct > 0 ? '+' : ''}${deltaPct}%)` : 'без изменений';
+
+        // First/last dates for period context
+        const firstDate = points[0].timestamp ? new Date(points[0].timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '';
+        const lastDate = points[points.length - 1].timestamp ? new Date(points[points.length - 1].timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '';
+        const periodLabel = firstDate && lastDate ? `${firstDate} — ${lastDate}` : '';
+
         const toY = (v) => 85 - ((v - min) / range) * 60;
 
-        const coords = data.map((v, i) => ({
-            x: data.length > 1 ? 5 + (i / (data.length - 1)) * 90 : 50,
-            y: toY(v)
+        const coords = points.map((_, i) => ({
+            x: points.length > 1 ? 5 + (i / (points.length - 1)) * 90 : 50,
+            y: toY(values[i])
         }));
 
         const gradientId = `sparkline-gradient-${++sparklineSeq}`;
@@ -340,18 +367,20 @@ export const chartComponents = {
         const linePath = buildSmoothPath(coords);
         const areaPath = `${linePath} L ${lastPoint.x} 100 L ${coords[0].x} 100 Z`;
 
-        const lastX = data.length === 1 ? 50 : lastPoint.x;
-        const lastY = data.length === 1 ? 55 : lastPoint.y;
+        const lastX = points.length === 1 ? 50 : lastPoint.x;
+        const lastY = points.length === 1 ? 55 : lastPoint.y;
 
         return `
             <div class="w-full text-surface-500 dark:text-zinc-200">
                 <div class="pb-2 mb-2 border-b border-surface-200 dark:border-white/10">
                     <div class="text-xs text-surface-500 dark:text-surface-400 font-medium mb-1">${label}</div>
-                    <div class="flex justify-between items-baseline">
+                    ${periodLabel ? `<div class="text-[10px] text-surface-400 dark:text-surface-500 mb-1">${periodLabel} (${points.length} тренировок)</div>` : ''}
+                    <div class="flex justify-between items-baseline flex-wrap gap-1">
                         <span class="text-[10px] text-surface-400 dark:text-surface-500 font-mono">${formatNum(min)} кг</span>
-                        <div class="flex items-center gap-1">
-                            <span class="text-xs text-surface-400 dark:text-surface-500">Последнее:</span>
+                        <div class="flex items-center gap-1 flex-wrap">
+                            <span class="text-xs text-surface-400 dark:text-surface-500">Последняя:</span>
                             <span class="text-sm font-bold font-mono ${trendColor}">${formatNum(last)} ${trend}</span>
+                            <span class="text-[10px] text-surface-400 dark:text-surface-500">(${deltaStr})</span>
                         </div>
                         <span class="text-[10px] text-surface-400 dark:text-surface-500 font-mono">${formatNum(max)} кг</span>
                     </div>
@@ -369,7 +398,7 @@ export const chartComponents = {
                                 <line x1="0" y1="35" x2="100" y2="35"/>
                                 <line x1="0" y1="65" x2="100" y2="65"/>
                             </g>
-                            ${data.length === 1
+                            ${points.length === 1
                                 ? ''
                                 : `
                                     <path d="${areaPath}" fill="url(#${gradientId})" stroke="none"/>
@@ -421,6 +450,7 @@ export const chartComponents = {
         const areaPath = `${linePath} L ${last.x.toFixed(2)} ${bottom} L ${first.x.toFixed(2)} ${bottom} Z`;
 
         // Thin labels so long ranges never overlap on mobile.
+        // Don't show the last label on the axis (it's shown in the readout).
         const step = Math.max(1, Math.ceil(points.length / 6));
         const lastIndex = points.length - 1;
 
@@ -437,16 +467,29 @@ export const chartComponents = {
         `).join('');
 
         const labels = points.map((point, i) => {
-            const text = (i % step === 0 || i === lastIndex) ? String(point.label ?? '') : '';
+            // Skip the last label on the axis to avoid duplication with the readout
+            const isLast = i === lastIndex;
+            const text = !isLast && (i % step === 0 || isLast) ? String(point.label ?? '') : '';
             return `<span class="flex-1 min-w-0 text-[9px] leading-none text-surface-400 dark:text-surface-500 text-center truncate">${escapeHtml(text)}</span>`;
         }).join('');
 
         const lastPoint = chartPoints[lastIndex];
-        const defaultReadout = `${lastPoint.label ? `${lastPoint.label}: ` : ''}${Math.round(lastPoint.value).toLocaleString('ru-RU')} кг`;
+        // Readout shows period total, not just the last point's value
+        const defaultReadout = `За период: ${Math.round(total).toLocaleString('ru-RU')} кг`;
+
+        // Y-axis labels: min, mid, max
+        const yAxisLabels = `
+            <div class="absolute left-0 top-0 bottom-0 w-16 flex flex-col justify-between pr-2 pointer-events-none">
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max / 2).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">0 кг</span>
+            </div>
+        `;
 
         return `
             <div class="w-full select-none text-primary-600 dark:text-zinc-100" data-role="tonnage-chart" data-points='${escapeHtml(JSON.stringify(chartPoints))}'>
                 <div class="relative w-full touch-pan-y" style="height: ${height}px">
+                    <div class="absolute left-0 top-0 bottom-0 w-16">${yAxisLabels}</div>
                     <svg class="block w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                         <defs>
                             <linearGradient id="${gradientId}" x1="0%" y1="100%" x2="0%" y2="0%">
@@ -472,11 +515,11 @@ export const chartComponents = {
                     <div data-tonnage-surface class="absolute inset-0">${hits}</div>
                 </div>
 
-                <div class="mt-1.5 flex gap-0.5">${labels}</div>
+                <div class="mt-1.5 flex gap-0.5 pl-16">${labels}</div>
 
-                <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-surface-400 dark:text-surface-500">
+                <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-surface-400 dark:text-surface-500 pl-16">
                     <span data-tonnage-readout class="font-mono truncate" aria-live="polite">${escapeHtml(defaultReadout)}</span>
-                    <span class="font-mono flex-shrink-0">Всего: ${Math.round(total).toLocaleString('ru-RU')} кг</span>
+                    <span class="font-mono flex-shrink-0">${points.length > 1 ? `Дельта: ${Math.round(total - (points.length > 1 ? values[0] : 0)).toLocaleString('ru-RU')} кг` : ''}</span>
                 </div>
             </div>
         `;

@@ -89,17 +89,18 @@ export const dashboardMethods = {
         const activePercent = activeMetrics.total > 0
             ? Math.round((activeMetrics.completed / activeMetrics.total) * 100)
             : 0;
-        const records = this.getPersonalRecords(recentSessions);
+        // Use server-computed personal records (fallback to client-side for offline)
+        const records = stats?.personal_records || this.getPersonalRecords(recentSessions);
 
         const templatesWidget = `
             <div class="mb-6">
                 <div class="flex justify-between items-center mb-3">
-                    <h3 class="text-sm font-semibold text-surface-500 uppercase tracking-wider">Мои тренировки</h3>
-                    <span class="text-xs text-primary-600 dark:text-primary-400 font-medium">${templates.length} шт.</span>
+                    <h3 class="text-sm font-semibold text-surface-500 uppercase tracking-wider">Мои шаблоны</h3>
+                    <span class="text-xs text-primary-600 dark:text-primary-400 font-medium">${templates.length} шаблонов</span>
                 </div>
                 ${templates.length === 0
                     ? `<div class="glass rounded-2xl p-5 text-center">
-                        <p class="text-sm text-surface-500 dark:text-surface-400 mb-3">Пока нет своих тренировок</p>
+                        <p class="text-sm text-surface-500 dark:text-surface-400 mb-3">Нет шаблонов — соберите первый</p>
                         <button data-action="show-build-workout" class="px-4 py-2 bg-primary-600 text-white rounded-xl text-sm font-semibold">Собрать первую →</button>
                     </div>`
                     : `<div class="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-2 scrollbar-none -mx-4 px-4">
@@ -167,6 +168,32 @@ export const dashboardMethods = {
 
                 ${templatesWidget}
 
+                <!-- Personal Records (top 3) -->
+                ${records?.length > 0 ? `
+                    <div class="mb-6">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-sm font-semibold text-surface-500 uppercase tracking-wider">Личные рекорды</h3>
+                            <button data-action="view-records" class="text-xs text-primary-600 dark:text-primary-400 font-semibold">Все →</button>
+                        </div>
+                        <div class="space-y-2">
+                            ${records.slice(0, 3).map(record => `
+                                <div class="glass rounded-xl p-3 flex items-center justify-between gap-3">
+                                    <div class="min-w-0 flex-1">
+                                        <h4 class="font-semibold text-sm truncate" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</h4>
+                                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
+                                            ${record.best_reps} повторений · ${record.best_weight_kg} кг${record.achieved_at ? ` · ${Utils.formatDate(record.achieved_at)}` : ''}
+                                        </p>
+                                    </div>
+                                    <div class="text-right flex-shrink-0">
+                                        <p class="text-lg font-bold text-primary-600 dark:text-primary-400">≈${Math.round(record.best_e1rm)} кг</p>
+                                        <p class="text-[10px] text-surface-400">на 1 повтор</p>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+
                 <!-- Main Action: Start Free-form Workout -->
                 <div class="mb-6">
                     <button data-action="start-empty-workout"
@@ -187,14 +214,14 @@ export const dashboardMethods = {
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         </div>
                         <span class="text-sm font-semibold">История</span>
-                        <span class="text-[11px] text-surface-500">${recentSessions.length > 0 ? `${recentSessions.length} тренировок` : 'Пусто'}</span>
+                        <span class="text-[11px] text-surface-500">${historyData?.total > 0 ? `${historyData.total} тренировок` : 'Пусто'}</span>
                     </button>
                     <button data-action="show-build-workout" class="glass rounded-xl p-4 flex flex-col items-center gap-2 cursor-pointer btn-press">
                         <div class="w-10 h-10 rounded-xl bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 flex items-center justify-center">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         </div>
                         <span class="text-sm font-semibold">Собрать шаблон</span>
-                        <span class="text-[11px] text-surface-500">Каталог 220+ упр.</span>
+                        <span class="text-[11px] text-surface-500">Каталог упражнений</span>
                     </button>
                 </div>
             </div>
@@ -542,11 +569,11 @@ export const dashboardMethods = {
                         </div>
                         <div class="glass rounded-xl p-4">
                             <p class="text-sm text-surface-500 dark:text-surface-400">Общее время</p>
-                            <p class="text-2xl font-bold">${stats?.total_duration_hours || 0} ч</p>
+                            <p class="text-2xl font-bold">${Utils.formatDurationHuman(stats?.total_duration_seconds || 0)}</p>
                         </div>
                         <div class="glass rounded-xl p-4">
                             <p class="text-sm text-surface-500 dark:text-surface-400">Средняя тренировка</p>
-                            <p class="text-2xl font-bold">${stats?.avg_workout_duration_min || 0} мин</p>
+                            <p class="text-2xl font-bold">${Utils.formatDurationHuman(stats?.avg_workout_duration_seconds || 0)}</p>
                         </div>
                     </div>
                     ${stats?.top_exercises?.length > 0 ? `
