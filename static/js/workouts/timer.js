@@ -25,8 +25,33 @@ export const timerMethods = {
     },
 
     saveRestTimerMode(mode) {
+        const oldMode = this.restTimerMode;
+        if (oldMode === mode) return;
+
+        // Calculate elapsed time before switching modes
+        let elapsedMs = 0;
+        if (this.restTimerStartTime != null) {
+            elapsedMs = Math.max(0, Date.now() - this.restTimerStartTime);
+        }
+
         this.restTimerMode = mode;
         try { localStorage.setItem(REST_TIMER_MODE_KEY, mode); } catch (e) {}
+
+        // Reset timer state for the new mode, preserving elapsed time
+        this.restTimerStartTime = Date.now() - elapsedMs;
+        this.restTimerOvertime = false;
+
+        if (mode === 'stopwatch') {
+            // Stopwatch: counts up from elapsed time, no target
+            this.restTimerTargetTimestamp = null;
+            this.restTimerPlannedDuration = null;
+        } else {
+            // Timer: count down from preset, starting from elapsed time
+            const presetSec = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
+            this.restTimerPlannedDuration = presetSec * 1000;
+            this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
+        }
+
         this.applyRestTimerModeUI();
         this.updateRestTimerUI();
     },
@@ -418,6 +443,8 @@ let html = `
          }
 
          let timerDisplayHtml = '';
+         const displayValue = mode === 'stopwatch' ? '00:00' : this.formatTimer(currentPreset);
+
          if (timerActive) {
              const isOvertime = this.restTimerOvertime === true;
              timerDisplayHtml = `
@@ -437,8 +464,15 @@ let html = `
              `;
          } else {
              timerDisplayHtml = `
-                 <div class="text-center py-1 text-[10px] text-surface-500">
-                     Таймер отдыха не запущен
+                 <div class="p-1 rounded-md glass flex flex-col items-center justify-center space-y-0.5">
+                     <div class="flex items-baseline gap-0.5 font-mono text-lg font-bold tabular-nums text-lime-400 dark:text-lime-300">
+                         <span id="rest-timer-remaining-${exercise.id}">${displayValue}</span>
+                         <span class="text-[8px] font-normal text-surface-400" id="rest-timer-ms-${exercise.id}">00</span>
+                     </div>
+                     <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
+                             class="w-full py-1 bg-lime-600 hover:bg-lime-700 text-white dark:bg-primary-500 dark:hover:bg-primary-600 rounded-md font-semibold text-[10px] transition-colors">
+                         Старт
+                     </button>
                  </div>
              `;
          }

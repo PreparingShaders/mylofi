@@ -72,8 +72,8 @@ export const screenMethods = {
         const DEBOUNCE_MS = 400;
         const pendingTimers = new Map();
 
-        // Weight/reps inputs
-        const inputs = row.querySelectorAll('[data-field="weight"], [data-field="reps"]');
+        // Weight/reps/rpe inputs
+        const inputs = row.querySelectorAll('[data-field="weight"], [data-field="reps"], [data-field="rpe"]');
 
         // --- Persistence handlers (input/change/blur) ---
         const applyLocalValue = (input) => {
@@ -81,13 +81,27 @@ export const screenMethods = {
             if (!r) return null;
             const setId = parseInt(r.dataset.setId);
             const field = input.dataset.field;
-            const value = field === 'weight' ? parseFloat(input.value) : parseInt(input.value);
-            if (isNaN(value)) return null;
+            let value = null;
+            if (field === 'weight') {
+                value = parseFloat(input.value);
+                if (isNaN(value)) value = null;
+            } else if (field === 'reps') {
+                value = parseInt(input.value);
+                if (isNaN(value)) value = null;
+            } else if (field === 'rpe') {
+                value = input.value ? parseInt(input.value) : null;
+                if (isNaN(value)) value = null;
+            } else {
+                value = parseInt(input.value);
+                if (isNaN(value)) return null;
+            }
 
             if (session) {
                 const sessionSet = this.findSetInSession(session, setId);
                 if (sessionSet) {
-                    sessionSet[field === 'weight' ? 'weight_kg' : 'reps'] = value;
+                    if (field === 'weight') sessionSet.weight_kg = value;
+                    else if (field === 'reps') sessionSet.reps = value;
+                    else if (field === 'rpe') sessionSet.rpe = value;
                     this.updateWorkoutMetricsUI(session);
                 }
             }
@@ -216,6 +230,7 @@ export const screenMethods = {
 
         // --- Drum picker handlers ---
         inputs.forEach(input => {
+            if (input.dataset.field === 'rpe') return;
             const openPicker = (e) => {
                 e?.preventDefault();
                 const toggle = row.querySelector('[data-action="toggle-set"]');
@@ -473,13 +488,7 @@ export const screenMethods = {
      renderSetRowHtml(set, setIndex, setsArr, prevText) {
         return `
             <div class="flex items-center gap-2 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
-                ${set.is_completed ? `
-                    <div class="set-lock-indicator w-7 h-7 flex-shrink-0 flex items-center justify-center text-lime-500" title="Подход завершён — редактирование заблокировано">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                        </svg>
-                    </div>
-                ` : `
+                
                     <button type="button"
                             data-action="delete-set"
                             data-set-id="${set.id}"
@@ -487,7 +496,7 @@ export const screenMethods = {
                             aria-label="Удалить подход">
                         <span class="text-xs font-bold leading-none">✕</span>
                     </button>
-                `}
+                
                 <span class="font-bold w-6 text-center text-xs ${set.is_completed ? SET_DIM.join(' ') : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
                 <div class="w-14 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
                     <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
@@ -510,24 +519,7 @@ export const screenMethods = {
                            data-field="reps">
                 </div>
 
-                ${set.is_completed && set.rpe ? `
-                    <div class="flex-1 min-w-[50px] flex flex-col">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
-                        <span class="w-full h-10 flex items-center justify-center text-lg font-bold rounded-xl bg-lime-100 dark:bg-lime-900/30 text-lime-700 dark:text-lime-300">${set.rpe}</span>
-                    </div>
-                ` : !set.is_completed ? `
-                    <div class="flex-1 min-w-[50px] flex flex-col">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
-                        <select class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none cursor-pointer" data-field="rpe" disabled>
-                            <option value="">—</option>
-                            <option value="6">6</option>
-                            <option value="7">7</option>
-                            <option value="8">8</option>
-                            <option value="9">9</option>
-                            <option value="10">10</option>
-                        </select>
-                    </div>
-                ` : `
+                
                     <div class="flex-1 min-w-[50px] flex flex-col">
                         <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
                         <select class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none cursor-pointer" data-field="rpe">
@@ -539,7 +531,7 @@ export const screenMethods = {
                             <option value="10"${set.rpe === 10 ? ' selected' : ''}>10</option>
                         </select>
                     </div>
-                `}
+                
 
                 <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
                         class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
@@ -1909,6 +1901,17 @@ ${allCards.join('')}
         if (dismissBtn) {
             e.stopPropagation();
             this.stopAndSaveRestTimer(null);
+            return;
+        }
+
+        const startTimerBtn = e.target.closest('[data-action="start-rest-timer"]');
+        if (startTimerBtn) {
+            e.stopPropagation();
+            const exId = startTimerBtn.dataset.exId;
+            const exercise = this.currentSession?.exercises?.find(ex => String(ex.id) === String(exId));
+            if (exercise) {
+                this.startRestTimer(null, exercise, this.currentSession);
+            }
             return;
         }
     },
