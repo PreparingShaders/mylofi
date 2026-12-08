@@ -87,7 +87,12 @@ export const realtimeMethods = {
                     // ONLY place that triggers queue flush on network restore
                     if (this.state.tokens?.access && this.state.currentScreen === 'main') {
                         this.flushOfflineQueue().catch(() => {});
-                        this.refreshCurrentView();
+                        // No view refresh here. The socket also opens on a cold
+                        // start and on every reconnect, and re-rendering the
+                        // page would throw away fresh DOM and repeat every read
+                        // request. Queue replay dispatches `mylofi:offline-sync`
+                        // only when it actually changed data, and that path
+                        // refreshes the view.
                     }
                 } else if (status === 'unauthorized') {
                     // Auth rejection is not a connectivity loss: leave the
