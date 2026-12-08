@@ -88,7 +88,10 @@ export const uiMethods = {
     async renderPage(pageName) {
         const container = this.elements.pageContent;
         if (!container) return;
-        container.innerHTML = Components.loadingSpinner();
+        // Do not blank the current page right away: a fast render swaps content
+        // in place, and a slow one gets a spinner after a short delay instead of
+        // a blink on every tab switch.
+        const cancelLoading = Components.deferredLoading(container);
         try {
             if (pageName === 'nutrition') await Nutrition.render(container, this);
             else if (pageName === 'workouts') await Workouts.render(container, this);
@@ -107,6 +110,8 @@ export const uiMethods = {
         } catch (error) {
             console.error('[App] Render error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки');
+        } finally {
+            cancelLoading();
         }
     },
 

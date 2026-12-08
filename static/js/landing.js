@@ -229,8 +229,9 @@ export const Landing = {
                                 <div class="flex items-center gap-3">
                                     <div class="relative flex items-center justify-center w-10 h-10 rounded-xl bg-lime-500/10 border border-lime-500/20 shadow-[0_0_20px_rgba(132,204,22,0.18)]">
                                         <svg class="w-5 h-5 text-lime-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 8A6 6 0 006 8c0 4-3 6-3 6h18s-3-2-3-6"></path>
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 18a2 2 0 100 4 2 2 0 000-4zm4 0a2 2 0 100 4 2 2 0 000-4z"></path>
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8.4C11.2 7.3 9.8 6.9 8.6 7.4C6.4 8.2 4.9 10.2 4.9 12.6C4.9 16.4 7.4 19.7 10.2 20.3C11 20.5 11.8 20.2 12 19.6C12.2 20.2 13 20.5 13.8 20.3C16.6 19.7 19.1 16.4 19.1 12.6C19.1 10.2 17.6 8.2 15.4 7.4C14.2 6.9 12.8 7.3 12 8.4Z"></path>
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8.4C12 7.3 12.1 6.3 12.3 5.5"></path>
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12.4 5.7C12.9 4.1 14.6 3.2 16.3 3.6C15.9 5.2 14.5 6.3 12.9 6.2Z"></path>
                                         </svg>
                                         <div class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-500 animate-pulse-lime shadow-lg shadow-lime-500/50"></div>
                                     </div>
