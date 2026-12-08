@@ -362,13 +362,17 @@ class TestNoAuthFlash:
         # the browser can observe it. Hold the module back (module scripts
         # block DOMContentLoaded, so init cannot start) to make the splash
         # deterministically visible during init, then let it load and finish.
+        # Stop at "commit" instead of "load": waiting for load also waits for
+        # the held module to run, and on a fast local init the splash is
+        # already gone by the time goto returns.
         async def hold_app_js(route):
             await asyncio.sleep(2)
             await route.continue_()
 
         await page.route("**/static/js/app.js*", hold_app_js)
 
-        await page.goto(BASE_URL)
+        await page.goto(BASE_URL, wait_until="commit")
+        await page.wait_for_selector("#app-splash", state="visible", timeout=5000)
 
         # Splash screen should be visible initially
         splash_visible = await page.locator("#app-splash").is_visible()

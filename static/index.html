@@ -380,7 +380,22 @@
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/static/sw.js')
+                // The worker lives under /static, but it has to control the
+                // whole origin: navigations are answered from the cached shell
+                // and /static assets are served cache-first. The server sends
+                // Service-Worker-Allowed: / so this scope is legal.
+                const registerWorker = () =>
+                    navigator.serviceWorker.register('/static/sw.js', { scope: '/' });
+
+                // Older builds registered the same script with the implicit
+                // /static/ scope. That registration can never control the app
+                // and would otherwise linger next to the new one.
+                navigator.serviceWorker.getRegistrations()
+                    .then((registrations) => Promise.all(registrations
+                        .filter((reg) => new URL(reg.scope).pathname === '/static/')
+                        .map((reg) => reg.unregister())))
+                    .catch(() => {})
+                    .then(registerWorker)
                     .then(reg => {
                         console.log('SW registered:', reg.scope);
                         if (reg.waiting) {
@@ -397,9 +412,10 @@
                         });
                     })
                     .catch(err => console.log('SW registration failed:', err));
-                navigator.serviceWorker.addEventListener('controllerchange', () => {
-                    window.location.reload();
-                });
+                // The worker does not claim the page that registered it (see
+                // its activate handler), so no `controllerchange` reload is
+                // needed here: the current, network-loaded page stays as is
+                // and the worker answers the next navigation, online or off.
             });
         }
     </script>

@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v66';
-const RUNTIME_CACHE = 'mylofi-runtime-v66';
-const CATALOG_CACHE = 'mylofi-catalog-v66';
+const SHELL_CACHE = 'mylofi-shell-v70';
+const RUNTIME_CACHE = 'mylofi-runtime-v70';
+const CATALOG_CACHE = 'mylofi-catalog-v70';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -117,13 +117,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys()
-            .then((names) => Promise.all(
-                names.filter((name) => name.startsWith('mylofi-') && !CURRENT_CACHES.includes(name))
-                    .map((name) => caches.delete(name))
-            ))
-            .then(() => self.clients.claim())
+        caches.keys().then((names) => Promise.all(
+            names.filter((name) => name.startsWith('mylofi-') && !CURRENT_CACHES.includes(name))
+                .map((name) => caches.delete(name))
+        ))
     );
+    // Deliberately no `clients.claim()`: taking over the page that is already
+    // open fires `controllerchange` in the middle of whatever the user is
+    // doing, and a fetch that was in flight at that moment can fail (we saw a
+    // registration POST and an init request die this way). A newly activated
+    // worker already answers the next navigation, including a reload made
+    // offline, so the current page can simply keep its network-loaded shell.
 });
 
 self.addEventListener('message', (event) => {

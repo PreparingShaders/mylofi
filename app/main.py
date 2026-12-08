@@ -157,6 +157,11 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    # A service worker's scope is capped at its script's directory by default.
+    # The shell worker lives under /static but has to control "/" to answer
+    # navigations from the cached app shell and to keep the PWA usable offline.
+    if request.url.path == "/static/sw.js":
+        response.headers["Service-Worker-Allowed"] = "/"
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; "
