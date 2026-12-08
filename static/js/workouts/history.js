@@ -235,7 +235,11 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
             const previewLines = topExercises.map(ex => {
                 const completedSets = (ex.sets || []).filter(s => s.is_completed);
                 if (completedSets.length === 0) return null;
-                const setStrs = completedSets.map(s => `${s.weight_kg ?? '?'}×${s.reps ?? '?'}`).join(', ');
+                const setStrs = completedSets.map(s => {
+                    const w = Number(s.weight_kg) || 0;
+                    const r = s.reps ?? '?';
+                    return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
+                }).join(', ');
                 return `${this.escapeHtml(ex.name)}: ${setStrs} (${completedSets.length} подх.)`;
             }).filter(Boolean);
             if (previewLines.length === 0) return '';
@@ -246,7 +250,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
         // Group sessions by week within each month
         const getWeekLabel = (date) => {
             const startOfWeek = new Date(date);
-            startOfWeek.setDate(date.getDate() - date.getDay() + 1); // Monday
+            const weekdayOffset = (startOfWeek.getDay() + 6) % 7; // Monday = 0
+            startOfWeek.setDate(startOfWeek.getDate() - weekdayOffset);
             const endOfWeek = new Date(startOfWeek);
             endOfWeek.setDate(startOfWeek.getDate() + 6);
             return `${startOfWeek.getDate()}.${String(startOfWeek.getMonth() + 1).padStart(2, '0')}–${endOfWeek.getDate()}.${String(endOfWeek.getMonth() + 1).padStart(2, '0')}`;
@@ -521,7 +526,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                             ${[...(exercise.sets || [])].sort((a, b) => a.set_number - b.set_number).map((set, setIndex, arr) => `
                                 <div class="flex items-center gap-2 text-xs ${set.is_completed ? '' : 'text-surface-400'}">
                                     <span class="w-5 text-center font-semibold">${set.set_number}</span>
-                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${set.weight_kg ?? '—'}×${set.reps ?? '—'}</span>
+                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${(Number(set.weight_kg) || 0) > 0 ? `${Number(set.weight_kg)} кг × ${set.reps ?? '—'}` : `${set.reps ?? '—'} повт.`}</span>
                                     ${set.rpe ? `<span class="text-surface-400">RPE ${set.rpe}</span>` : ''}
                                 </div>
                                 ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}

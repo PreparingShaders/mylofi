@@ -1291,7 +1291,11 @@ async def get_workout_statistics(
             WorkoutSet.weight_kg.isnot(None),
         )
         .group_by(WorkoutSessionExercise.name)
-        .order_by(func.count(WorkoutSet.id).desc())
+        .order_by(
+            func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).desc(),
+            func.count(WorkoutSet.id).desc(),
+            WorkoutSessionExercise.name.asc(),
+        )
         .limit(10)
     )
     top_exercises = [
@@ -1303,32 +1307,38 @@ async def get_workout_statistics(
         for row in muscle_group_result.all()
     ]
 
-    # Workout streak (consecutive weeks with at least 1 workout)
+    # Workout streak (consecutive ISO weeks with at least 1 completed workout)
     streak_result = await db.execute(
         select(
-            extract('year', WorkoutSession.completed_at).label('year'),
-            extract('week', WorkoutSession.completed_at).label('week'),
+            WorkoutSession.completed_at,
         )
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.completed_at.isnot(None),
             WorkoutSession.completed_at >= year_ago,
         )
-        .group_by('year', 'week')
-        .order_by('year', 'week')
     )
-    active_weeks = set()
+    active_iso_weeks = set()
     for row in streak_result.all():
-        active_weeks.add((int(row.year), int(row.week)))
+        completed_utc = as_utc(row.completed_at)
+        if completed_utc:
+            iso_year, iso_week, _ = completed_utc.isocalendar()
+            active_iso_weeks.add((iso_year, iso_week))
 
     current_streak = 0
-    current_year, current_week = now.isocalendar()[0], now.isocalendar()[1]
-    while (current_year, current_week) in active_weeks:
+    curr_date = now.date()
+    # If this week has no workout yet, check if last week had one to keep the streak alive
+    curr_year, curr_week, _ = curr_date.isocalendar()
+    if (curr_year, curr_week) not in active_iso_weeks:
+        prev_date = curr_date - timedelta(days=7)
+        curr_year, curr_week, _ = prev_date.isocalendar()
+
+    while (curr_year, curr_week) in active_iso_weeks:
         current_streak += 1
-        current_week -= 1
-        if current_week == 0:
-            current_week = 52
-            current_year -= 1
+        # Move back 7 days to get the previous ISO week
+        curr_date = curr_date - timedelta(days=7)
+        curr_year, curr_week, _ = curr_date.isocalendar()
 
     return {
         "total_workouts": total_workouts,
@@ -1502,6 +1512,9 @@ def resolve_session_duration(session: WorkoutSession) -> Optional[int]:
     return max(0, min(86400, seconds))
 
 
+MIN_TRUSTED_SET_SPAN_SECONDS = 60
+
+
 def resolve_completed_duration(
     session: WorkoutSession,
     client_duration_seconds: Optional[int] = None,
@@ -1516,28 +1529,40 @@ def resolve_completed_duration(
     counts the whole time the app was open - the server's figure is the one
     that describes the workout.
 
+    A set span of a few seconds is not a workout: it is what a burst of
+    checkmarks on two sets leaves behind while the session itself ran for
+    minutes. Such a span is rejected in favour of the session clock, capped by
+    the client's own measurement, so a two-minute session is no longer stored
+    as one second.
+
     A session worked out offline is the exception: it reaches the server as a
     replay, created and stamped within the same second, so its stamps describe
     the replay and not the workout. The client measured that workout for real,
     and the two clocks disagreeing by that much is what gives the replay away.
     """
     audited = resolve_session_duration(session)
-    server_span = resolve_duration_seconds(session.started_at, completed_at)
+    wall_span = resolve_duration_seconds(session.started_at, completed_at)
 
+    client_duration: Optional[int] = None
     if client_duration_seconds is not None:
-        # What the server can see of the session: the span between its own
-        # stamps and the one it measured from the sets. A client that measured
-        # a workout several times longer than that did not work out on the
-        # server's clock - the session was replayed from the offline queue, and
-        # the break it measured is the honest one.
-        server_view = max(server_span, audited or 0)
-        if server_view * 2 < client_duration_seconds:
-            return max(0, min(86400, client_duration_seconds))
-    if audited is not None:
+        measured = max(0, min(86400, int(client_duration_seconds)))
+        # A zero is not a measurement: it means the client could not time the
+        # session, so it must not pull the fallback down to zero.
+        if measured > 0:
+            client_duration = measured
+
+    if client_duration is not None and wall_span * 2 < client_duration:
+        # Offline replay: the stamps describe the flush, not the workout.
+        return client_duration
+
+    if audited is not None and (
+        audited >= MIN_TRUSTED_SET_SPAN_SECONDS
+        or wall_span < 2 * MIN_TRUSTED_SET_SPAN_SECONDS
+    ):
         return audited
-    if client_duration_seconds is not None:
-        return max(0, min(86400, client_duration_seconds))
-    return server_span
+
+    fallback = min(client_duration, wall_span) if client_duration is not None else wall_span
+    return max(0, min(86400, max(audited or 0, fallback)))
 
 
 def parse_iso_datetime(value: Optional[str]) -> Optional[datetime]:

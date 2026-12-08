@@ -33,7 +33,7 @@ export const SET_NUMBER_IDLE = 'text-surface-500';
 // The live item height is read from --drum-item-height so compact viewports can
 // shrink it without breaking the scroll-snap index math.
 export const DRUM_ITEM_HEIGHT = 40;
-const DRUM_WEIGHT_MAX = 300;
+export const DRUM_WEIGHT_MAX = 300;
 // Decimal drum holds integer tenths (0-9) instead of quarter fractions, so every
 // step is exactly representable and never produces `undefined` labels.
 const DRUM_TENTHS_MAX = 9;
