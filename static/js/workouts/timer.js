@@ -604,10 +604,10 @@ export const timerMethods = {
     // row (except the last) when that set already has a measured rest time.
     renderRestTimeInline(set) {
         if (!set || set.rest_time_seconds == null) return '';
-        return `<div class="rest-time-inline flex items-center gap-1 ml-4 mt-0.5 text-[10px] text-surface-500 dark:text-surface-400 font-mono tabular-nums">`
-            + `<span aria-hidden="true">⏱</span>`
-            + `<span class="font-semibold text-surface-600 dark:text-surface-300">Отдых:</span>`
-            + `<span class="font-mono tabular-nums">${this.formatTimer(set.rest_time_seconds)}</span>`
+        return `<div class="rest-time-inline flex items-center gap-1.5 ml-3 my-1 text-xs text-surface-600 dark:text-surface-300 font-mono tabular-nums font-semibold">`
+            + `<span aria-hidden="true" class="text-sm">⏱</span>`
+            + `<span class="text-surface-500 uppercase font-semibold text-[10px]">Отдых:</span>`
+            + `<span class="font-mono tabular-nums text-lime-600 dark:text-lime-400 font-bold">${this.formatTimer(set.rest_time_seconds)}</span>`
             + `</div>`;
     },
 
@@ -620,10 +620,10 @@ export const timerMethods = {
         }
         if (seconds != null) {
             const wrapper = document.createElement('div');
-            wrapper.className = 'rest-time-inline flex items-center gap-1 ml-4 mt-0.5 text-[10px] text-surface-500 dark:text-surface-400 font-mono tabular-nums';
-            wrapper.innerHTML = `<span aria-hidden="true">⏱</span>`
-                + `<span class="font-semibold text-surface-600 dark:text-surface-300">Отдых:</span>`
-                + `<span class="font-mono tabular-nums">${this.formatTimer(seconds)}</span>`;
+            wrapper.className = 'rest-time-inline flex items-center gap-1.5 ml-3 my-1 text-xs text-surface-600 dark:text-surface-300 font-mono tabular-nums font-semibold';
+            wrapper.innerHTML = `<span aria-hidden="true" class="text-sm">⏱</span>`
+                + `<span class="text-surface-500 uppercase font-semibold text-[10px]">Отдых:</span>`
+                + `<span class="font-mono tabular-nums text-lime-600 dark:text-lime-400 font-bold">${this.formatTimer(seconds)}</span>`;
             row.parentNode.insertBefore(wrapper, row.nextSibling);
         }
     },
