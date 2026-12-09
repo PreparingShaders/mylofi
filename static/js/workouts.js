@@ -90,8 +90,6 @@ export const Workouts = {
     // Per-exercise auto-start preference for the rest timer. Stored as a Map
     // keyed by exercise id; missing entries default to true (auto-start on).
     restAutoStart: null,
-    // Active tab map per exercise during the session
-    exerciseActiveTabs: new Map(),
     // Cached completed history sessions, available to computePrevText for
     // dynamically inserted set rows that are added outside of renderWorkoutScreen.
     completedHistorySessions: [],

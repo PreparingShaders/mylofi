@@ -197,7 +197,6 @@ export const timerMethods = {
 
     updateAllTimerControlsUI() {
         const mode = this.restTimerMode || this.getStoredRestTimerMode();
-        const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
 
         document.querySelectorAll('[data-rest-timer-widget]').forEach(widget => {
             widget.querySelectorAll('[data-action="rest-timer-mode"]').forEach(btn => {
@@ -211,33 +210,9 @@ export const timerMethods = {
                 thumb.style.transform = mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)';
             }
 
-            widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-                const isActive = parseInt(btn.dataset.preset) === currentPreset;
-                btn.classList.toggle('is-active', isActive);
-                btn.setAttribute('aria-pressed', String(isActive));
+            widget.querySelectorAll('[data-action="rest-timer-adjust"]').forEach(btn => {
+                btn.classList.toggle('hidden', mode === 'stopwatch');
             });
-
-            const presets = widget.querySelector('[data-timer-presets]');
-            if (presets) presets.classList.toggle('hidden', mode === 'stopwatch');
-
-            const customInput = widget.querySelector('[data-action="rest-timer-custom"]');
-            if (customInput && document.activeElement !== customInput) {
-                customInput.value = String(currentPreset);
-            }
-        });
-    },
-
-    // Keeps the preset chips in sync while the user types a custom duration.
-    // Unlike updateAllTimerControlsUI this never rewrites the input value, so
-    // typing is not interrupted.
-    syncRestTimerPresetChips(input) {
-        const widget = input?.closest?.('[data-rest-timer-widget]');
-        if (!widget) return;
-        const value = parseInt(input.value);
-        widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-            const isActive = !isNaN(value) && parseInt(btn.dataset.preset) === value;
-            btn.classList.toggle('is-active', isActive);
-            btn.setAttribute('aria-pressed', String(isActive));
         });
     },
 
@@ -268,7 +243,6 @@ export const timerMethods = {
         this.applyRestTimerModeUI();
 
         if (exercise?.id) {
-            this.switchExerciseTab(exercise.id, 'timer');
             const container = this.app?.elements?.pageContent || document;
             this.updateTimerPanel(exercise.id, exercise, container);
         } else {
@@ -432,15 +406,12 @@ export const timerMethods = {
              + `<span class="font-semibold">Отдых</span>`;
      },
 
-     // Render the Timer tab panel content for an exercise card: the mode switch,
-     // the quick presets and the timer face with start/save actions. The face is
-     // always rendered with the same nodes so updateRestTimerUI() only has to
-     // write values and toggle classes — no mid-run innerHTML replacement.
+     // Render the timer block inside the merged exercise module: a quiet mode
+     // switch, the timer face with start/save actions, and +/- steppers around
+     // the idle duration. The face is always rendered with the same nodes so
+     // updateRestTimerUI() only has to write values and toggle classes.
      renderTimerPanel(exercise) {
          const mode = this.restTimerMode || this.getStoredRestTimerMode();
-         const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-         const presets = [30, 60, 90, 120, 180];
-         const presetLabels = { 30: '30с', 60: '1м', 90: '1.5м', 120: '2м', 180: '3м' };
          const isActive = this.isRestTimerActiveFor(exercise.id);
          const vm = this.buildRestTimerViewModel(isActive);
          const autoOn = !(this.restAutoStart && this.restAutoStart.get(Number(exercise.id)) === false);
@@ -463,23 +434,6 @@ export const timerMethods = {
                          </button>
                      </div>
 
-                     <div class="rest-timer-presets${mode === 'stopwatch' ? ' hidden' : ''}" data-timer-presets>
-                         ${presets.map(sec => `
-                             <button type="button" data-action="rest-timer-preset" data-preset="${sec}"
-                                     class="rest-timer-preset${currentPreset === sec ? ' is-active' : ''}"
-                                     aria-pressed="${currentPreset === sec}">
-                                 ${presetLabels[sec] || (sec + 'с')}
-                             </button>
-                         `).join('')}
-                         <label class="rest-timer-custom">
-                             <input type="number" min="1" max="600" inputmode="numeric"
-                                    data-action="rest-timer-custom" aria-label="Своя длительность отдыха, секунды"
-                                    value="${currentPreset}" placeholder="Сек"
-                                    class="glass-input rest-timer-custom__input">
-                             <span>с</span>
-                         </label>
-                     </div>
-
                      <button type="button" data-action="toggle-rest-auto" data-ex-id="${exercise.id}"
                              class="rest-auto-toggle rest-auto-toggle--inline"
                              aria-label="Автозапуск отдыха после подхода" title="Автозапуск отдыха"
@@ -497,8 +451,14 @@ export const timerMethods = {
                                  <span data-timer-state>${vm.state}</span>
                              </div>
                              <div class="rest-timer-face__time">
+                                 <button type="button" data-action="rest-timer-adjust" data-step="-15"
+                                         class="rest-timer-step${mode === 'stopwatch' ? ' hidden' : ''}"
+                                         aria-label="Уменьшить отдых на 15 секунд">&minus;</button>
                                  <span class="rest-timer-face__value" data-timer-value>${vm.value}</span>
                                  <span class="rest-timer-face__ms" data-timer-ms>${vm.ms}</span>
+                                 <button type="button" data-action="rest-timer-adjust" data-step="15"
+                                         class="rest-timer-step${mode === 'stopwatch' ? ' hidden' : ''}"
+                                         aria-label="Увеличить отдых на 15 секунд">+</button>
                              </div>
                          </div>
                          <div class="rest-timer-face__actions">
@@ -522,83 +482,12 @@ export const timerMethods = {
          `;
      },
 
-  storeTabState(exerciseId, targetTab) {
-      if (!this.exerciseActiveTabs) {
-          this.exerciseActiveTabs = new Map();
-      }
-      this.exerciseActiveTabs.set(String(exerciseId), targetTab);
-      try {
-          const obj = Object.fromEntries(this.exerciseActiveTabs);
-          localStorage.setItem('exerciseActiveTabs', JSON.stringify(obj));
-      } catch (e) {}
-  },
-
-  getStoredTabState(exerciseId) {
-      if (!this.exerciseActiveTabs) {
-          this.exerciseActiveTabs = new Map();
-          try {
-              const stored = localStorage.getItem('exerciseActiveTabs');
-              if (stored) {
-                  const parsed = JSON.parse(stored);
-                  Object.entries(parsed).forEach(([k, v]) => this.exerciseActiveTabs.set(k, v));
-              }
-          } catch (e) {}
-      }
-      return this.exerciseActiveTabs.get(String(exerciseId)) || 'timer';
-  },
-
-  // Switch the active tab for a specific exercise card with state persistence.
-  switchExerciseTab(exerciseId, targetTab, cardElement) {
-      const card = cardElement?.closest?.('[data-exercise-id]')
-          || cardElement
-          || this.findExerciseCard(exerciseId)
-          || document.querySelector('.workout-card');
-      if (!card) return;
-
-      card.querySelectorAll('[data-tab]').forEach(btn => {
-          const t = btn.getAttribute('data-tab');
-          const match = t === targetTab || (targetTab === 'ai-analysis' && t === 'ai_advice') || (targetTab === 'ai_advice' && t === 'ai-analysis');
-          btn.setAttribute('data-active', match ? 'true' : 'false');
-      });
-
-      card.querySelectorAll('[data-tab-panel]').forEach(panel => {
-          const panelType = panel.getAttribute('data-tab-panel');
-          const match = panelType === targetTab || (targetTab === 'ai-analysis' && panelType === 'ai_advice') || (targetTab === 'ai_advice' && panelType === 'ai-analysis');
-          if (match) {
-              panel.classList.remove('hidden');
-          } else {
-              panel.classList.add('hidden');
-          }
-      });
-
-      this.storeTabState(exerciseId, targetTab);
-
-      const rootContainer = document.getElementById('workout-container') || card.closest('#workout-container') || document;
-      if ((targetTab === 'ai-analysis' || targetTab === 'ai_advice') && rootContainer) {
-          requestAnimationFrame(async () => {
-              const sessionId = this.currentSession?.id || this.currentSession?.key;
-              if (sessionId) {
-                  await this.ensureAiPlanLoaded(this.app, sessionId);
-              }
-              this.updateAiPlanBadges(rootContainer);
-          });
-      }
-
-      if (targetTab === 'timer') {
-          const exercise = this.currentSession?.exercises?.find(ex => String(ex.id) === String(exerciseId));
-          if (exercise) {
-              this.updateTimerPanel(exerciseId, exercise, rootContainer);
-              this.updateRestTimerUI();
-          }
-      }
-  },
-
      // Refresh the Timer panel content for an exercise (e.g. after the timer state changes).
      updateTimerPanel(exerciseId, exercise, container) {
          const card = this.findExerciseCard(exerciseId, container)
              || this.findExerciseCard(exerciseId);
          if (!card) return;
-      const panelContent = card.querySelector('[data-tab-panel="timer"] > .timer-panel-content[data-timer-panel-content]');
+      const panelContent = card.querySelector('[data-timer-panel-content]');
       if (!panelContent) {
           console.warn('[Workouts] Timer panel content not found for exercise', exerciseId);
           return;

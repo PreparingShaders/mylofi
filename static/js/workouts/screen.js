@@ -798,7 +798,7 @@ export const screenMethods = {
                     this.cancelAiPlanPoll();
                     this.aiPlan = plan ? { ...plan, sessionId: sessionIdForPolling } : null;
                     if (this.aiPlan) this.persistAiPlan(sessionIdForPolling, this.aiPlan);
-                    this.updateAiPlanBadges(container);
+                    this.updateAiPlanBadges(container, session);
                 };
                 if (app.realtime) {
                     const wsHandler = (payload) => {
@@ -856,11 +856,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                 .filter(v => v != null && v > 0)
                 .slice(-10);
 
-            const isCollapsibleCollapsed = this.isAiAnalysisCollapsed();
-            const activeTab = this.getStoredTabState(ex.id);
-            const isDynamics = activeTab === 'dynamics';
-            const isAi = activeTab === 'ai-analysis' || activeTab === 'ai_advice';
-            const isTimer = activeTab === 'timer';
+            const dynamicsHtml = this.renderExerciseDynamics(historyPoints);
 
              return `
               <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
@@ -873,47 +869,27 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
                         </button>
                     </div>
-                    <div class="exercise-tab-bar">
-                        <button type="button" data-tab="dynamics" data-active="${isDynamics}"
-                                class="exercise-tab-btn">Динамика</button>
-                        <button type="button" data-tab="ai-analysis" data-active="${isAi}"
-                                class="exercise-tab-btn">ИИ-совет</button>
-                        <button type="button" data-tab="timer" data-active="${isTimer}"
-                                class="exercise-tab-btn">Отдых</button>
-                    </div>
                 </div>
 
-                    <div class="exercise-tabs">
-                        <div class="exercise-tab-panels">
-                            <div data-tab-panel="dynamics" data-panel="dynamics" class="exercise-tab-panel ${isDynamics ? '' : 'hidden'}">
-                                <div class="min-h-[120px]" data-sparkline>
-                                    ${Components.sparkline(historyPoints, 60)}
-                                </div>
-                            </div>
-                            <div data-tab-panel="ai-analysis" data-panel="ai-analysis" class="exercise-tab-panel ${isAi ? '' : 'hidden'}">
-                                <div class="ai-analysis-block" data-ai-analysis>
-                                    <button type="button"
-                                            data-action="toggle-ai-analysis"
-                                            class="ai-analysis-toggle w-full flex items-center justify-between gap-2 text-xs font-semibold text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 py-1.5 px-2 rounded-xl glass transition-colors"
-                                            aria-expanded="${!isCollapsibleCollapsed}">
-                                        <span>ИИ-анализ</span>
-                                        <span class="ai-analysis-badge hidden" data-ai-badge></span>
-                                        <svg class="chevron w-4 h-4 transition-transform duration-150" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path fill="currentColor" d="M7 10l5 5 5-5z"/>
-                                        </svg>
-                                    </button>
-                                    <div class="ai-analysis-content overflow-hidden transition-all duration-200 ease"
-                                         style="display: ${isCollapsibleCollapsed ? 'none' : 'block'};">
-                                    </div>
-                                </div>
-                            </div>
-                            <div data-tab-panel="timer" data-panel="timer" class="exercise-tab-panel ${isTimer ? '' : 'hidden'}" data-timer-panel-ex-id="${ex.id}">
-                                <div class="timer-panel-content py-2" data-timer-panel-content>
-                                    ${this.renderTimerPanel(ex)}
-                                </div>
-                            </div>
+                <div class="exercise-module">
+                    <div class="exercise-module__insight">
+                        <div class="exercise-module__dynamics" aria-label="Динамика упражнения">
+                            <span class="exercise-module__label">Динамика</span>
+                            ${dynamicsHtml}
+                        </div>
+                        <div class="exercise-module__ai" data-ai-analysis>
+                            <span class="exercise-module__label">ИИ</span>
+                            <span class="exercise-module__ai-value" data-ai-badge>&mdash;</span>
                         </div>
                     </div>
+                    <div class="exercise-module__ai-tip" data-ai-tip hidden>
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.6 5.2L19 9l-5.4 1.8L12 16l-1.6-5.2L5 9l5.4-1.8L12 2zm7 11l.9 2.6L22 16.5l-2.1.9L19 20l-.9-2.6L16 16.5l2.1-.9L19 13z"/></svg>
+                        <span data-ai-tip-text></span>
+                    </div>
+                    <div class="exercise-module__timer" data-timer-panel-content>
+                        ${this.renderTimerPanel(ex)}
+                    </div>
+                </div>
 
                    <div class="space-y-1.5" data-set-container>
                       ${(ex.sets || []).map((set, setIndex, setsArr) => {
@@ -1005,9 +981,29 @@ ${allCards.join('')}
         // Event listeners for workout screen
         this.bindWorkoutScreenEvents(container, app, session);
 
-        // Apply cached plan badges/tips to the newly rendered DOM (after binding)
-        if (this.aiPlan) {
-            this.updateAiPlanBadges(container);
+        // The merged module shows dynamics, the coach's target and the timer at
+        // once, so hydrate the badges for whatever plan is already cached and
+        // fetch the plan for a resumed server session without a tab switch.
+        const planPromise = (!this.isLocalSession(session)
+            && !this.aiPlan
+            && session.ai_plan_status !== 'pending'
+            && session.ai_plan_status !== 'failed'
+            && session.ai_plan_status !== 'no_exercises'
+            && window.App?.state?.isOnline !== false
+            && navigator.onLine !== false)
+            ? this.ensureAiPlanLoaded(app, session.id)
+            : null;
+        // Render after starting the fetch so an in-flight plan shows the loading
+        // dot instead of briefly claiming there is no advice.
+        this.updateAiPlanBadges(container, session);
+        if (planPromise) {
+            planPromise
+                .then(() => {
+                    if (this.currentSession && String(this.currentSession.id) === String(session.id)) {
+                        this.updateAiPlanBadges(container, this.currentSession);
+                    }
+                })
+                .catch(() => {});
         }
 
         // Restore rest timer state if re-rendering the same session —
@@ -1049,6 +1045,60 @@ ${allCards.join('')}
             });
         });
         return { total, completed, tonnage };
+    },
+
+    // Compact tonnage trend for the merged exercise module. The full sparkline
+    // component carries a header, dates and a label; the card only needs the
+    // shape, the last value and the direction, all in a 64x24 box.
+    renderExerciseDynamics(points) {
+        const values = (points || [])
+            .map(p => typeof p === 'number' ? p : Number(p?.value ?? p))
+            .filter(v => Number.isFinite(v) && v > 0);
+
+        if (values.length === 0) {
+            return '<span class="exercise-module__empty">Нет истории</span>';
+        }
+
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const range = max - min || 1;
+        const width = 64;
+        const height = 24;
+        const pad = 3;
+        const coords = values.map((value, index) => ({
+            x: values.length > 1
+                ? pad + (index / (values.length - 1)) * (width - pad * 2)
+                : width / 2,
+            y: height - pad - ((value - min) / range) * (height - pad * 2),
+        }));
+
+        const line = coords
+            .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+            .join(' ');
+        const lastPoint = coords[coords.length - 1];
+        const area = `${line} L${lastPoint.x.toFixed(1)} ${height} L${coords[0].x.toFixed(1)} ${height} Z`;
+        const last = values[values.length - 1];
+        const previous = values.length > 1 ? values[values.length - 2] : last;
+        const delta = last - previous;
+        const trend = delta > 0.5 ? '↑' : delta < -0.5 ? '↓' : '→';
+        const trendClass = delta > 0.5 ? 'is-up' : delta < -0.5 ? 'is-down' : 'is-flat';
+
+        return `
+            <svg class="exercise-mini-spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+                <path d="${area}" fill="currentColor" opacity="0.12"/>
+                <path d="${line}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                <circle cx="${lastPoint.x.toFixed(1)}" cy="${lastPoint.y.toFixed(1)}" r="1.8" fill="currentColor"/>
+            </svg>
+            <span class="exercise-module__trend ${trendClass}">${this.formatTonnage(last)} ${trend}</span>
+        `;
+    },
+
+    formatTonnage(value) {
+        const n = Number(value) || 0;
+        if (n >= 1000) {
+            return `${(Math.round((n / 1000) * 10) / 10).toFixed(1).replace(/\.0$/, '')} т`;
+        }
+        return `${Math.round(n)} кг`;
     },
 
     findSetInSession(session, setId) {
@@ -1106,7 +1156,7 @@ ${allCards.join('')}
         if (!circles) return '';
 
         return `
-            <div class="exercise-track-indicator overflow-x-auto flex items-center gap-2 pb-2 px-1" role="tablist" aria-label="Прогресс упражнений">
+            <div class="exercise-track-indicator overflow-x-auto flex items-center gap-2 pb-2 px-1" aria-label="Прогресс упражнений">
                 <div class="flex items-center gap-2" id="exercise-track-circles">
                     ${circles}
                 </div>
@@ -1149,8 +1199,8 @@ ${allCards.join('')}
             <button type="button"
                     data-exercise-index="${i}"
                     data-exercise-id="${ex.id}"
-                    role="tab"
                     aria-label="Упражнение ${i + 1}: ${this.escapeHtml(ex.name)}"
+                    aria-current="${isActive ? 'true' : 'false'}"
                     class="exercise-track-circle ${state} ${isActive ? 'active' : ''}"
                     style="--fill-percent: ${fillPercent}%; --fill-color: ${this.getFillColor(state)}; --border-color: ${this.getBorderColor(state, isActive)};"
                     data-track-state="${state}"
@@ -1169,7 +1219,6 @@ ${allCards.join('')}
         return `
             <button type="button"
                     data-action="add-exercise-from-track"
-                    role="tab"
                     aria-label="Добавить упражнение"
                     class="exercise-track-circle add">
                 <div class="circle-content">
@@ -1600,19 +1649,13 @@ ${allCards.join('')}
         }
         // Remove any existing delegated listeners to prevent duplicates on re-render
         container.removeEventListener('click', this._boundWorkoutClickHandler);
-        container.removeEventListener('input', this._boundWorkoutInputHandler);
-        container.removeEventListener('change', this._boundWorkoutChangeHandler);
         // Remove previous set delete handler to prevent duplicate modals on click
         container.removeEventListener('click', this._boundSetDeleteHandler);
 
         // Store bound handlers for cleanup
         this._boundWorkoutClickHandler = this._handleWorkoutClick.bind(this);
-        this._boundWorkoutInputHandler = this._handleWorkoutInput.bind(this);
-        this._boundWorkoutChangeHandler = this._handleWorkoutChange.bind(this);
 
         container.addEventListener('click', this._boundWorkoutClickHandler);
-        container.addEventListener('input', this._boundWorkoutInputHandler);
-        container.addEventListener('change', this._boundWorkoutChangeHandler);
 
         console.log('[Workouts] bindWorkoutScreenEvents called, container:', container.tagName, container.id);
         const isLocal = this.isLocalSession(session);
@@ -1651,42 +1694,6 @@ ${allCards.join('')}
                     }, 150);
                 }
             }, { passive: true });
-        }
-
-        // AI analysis block toggle
-        container.querySelectorAll('[data-action="toggle-ai-analysis"]').forEach(toggle => {
-            toggle.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const card = e.currentTarget.closest('[data-exercise-id]');
-                if (!card) return;
-                const content = card.querySelector('.ai-analysis-content');
-                const isExpanded = e.currentTarget.getAttribute('aria-expanded') === 'true';
-                const newState = !isExpanded;
-                e.currentTarget.setAttribute('aria-expanded', String(newState));
-                if (content) {
-                    content.style.display = newState ? 'block' : 'none';
-                }
-                this.setAiAnalysisCollapsed(!newState);
-            });
-        });
-
-        // Exercise card tab switching (Dynamics / AI Advice / Timer)
-        const workoutContainerEl = document.getElementById('workout-container') || container;
-        if (workoutContainerEl && !workoutContainerEl._tabDelegationBound) {
-            workoutContainerEl._tabDelegationBound = true;
-            workoutContainerEl.addEventListener('click', (e) => {
-                const tabBtn = e.target.closest('[data-tab]');
-                if (!tabBtn) return;
-                
-                const exerciseCard = tabBtn.closest('[data-exercise-id]');
-                if (!exerciseCard) return;
-
-                const exerciseId = exerciseCard.getAttribute('data-exercise-id');
-                const targetTab = tabBtn.getAttribute('data-tab');
-
-                e.stopPropagation();
-                this.switchExerciseTab(exerciseId, targetTab, exerciseCard);
-            });
         }
 
         // Bind per-row event handlers (toggle completion, drum picker, persistence)
@@ -1919,13 +1926,14 @@ ${allCards.join('')}
             return;
         }
 
-        const presetBtn = e.target.closest('[data-action="rest-timer-preset"]');
-        if (presetBtn) {
+        const adjustBtn = e.target.closest('[data-action="rest-timer-adjust"]');
+        if (adjustBtn) {
             e.stopPropagation();
-            const seconds = parseInt(presetBtn.dataset.preset);
-            if (!isNaN(seconds)) {
-                this.updateTimerDuration(seconds);
-                this.updateAllTimerControlsUI();
+            const step = parseInt(adjustBtn.dataset.step, 10);
+            if (!isNaN(step)) {
+                const current = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
+                const next = Math.min(600, Math.max(15, current + step));
+                this.updateTimerDuration(next);
             }
             return;
         }
@@ -1946,23 +1954,6 @@ ${allCards.join('')}
                 this.startRestTimer(null, exercise, this.currentSession);
             }
             return;
-        }
-    },
-
-    _handleWorkoutInput(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (customInput) {
-            this.syncRestTimerPresetChips(customInput);
-        }
-    },
-
-    _handleWorkoutChange(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (customInput) {
-            const seconds = parseInt(customInput.value);
-            if (isNaN(seconds) || seconds < 1) return;
-            this.updateTimerDuration(seconds);
-            this.updateAllTimerControlsUI();
         }
     },
 

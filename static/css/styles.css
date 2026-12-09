@@ -7293,3 +7293,365 @@ html:not(.dark) #workout-container .exercise-track-circle.complete {
         animation: none;
     }
 }
+/* ============================================================================
+   Workout session: merged exercise module, compact timer and cleaner circles
+   ----------------------------------------------------------------------------
+   Dynamics, the AI target and the rest timer now live in one always-visible
+   block, so the old tab strip is gone. Everything below is scoped to
+   #workout-container, which renders outside .workouts-page.
+   ============================================================================ */
+
+/* The shell already pays for the notch (h-safe-top) and the fixed bottom nav.
+   Do not add env(safe-area-inset-*) here again, or iPhone gets a double gap. */
+#workout-container {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+#workout-container .workout-topbar {
+    margin-bottom: 6px;
+    padding-bottom: 8px;
+}
+#workout-container .workout-track-row {
+    margin-bottom: 4px;
+}
+#workout-container #carousel {
+    padding-bottom: 6px;
+}
+
+/* ---- Merged exercise module -------------------------------------------- */
+#workout-container .exercise-module {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 9px;
+    padding: 8px 9px 7px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.26));
+    border: 1px solid var(--ws-line-soft);
+    box-shadow: var(--ws-inset);
+}
+.dark #workout-container .exercise-module {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+}
+#workout-container .exercise-module__insight {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+#workout-container .exercise-module__label {
+    flex: 0 0 auto;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ws-muted);
+}
+#workout-container .exercise-module__dynamics {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#workout-container .exercise-mini-spark {
+    flex: 0 0 auto;
+    width: 56px;
+    height: 22px;
+    color: #4d7c0f;
+}
+.dark #workout-container .exercise-mini-spark {
+    color: #a3e635;
+}
+#workout-container .exercise-module__trend {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ws-ink);
+}
+#workout-container .exercise-module__trend.is-up {
+    color: #4d7c0f;
+}
+.dark #workout-container .exercise-module__trend.is-up {
+    color: #bef264;
+}
+#workout-container .exercise-module__trend.is-down {
+    color: #e11d48;
+}
+.dark #workout-container .exercise-module__trend.is-down {
+    color: #fb7185;
+}
+#workout-container .exercise-module__trend.is-flat {
+    color: var(--ws-muted);
+}
+#workout-container .exercise-module__empty {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ws-muted);
+}
+#workout-container .exercise-module__ai {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+#workout-container .exercise-module__ai-value {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    max-width: 116px;
+    padding: 0 7px;
+    border-radius: 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #3f6212;
+    background: rgba(132, 204, 22, 0.14);
+    border: 1px solid rgba(132, 204, 22, 0.24);
+}
+.dark #workout-container .exercise-module__ai-value {
+    color: #d9f99d;
+    background: rgba(132, 204, 22, 0.14);
+    border-color: rgba(132, 204, 22, 0.26);
+}
+#workout-container .exercise-module__ai.is-unavailable .exercise-module__ai-value {
+    color: var(--ws-muted);
+    background: rgba(24, 24, 27, 0.045);
+    border-color: var(--ws-line-soft);
+}
+.dark #workout-container .exercise-module__ai.is-unavailable .exercise-module__ai-value {
+    background: rgba(255, 255, 255, 0.05);
+}
+#workout-container .exercise-module__ai-tip {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: -2px;
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: var(--ws-muted);
+}
+#workout-container .exercise-module__ai-tip[hidden] {
+    display: none;
+}
+#workout-container .exercise-module__ai-tip svg {
+    flex: 0 0 auto;
+    width: 11px;
+    height: 11px;
+    margin-top: 1px;
+    color: #65a30d;
+}
+.dark #workout-container .exercise-module__ai-tip svg {
+    color: #a3e635;
+}
+#workout-container .exercise-module__ai-tip span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+#workout-container .exercise-module__timer {
+    min-width: 0;
+}
+#workout-container .exercise-module .rest-timer-widget {
+    gap: 5px;
+}
+#workout-container .exercise-module .rest-timer-face {
+    background: rgba(24, 24, 27, 0.035);
+    border-color: var(--ws-line-soft);
+}
+.dark #workout-container .exercise-module .rest-timer-face {
+    background: rgba(255, 255, 255, 0.035);
+}
+
+/* ---- Compact timer: -/+ around the idle duration ----------------------- */
+#workout-container .exercise-module .rest-timer-topline {
+    justify-content: space-between;
+    gap: 6px;
+}
+#workout-container .rest-timer-step {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin: 0 1px;
+    border-radius: 7px;
+    font-size: 15px;
+    line-height: 1;
+    font-weight: 700;
+    color: var(--ws-muted);
+    background: rgba(24, 24, 27, 0.045);
+    border: 1px solid var(--ws-line-soft);
+    transition: color .15s ease, background .15s ease, border-color .15s ease;
+}
+.dark #workout-container .rest-timer-step {
+    background: rgba(255, 255, 255, 0.05);
+}
+#workout-container .rest-timer-step:hover {
+    color: var(--ws-accent);
+    background: rgba(132, 204, 22, 0.12);
+    border-color: rgba(132, 204, 22, 0.28);
+}
+#workout-container .rest-timer-step:active {
+    transform: scale(0.92);
+}
+#workout-container .rest-timer-step.hidden {
+    display: none !important;
+}
+#workout-container .rest-timer-face.is-active .rest-timer-step {
+    display: none;
+}
+#workout-container .rest-timer-face:not(.is-active) .rest-timer-face__ms {
+    display: none;
+}
+#workout-container .rest-timer-face__time {
+    align-items: center;
+    gap: 3px;
+}
+#workout-container .rest-timer-face__value {
+    font-size: clamp(1.45rem, 5.2vw, 1.75rem);
+}
+#workout-container .rest-timer-face__bar {
+    margin-top: 1px;
+}
+
+/* ---- Exercise circles: a clean stepper, no liquid vessel --------------- */
+#workout-container .exercise-track-indicator {
+    padding: 2px 12px 0;
+}
+#workout-container .exercise-track-circle {
+    width: 38px;
+    height: 38px;
+    overflow: visible;
+    border: 1.5px solid var(--ws-line);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.5);
+    color: var(--ws-muted);
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: var(--ws-inset);
+    will-change: auto;
+    transition: transform .14s ease, background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.dark #workout-container .exercise-track-circle {
+    background: rgba(255, 255, 255, 0.045);
+}
+#workout-container .exercise-track-circle::before,
+#workout-container .exercise-track-circle::after {
+    content: none;
+    display: none;
+}
+#workout-container .exercise-track-circle .circle-content {
+    height: auto;
+}
+#workout-container .exercise-track-circle .exercise-number {
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+#workout-container .exercise-track-circle.empty {
+    border-color: var(--ws-line);
+    background: rgba(255, 255, 255, 0.5);
+    color: var(--ws-muted);
+}
+.dark #workout-container .exercise-track-circle.empty {
+    background: rgba(255, 255, 255, 0.045);
+}
+#workout-container .exercise-track-circle.partial {
+    border-color: rgba(132, 204, 22, 0.55);
+    background: rgba(132, 204, 22, 0.10);
+    color: var(--ws-accent);
+}
+.dark #workout-container .exercise-track-circle.partial {
+    background: rgba(132, 204, 22, 0.13);
+}
+#workout-container .exercise-track-circle.active {
+    border-color: #84cc16;
+    background: rgba(132, 204, 22, 0.16);
+    color: var(--ws-accent);
+    box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.14);
+    animation: none;
+}
+.dark #workout-container .exercise-track-circle.active {
+    box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.18);
+}
+#workout-container .exercise-track-circle.complete {
+    border-color: transparent;
+    background: linear-gradient(155deg, #bef264, #65a30d);
+    color: #1a2e05;
+    box-shadow: 0 4px 12px -4px rgba(101, 163, 13, 0.55);
+}
+#workout-container .exercise-track-circle.complete.active {
+    box-shadow: 0 4px 12px -4px rgba(101, 163, 13, 0.55);
+}
+#workout-container .exercise-track-circle.complete svg {
+    width: 16px;
+    height: 16px;
+}
+#workout-container .exercise-track-circle.add {
+    border: 1.5px dashed var(--ws-line);
+    background: transparent;
+    color: var(--ws-muted);
+    box-shadow: none;
+}
+#workout-container .exercise-track-circle.add:hover {
+    border-color: rgba(132, 204, 22, 0.65);
+    background: rgba(132, 204, 22, 0.08);
+    color: var(--ws-accent);
+}
+#workout-container .exercise-track-circle:active {
+    transform: scale(0.94);
+}
+
+/* Light-theme overrides for the earlier liquid-circle block, which is more
+   specific because of html:not(.dark). */
+html:not(.dark) #workout-container .exercise-track-circle {
+    border-color: var(--ws-line);
+    background: rgba(255, 255, 255, 0.5);
+    color: var(--ws-muted);
+    box-shadow: var(--ws-inset);
+}
+html:not(.dark) #workout-container .exercise-track-circle::after {
+    display: none;
+}
+html:not(.dark) #workout-container .exercise-track-circle.partial {
+    border-color: rgba(132, 204, 22, 0.55);
+    background: rgba(132, 204, 22, 0.10);
+    color: var(--ws-accent);
+}
+html:not(.dark) #workout-container .exercise-track-circle.active {
+    border-color: #84cc16;
+    background: rgba(132, 204, 22, 0.16);
+    color: var(--ws-accent);
+    box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.14);
+}
+html:not(.dark) #workout-container .exercise-track-circle.complete {
+    border-color: transparent;
+    background: linear-gradient(155deg, #bef264, #65a30d);
+    color: #1a2e05;
+    box-shadow: 0 4px 12px -4px rgba(101, 163, 13, 0.55);
+}
+html:not(.dark) #workout-container .exercise-track-circle.complete.active {
+    box-shadow: 0 4px 12px -4px rgba(101, 163, 13, 0.55);
+}
+html:not(.dark) #workout-container .exercise-track-circle.add {
+    border: 1.5px dashed var(--ws-line);
+    background: transparent;
+    color: var(--ws-muted);
+    box-shadow: none;
+}
+html:not(.dark) #workout-container .exercise-track-circle.add:hover {
+    border-color: rgba(132, 204, 22, 0.65);
+    background: rgba(132, 204, 22, 0.08);
+    color: var(--ws-accent);
+}
