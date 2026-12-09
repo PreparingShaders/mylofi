@@ -863,37 +863,27 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
             const isTimer = activeTab === 'timer';
 
              return `
-              <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col space-y-3" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
-                <div class="flex justify-between items-start mb-3 gap-1.5">
-                    <h3 class="font-bold text-base text-surface-900 dark:text-surface-50 leading-tight flex-1 min-w-0 break-words" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
-                    <div class="flex items-center gap-1 flex-shrink-0">
-                         <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
-                                 class="reorder-handle w-7 h-7 glass rounded-xl text-xs flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors"
-                                 aria-label="Изменить порядок упражнений">
-                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
-                         </button>
-                         <button type="button"
-                                 data-action="toggle-rest-auto"
-                                 data-ex-id="${ex.id}"
-                                 class="rest-auto-toggle w-6 h-6 rounded-lg glass hover:text-surface-900 dark:hover:text-surface-100 flex items-center justify-center text-xs transition-colors"
-                                 aria-label="Автозапуск таймера отдыха"
-                                 aria-pressed="true">
-                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                             </svg>
-                         </button>
-                     </div>
+              <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
+                <div class="workout-card__head">
+                    <div class="workout-card__title-row">
+                        <h3 class="workout-card__title" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
+                        <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
+                                class="workout-card__tool"
+                                aria-label="Изменить порядок упражнений" title="Порядок упражнений">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
+                        </button>
+                    </div>
+                    <div class="exercise-tab-bar">
+                        <button type="button" data-tab="dynamics" data-active="${isDynamics}"
+                                class="exercise-tab-btn">Динамика</button>
+                        <button type="button" data-tab="ai-analysis" data-active="${isAi}"
+                                class="exercise-tab-btn">ИИ-совет</button>
+                        <button type="button" data-tab="timer" data-active="${isTimer}"
+                                class="exercise-tab-btn">Отдых</button>
+                    </div>
                 </div>
 
                     <div class="exercise-tabs">
-                        <div class="exercise-tab-bar flex gap-1 p-1 rounded-xl mb-2">
-                            <button type="button" data-tab="dynamics" data-active="${isDynamics}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">Динамика</button>
-                            <button type="button" data-tab="ai-analysis" data-active="${isAi}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">ИИ-совет</button>
-                            <button type="button" data-tab="timer" data-active="${isTimer}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">Таймер</button>
-                        </div>
                         <div class="exercise-tab-panels">
                             <div data-tab-panel="dynamics" data-panel="dynamics" class="exercise-tab-panel ${isDynamics ? '' : 'hidden'}">
                                 <div class="min-h-[120px]" data-sparkline>
@@ -942,8 +932,17 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
 
         // Cards
         const sessionKey = session.isLocal ? session.key : session.id;
+        const initialMetrics = this.getWorkoutMetrics(session);
+        const initialPercent = initialMetrics.total > 0
+            ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
+            : 0;
          const completeCard = `
-            <div class="workout-card snap-center glass rounded-2xl p-6 flex flex-col items-center justify-center gap-3 min-h-[520px]">
+            <div class="workout-card snap-center glass rounded-2xl workout-finish-card">
+                <div class="workout-finish-card__mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                </div>
+                <h3 class="workout-finish-card__title">Готовы завершить?</h3>
+                <p class="workout-finish-card__meta" id="workout-finish-meta">${initialMetrics.completed} из ${initialMetrics.total} подходов · ${initialPercent}%</p>
                 <button data-action="complete-workout" data-session-id="${sessionKey}"
                         class="workout-complete-pill btn-press w-full">
                     <span>Завершить тренировку</span>
@@ -952,33 +951,32 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         `;
         const allCards = [...exerciseCards, completeCard];
 
-        const initialMetrics = this.getWorkoutMetrics(session);
-        const initialPercent = initialMetrics.total > 0
-            ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
-            : 0;
         const hasExercises = (session.exercises || []).length > 0;
 
         let html = `
             <div class="p-3 pt-6" id="workout-container">
-                <div class="flex items-center justify-between mb-2">
-                    <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900 dark:text-surface-400 text-base">←</button>
-                    <h2 class="text-lg font-bold text-center flex-1 ${!session.name ? 'truncate' : ''}">${this.escapeHtml(session.name || 'Тренировка')}</h2>
-                    <div class="flex items-center gap-2">
-                        <span id="workout-timer" class="text-sm text-lime-600 dark:text-lime-400 font-mono tabular-nums">00:00</span>
+                <div class="workout-topbar">
+                    <button type="button" data-action="back-to-workouts" class="workout-topbar__icon" aria-label="Назад к тренировкам" title="Назад">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="workout-topbar__title">
+                        <h2>${this.escapeHtml(session.name || 'Тренировка')}</h2>
+                        <span id="workout-progress-text" class="workout-topbar__sub">Сделано ${initialMetrics.completed} из ${initialMetrics.total} · ${initialPercent}%</span>
+                    </div>
+                    <div class="workout-topbar__actions">
+                        <span id="workout-timer" class="workout-topbar__clock">00:00</span>
                         <button type="button" data-action="cancel-workout" data-session-id="${sessionKey}"
-                                class="w-8 h-8 rounded-xl glass text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center justify-center transition-colors"
-                                aria-label="Отменить тренировку" title="Отменить тренировку">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
-                            </svg>
+                                class="workout-topbar__icon workout-topbar__icon--danger"
+                                aria-label="Сбросить тренировку" title="Сбросить тренировку">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
+                    </div>
+                    <div class="workout-topbar__progress" aria-hidden="true">
+                        <span id="workout-progress-bar" style="width: ${initialPercent}%"></span>
                     </div>
                 </div>
 
-                <div class="mb-2">
-                    <div class="flex items-center justify-between gap-2 mb-2">
-                        <span id="workout-progress-text" class="text-xs font-semibold text-surface-600 dark:text-surface-300">Сделано ${initialMetrics.completed} из ${initialMetrics.total} подходов (${initialPercent}%)</span>
-                    </div>
+                <div class="workout-track-row">
                     ${this.buildExerciseTrackHtml(session)}
                 </div>
 
@@ -1540,7 +1538,10 @@ ${allCards.join('')}
         if (bar) bar.style.width = `${percent}%`;
 
         const text = document.getElementById('workout-progress-text');
-        if (text) text.textContent = `Сделано ${completed} из ${total} подходов (${percent}%)`;
+        if (text) text.textContent = `Сделано ${completed} из ${total} · ${percent}%`;
+
+        const finishMeta = document.getElementById('workout-finish-meta');
+        if (finishMeta) finishMeta.textContent = `${completed} из ${total} подходов · ${percent}%`;
 
         // Refresh exercise track circles after a set toggle
         this.updateExerciseTrack(session);
@@ -1709,20 +1710,14 @@ ${allCards.join('')}
             });
         });
 
-        // Timer auto-start toggle in exercise card header
+        // Timer auto-start toggle. The button lives inside the rest-timer panel,
+        // which is re-rendered when the tab switches, so the click is handled by
+        // the delegated listener in _handleWorkoutClick. Here we only sync the
+        // stored per-exercise state onto the freshly rendered buttons.
         container.querySelectorAll('[data-action="toggle-rest-auto"]').forEach(btn => {
             const exId = parseInt(btn.dataset.exId);
             const isOff = this.restAutoStart && this.restAutoStart.get(exId) === false;
-            // Sync ARIA state: CSS [aria-pressed] selectors drive the visual
-            // states — lime glow when active (true), muted gray when inactive (false).
             btn.setAttribute('aria-pressed', String(!isOff));
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const exIdNum = parseInt(e.currentTarget.dataset.exId);
-                const isOn = e.currentTarget.getAttribute('aria-pressed') === 'true';
-                e.currentTarget.setAttribute('aria-pressed', String(!isOn));
-                if (this.restAutoStart) this.restAutoStart.set(exIdNum, !isOn);
-            });
         });
 
         // Add/Remove Set buttons
@@ -1905,6 +1900,16 @@ ${allCards.join('')}
     },
 
     _handleWorkoutClick(e) {
+        const autoBtn = e.target.closest('[data-action="toggle-rest-auto"]');
+        if (autoBtn) {
+            e.stopPropagation();
+            const exIdNum = parseInt(autoBtn.dataset.exId);
+            const isOn = autoBtn.getAttribute('aria-pressed') === 'true';
+            autoBtn.setAttribute('aria-pressed', String(!isOn));
+            if (this.restAutoStart) this.restAutoStart.set(exIdNum, !isOn);
+            return;
+        }
+
         const modeBtn = e.target.closest('[data-action="rest-timer-mode"]');
         if (modeBtn) {
             e.stopPropagation();

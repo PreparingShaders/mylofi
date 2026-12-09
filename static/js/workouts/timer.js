@@ -443,62 +443,79 @@ export const timerMethods = {
          const presetLabels = { 30: '30с', 60: '1м', 90: '1.5м', 120: '2м', 180: '3м' };
          const isActive = this.isRestTimerActiveFor(exercise.id);
          const vm = this.buildRestTimerViewModel(isActive);
+         const autoOn = !(this.restAutoStart && this.restAutoStart.get(Number(exercise.id)) === false);
 
          return `
              <div class="rest-timer-widget" data-rest-timer-widget>
-                 <div class="rest-timer-mode" role="group" aria-label="Режим таймера отдыха">
-                     <span class="rest-timer-mode__thumb"
-                           data-timer-mode-thumb
-                           style="transform: ${mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)'}"></span>
-                     <button type="button" data-action="rest-timer-mode" data-mode="timer"
-                             class="rest-timer-mode__btn${mode === 'timer' ? ' is-active' : ''}"
-                             aria-pressed="${mode === 'timer'}">Таймер</button>
-                     <button type="button" data-action="rest-timer-mode" data-mode="stopwatch"
-                             class="rest-timer-mode__btn${mode === 'stopwatch' ? ' is-active' : ''}"
-                             aria-pressed="${mode === 'stopwatch'}">Секундомер</button>
-                 </div>
-
-                 <div class="rest-timer-presets${mode === 'stopwatch' ? ' hidden' : ''}" data-timer-presets>
-                     ${presets.map(sec => `
-                         <button type="button" data-action="rest-timer-preset" data-preset="${sec}"
-                                 class="rest-timer-preset${currentPreset === sec ? ' is-active' : ''}"
-                                 aria-pressed="${currentPreset === sec}">
-                             ${presetLabels[sec] || (sec + 'с')}
+                 <div class="rest-timer-topline">
+                     <div class="rest-timer-mode rest-timer-mode--icons" role="group" aria-label="Режим таймера отдыха">
+                         <button type="button" data-action="rest-timer-mode" data-mode="timer"
+                                 class="rest-timer-mode__btn${mode === 'timer' ? ' is-active' : ''}"
+                                 aria-label="Таймер обратного отсчёта" title="Таймер"
+                                 aria-pressed="${mode === 'timer'}">
+                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg>
                          </button>
-                     `).join('')}
-                     <label class="rest-timer-custom">
-                         <input type="number" min="1" max="600" inputmode="numeric"
-                                data-action="rest-timer-custom" aria-label="Своя длительность отдыха, секунды"
-                                value="${currentPreset}" placeholder="Сек"
-                                class="glass-input rest-timer-custom__input">
-                         <span>сек</span>
-                     </label>
+                         <button type="button" data-action="rest-timer-mode" data-mode="stopwatch"
+                                 class="rest-timer-mode__btn${mode === 'stopwatch' ? ' is-active' : ''}"
+                                 aria-label="Секундомер" title="Секундомер"
+                                 aria-pressed="${mode === 'stopwatch'}">
+                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v4l2.4 1.7"/><path d="M9.5 2.5h5"/><path d="M12 2.5V5"/><path d="M19.2 6.3l1.4 1.4"/></svg>
+                         </button>
+                     </div>
+
+                     <div class="rest-timer-presets${mode === 'stopwatch' ? ' hidden' : ''}" data-timer-presets>
+                         ${presets.map(sec => `
+                             <button type="button" data-action="rest-timer-preset" data-preset="${sec}"
+                                     class="rest-timer-preset${currentPreset === sec ? ' is-active' : ''}"
+                                     aria-pressed="${currentPreset === sec}">
+                                 ${presetLabels[sec] || (sec + 'с')}
+                             </button>
+                         `).join('')}
+                         <label class="rest-timer-custom">
+                             <input type="number" min="1" max="600" inputmode="numeric"
+                                    data-action="rest-timer-custom" aria-label="Своя длительность отдыха, секунды"
+                                    value="${currentPreset}" placeholder="Сек"
+                                    class="glass-input rest-timer-custom__input">
+                             <span>с</span>
+                         </label>
+                     </div>
+
+                     <button type="button" data-action="toggle-rest-auto" data-ex-id="${exercise.id}"
+                             class="rest-auto-toggle rest-auto-toggle--inline"
+                             aria-label="Автозапуск отдыха после подхода" title="Автозапуск отдыха"
+                             aria-pressed="${autoOn}">
+                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12l1-9z"/></svg>
+                     </button>
                  </div>
 
                  <div class="rest-timer-face${vm.active ? ' is-active' : ''}${vm.overtime ? ' is-overtime' : ''}"
                       data-timer-display data-timer-panel-ex-id="${exercise.id}">
-                     <div class="rest-timer-face__status">
-                         <span class="rest-timer-face__dot" aria-hidden="true"></span>
-                         <span data-timer-state>${vm.state}</span>
-                     </div>
-                     <div class="rest-timer-face__time">
-                         <span class="rest-timer-face__value" data-timer-value>${vm.value}</span>
-                         <span class="rest-timer-face__ms" data-timer-ms>${vm.ms}</span>
+                     <div class="rest-timer-face__main">
+                         <div class="rest-timer-face__info">
+                             <div class="rest-timer-face__status">
+                                 <span class="rest-timer-face__dot" aria-hidden="true"></span>
+                                 <span data-timer-state>${vm.state}</span>
+                             </div>
+                             <div class="rest-timer-face__time">
+                                 <span class="rest-timer-face__value" data-timer-value>${vm.value}</span>
+                                 <span class="rest-timer-face__ms" data-timer-ms>${vm.ms}</span>
+                             </div>
+                         </div>
+                         <div class="rest-timer-face__actions">
+                             <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
+                                     class="rest-timer-btn rest-timer-btn--start rest-timer-btn--round${vm.active ? ' hidden' : ''}"
+                                     aria-label="Запустить отдых">
+                                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.02-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14z"/></svg>
+                             </button>
+                             <button type="button" data-action="dismiss-rest-timer"
+                                     class="rest-timer-btn rest-timer-btn--save rest-timer-btn--round${vm.active ? '' : ' hidden'}"
+                                     aria-label="Завершить отдых">
+                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+                             </button>
+                         </div>
                      </div>
                      <div class="rest-timer-face__bar${vm.showProgress ? '' : ' hidden'}" data-timer-progress-wrap>
                          <div class="rest-timer-face__bar-fill" data-timer-progress style="width: ${vm.progress}%"></div>
-                     </div>
-                     <div class="rest-timer-face__actions">
-                         <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
-                                 class="rest-timer-btn rest-timer-btn--start${vm.active ? ' hidden' : ''}">
-                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.02-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14z"/></svg>
-                             <span>Старт</span>
-                         </button>
-                         <button type="button" data-action="dismiss-rest-timer"
-                                 class="rest-timer-btn rest-timer-btn--save${vm.active ? '' : ' hidden'}">
-                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
-                             <span>Готово</span>
-                         </button>
                      </div>
                  </div>
              </div>
