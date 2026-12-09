@@ -1,0 +1,256 @@
+/**
+ * Daily recap card: which day it stands for, loading it, watching a background
+ * generation finish, the manual "Сформировать итог" trigger and the in-place
+ * card swap.
+ *
+ * Methods are mixed into the `Nutrition` singleton, so `this._state`,
+ * `this.recapDate` and the date helpers from ./dates.js resolve as before.
+ */
+import { API } from '../api.js';
+import { Components } from '../components.js';
+
+export const summaryMethods = {
+    /**
+     * Day the recap card is about.
+     *
+     * A recap of today can never exist - the day is still being eaten - so while
+     * the header says "Сегодня" the card stands in for the day that *is*
+     * finished: yesterday. Any other date the user browses to names itself, which
+     * is why this is one lookup and not a flag threaded through the render.
+     */
+    recapDate() {
+        const today = this.todayISO();
+        if (this._state.ui.selectedDate && this._state.ui.selectedDate >= today) return this.shiftDate(today, -1);
+        return this._state.ui.selectedDate;
+    },
+
+    /** True while the card is standing in for yesterday behind a "Сегодня" header. */
+    recapIsYesterday() {
+        return Boolean(this._state.ui.selectedDate) && this._state.ui.selectedDate >= this.todayISO();
+    },
+
+    /**
+     * Everything the recap card is rendered with, shared by the page render and
+     * the in-place swap after a regeneration: the date it names (concise -
+     * "Итог • 7 окт" for the day standing in behind a "Сегодня" header),
+     * whether its day is finished enough to generate, the wording of that
+     * trigger, and whether the verdict prose is expanded. One place, so the
+     * card can never claim a different day than the request it rode on.
+     */
+    recapCardOptions() {
+        const date = this.recapDate();
+        const isYesterday = this.recapIsYesterday();
+        return {
+            dateLabel: isYesterday
+                ? `Итог • ${this.formatDayMonthISO(date)}`
+                : this.formatDayMonthISO(date),
+            allowGenerate: Boolean(date) && date < this.todayISO(),
+            generateLabel: isYesterday ? 'Сформировать итог за вчера' : 'Сформировать итог дня',
+        };
+    },
+
+    /**
+     * AI recap of the card's day (yesterday while "Today" is selected).
+     *
+     * Only the day view asks for it: a recap covers one calendar day, so a week
+     * or a month window has no single day to recap and the card is left out
+     * entirely. The endpoint generates it on demand for a finished day, and a day
+     * without a recap answers with `available: false` plus a reason rather than an
+     * error - the card renders that reason, so a failed generation costs the user
+     * nothing but a quiet line.
+     *
+     * Never throws: the nutrition page must render even when the recap cannot be
+     * fetched, and it is already reading two other endpoints here.
+     */
+async loadDailySummary() {
+        if (this._state.ui.selectedPeriod !== 'day') return null;
+
+        const token = this.app.state.tokens.access;
+        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(this.recapDate())}`;
+        try {
+            const data = await API.dedupeGet(this.withTimezone(endpoint), token);
+            const summary = (data && typeof data === 'object') ? data : null;
+            this._state.cache.dailySummary = summary;
+            // A finished day with no recap is generated in the background now:
+            // the card shows a loading state and refreshes on the WS push (or a
+            // short fallback re-fetch if the socket is down).
+            if (summary && summary.reason === 'generating') {
+                this.watchDailySummaryGenerating(this.recapDate());
+            }
+            return summary;
+        } catch (error) {
+            console.warn('[Nutrition] Daily summary unavailable:', error?.message);
+            this._state.cache.dailySummary = null;
+            return null;
+        }
+    },
+
+    /**
+     * Wait for a background daily-summary generation to finish and refresh the
+     * card in place. Listens for the `daily_summary_ready` push, with a delayed
+     * re-fetch as a fallback when the socket is not connected. Idempotent per
+     * day: a second call for the same day reuses the existing watcher.
+     */
+    watchDailySummaryGenerating(dateISO) {
+        if (this._dailySummaryWatch && this._dailySummaryWatch.date === dateISO) return;
+        if (this._dailySummaryWatch?.cleanup) this._dailySummaryWatch.cleanup();
+
+        let done = false;
+        let wsCleanup = null;
+        let timer = null;
+
+        const refresh = async () => {
+            if (done) return;
+            done = true;
+            if (wsCleanup) { wsCleanup(); wsCleanup = null; }
+            if (timer) { clearTimeout(timer); timer = null; }
+            this._dailySummaryWatch = null;
+            try {
+                const token = this.app.state.tokens.access;
+                const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
+                API.invalidateReadCache('/nutrition/daily-summary');
+                const data = await API.get(this.withTimezone(endpoint), token);
+                const payload = (data && typeof data === 'object') ? data : null;
+                this._state.cache.dailySummary = payload;
+                if (payload && payload.reason !== 'generating') {
+                    this.renderDailySummaryCard(payload);
+                }
+            } catch (error) {
+                console.warn('[Nutrition] Daily summary refresh failed:', error?.message);
+            }
+        };
+
+        if (this.app.realtime) {
+            const handler = (payload) => {
+                if (!payload || !payload.date || payload.date === dateISO) {
+                    refresh();
+                }
+            };
+            wsCleanup = this.app.realtime.on('daily_summary_ready', handler);
+        }
+        // Fallback re-fetch if the push never arrives (socket down / missed).
+        timer = setTimeout(refresh, 6000);
+        this._dailySummaryWatch = {
+            date: dateISO,
+            cleanup: () => {
+                if (wsCleanup) wsCleanup();
+                if (timer) clearTimeout(timer);
+            },
+        };
+    },
+
+    /**
+     * Manual recap trigger, bound to both actions on the daily-summary
+     * card: "Сформировать итог..." on a finished day without a recap, and
+     * the refresh glyph on a stored one. Both ask the endpoint with
+     * `force=true` for the same day the card names, so the day is re-read and
+     * the stored row rewritten in place - the card then swaps in the fresh
+     * payload without a reload.
+     *
+     * Never throws: a failed generation toasts and leaves the card as it
+     * was, exactly like the read path it rides on.
+     */
+    async generateDailySummary(isRegeneration = false) {
+        if (this._state.flags.dailySummaryLoading) return;
+        const container = this.app.elements.pageContent;
+        const section = container.querySelector('.daily-summary');
+        if (!section) return;
+
+        if (isRegeneration && this._state.cache.dailySummary && this._state.cache.dailySummary.available === true) {
+            this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+            return;
+        }
+
+        this._state.flags.dailySummaryLoading = true;
+        this.setDailySummaryBusy(section, true);
+
+const token = this.app.state.tokens.access;
+        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(this.recapDate())}&force=true`;
+        try {
+            // Invalidate cache BEFORE re-fetching so no stale data can be served during the race window
+            API.invalidateReadCache('/nutrition/daily-summary');
+            const data = await API.get(this.withTimezone(endpoint), token);
+            const payload = (data && typeof data === 'object') ? data : null;
+            this._state.cache.dailySummary = payload;
+            if (payload) {
+                this.renderDailySummaryCard(payload);
+                if (payload.available) {
+                    this.app.showToast(
+                        payload.regenerated ? 'Итог дня пересчитан' : 'Итог дня сформирован',
+                        'success'
+                    );
+                }
+            }
+        } catch (error) {
+            console.warn('[Nutrition] Daily summary generation failed:', error?.message);
+            this.app.showToast('Не удалось сформировать итог дня', 'error');
+        } finally {
+            this._state.flags.dailySummaryLoading = false;
+            const current = container.querySelector('.daily-summary');
+            if (current) this.setDailySummaryBusy(current, false);
+        }
+    },
+
+    /**
+     * Swap the daily-summary card for a freshly rendered one in place,
+     * so a regenerated recap lands without reloading the page (and
+     * without disturbing the carousel or the date the user picked).
+     */
+    renderDailySummaryCard(payload) {
+        const container = this.app.elements.pageContent;
+        const section = container.querySelector('.daily-summary');
+        if (!section) return;
+
+        const host = document.createElement('div');
+        host.innerHTML = Components.dailySummaryCard(payload, this.recapCardOptions());
+        const fresh = host.firstElementChild;
+        if (fresh) {
+            section.replaceWith(fresh);
+            this.bindDailySummary();
+        }
+    },
+
+    /**
+     * Busy state for the card's own triggers: the generate button grows
+     * a spinner and its label, the refresh glyph starts spinning. Both
+     * are disabled for the duration of the request.
+     */
+    setDailySummaryBusy(section, busy) {
+        const generate = section.querySelector('[data-action="generate-daily-summary"]');
+        if (generate) {
+            generate.disabled = busy;
+            if (busy) {
+                generate.dataset.idleHtml = generate.innerHTML;
+                generate.innerHTML = `
+                    <svg class="animate-spin daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <span>Формируем итог...</span>`;
+            } else if (generate.dataset.idleHtml) {
+                generate.innerHTML = generate.dataset.idleHtml;
+                delete generate.dataset.idleHtml;
+            }
+        }
+
+        const refresh = section.querySelector('[data-action="regenerate-daily-summary"]');
+        if (refresh) {
+            refresh.disabled = busy;
+            refresh.querySelector('svg')?.classList.toggle('animate-spin', busy);
+        }
+    },
+
+    /** Both recap triggers on the card ask for the same regeneration. */
+    bindDailySummary() {
+        const container = this.app.elements.pageContent;
+        container.querySelectorAll('[data-action="generate-daily-summary"]').forEach((btn) => {
+            btn.onclick = () => this.generateDailySummary(false);
+        });
+        container.querySelectorAll('[data-action="regenerate-daily-summary"]').forEach((btn) => {
+            btn.onclick = () => {
+                if (this._state.cache.dailySummary && this._state.cache.dailySummary.available === true) {
+                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+                    return;
+                }
+                this.generateDailySummary(true);
+            };
+        });
+    },
+};

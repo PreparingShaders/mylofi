@@ -1,0 +1,527 @@
+/**
+ * Chart and ring renderers: the generic progress ring, the calorie donut and
+ * the three-macro "Mercedes" summary, the tonnage sparkline and the tonnage
+ * area chart.
+ *
+ * Methods are mixed into the `Components` singleton, so `this`-based cross
+ * calls (e.g. the dashboard asking for a donut) resolve exactly as before.
+ */
+import { escapeHtml } from '../html.js';
+
+let sparklineSeq = 0;
+let tonnageChartSeq = 0;
+let ringGradientSeq = 0;
+
+const MACRO_ICON_PATHS = {
+    protein: '<path d="M4 9.5v5"/><path d="M7.5 7v10"/><path d="M16.5 7v10"/><path d="M20 9.5v5"/><path d="M7.5 12h9"/>',
+    fat: '<path d="M12 3.4c2.9 3.7 4.9 6.3 4.9 9a4.9 4.9 0 0 1-9.8 0c0-2.7 2-5.3 4.9-9Z"/>',
+    carbs: '<path d="M12 3.6c.7 4.3 1.9 5.5 6.1 6.2-4.2.7-5.4 1.9-6.1 6.2-.7-4.3-1.9-5.5-6.1-6.2 4.2-.7 5.4-1.9 6.1-6.2Z"/>',
+};
+
+function buildSmoothPath(pts, tension = 0.2) {
+    if (!pts.length) return '';
+    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+    let d = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1] || pts[i];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[i + 2] || p2;
+        const c1x = p1.x + (p2.x - p0.x) * tension;
+        const c1y = p1.y + (p2.y - p0.y) * tension;
+        const c2x = p2.x - (p3.x - p1.x) * tension;
+        const c2y = p2.y - (p3.y - p1.y) * tension;
+        d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+    }
+    return d;
+}
+
+/**
+ * Paint tone for one macro, shared by the ring and the horizontal bars so the same
+ * figure is never one colour in the dial and another in the legend.
+ *
+ * Protein is the macro whose colour carries meaning: neutral until the day's
+ * target is reached, emerald from the target onwards. Its surplus is a good day,
+ * so it never borrows the danger crimson - a user who overshoots protein must not
+ * read the ring as a warning. Fat is the one macro whose overage is critical
+ * enough to turn crimson, and an over-target calorie intake says the same thing
+ * in the middle of the ring. Carbs stay carb-coloured either way: a day that is
+ * over on carbs is not a day that failed.
+ *
+ * An unknown target (zero, missing, unset) leaves the macro in its own colour
+ * rather than grading it against a norm the user never chose.
+ */
+function macroTone(key, current, target) {
+    const value = Number.isFinite(Number(current)) ? Number(current) : 0;
+    const goal = Number.isFinite(Number(target)) ? Number(target) : 0;
+    if (goal <= 0) return key;
+    if (key === 'protein') return value >= goal ? 'protein-goal' : 'protein';
+    if (key === 'fat') return value > goal ? 'danger' : 'fat';
+    return key;
+}
+
+export const chartComponents = {
+    progressRing(value, max, size = 120, strokeWidth = 10, color = 'primary-600 dark:text-zinc-200', bgColor = 'surface-300 dark:text-zinc-800', label = null) {
+        const radius = (size - strokeWidth) / 2;
+        const circumference = 2 * Math.PI * radius;
+        const progress = Math.min(value / max, 1);
+        const offset = circumference - progress * circumference;
+        return `
+            <div class="relative flex items-center justify-center" style="width: ${size}px; height: ${size}px;">
+                <svg class="absolute" width="${size}" height="${size}"><circle stroke="currentColor" stroke-width="${strokeWidth}" fill="transparent" r="${radius}" cx="${size / 2}" cy="${size / 2}" class="text-${bgColor}"/><circle stroke="currentColor" stroke-width="${strokeWidth}" fill="transparent" r="${radius}" cx="${size / 2}" cy="${size / 2}" class="text-${color}" stroke-dasharray="${circumference} ${circumference}" stroke-dashoffset="${offset}"/></svg>
+                <div class="absolute text-center"><p class="text-xl font-bold">${label || Math.round(progress * 100) + '%'}</p></div>
+            </div>
+        `;
+    },
+
+    /**
+     * Calorie ring for the dashboard slide. The fill is clamped to a full
+     * circle, but the number in the middle stays true to the real intake so an
+     * over-target day still reads 2 400 / 2 000 instead of a capped value.
+     */
+    calorieDonut(summary = {}, targets = {}, size = 116, strokeWidth = 11) {
+        const safeNum = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const formatNum = (value) => Math.round(value).toLocaleString('ru-RU');
+
+        const calories = safeNum(summary.calories);
+        const target = safeNum(targets.target_calories);
+
+        const radius = (size - strokeWidth) / 2;
+        const circumference = 2 * Math.PI * radius;
+        const ratio = target > 0 ? calories / target : 0;
+        const progress = Math.max(0, Math.min(1, ratio));
+        const offset = circumference - progress * circumference;
+
+        // Ring colour tracks the fill: amber while under, rose once over.
+        const ringColor = target <= 0
+            ? 'text-surface-300 dark:text-zinc-700'
+            : (ratio >= 1 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-500 dark:text-amber-400');
+
+        const remaining = Math.round(target - calories);
+        const remainingChip = target <= 0
+            ? `<span class="text-[10px] font-semibold text-surface-400 dark:text-surface-500">Цель не задана</span>`
+            : `<span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${remaining < 0
+                ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                : 'bg-lime-500/15 text-lime-600 dark:text-lime-400'}">
+                   ${remaining < 0 ? `Перебор ${formatNum(-remaining)}` : `Осталось ${formatNum(remaining)}`}
+               </span>`;
+
+        return `
+            <div class="flex flex-col items-center shrink-0">
+                <div class="relative flex items-center justify-center" style="width: ${size}px; height: ${size}px;">
+                    <svg class="absolute inset-0 -rotate-90" width="${size}" height="${size}" aria-hidden="true">
+                        <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="transparent"
+                                stroke="currentColor" stroke-width="${strokeWidth}" class="text-surface-200 dark:text-white/10"/>
+                        <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="transparent"
+                                stroke="currentColor" stroke-width="${strokeWidth}" class="${ringColor} transition-all duration-700 ease-out"
+                                stroke-linecap="round"
+                                stroke-dasharray="${circumference.toFixed(2)} ${circumference.toFixed(2)}"
+                                stroke-dashoffset="${offset.toFixed(2)}"/>
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                        <p class="text-lg font-bold leading-none text-surface-900 dark:text-zinc-100">${formatNum(calories)}</p>
+                        <p class="text-[10px] text-surface-400 dark:text-surface-500 mt-0.5">из ${formatNum(target)} ккал</p>
+                    </div>
+                </div>
+                <div class="mt-1.5">${remainingChip}</div>
+            </div>
+        `;
+    },
+
+    /**
+     * Compact single-ring "Mercedes" summary for the dashboard slides.
+     *
+     * The ring is one circle cut into three 120 degree sectors - proteins, fats
+     * and carbs. Every sector draws its own faint rounded track and its own filled
+     * arc on top, so the three macros float as separate thick pills instead of
+     * sharing one continuous circle. Each pill takes its tone from `macroTone`,
+     * so a saturated orange fat and a saturated cyan carb are always the vivid
+     * accents, protein is neutral until it reaches its target and emerald from
+     * there on, and crimson is spent only on a fat overage or on the over-target
+     * calorie figure in the middle.
+     *
+     * Each pill is painted with its own gradient (a highlight stop down to the
+     * accent) plus a drop-shadow glow in the same colour, which is what gives the
+     * dial its lit depth instead of a flat stroke. Both live in CSS and are keyed
+     * off the macro, so a theme switch recolours the ring without re-rendering it.
+     * Protein is white on the dark theme; the light theme uses the darkened
+     * relative of the same neutral, since the pill would otherwise be invisible on
+     * a white card.
+     *
+     * Round line caps bleed half a stroke past each end of an arc, so the drawn
+     * path is shortened by that much on both sides; sectorGapDeg therefore stays
+     * the real visible gap between neighbouring pills rather than the gap
+     * between their raw path endpoints.
+     *
+     * The whole layout is rotated 165 degrees so the pill middles land at 10:30,
+     * 2:45 and 6:45 - that is what lets each macro label sit outside the ring in
+     * the direction its own pill points to (proteins top-left, fats right, carbs
+     * bottom) instead of the old macro table underneath, which is what keeps the
+     * header inside ~200-220px.
+     *
+     * Each filled pill carries a small line-art glyph (dumbbell, oil drop, spark)
+     * parked at its leading edge, so the icon travels as the value grows. Its ink
+     * follows the pill it sits on, or it would vanish into the near-white protein
+     * arc on the dark theme.
+     */
+    mercedesComboRing(summary = {}, targets = {}, qualityScore = null, size = 140, strokeWidth = 20, sectorGapDeg = 14) {
+        const safeNum = (val) => (Number.isFinite(Number(val)) ? Number(val) : 0);
+        const formatNum = (val) => Math.round(val).toLocaleString('ru-RU');
+        const clamp01 = (val) => Math.max(0, Math.min(1, val));
+
+        const calories = safeNum(summary.calories);
+        const targetCalories = safeNum(targets.target_calories);
+
+        // `tone` is a macro key, not a Tailwind colour: the arc, the glyph ink and
+        // the label all resolve it through the same CSS token.
+        const macros = [
+            { key: 'protein', label: 'Белки', icon: 'protein', tone: 'protein', position: 'macro-label-protein', current: safeNum(summary.protein), target: safeNum(targets.target_protein) },
+            { key: 'fat', label: 'Жиры', icon: 'fat', tone: 'fat', position: 'macro-label-fat', current: safeNum(summary.fat), target: safeNum(targets.target_fat) },
+            { key: 'carbs', label: 'Углеводы', icon: 'carbs', tone: 'carbs', position: 'macro-label-carbs', current: safeNum(summary.carbs), target: safeNum(targets.target_carbs) },
+        ].map((macro) => ({
+            ...macro,
+            ratio: macro.target > 0 ? macro.current / macro.target : 0,
+            // Resolved once, so the arc, the glyph, the number and the legend dot
+            // can never disagree about which side of the target the day is on.
+            tone: macroTone(macro.key, macro.current, macro.target),
+        }));
+
+        const calOver = targetCalories > 0 && calories > targetCalories;
+
+        const center = size / 2;
+        const radius = (size - strokeWidth) / 2;
+        const circumference = 2 * Math.PI * radius;
+        const sectorDeg = 360 / macros.length;
+        const arcSpanDeg = sectorDeg - sectorGapDeg;
+        // Half a stroke of cap overhang, expressed in degrees, is what the drawn
+        // arc has to give up on each end for the visible gap to stay honest.
+        const capDeg = ((strokeWidth / 2) / radius) * (180 / Math.PI);
+        const pathDeg = Math.max(0, arcSpanDeg - capDeg * 2);
+        const glyphSize = strokeWidth * 0.6;
+        const rotation = 165;
+
+        // Gradient ids must be unique per instance: the dashboard ring and any
+        // other ring on the page would otherwise share one definition and repaint
+        // each other when a theme switch changed the stop colours. Allocated once
+        // per tone, so the arc and the <defs> that paints it agree on the id.
+        const paintedTones = [...new Set(macros.map((macro) => macro.tone))];
+        const gradientIds = Object.fromEntries(
+            paintedTones.map((tone) => [tone, `ring-${tone}-${++ringGradientSeq}`])
+        );
+
+        const point = (deg) => {
+            const rad = (deg * Math.PI) / 180;
+            return [center + radius * Math.cos(rad), center + radius * Math.sin(rad)];
+        };
+
+        const arc = (startDeg, sweepDeg) => {
+            if (sweepDeg <= 0.05) return '';
+            const [x1, y1] = point(startDeg);
+            const [x2, y2] = point(startDeg + sweepDeg);
+            return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${sweepDeg > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+        };
+
+        const glyph = (macro, tone, deg) => {
+            const [x, y] = point(deg);
+            const offset = glyphSize / 2;
+            return `<svg x="${(x - offset).toFixed(2)}" y="${(y - offset).toFixed(2)}"
+                             width="${glyphSize.toFixed(2)}" height="${glyphSize.toFixed(2)}" viewBox="0 0 24 24"
+                             class="nutrition-ring__glyph nutrition-ring__glyph--${tone}"
+                             fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
+                             aria-hidden="true">${MACRO_ICON_PATHS[macro.icon]}</svg>`;
+        };
+
+        const sector = (macro, index) => {
+            // Half the gap opens the sector so the visible gap sits evenly between
+            // neighbouring pills; the drawn arc then starts one cap further in.
+            const sectorStart = rotation + index * sectorDeg + sectorGapDeg / 2;
+            const drawStart = sectorStart + capDeg;
+            const progressDeg = clamp01(macro.ratio) * pathDeg;
+            const tone = macro.tone;
+            const track = arc(drawStart, pathDeg);
+            // The glyph needs a pill at least one stroke wide around it,
+            // otherwise it would spill over the leading cap.
+            const showGlyph = (progressDeg / 360) * circumference >= strokeWidth;
+            const gradient = gradientIds[tone];
+            return `
+                <g>
+                    ${track ? `<path d="${track}" class="nutrition-ring__track" fill="none" stroke-width="${strokeWidth}" stroke-linecap="round"/>` : ''}
+                    ${progressDeg > 0.05 ? `
+                        <path d="${arc(drawStart, progressDeg)}" class="nutrition-ring__pill nutrition-ring__pill--${tone}"
+                              fill="none" stroke="url(#${gradient})" stroke-width="${strokeWidth}" stroke-linecap="round"/>
+                    ` : ''}
+                    ${showGlyph ? glyph(macro, tone, drawStart + progressDeg) : ''}
+                </g>
+            `;
+        };
+
+        // One gradient per tone in play, defined before the arcs that reference it.
+        // An arc with nothing to show draws no path, and an unused gradient costs
+        // nothing to have defined.
+        const gradientDefs = paintedTones.map((tone) => `
+            <linearGradient id="${gradientIds[tone]}" class="nutrition-ring__gradient--${tone}"
+                            x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-opacity="0.95"></stop>
+                <stop offset="100%" stop-opacity="1"></stop>
+            </linearGradient>
+        `).join('');
+
+        // Label anchors are derived from the same geometry so each label sits on
+        // its own pill: the side labels are centred vertically on their pill
+        // (translateY(-50%) does the centring, so a font-size change cannot break
+        // it) and the carbs label is nudged onto the bottom pill, which the 165
+        // degree rotation leaves left of the ring's centre.
+        const pillMiddle = (index) => point(rotation + index * sectorDeg + sectorGapDeg / 2 + arcSpanDeg / 2);
+        const labelAnchors = {
+            protein: `top: ${pillMiddle(0)[1].toFixed(2)}px;`,
+            fat: `top: ${pillMiddle(1)[1].toFixed(2)}px;`,
+            carbs: `margin-left: ${(pillMiddle(2)[0] - center).toFixed(2)}px;`,
+        };
+
+        const scoreText = qualityScore === null || qualityScore === undefined
+            ? '—'
+            : (Number(qualityScore) / 10).toFixed(1);
+
+        const share = (macro) => (macro.target > 0 ? `${Math.round(clamp01(macro.ratio) * 100)}%` : '—');
+
+        const macroLabels = macros.map((macro) => {
+            const tone = macro.tone;
+            return `
+                <div class="macro-label ${macro.position}" style="${labelAnchors[macro.key]}" role="group"
+                     aria-label="${escapeHtml(macro.label)} ${share(macro)} от цели">
+                    <span class="macro-label__value macro-label__value--${tone}">${formatNum(macro.current)}<span class="macro-label__target">${macro.target > 0 ? `/ ${formatNum(macro.target)} г` : ' г'}</span></span>
+                    <span class="macro-label__name">
+                        <span class="macro-label__dot macro-label__dot--${tone}"></span>${escapeHtml(macro.label)}
+                    </span>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div class="nutrition-ring-container">
+                <div class="relative flex items-center justify-center shrink-0" style="width: ${size}px; height: ${size}px;">
+                    <div class="nutrition-ring__aura" aria-hidden="true"></div>
+                    <svg class="absolute inset-0" width="${size}" height="${size}" role="img"
+                         aria-label="Белки ${share(macros[0])}, жиры ${share(macros[1])}, углеводы ${share(macros[2])}">
+                        <defs>${gradientDefs}</defs>
+                        ${macros.map(sector).join('')}
+                    </svg>
+                    <div class="nutrition-ring__center">
+                        <span class="nutrition-ring__score ai-shimmer ai-shimmer--text"><svg class="nutrition-ring__spark" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>✦ ИИ ${scoreText}<span class="opacity-60">/10</span></span>
+                        <span class="nutrition-ring__calories tabular-nums ${calOver ? 'text-red-500 dark:text-red-400' : 'text-surface-900 dark:text-zinc-100'}">${formatNum(calories)}<span class="nutrition-ring__calories-target">/ ${formatNum(targetCalories)} ккал</span></span>
+                    </div>
+                </div>
+                ${macroLabels}
+            </div>
+        `;
+    },
+
+    /**
+     * Sparkline for exercise progress (tonnage or e1RM).
+     * Accepts either an array of numbers or an array of objects { value, timestamp, session_id }.
+     * Shows first/last dates, period, and delta from previous point.
+     */
+    sparkline(data, height = 72, label = 'Динамика тоннажа (кг)') {
+        if (!data || data.length === 0) return '<div class="text-xs text-surface-400 h-20 flex items-center justify-center">Нет истории тренировок</div>';
+
+        // Normalize data to array of { value, label, timestamp }
+        const points = data.map(d => {
+            if (typeof d === 'number') return { value: d, label: '', timestamp: null };
+            return {
+                value: d.value ?? d,
+                label: d.label ?? '',
+                timestamp: d.timestamp ?? d.date ?? null,
+            };
+        });
+
+        const formatNum = (n) => Math.round(n).toLocaleString();
+        const values = points.map(p => Number(p.value) || 0);
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const range = max - min || 1;
+        const last = values[values.length - 1];
+        const first = values[0];
+        const trend = last > first ? '↑' : last < first ? '↓' : '→';
+        const trendColor = last > first ? 'text-lime-600 dark:text-lime-400' : last < first ? 'text-rose-500 dark:text-rose-400' : 'text-surface-500 dark:text-surface-400';
+
+        // Delta from previous point (not from first)
+        const prev = values.length > 1 ? values[values.length - 2] : first;
+        const deltaAbs = last - prev;
+        const deltaPct = prev !== 0 ? Math.round((deltaAbs / prev) * 100) : 0;
+        const deltaStr = deltaAbs !== 0 ? `${deltaAbs > 0 ? '+' : ''}${formatNum(deltaAbs)} кг (${deltaPct > 0 ? '+' : ''}${deltaPct}%)` : 'без изменений';
+
+        // First/last dates for period context
+        const firstDate = points[0].timestamp ? new Date(points[0].timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '';
+        const lastDate = points[points.length - 1].timestamp ? new Date(points[points.length - 1].timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '';
+        const periodLabel = firstDate && lastDate ? `${firstDate} — ${lastDate}` : '';
+
+        const toY = (v) => 85 - ((v - min) / range) * 60;
+
+        const coords = points.map((_, i) => ({
+            x: points.length > 1 ? 5 + (i / (points.length - 1)) * 90 : 50,
+            y: toY(values[i])
+        }));
+
+        const gradientId = `sparkline-gradient-${++sparklineSeq}`;
+        const lastPoint = coords[coords.length - 1];
+        const linePath = buildSmoothPath(coords);
+        const areaPath = `${linePath} L ${lastPoint.x} 100 L ${coords[0].x} 100 Z`;
+
+        const lastX = points.length === 1 ? 50 : lastPoint.x;
+        const lastY = points.length === 1 ? 55 : lastPoint.y;
+
+        return `
+            <div class="w-full text-surface-500 dark:text-zinc-200">
+                <div class="pb-2 mb-2 border-b border-surface-200 dark:border-white/10">
+                    <div class="text-xs text-surface-500 dark:text-surface-400 font-medium mb-1">${label}</div>
+                    ${periodLabel ? `<div class="text-[10px] text-surface-400 dark:text-surface-500 mb-1">${periodLabel} (${points.length} тренировок)</div>` : ''}
+                    <div class="flex justify-between items-baseline flex-wrap gap-1">
+                        <span class="text-[10px] text-surface-400 dark:text-surface-500 font-mono">${formatNum(min)} кг</span>
+                        <div class="flex items-center gap-1 flex-wrap">
+                            <span class="text-xs text-surface-400 dark:text-surface-500">Последняя:</span>
+                            <span class="text-sm font-bold font-mono ${trendColor}">${formatNum(last)} ${trend}</span>
+                            <span class="text-[10px] text-surface-400 dark:text-surface-500">(${deltaStr})</span>
+                        </div>
+                        <span class="text-[10px] text-surface-400 dark:text-surface-500 font-mono">${formatNum(max)} кг</span>
+                    </div>
+                </div>
+                <div class="pt-2">
+                    <div class="relative w-full">
+                        <svg class="block w-full" width="100%" height="${height}" viewBox="0 0 100 100" preserveAspectRatio="none">
+                            <defs>
+                                <linearGradient id="${gradientId}" x1="0%" y1="100%" x2="0%" y2="0%">
+                                    <stop offset="0%" stop-color="currentColor" stop-opacity="0.22"/>
+                                    <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+                                </linearGradient>
+                            </defs>
+                            <g stroke="currentColor" stroke-opacity="0.10" stroke-width="0.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke">
+                                <line x1="0" y1="35" x2="100" y2="35"/>
+                                <line x1="0" y1="65" x2="100" y2="65"/>
+                            </g>
+                            ${points.length === 1
+                                ? ''
+                                : `
+                                    <path d="${areaPath}" fill="url(#${gradientId})" stroke="none"/>
+                                    <path d="${linePath}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                                `}
+                        </svg>
+                        <div class="absolute pointer-events-none -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border-2 border-surface-50 dark:border-zinc-900 bg-surface-500 dark:bg-zinc-200 shadow-[0_0_4px_rgba(113,113,122,0.55)] dark:shadow-[0_0_8px_rgba(228,228,231,0.45)]" style="left: ${lastX}%; top: ${lastY}%;"></div>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    /**
+     * Smooth area line chart for the tonnage module. `series` is the dense
+     * bucket list from /workouts/tonnage ({ key, label, tonnage_kg }).
+     *
+     * Points are laid out in equal-width slots so the invisible hover/tap hit
+     * zones tile the plot without overlapping, while the bezier curve and the
+     * marker share the exact same coordinates. Label thinning keeps long ranges
+     * readable on narrow screens. Interaction is bound by the caller on
+     * `[data-role="tonnage-chart"]` (see Workouts.bindTonnageChart).
+     */
+    tonnageLineChart(series = [], { valueKey = 'tonnage_kg', height = 128, emptyText = 'Нет данных за период' } = {}) {
+        const points = (series || []).filter(p => p && p[valueKey] !== undefined && p[valueKey] !== null);
+        if (points.length === 0) {
+            return `<div class="text-xs text-surface-400 h-20 flex items-center justify-center">${escapeHtml(emptyText)}</div>`;
+        }
+
+        const values = points.map(p => Number(p[valueKey]) || 0);
+        const max = Math.max(...values);
+        // Anchor the baseline at zero so empty buckets stay visibly flat.
+        const min = Math.min(0, ...values);
+        const range = (max - min) || 1;
+        const total = values.reduce((sum, v) => sum + v, 0);
+
+        const slot = 100 / points.length;
+        const top = 10;
+        const bottom = 90;
+        const coords = values.map((value, i) => ({
+            x: slot * (i + 0.5),
+            y: bottom - ((value - min) / range) * (bottom - top),
+        }));
+
+        const gradientId = `tonnage-area-${++tonnageChartSeq}`;
+        const linePath = buildSmoothPath(coords);
+        const first = coords[0];
+        const last = coords[coords.length - 1];
+        const areaPath = `${linePath} L ${last.x.toFixed(2)} ${bottom} L ${first.x.toFixed(2)} ${bottom} Z`;
+
+        // Thin labels so long ranges never overlap on mobile.
+        // Don't show the last label on the axis (it's shown in the readout).
+        const step = Math.max(1, Math.ceil(points.length / 6));
+        const lastIndex = points.length - 1;
+
+        const chartPoints = points.map((point, i) => ({
+            x: coords[i].x,
+            y: coords[i].y,
+            label: String(point.label ?? point.key ?? ''),
+            value: values[i],
+        }));
+
+        const hits = chartPoints.map((_, i) => `
+            <div class="absolute inset-y-0 cursor-pointer" data-tonnage-hit="${i}"
+                 style="left: ${(i * slot).toFixed(2)}%; width: ${slot.toFixed(2)}%;"></div>
+        `).join('');
+
+        const labels = points.map((point, i) => {
+            // Skip the last label on the axis to avoid duplication with the readout
+            const isLast = i === lastIndex;
+            const text = !isLast && (i % step === 0 || isLast) ? String(point.label ?? '') : '';
+            return `<span class="flex-1 min-w-0 text-[9px] leading-none text-surface-400 dark:text-surface-500 text-center truncate">${escapeHtml(text)}</span>`;
+        }).join('');
+
+        const lastPoint = chartPoints[lastIndex];
+        // Readout shows period total, not just the last point's value
+        const defaultReadout = `За период: ${Math.round(total).toLocaleString('ru-RU')} кг`;
+
+        // Y-axis labels: min, mid, max
+        const yAxisLabels = `
+            <div class="absolute left-0 top-0 bottom-0 w-16 flex flex-col justify-between pr-2 pointer-events-none">
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max / 2).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">0 кг</span>
+            </div>
+        `;
+
+        return `
+            <div class="w-full select-none text-primary-600 dark:text-zinc-100" data-role="tonnage-chart" data-points='${escapeHtml(JSON.stringify(chartPoints))}'>
+                <div class="relative w-full touch-pan-y" style="height: ${height}px">
+                    <div class="absolute left-0 top-0 bottom-0 w-16">${yAxisLabels}</div>
+                    <svg class="block w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="${gradientId}" x1="0%" y1="100%" x2="0%" y2="0%">
+                                <stop offset="0%" stop-color="currentColor" stop-opacity="0.26"/>
+                                <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+                            </linearGradient>
+                        </defs>
+                        <g stroke="currentColor" stroke-opacity="0.10" stroke-width="0.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke">
+                            <line x1="0" y1="36" x2="100" y2="36"/>
+                            <line x1="0" y1="63" x2="100" y2="63"/>
+                        </g>
+                        ${points.length > 1 ? `
+                            <path d="${areaPath}" fill="url(#${gradientId})" stroke="none"/>
+                            <path d="${linePath}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                        ` : ''}
+                    </svg>
+
+                    <div data-tonnage-guide class="pointer-events-none absolute inset-y-0 w-px bg-current transition-opacity duration-150"
+                         style="left: ${last.x.toFixed(2)}%;"></div>
+                    <div data-tonnage-marker class="pointer-events-none absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 border-2 border-surface-50 dark:border-zinc-900 bg-primary-600 dark:bg-zinc-100 shadow-[0_0_6px_rgba(163,230,53,0.5)] transition-opacity duration-150"
+                         style="left: ${last.x.toFixed(2)}%; top: ${last.y.toFixed(2)}%;"></div>
+
+                    <div data-tonnage-surface class="absolute inset-0">${hits}</div>
+                </div>
+
+                <div class="mt-1.5 flex gap-0.5 pl-16">${labels}</div>
+
+                <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-surface-400 dark:text-surface-500 pl-16">
+                    <span data-tonnage-readout class="font-mono truncate" aria-live="polite">${escapeHtml(defaultReadout)}</span>
+                    <span class="font-mono flex-shrink-0">${points.length > 1 ? `Дельта: ${Math.round(total - (points.length > 1 ? values[0] : 0)).toLocaleString('ru-RU')} кг` : ''}</span>
+                </div>
+            </div>
+        `;
+    },
+};

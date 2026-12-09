@@ -1,28 +1,32 @@
 """Feature gates for the Free vs PRO tiers.
 
-Free tier quotas:
+Free tier quotas (the paid tier removes all of them):
 - Meal photo AI recognition: 5 analyses per UTC day.
-- Custom workout templates: 3 in total.
 - Workout AI analysis: 1 per 7 days.
-- Nutrition AI analysis: 1 per 7 days.
-- Combined AI analysis: PRO only.
+- Nutrition AI analysis: 1 per 7 days (manual daily-recap regeneration).
+- Daily-recap history: the last 7 days only, older recaps are read-only.
+- Combined AI analysis (Synergy): PRO only.
 
-Every quota resets from state stored on the ``User`` row, so the gates are
-evaluated against the database rather than an in-process counter.
+A user is PRO only while ``is_premium`` is true *and* ``premium_expires_at``
+has not passed. The expiry is checked here instead of at every call site so a
+lapsed subscription can never keep the paid features open. Every quota resets
+from state stored on the ``User`` row, so the gates are evaluated against the
+database rather than an in-process counter.
 """
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User, WorkoutTemplate
+from app.core.timeutils import as_date as _as_date, as_utc_optional as _as_utc, utcnow as _utcnow
 
 FREE_MEAL_AI_DAILY_LIMIT = 5
-FREE_WORKOUT_TEMPLATE_LIMIT = 5
 FREE_WEEKLY_AI_LIMIT = 1
 AI_ANALYSIS_COOLDOWN_DAYS = 7
+FREE_DAILY_SUMMARY_HISTORY_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -49,39 +53,29 @@ class LimitDecision:
         return min(round(self.used / self.limit * 100), 100)
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+def is_premium_active(user: User, now: Optional[datetime] = None) -> bool:
+    """Whether the user currently holds the paid tier.
 
-
-def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Normalize a stored datetime to timezone-aware UTC.
-
-    SQLite drops tzinfo even for ``DateTime(timezone=True)`` columns, so a value
-    read back from the database has to be re-localized before arithmetic.
+    ``is_premium`` alone is not enough: an admin grant writes an expiry, and a
+    lapsed subscription must fall back to Free everywhere at once. A missing
+    expiry is treated as a non-expiring grant so manual/legacy grants keep
+    working, while a stored expiry is compared with the current instant.
     """
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
-    return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
-
-
-def _as_date(value) -> Optional[date]:
-    """Coerce a ``Date`` or ``DateTime`` column value into a plain date."""
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return _as_utc(value).date()
-    if isinstance(value, date):
-        return value
-    return None
+    if not bool(getattr(user, "is_premium", False)):
+        return False
+    expires = getattr(user, "premium_expires_at", None)
+    if expires is None:
+        return True
+    expires_utc = _as_utc(expires)
+    if expires_utc is None:
+        return True
+    moment = _as_utc(now) if now is not None else _utcnow()
+    return moment < expires_utc
 
 
 def _is_premium(user: User) -> bool:
     """``is_premium`` may still be None on a not-yet-flushed instance."""
-    return bool(user.is_premium)
+    return is_premium_active(user)
 
 
 def reset_daily_meal_counter(user: User, today: Optional[date] = None) -> bool:
@@ -133,29 +127,13 @@ def consume_meal_ai(user: User, today: Optional[date] = None) -> None:
     user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
 
 
-def can_create_workout_template(user: User, current_templates: int) -> LimitDecision:
-    """Free: max 3 custom templates. PRO: unlimited."""
-    if _is_premium(user):
-        return LimitDecision(
-            allowed=True,
-            used=current_templates,
-            limit=None,
-            code="workout_templates",
-            message="PRO: безлимитное число шаблонов",
-        )
+def consume_nutrition_ai(user: User, now: Optional[datetime] = None) -> None:
+    """Record one manual nutrition-AI run against the weekly quota.
 
-    allowed = current_templates < FREE_WORKOUT_TEMPLATE_LIMIT
-    return LimitDecision(
-        allowed=allowed,
-        used=current_templates,
-        limit=FREE_WORKOUT_TEMPLATE_LIMIT,
-        code="workout_templates",
-        message=(
-            "Лимит шаблонов тренировок исчерпан. Доступно в PRO"
-            if not allowed
-            else "Осталось шаблонов тренировок"
-        ),
-    )
+    ``total_ai_requests`` is incremented by the generation path itself, so it
+    counts an actual model call rather than a denied or cached one.
+    """
+    user.last_nutrition_ai_analysis_at = now or _utcnow()
 
 
 def _weekly_decision(
@@ -241,6 +219,25 @@ def _next_utc_midnight(now: Optional[datetime] = None) -> datetime:
     return start_of_day + timedelta(days=1)
 
 
+async def lock_user_for_quota(db: AsyncSession, user_id: int) -> Optional[User]:
+    """Load the user row with a row lock for a quota check-and-consume.
+
+    ``can_use_meal_ai`` reads a counter and ``consume_meal_ai`` writes it back.
+    Without a lock two concurrent uploads both read "4 used", both pass the
+    check, and the daily limit of 5 is exceeded. Holding the row lock until the
+    caller's commit serialises that read-modify-write per user.
+    """
+    result = await db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        # The caller may already hold this instance with a stale counter from
+        # an earlier check; refresh it from the now-locked row.
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def count_workout_templates(db: AsyncSession, user_id: int) -> int:
     result = await db.execute(
         select(func.count()).select_from(WorkoutTemplate).where(WorkoutTemplate.user_id == user_id)
@@ -260,7 +257,6 @@ def build_usage_snapshot(
     if not premium:
         reset_daily_meal_counter(user, moment.date())
 
-    template_limit = can_create_workout_template(user, template_count)
     meal_ai = can_use_meal_ai(user, moment.date())
     workout_ai = can_run_workout_ai(user, moment)
     nutrition_ai = can_run_nutrition_ai(user, moment)
@@ -286,7 +282,6 @@ def build_usage_snapshot(
         "created_workouts_count": template_count,
         "limits": {
             "meal_ai": entry(meal_ai),
-            "workout_templates": entry(template_limit),
             "workout_ai": entry(workout_ai),
             "nutrition_ai": entry(nutrition_ai),
             "combined_ai": entry(combined_ai),
@@ -296,17 +291,19 @@ def build_usage_snapshot(
 
 __all__ = [
     "FREE_MEAL_AI_DAILY_LIMIT",
-    "FREE_WORKOUT_TEMPLATE_LIMIT",
     "FREE_WEEKLY_AI_LIMIT",
     "AI_ANALYSIS_COOLDOWN_DAYS",
+    "FREE_DAILY_SUMMARY_HISTORY_DAYS",
     "LimitDecision",
+    "is_premium_active",
     "reset_daily_meal_counter",
     "can_use_meal_ai",
     "consume_meal_ai",
-    "can_create_workout_template",
+    "consume_nutrition_ai",
     "can_run_workout_ai",
     "can_run_nutrition_ai",
     "can_use_combined_ai",
+    "lock_user_for_quota",
     "count_workout_templates",
     "build_usage_snapshot",
 ]

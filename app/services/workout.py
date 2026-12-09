@@ -27,6 +27,7 @@ from app.schemas import (
     BuildWorkoutSessionRequest,
     OfflineSessionSyncRequest,
 )
+from app.core.timeutils import as_utc_optional as as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,18 @@ async def create_workout_session(
     user_id: int,
     session_data: WorkoutSessionCreate,
 ) -> WorkoutSession:
-    """Create a new workout session"""
+    """Create a new workout session.
+
+    A client-supplied ``template_id`` is checked against the caller's own
+    templates: accepting a foreign id linked the session to someone else's
+    template (and leaked its target reps), and a missing id surfaced as a raw
+    foreign-key 500 instead of a validation error.
+    """
+    if session_data.template_id is not None:
+        template = await get_workout_template(db, session_data.template_id, user_id)
+        if template is None:
+            raise ValueError("Template not found")
+
     session = WorkoutSession(
         user_id=user_id,
         template_id=session_data.template_id,
@@ -186,9 +198,12 @@ async def sync_offline_session(
     session_data: "OfflineSessionSyncRequest",
 ) -> WorkoutSession:
     """Create a server session from offline-completed workout data."""
-    from app.schemas import OfflineSessionSyncRequest
     from app.models import WorkoutSession, WorkoutSessionExercise, WorkoutSet, WorkoutSessionStatus
-    from datetime import datetime, timezone
+
+    if session_data.template_id is not None:
+        template = await get_workout_template(db, session_data.template_id, user_id)
+        if template is None:
+            raise ValueError("Template not found")
 
     session = WorkoutSession(
         user_id=user_id,
@@ -260,6 +275,10 @@ async def get_active_workout_session(db: AsyncSession, user_id: int) -> Optional
             selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets)
         )
         .order_by(WorkoutSession.started_at.desc())
+        # Two concurrent starts used to be able to insert two ACTIVE rows.
+        # ``scalar_one_or_none`` then turned every workout request into a 500
+        # (MultipleResultsFound); the newest row is the one the user is on.
+        .limit(1)
     )
     session = result.scalar_one_or_none()
     logger.info(
@@ -309,8 +328,15 @@ async def update_workout_session(
                     if exercise_data.sets is not None:
                         for set_data in exercise_data.sets:
                             if set_data.id:
+                                # Scope the lookup to this exercise: the id
+                                # arrives from the client, and a set that
+                                # belongs to another session (or another user)
+                                # must not be editable through this payload.
                                 set_result = await db.execute(
-                                    select(WorkoutSet).where(WorkoutSet.id == set_data.id)
+                                    select(WorkoutSet).where(
+                                        WorkoutSet.id == set_data.id,
+                                        WorkoutSet.exercise_id == exercise.id,
+                                    )
                                 )
                                 workout_set = set_result.scalar_one_or_none()
                                 if workout_set:
@@ -346,7 +372,7 @@ async def update_workout_session(
                 db.add(exercise)
                 await db.flush()
 
-                for set_data in exercise_data.sets:
+                for set_data in (exercise_data.sets or []):
                     workout_set = WorkoutSet(
                         exercise_id=exercise.id,
                         set_number=set_data.set_number,
@@ -384,6 +410,11 @@ async def complete_workout_session(
     session = await get_workout_session(db, session_id, user_id)
     if not session:
         return None
+
+    # Completion is idempotent: a double tap or a retried request must not
+    # move completed_at forward or recompute the duration from a later clock.
+    if getattr(session, "status", None) == WorkoutSessionStatus.COMPLETED:
+        return session
 
     completed_sets = [s for ex in session.exercises for s in ex.sets if s.is_completed]
     total_sets = [s for ex in session.exercises for s in ex.sets]
@@ -505,9 +536,13 @@ async def get_workout_history_stats(
     # Determine date filter based on period
     now = datetime.now(timezone.utc)
     if period == "week":
-        start_date = now - timedelta(days=7)
+        # ISO week: Monday to Sunday of the current week
+        today = now.date()
+        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+        start_date = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
     elif period == "month":
-        start_date = now - timedelta(days=30)
+        # Calendar month
+        start_date = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     else:  # 'all'
         start_date = None
     
@@ -848,7 +883,32 @@ async def create_exercise(
     user_id: int,
     exercise_data: ExerciseCatalogCreate,
 ) -> ExerciseCatalog:
-    """Create a personal exercise for the user."""
+    """Create a personal exercise for the user.
+
+    Names are compared case-insensitively against both the global catalog and
+    the user's own rows. Allowing a personal copy of a global name made every
+    tonnage/AI join by name match twice and double-counted the exercise; a
+    clear validation error is better than that silent inflation.
+
+    Both sides are folded by the database, not by Python: on a cluster whose
+    default collation is C/POSIX, ``lower()`` leaves Cyrillic untouched, so a
+    Python-folded name could never equal the stored one and the guard silently
+    did nothing.
+    """
+    existing = await db.execute(
+        select(ExerciseCatalog.id)
+        .where(
+            func.lower(ExerciseCatalog.name) == func.lower(exercise_data.name.strip()),
+            or_(
+                ExerciseCatalog.user_id.is_(None),
+                ExerciseCatalog.user_id == user_id,
+            ),
+        )
+        .limit(1)
+    )
+    if existing.first() is not None:
+        raise ValueError("Упражнение с таким названием уже есть в каталоге")
+
     exercise = ExerciseCatalog(
         user_id=user_id,
         name=exercise_data.name,
@@ -1160,38 +1220,30 @@ async def get_workout_statistics(
     from datetime import datetime, timedelta
 
     now = datetime.now(timezone.utc)
-    week_ago = now - timedelta(days=7)
-    month_ago = now - timedelta(days=30)
+    # ISO week: Monday to Sunday of the current week
+    today = now.date()
+    this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+    this_week_start_dt = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
+    # Calendar month start
+    month_start_dt = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     year_ago = now - timedelta(days=365)
 
-    # Total workouts
-    total_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
+    # Total / this week / this month in one pass: the three counts share the
+    # same filter, so a single conditional aggregate replaces three round-trips.
+    counts_result = await db.execute(
+        select(
+            func.count(WorkoutSession.id).label("total"),
+            func.count().filter(WorkoutSession.completed_at >= this_week_start_dt).label("week"),
+            func.count().filter(WorkoutSession.completed_at >= month_start_dt).label("month"),
+        ).where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
         )
     )
-    total_workouts = total_result.scalar() or 0
-
-    # This week
-    week_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSession.completed_at >= week_ago,
-        )
-    )
-    workouts_this_week = week_result.scalar() or 0
-
-    # This month
-    month_result = await db.execute(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSession.completed_at >= month_ago,
-        )
-    )
-    workouts_this_month = month_result.scalar() or 0
+    counts = counts_result.one()
+    total_workouts = counts.total or 0
+    workouts_this_week = counts.week or 0
+    workouts_this_month = counts.month or 0
 
     # Total volume (weight * reps * sets)
     volume_result = await db.execute(
@@ -1247,7 +1299,11 @@ async def get_workout_statistics(
             WorkoutSet.weight_kg.isnot(None),
         )
         .group_by(WorkoutSessionExercise.name)
-        .order_by(func.count(WorkoutSet.id).desc())
+        .order_by(
+            func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).desc(),
+            func.count(WorkoutSet.id).desc(),
+            WorkoutSessionExercise.name.asc(),
+        )
         .limit(10)
     )
     top_exercises = [
@@ -1259,32 +1315,81 @@ async def get_workout_statistics(
         for row in muscle_group_result.all()
     ]
 
-    # Workout streak (consecutive weeks with at least 1 workout)
+    # Personal records (best estimated 1RM per exercise across all completed sessions)
+    records_result = await db.execute(
+        select(
+            WorkoutSessionExercise.name,
+            func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).label("best_e1rm"),
+            func.max(WorkoutSet.weight_kg).label("best_weight"),
+            func.max(WorkoutSet.reps).label("best_reps"),
+            func.max(WorkoutSession.completed_at).label("achieved_at"),
+        )
+        .select_from(WorkoutSessionExercise)
+        .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
+        .join(WorkoutSession, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .where(
+            WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSet.is_completed.is_(True),
+            WorkoutSet.weight_kg.isnot(None),
+            WorkoutSet.weight_kg > 0,
+            WorkoutSet.reps.isnot(None),
+        )
+        .group_by(WorkoutSessionExercise.name)
+        .order_by(func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).desc())
+        .limit(10)
+    )
+    personal_records = [
+        {
+            "name": row.name,
+            "best_e1rm": round(float(row.best_e1rm or 0), 1),
+            "best_weight_kg": float(row.best_weight or 0),
+            "best_reps": int(row.best_reps or 0),
+            "achieved_at": row.achieved_at.isoformat() if row.achieved_at else None,
+        }
+        for row in records_result.all()
+    ]
+
+    # Workout streak (consecutive ISO weeks with at least 1 completed workout)
+    # No time window limit - streak can span years. We only need completed_at dates.
     streak_result = await db.execute(
         select(
-            extract('year', WorkoutSession.completed_at).label('year'),
-            extract('week', WorkoutSession.completed_at).label('week'),
+            WorkoutSession.completed_at,
         )
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSession.completed_at >= year_ago,
+            WorkoutSession.completed_at.isnot(None),
         )
-        .group_by('year', 'week')
-        .order_by('year', 'week')
     )
-    active_weeks = set()
+    active_week_starts = set()
     for row in streak_result.all():
-        active_weeks.add((int(row.year), int(row.week)))
+        completed_utc = as_utc(row.completed_at)
+        if completed_utc:
+            # ISO week start = Monday of that week
+            d = completed_utc.date()
+            week_start = d - timedelta(days=d.weekday())
+            active_week_starts.add(week_start)
 
     current_streak = 0
-    current_year, current_week = now.isocalendar()[0], now.isocalendar()[1]
-    while (current_year, current_week) in active_weeks:
+    today = now.date()
+    this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+
+    # If this week has no workout yet, check if last week had one to keep the streak alive
+    anchor_week_start = this_week_start
+    if this_week_start not in active_week_starts:
+        last_week_start = this_week_start - timedelta(days=7)
+        if last_week_start in active_week_starts:
+            anchor_week_start = last_week_start
+        else:
+            # No workout this week or last week = streak is 0
+            current_streak = 0
+
+    # Count consecutive weeks backwards from anchor
+    cursor = anchor_week_start
+    while cursor in active_week_starts:
         current_streak += 1
-        current_week -= 1
-        if current_week == 0:
-            current_week = 52
-            current_year -= 1
+        cursor -= timedelta(days=7)
 
     return {
         "total_workouts": total_workouts,
@@ -1292,13 +1397,11 @@ async def get_workout_statistics(
         "workouts_this_month": workouts_this_month,
         "total_volume_kg": round(total_volume_kg, 1),
         "total_sets": total_sets,
-        "total_duration_hours": round(total_duration_seconds / 3600, 1),
-        # The average is over the sessions that carry a measured duration: a
-        # session the server could not measure would otherwise drag the figure
-        # down with a zero it never earned.
-        "avg_workout_duration_min": round((total_duration_seconds / 60) / measured_sessions, 1) if measured_sessions > 0 else 0,
+        "total_duration_seconds": total_duration_seconds,
+        "avg_workout_duration_seconds": round(total_duration_seconds / measured_sessions) if measured_sessions > 0 else 0,
         "current_streak_weeks": current_streak,
         "top_exercises": top_exercises,
+        "personal_records": personal_records,
     }
 
 
@@ -1309,16 +1412,10 @@ TONNAGE_PERIOD_DAYS = {"week": 7, "month": 30, "all": None}
 # Day buckets stay readable for the 7/30 day presets; a multi-year "all time"
 # range would otherwise produce thousands of unusable bars.
 TONNAGE_BUCKET = {"week": "day", "month": "day", "all": "month"}
+# A custom tonnage range is bounded like the nutrition range: a request for
+# year 0001 to 9999 used to build millions of daily buckets in one worker.
+MAX_TONNAGE_RANGE_DAYS = 366
 MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
-
-
-def as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Make a datetime timezone-aware in UTC; the DB driver may return naive values."""
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def resolve_duration_seconds(started_at: Optional[datetime], completed_at: Optional[datetime]) -> int:
@@ -1464,6 +1561,9 @@ def resolve_session_duration(session: WorkoutSession) -> Optional[int]:
     return max(0, min(86400, seconds))
 
 
+MIN_TRUSTED_SET_SPAN_SECONDS = 60
+
+
 def resolve_completed_duration(
     session: WorkoutSession,
     client_duration_seconds: Optional[int] = None,
@@ -1478,28 +1578,40 @@ def resolve_completed_duration(
     counts the whole time the app was open - the server's figure is the one
     that describes the workout.
 
+    A set span of a few seconds is not a workout: it is what a burst of
+    checkmarks on two sets leaves behind while the session itself ran for
+    minutes. Such a span is rejected in favour of the session clock, capped by
+    the client's own measurement, so a two-minute session is no longer stored
+    as one second.
+
     A session worked out offline is the exception: it reaches the server as a
     replay, created and stamped within the same second, so its stamps describe
     the replay and not the workout. The client measured that workout for real,
     and the two clocks disagreeing by that much is what gives the replay away.
     """
     audited = resolve_session_duration(session)
-    server_span = resolve_duration_seconds(session.started_at, completed_at)
+    wall_span = resolve_duration_seconds(session.started_at, completed_at)
 
+    client_duration: Optional[int] = None
     if client_duration_seconds is not None:
-        # What the server can see of the session: the span between its own
-        # stamps and the one it measured from the sets. A client that measured
-        # a workout several times longer than that did not work out on the
-        # server's clock - the session was replayed from the offline queue, and
-        # the break it measured is the honest one.
-        server_view = max(server_span, audited or 0)
-        if server_view * 2 < client_duration_seconds:
-            return max(0, min(86400, client_duration_seconds))
-    if audited is not None:
+        measured = max(0, min(86400, int(client_duration_seconds)))
+        # A zero is not a measurement: it means the client could not time the
+        # session, so it must not pull the fallback down to zero.
+        if measured > 0:
+            client_duration = measured
+
+    if client_duration is not None and wall_span * 2 < client_duration:
+        # Offline replay: the stamps describe the flush, not the workout.
+        return client_duration
+
+    if audited is not None and (
+        audited >= MIN_TRUSTED_SET_SPAN_SECONDS
+        or wall_span < 2 * MIN_TRUSTED_SET_SPAN_SECONDS
+    ):
         return audited
-    if client_duration_seconds is not None:
-        return max(0, min(86400, client_duration_seconds))
-    return server_span
+
+    fallback = min(client_duration, wall_span) if client_duration is not None else wall_span
+    return max(0, min(86400, max(audited or 0, fallback)))
 
 
 def parse_iso_datetime(value: Optional[str]) -> Optional[datetime]:
@@ -1540,6 +1652,8 @@ def resolve_tonnage_range(
         start, end = explicit_start, explicit_end
         if end <= start:
             end = start + timedelta(days=1)
+        if (end - start).days > MAX_TONNAGE_RANGE_DAYS:
+            end = start + timedelta(days=MAX_TONNAGE_RANGE_DAYS)
         return start, end
 
     if period == "month":
@@ -1547,7 +1661,10 @@ def resolve_tonnage_range(
     elif period == "all":
         preset_start = datetime(1970, 1, 1, tzinfo=timezone.utc)
     else:
-        preset_start = now - timedelta(days=7)
+        # ISO week: Monday to Sunday of the current week
+        today = now.date()
+        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
+        preset_start = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
 
     if explicit_start:
         start = explicit_start
@@ -1560,6 +1677,15 @@ def resolve_tonnage_range(
 
     if end <= start:
         end = start + timedelta(days=1)
+
+    # Only explicit custom bounds need the cap: the "all" preset intentionally
+    # starts at the epoch but uses monthly buckets, which stay small.
+    if (explicit_start or explicit_end) and (end - start).days > MAX_TONNAGE_RANGE_DAYS:
+        if explicit_start and not explicit_end:
+            start = end - timedelta(days=MAX_TONNAGE_RANGE_DAYS)
+        else:
+            end = start + timedelta(days=MAX_TONNAGE_RANGE_DAYS)
+
     return start, end
 
 
@@ -1985,8 +2111,10 @@ async def get_workout_session_detail(
             exercise_entry = per_session.get(history_entry["id"], {}).get(exercise_key)
             if not exercise_entry:
                 continue
-            tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1)})
-            e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1)})
+            ts = history_entry["timestamp"]
+            ts_iso = ts.isoformat() if ts else None
+            tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1), "timestamp": ts_iso})
+            e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1), "timestamp": ts_iso})
 
         exercise_details.append(
             {
@@ -2049,50 +2177,207 @@ async def get_workout_session_detail(
 
 async def get_last_exercise_sets(db: AsyncSession, user_id: int, exercise_name: str) -> Optional[List[WorkoutSet]]:
     """Get sets of the last completed workout session containing the given exercise with weights"""
-    print(f"[DEBUG] get_last_exercise_sets called for user_id={user_id}, exercise_name='{exercise_name}'")
-    subq_results = await db.execute(
-        select(WorkoutSessionExercise.session_id)
-        .join(WorkoutSession, WorkoutSession.id == WorkoutSessionExercise.session_id)
+    target = exercise_name.strip().lower()
+    matching_session_ids = (
+        select(WorkoutSession.id)
+        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
             WorkoutSessionExercise.name.ilike(exercise_name.strip()),
         )
+    )
+
+    # One statement (plus the eager-load queries) instead of one query per
+    # session: load every candidate session up front, newest first.
+    result = await db.execute(
+        select(WorkoutSession)
+        .where(WorkoutSession.id.in_(matching_session_ids))
+        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
         .order_by(WorkoutSession.started_at.desc())
     )
-    session_ids = [row[0] for row in subq_results.all()]
-    print(f"[DEBUG] Found completed session_ids for exercise '{exercise_name}': {session_ids}")
+    sessions = result.scalars().all()
 
-    if not session_ids:
+    if not sessions:
         return []
 
-    # Fetch sessions in order of started_at desc
-    for s_id in session_ids:
-        res = await db.execute(
-            select(WorkoutSession)
-            .where(WorkoutSession.id == s_id)
-            .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
-        )
-        session = res.scalar_one_or_none()
-        if session:
-            for ex in session.exercises:
-                if ex.name.strip().lower() == exercise_name.strip().lower():
-                    sets = sorted(ex.sets, key=lambda s: s.set_number)
-                    weights = [s.weight_kg for s in sets]
-                    print(f"[DEBUG] Session {s_id} exercise '{ex.name}' weights: {weights}")
-                    if any(s.weight_kg is not None and s.weight_kg > 0 for s in sets):
-                        return sets
-
-    # Fallback to the first session found if none have weights > 0
-    res = await db.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_ids[0])
-        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
-    )
-    session = res.scalar_one_or_none()
-    if session:
+    # Last session (started_at desc) that has any weight > 0 for the exercise.
+    for session in sessions:
         for ex in session.exercises:
-            if ex.name.strip().lower() == exercise_name.strip().lower():
-                return sorted(ex.sets, key=lambda s: s.set_number)
+            if ex.name.strip().lower() == target:
+                sets = sorted(ex.sets, key=lambda s: s.set_number)
+                if any(s.weight_kg is not None and s.weight_kg > 0 for s in sets):
+                    return sets
+
+    # Fallback to the first session found if none have weights > 0.
+    for ex in sessions[0].exercises:
+        if ex.name.strip().lower() == target:
+            return sorted(ex.sets, key=lambda s: s.set_number)
 
     return []
+
+
+
+async def get_exercise_progress(
+    db: AsyncSession,
+    user_id: int,
+    exercise_name: str,
+    limit_sessions: int = 20,
+) -> Optional[dict]:
+    """Get comprehensive progress data for a specific exercise.
+
+    Returns 1RM trend, volume trend, best sets, weekly volume, and progression alerts.
+    """
+    from sqlalchemy import func, and_, or_
+    from datetime import datetime, timedelta
+
+    target = exercise_name.strip().lower()
+
+    # Get all completed sessions with this exercise, ordered chronologically
+    sessions_result = await db.execute(
+        select(WorkoutSession)
+        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .where(
+            WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSessionExercise.name.ilike(exercise_name.strip()),
+        )
+        .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
+        .order_by(WorkoutSession.started_at.asc())
+    )
+    sessions = sessions_result.scalars().all()
+
+    if not sessions:
+        return None
+
+    # Build progress data points
+    e1rm_points = []
+    volume_points = []
+    best_sets = []
+    weekly_volume = {}  # iso_week_key -> volume_kg
+
+    for session in sessions:
+        session_date = session.started_at
+        if not session_date:
+            continue
+
+        # Find the exercise in this session
+        exercise = None
+        for ex in session.exercises:
+            if ex.name.strip().lower() == target:
+                exercise = ex
+                break
+
+        if not exercise:
+            continue
+
+        completed_sets = [s for s in exercise.sets if s.is_completed and s.weight_kg and s.weight_kg > 0 and s.reps]
+        if not completed_sets:
+            # Bodyweight or no weighted sets
+            continue
+
+        # Calculate 1RM for each set, take the best
+        session_best_e1rm = 0
+        session_best_weight = 0
+        session_best_reps = 0
+        session_best_rpe = None
+        session_volume = 0
+
+        for s in completed_sets:
+            e1rm = estimate_one_rep_max(s.weight_kg, s.reps)
+            if e1rm > session_best_e1rm:
+                session_best_e1rm = e1rm
+                session_best_weight = s.weight_kg
+                session_best_reps = s.reps
+                session_best_rpe = s.rpe
+            session_volume += s.weight_kg * s.reps
+
+        # Add to trend points (with session date)
+        ts_iso = session_date.isoformat() if session_date else None
+        e1rm_points.append({
+            "session_id": session.id,
+            "value": round(session_best_e1rm, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+        volume_points.append({
+            "session_id": session.id,
+            "value": round(session_volume, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+
+        # Track best sets overall
+        best_sets.append({
+            "session_id": session.id,
+            "weight_kg": session_best_weight,
+            "reps": session_best_reps,
+            "e1rm": round(session_best_e1rm, 1),
+            "rpe": session_best_rpe,
+            "date": session_date.strftime("%d.%m.%Y"),
+        })
+
+        # Weekly volume aggregation
+        if session_date:
+            iso_year, iso_week, _ = session_date.isocalendar()
+            week_key = f"{iso_year}-W{iso_week:02d}"
+            weekly_volume[week_key] = weekly_volume.get(week_key, 0) + session_volume
+
+    # Sort best sets by e1rm descending
+    best_sets.sort(key=lambda x: x["e1rm"], reverse=True)
+    top_best_sets = best_sets[:5]
+
+    # Weekly volume array for chart
+    weekly_volume_series = [
+        {"week": week, "volume_kg": round(vol, 1)}
+        for week, vol in sorted(weekly_volume.items())
+    ]
+
+    # Progression alert: compare last two sessions
+    progression_alert = None
+    if len(e1rm_points) >= 2:
+        last = e1rm_points[-1]
+        prev = e1rm_points[-2]
+        if last["value"] > 0 and prev["value"] > 0:
+            delta = last["value"] - prev["value"]
+            delta_pct = (delta / prev["value"]) * 100
+            if delta > 0:
+                progression_alert = {
+                    "type": "progress",
+                    "message": f"1RM вырос на {delta:.1f} кг (+{delta_pct:.0f}%) с прошлой тренировки",
+                    "last_e1rm": last["value"],
+                    "prev_e1rm": prev["value"],
+                }
+            elif delta < 0:
+                progression_alert = {
+                    "type": "regress",
+                    "message": f"1RM снизился на {abs(delta):.1f} кг ({delta_pct:.0f}%) с прошлой тренировки",
+                    "last_e1rm": last["value"],
+                    "prev_e1rm": prev["value"],
+                }
+
+    # Suggested next weight (based on last best set)
+    suggested_next = None
+    if best_sets:
+        last_best = best_sets[0]
+        # Standard progression: +2.5kg for upper, +5kg for lower (heuristic)
+        suggested_next = {
+            "weight_kg": round(last_best["weight_kg"] + 2.5, 1),
+            "reps": last_best["reps"],
+            "based_on": f"{last_best['weight_kg']}×{last_best['reps']} ({last_best['date']})",
+        }
+
+    return {
+        "exercise_name": exercise_name,
+        "total_sessions": len(sessions),
+        "sessions_with_weight": len(e1rm_points),
+        "e1rm_series": e1rm_points[-limit_sessions:],
+        "volume_series": volume_points[-limit_sessions:],
+        "best_sets": top_best_sets,
+        "weekly_volume": weekly_volume_series,
+        "current_1rm": round(e1rm_points[-1]["value"], 1) if e1rm_points else 0,
+        "progression_alert": progression_alert,
+        "suggested_next": suggested_next,
+    }
+
+

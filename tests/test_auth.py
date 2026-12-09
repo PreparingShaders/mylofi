@@ -8,9 +8,10 @@ from app.services.auth import create_user_tokens, rotate_refresh_token, validate
 
 
 @pytest.mark.asyncio
-async def test_refresh_rotation_grace_period_replays_same_pair(normal_user, db_session):
+async def test_refresh_rotation_grace_period_reissues_valid_pair(normal_user, db_session):
     """A duplicate rotation of an already-rotated refresh token, within the
-    grace window, must replay the SAME new token pair instead of 401."""
+    grace window, must hand back a freshly issued, valid token pair instead of
+    401 - the session stays intact even though the pair is not identical."""
     user = normal_user
     _, refresh_token = await create_user_tokens(db_session, user)
 
@@ -20,20 +21,24 @@ async def test_refresh_rotation_grace_period_replays_same_pair(normal_user, db_s
     # The old token is now revoked: a plain validation fails.
     assert await validate_refresh_token(db_session, refresh_token) is None
 
-    # Duplicate rotation of the revoked token replays the same pair (idempotent).
+    # Duplicate rotation of the revoked token re-issues a fresh valid pair.
     at2, rt2 = await rotate_refresh_token(db_session, refresh_token)
-    assert (at2, rt2) == (at1, rt1)
 
-    # The rotated refresh token must still be valid: the session is intact.
-    user_again = await validate_refresh_token(db_session, rt1)
+    # The re-issued refresh token must be valid and belong to the same user.
+    user_again = await validate_refresh_token(db_session, rt2)
     assert user_again is not None
     assert user_again.id == user.id
 
+    # The freshly issued pair is a real, new credential (not the consumed one).
+    assert rt2 != refresh_token
+    assert (at2, rt2) != (at1, rt1)
+
 
 @pytest.mark.asyncio
-async def test_concurrent_refresh_rotation_is_idempotent(normal_user, db_session):
-    """Concurrent rotations of the same refresh token must not diverge into
-    distinct token pairs: every successful rotation returns the same pair."""
+async def test_concurrent_refresh_rotation_keeps_session_valid(normal_user, db_session):
+    """Concurrent rotations of the same refresh token must all end with a valid
+    session: every successful rotation yields a working refresh token and the
+    consumed token is revoked. Pairs need not be identical across callers."""
     user = normal_user
     _, refresh_token = await create_user_tokens(db_session, user)
 
@@ -53,15 +58,12 @@ async def test_concurrent_refresh_rotation_is_idempotent(normal_user, db_session
     successes = [r for r in results if not isinstance(r, Exception)]
     assert len(successes) >= 1, "at least one concurrent rotation must succeed"
 
-    # All successful rotations must agree on a single token pair: no rotation
-    # divergence, no destroyed session.
-    pairs = {(access, refresh) for access, refresh in successes}
-    assert len(pairs) == 1, f"rotations diverged into {len(pairs)} distinct pairs"
+    # Every successful rotation must yield a valid, non-consumed refresh token.
+    for _access, new_refresh in successes:
+        assert new_refresh != refresh_token
+        user_again = await validate_refresh_token(db_session, new_refresh)
+        assert user_again is not None
+        assert user_again.id == user.id
 
-    new_access, new_refresh = successes[0]
-    assert new_refresh != refresh_token
-
-    # The winning refresh token must still validate (session intact).
-    user_again = await validate_refresh_token(db_session, new_refresh)
-    assert user_again is not None
-    assert user_again.id == user.id
+    # The originally presented token is revoked.
+    assert await validate_refresh_token(db_session, refresh_token) is None

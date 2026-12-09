@@ -28,13 +28,13 @@ MAX_USER_NOTES_CHARS = 400
 MAX_PERSONA_TEXT_CHARS = 1000
 
 # ai_verdict is a short verdict on the dish, not a spreadsheet: the prompt asks
-# for exactly 5-7 connected sentences and _sanitize_verdict enforces the upper
-# bound, because a chatty model drifting to 12 sentences is a wall of text on a
-# meal card while a terse one is still a usable answer. The lower bound is a
-# prompt rule only - padding a verdict the model already wrote well is worse
-# than a slightly short one.
-VERDICT_MIN_SENTENCES = 5
-VERDICT_MAX_SENTENCES = 7
+# for exactly 2-3 connected sentences - one short assessment and one concrete
+# tip - and _sanitize_verdict enforces the upper bound, because a chatty model
+# drifting to a dozen sentences is a wall of text on a meal card while a terse
+# one is still a usable answer. The lower bound is a prompt rule only - padding a
+# verdict the model already wrote well is worse than a slightly short one.
+VERDICT_MIN_SENTENCES = 2
+VERDICT_MAX_SENTENCES = 3
 
 # Emoji, pictographs, dingbats, flags, skin-tone modifiers, variation selectors
 # and the zero-width joiner that glues emoji sequences together. Every one of
@@ -90,6 +90,11 @@ DEFAULT_PERSONA = "kind"
 
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
+
+# Room for the whole answer, not just the numbers: the JSON carries a verdict of
+# 2-3 sentences plus a quality breakdown, and a tighter cap cut the response off
+# mid-string, which threw away an otherwise complete analysis.
+LLM_MAX_OUTPUT_TOKENS = 4096
 
 UNIFIED_MODEL_CASCADE = [
     "gemini-3.5-flash-lite",           # Heavy - moved down
@@ -178,6 +183,7 @@ def build_prompt(
     user_notes: Optional[str] = None,
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
+    meal_type: Optional[str] = None,
 ) -> str:
     goal_text = describe_goal(user_goal)
 
@@ -216,6 +222,20 @@ def build_prompt(
         else ""
     )
 
+    meal_type_labels = {
+        "breakfast": "завтрак",
+        "lunch": "обед",
+        "dinner": "ужин",
+        "snack": "перекус",
+    }
+    meal_type_key = (meal_type or "").strip().lower()
+    meal_type_word = meal_type_labels.get(meal_type_key)
+    meal_type_line = (
+        f"Тип приёма пищи: {meal_type_word}. Учитывай это при оценке состава и порции. "
+        if meal_type_word
+        else ""
+    )
+
     # The persona is a tone of voice, not a task: it is stated once, up front, and
     # the rules below keep every one of them (the JSON contract, the verdict
     # length, the no-emoji and no-digits rules) binding regardless of voice.
@@ -249,24 +269,28 @@ def build_prompt(
     {{"label": "Клетчатка", "score": 7.5}},
     {{"label": "Обработка", "score": 6.5}}
   ],
-  "ai_verdict": "Оценка нутрициолога РОВНО из 5-7 связанных предложений: без эмодзи и без повторения цифр макросов."
+  "ai_verdict": "Оценка нутрициолога РОВНО из 2-3 связанных предложений: одно короткое заключение и один конкретный совет, без эмодзи и без повторения цифр макросов."
 }}
-Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). ai_verdict — связный текст РОВНО из 5-7 предложений, без воды и без эмодзи. Никаких пояснений, только JSON.
+Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). ai_verdict — связный текст РОВНО из 2-3 предложений, без воды и без эмодзи. Никаких пояснений, только JSON.
 
 Правила оценки блюда и вердикта (обязательно):
-1. ДЛИНА: в ai_verdict РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений, связанных в один связный текст. Меньше {VERDICT_MIN_SENTENCES} или больше {VERDICT_MAX_SENTENCES} - нарушение. Каждое предложение несуще: не добивай объём дежурными фразами и не повторяй мысль дважды.
+1. ДЛИНА: в ai_verdict РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений: одно короткое заключение о блюде и ровно один конкретный прикладной совет. Меньше {VERDICT_MIN_SENTENCES} или больше {VERDICT_MAX_SENTENCES} - нарушение. Без воды и повторов, не добивай объём дежурными фразами.
 2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи - ни в ai_verdict, ни в dish_name, ни в tags, ни в label у quality_metrics. Только обычные буквы, пробелы и знаки препинания.
 3. НОЛЬ ЦИФР МАКРОСОВ В ТЕКСТЕ: в ai_verdict не пиши калории, граммы белков, жиров, углеводов, проценты и остаток по нормам ("превышение на 240 ккал", "белок больше нормы на 18 г" - запрещено). Цифры живут только в числовых полях JSON, а пользователь уже видит их в бейджах на карточке. Дневные нормы из контекста нужны тебе как внутренний расчёт, чтобы понимать, где блюдо стоит относительно цели, а не чтобы пересказывать их вслух.
-4. О ЧЁМ ГОВОРИТЬ: качество и состав ингредиентов, сытость блюда, баланс БЖУ внутри блюда, соответствие цели пользователя, в чём риск (сахар, соль, переработка, недостаток овощей) и одно конкретное действие, что изменить.
-5. ПРЕВЫШЕНИЕ НОРМ: сначала посчитай итог дня (уже потреблённое + твоя оценка блюда) против дневных норм - это внутренний расчёт. Если что-то вышло выше нормы, назови это прямо и конкретно, указав именно показатель ("превышено по калориям", "жиры выше нормы"), но без цифр. Запрещено приуменьшать: "чуть выше нормы", "близко к норме", "в пределах нормы", "совсем немного превышает" - такие формулировки противоречат расчёту и обманывают пользователя. Если всё в пределах нормы - скажи это прямо, не называя остаток цифрами. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
+4. О ЧЁМ ГОВОРИТЬ: одно главное по блюду (качество и состав ингредиентов, сытость или баланс БЖУ внутри блюда) и ровно один совет. Опирайся на сахар, натрий, клетчатку и баланс БЖУ как на внутренний расчёт; называй проблему прямо, без цифр.
+5. ПРЕВЫШЕНИЕ: если сахар, натрий или калории выше нормы - назови показатель словом и дай замену ("сахар выше нормы - замените сладкий соус на лимон и специи"); не приуменьшай ("чуть выше", "близко к норме", "в пределах нормы" - запрещено). Если всё в пределах нормы - скажи это прямо, без цифр. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
 6. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток, перебор или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить и похвалить.
 7. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Длина, отсутствие эмодзи, запрет на цифры макросов, честность по превышениям и похвала белка действуют при любой персона.
 8. ВИЗУАЛЬНЫЙ МАСШТАБ И ВЕС: сравнивай размер блюда со стандартной посудой (тарелки, миски, чашки, приборы) и окружающими предметами, чтобы оценить реальный объём и массу. Оценивай вес каждого компонента в граммах (белки, углеводы, соусы) перед расчётом макросов. Ориентиры порций: стандартное основное блюдо 350-500 г, порция супа в миске 300-450 г, если пользователь не указал иное.
+9. ПОРЯДОК РАСЧЁТА (внутренний, в ответе не показывай): сначала определи блюдо и основные видимые компоненты, затем оцени примерную массу каждого компонента в граммах (сравнивай с посудой и приборами), затем учти скрытые жиры/масла/соусы/заправки и только потом считай итоговые калории, белки, жиры и углеводы. Итог должен быть согласован с оценёнными граммовками, а не взятым из головы.
+10. НЕ ВЫДУМЫВАЙ: не добавляй ингредиенты, которых нет на фото и в комментарии пользователя. Если состав неоднозначен - выбери самый вероятный вариант и держи оценку консервативной; не приписывай блюду лишние калории/ингредиенты на всякий случай.
+11. КОММЕНТАРИЙ ПОЛЬЗОВАТЕЛЯ ПРИОРИТЕТЕН над визуальной догадкой (порция, скрытое масло, реальный состав). Если комментарий противоречит фото - доверяй комментарию.
+12. НЕЧЁТКОЕ/НЕРАЗБИРАЕМОЕ ФОТО: если изображение размыто, не относится к еде или не читается, не отказывайся от ответа (схема требует поля) - верни осторожную минимальную оценку и честно отметь в ai_verdict, что фото нечёткое и оценка приблизительная (без цифр).
 
 {persona_line}
 
 Контекст:
-{target_line}{balance_line}{notes_line}"""
+{target_line}{balance_line}{notes_line}{meal_type_line}"""
 
 
 def _strip_markdown_json(text: str) -> str:
@@ -296,8 +320,66 @@ def _extract_json_object(text: str) -> Optional[str]:
     return text[start:end + 1]
 
 
+def _close_truncated_json(text: str) -> Optional[str]:
+    """Close a JSON object the model cut off mid-value.
+
+    A response that runs into the output-token limit ends inside a string -
+    `"ai_verdict": "Серьезно, ты собрался...` - so `json.loads` reports
+    "Unterminated string" and the whole answer is thrown away even though every
+    field before the cut is intact. The fragment is therefore finished here:
+    terminate the open string, drop a dangling comma, and close whatever
+    containers are still open. The verdict is clamped and trimmed downstream
+    anyway, so a shortened one is worth keeping.
+
+    Returns None when the text is not a simple truncation (no opening brace,
+    already balanced, or a closer that matches nothing), leaving the caller to
+    report the failure as before.
+    """
+    start = text.find("{")
+    if start == -1:
+        return None
+
+    fragment = text[start:]
+    stack = []
+    in_string = False
+    escaped = False
+
+    for char in fragment:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append("}" if char == "{" else "]")
+        elif char in "}]":
+            if not stack or stack[-1] != char:
+                return None
+            stack.pop()
+
+    if not stack:
+        return None
+
+    repaired = fragment.rstrip()
+    if in_string:
+        # An odd run of trailing backslashes would escape the quote we add.
+        trailing_slashes = len(repaired) - len(repaired.rstrip("\\"))
+        if trailing_slashes % 2 == 1:
+            repaired = repaired[:-1]
+        repaired += '"'
+    repaired = repaired.rstrip().rstrip(",")
+    if repaired.endswith(":"):
+        repaired += " null"
+    return repaired + "".join(reversed(stack))
+
+
 def _parse_llm_json(text: str) -> Dict[str, Any]:
-    """Parse JSON from LLM response, handling markdown wrappers."""
+    """Parse JSON from LLM response, handling markdown wrappers and truncation."""
     cleaned = _strip_markdown_json(text)
     try:
         return json.loads(cleaned)
@@ -308,6 +390,18 @@ def _parse_llm_json(text: str) -> Dict[str, Any]:
                 return json.loads(candidate)
             except json.JSONDecodeError:
                 pass
+        repaired = _close_truncated_json(cleaned)
+        if repaired is not None:
+            try:
+                parsed = json.loads(repaired)
+            except json.JSONDecodeError:
+                pass
+            else:
+                logger.warning(
+                    "[AI Vision] LLM answer was cut off; kept the complete fields "
+                    f"and closed the JSON ({len(cleaned)} chars)"
+                )
+                return parsed
         logger.error(f"Failed to parse JSON from LLM, raw: {text[:500]}")
         raise
 
@@ -351,7 +445,7 @@ def clamp_sentences(text: str, max_sentences: int = VERDICT_MAX_SENTENCES) -> st
 def _sanitize_verdict(verdict: str) -> str:
     """Apply the verdict rules the model is asked for but cannot be trusted with.
 
-    The prompt asks for 5-7 emoji-free sentences; this enforces the two rules a
+    The prompt asks for 2-3 emoji-free sentences; this enforces the two rules a
     user would actually notice being broken - an emoji on a meal card and a
     verdict that runs on for a dozen sentences. It never adds content: a verdict
     that came back too short is left short rather than padded with filler.
@@ -382,7 +476,7 @@ async def _call_gemini(model_name: str, base64_img: str, client: httpx.AsyncClie
         }],
         "generationConfig": {
             "temperature": 0.1,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": LLM_MAX_OUTPUT_TOKENS,
             "topP": 0.95,
             "topK": 40,
         }
@@ -424,7 +518,7 @@ async def _call_openrouter(model_name: str, base64_img: str, client: httpx.Async
             ]
         }],
         "temperature": 0.1,
-        "max_tokens": 2048,
+        "max_tokens": LLM_MAX_OUTPUT_TOKENS,
         "top_p": 0.95,
     }
     payload_size = len(json.dumps(payload))
@@ -458,7 +552,7 @@ async def _call_gemini_text(model_name: str, client: httpx.AsyncClient, prompt: 
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.1,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": LLM_MAX_OUTPUT_TOKENS,
             "topP": 0.95,
             "topK": 40,
         }
@@ -487,7 +581,7 @@ async def _call_openrouter_text(model_name: str, client: httpx.AsyncClient, prom
         "model": model_name,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.1,
-        "max_tokens": 2048,
+        "max_tokens": LLM_MAX_OUTPUT_TOKENS,
         "top_p": 0.95,
     }
     logger.debug(
@@ -537,6 +631,13 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
     for field in REQUIRED_FIELDS:
         if field not in result:
             raise ValueError(f"Missing required field: {field}")
+
+    # `tags` is stored as JSON and later validated as List[str] by the response
+    # schema. A model that answers a bare string or a list of numbers used to
+    # poison the meal: every later read of that card and its day answered 500.
+    tags = result.get("tags")
+    if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+        raise ValueError("tags must be a list of strings")
 
     result["quality_score"] = normalise_score(result["quality_score"])
 
@@ -716,6 +817,7 @@ async def analyze_meal_photo(
     user_notes: Optional[str] = None,
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
+    meal_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Analyze meal photo using cascading model fallback.
@@ -739,6 +841,7 @@ async def analyze_meal_photo(
         user_notes,
         persona,
         persona_custom_text,
+        meal_type,
     )
 
     def call_model(model_name: str, client: httpx.AsyncClient) -> Awaitable[Dict[str, Any]]:

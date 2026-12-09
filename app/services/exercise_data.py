@@ -32,6 +32,28 @@ EQUIPMENT: Dict[str, str] = {
 EXERCISE_SEED: List[dict] = [
     # Грудь
     {"name": "Жим штанги лежа", "muscle_group": "chest", "equipment": "barbell", "is_compound": True},
+
+    # Полное тело (full_body)
+    {"name": "Бёрпи", "muscle_group": "full_body", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Трастеры с гантелями", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
+    {"name": "Трастеры со штангой", "muscle_group": "full_body", "equipment": "barbell", "is_compound": True},
+    {"name": "Манмейкеры", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
+
+    # Гиря (kettlebell)
+    {"name": "Мах гирей", "muscle_group": "full_body", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Турецкий подъём", "muscle_group": "full_body", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Приседания с гирей у груди", "muscle_group": "quadriceps", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Жим гири одной рукой", "muscle_group": "shoulders", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Становая тяга с гирей", "muscle_group": "back", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Румынская тяга с гирей", "muscle_group": "hamstrings", "equipment": "kettlebell", "is_compound": True},
+
+    # Резинка (resistance_band)
+    {"name": "Тяга резинки к лицу", "muscle_group": "shoulders", "equipment": "resistance_band", "is_compound": False},
+    {"name": "Разведение рук с резинкой", "muscle_group": "chest", "equipment": "resistance_band", "is_compound": False},
+    {"name": "Тяга резинки в наклоне", "muscle_group": "back", "equipment": "resistance_band", "is_compound": True},
+    {"name": "Приседания с резинкой", "muscle_group": "quadriceps", "equipment": "resistance_band", "is_compound": True},
+    {"name": "Махи ногой назад с резинкой", "muscle_group": "glutes", "equipment": "resistance_band", "is_compound": False},
+    {"name": "Отведение бедра с резинкой", "muscle_group": "glutes", "equipment": "resistance_band", "is_compound": False},
     {"name": "Жим гантелей лежа", "muscle_group": "chest", "equipment": "dumbbell", "is_compound": True},
     {"name": "Жим гантелей на наклонной скамье", "muscle_group": "chest", "equipment": "dumbbell", "is_compound": True},
     {"name": "Жим в тренажере на грудь", "muscle_group": "chest", "equipment": "machine", "is_compound": True},

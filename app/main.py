@@ -2,13 +2,18 @@ import os
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user
 from app.core.config import get_settings
-from app.db.session import init_db, close_db, async_session_maker
+from app.db.session import get_db, init_db, close_db, async_session_maker
+from app.models import Feedback, Meal, User
 from app.services.ai_summary import generate_pending_daily_summaries
 from app.services.nutrition import fail_stale_meals
 from app.services.workout import seed_exercise_catalog
@@ -16,6 +21,19 @@ from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
 
 settings = get_settings()
+
+# Teach Pillow to decode HEIC/HEIF (iPhone/Mac photos). Without this,
+# Image.open on a HEIC upload raises UnidentifiedImageError and the meal
+# analysis fails with "Не удалось прочитать фото". Guarded so a missing
+# optional dependency never blocks startup.
+try:
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+except ImportError:  # pragma: no cover - optional dependency
+    logging.getLogger(__name__).warning(
+        "pillow_heif not installed; HEIC/HEIF uploads will not decode"
+    )
 
 # Uvicorn only configures its own loggers, so service modules (background
 # tasks, services) would otherwise never reach the console. Keep uvicorn's own
@@ -119,6 +137,48 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# The shell ships ~1 MB of uncompressed JS (workouts.js alone is ~360 KB), and
+# most of it is text that compresses 4-6x. Gzip at the edge is the cheapest
+# first-load win; already-compressed WebP uploads simply gain nothing.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Defence-in-depth headers for the PWA shell and API.
+
+    The CSP still allows inline scripts because the shell boots Tailwind and
+    the service worker from inline blocks; it is paired with output escaping,
+    not a replacement for it. What it does add is a hard block on framing,
+    plugin content and third-party script origins other than the Tailwind CDN
+    the app already uses.
+    """
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    # A service worker's scope is capped at its script's directory by default.
+    # The shell worker lives under /static but has to control "/" to answer
+    # navigations from the cached app shell and to keep the PWA usable offline.
+    if request.url.path == "/static/sw.js":
+        response.headers["Service-Worker-Allowed"] = "/"
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-hashes' https://cdn.tailwindcss.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self' https: wss:; "
+        "worker-src 'self' blob:; "
+        "manifest-src 'self'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'",
+    )
+    return response
+
 # API routes
 app.include_router(api_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1/admin")
@@ -126,11 +186,67 @@ app.include_router(admin_router, prefix="/api/v1/admin")
 # Static files (for PWA frontend)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# Uploaded meal photos (stored under UPLOAD_DIR and referenced by
-# photo_path / photo_thumbnail_path in meal responses)
-os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-os.makedirs(os.path.join(settings.UPLOAD_DIR, "thumbnails"), exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+# Uploaded meal photos are private data: they are served through an ownership
+# check (owner or admin) instead of a public static mount. The path is still
+# the same `/uploads/...` URL used by the cards, so no frontend change is needed.
+UPLOAD_ROOT = os.path.realpath(settings.UPLOAD_DIR)
+os.makedirs(UPLOAD_ROOT, exist_ok=True)
+os.makedirs(os.path.join(UPLOAD_ROOT, "thumbnails"), exist_ok=True)
+
+
+@app.get("/uploads/{file_path:path}")
+async def serve_uploaded_file(
+    file_path: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    requested = os.path.realpath(os.path.join(UPLOAD_ROOT, file_path))
+    if not requested.startswith(UPLOAD_ROOT + os.sep) or not os.path.isfile(requested):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    suffix = os.path.relpath(requested, UPLOAD_ROOT).replace(os.sep, "/")
+    # DB rows were written with the platform separator (``./uploads\thumbnails\x``)
+    # while the request suffix arrives with ``/``. Both spellings and the
+    # normalized form are checked; without the first candidate every thumbnail
+    # (which lives one directory deeper) answered 404 on Windows.
+    native_suffix = suffix.replace("/", os.sep)
+    stored_candidates = (
+        os.path.join(settings.UPLOAD_DIR, native_suffix),
+        os.path.join(settings.UPLOAD_DIR, suffix),
+        os.path.normpath(os.path.join(settings.UPLOAD_DIR, native_suffix)),
+    )
+
+    meal = (
+        await db.execute(
+            select(Meal)
+            .where(
+                or_(
+                    Meal.photo_path.in_(stored_candidates),
+                    Meal.photo_thumbnail_path.in_(stored_candidates),
+                )
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if meal is not None:
+        if meal.user_id != current_user.id and not current_user.is_admin:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    else:
+        feedback = (
+            await db.execute(
+                select(Feedback).where(Feedback.images.like(f"%{suffix}%")).limit(1)
+            )
+        ).scalar_one_or_none()
+        if feedback is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        if feedback.user_id != current_user.id and not current_user.is_admin:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    return FileResponse(
+        requested,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @app.get("/health")

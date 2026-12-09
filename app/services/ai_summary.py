@@ -19,6 +19,7 @@ own), and the response hands the same sums back verbatim.
 
 import asyncio
 import logging
+import threading
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -26,7 +27,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.session import async_session_maker
 from app.models import DailySummary, Meal, MealStatus, User
+from app.services.limits import (
+    FREE_DAILY_SUMMARY_HISTORY_DAYS,
+    can_run_nutrition_ai,
+    consume_nutrition_ai,
+    is_premium_active,
+)
 from app.services.ai_vision import (
     PERSONA_PROMPTS,
     clamp_sentences,
@@ -73,6 +81,13 @@ MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "и�
 REASON_NO_MEALS = "Нет данных за день"
 REASON_DAY_NOT_FINISHED = "Итог дня появится завтра"
 REASON_FAILED = "Не удалось составить итог дня"
+# Shown while a background generation is in flight; the card treats it as a
+# loading state and refreshes when the `daily_summary_ready` push lands.
+REASON_GENERATING = "Формируем итог дня..."
+REASON_HISTORY_PRO = (
+    "Итоги за день старше недели доступны в PRO. "
+    "Сохраните итог заранее или оформите подписку."
+)
 
 
 def day_label(target_date: date) -> str:
@@ -258,7 +273,7 @@ def build_daily_summary_prompt(
 2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи. Только обычные буквы, пробелы и знаки препинания.
 3. НИКАКИХ СПИСКОВ И РАЗМЕТОК: summary_text - один абзац обычным текстом, без маркеров, нумерации, заголовков и переносов строк.
 4. О БАЗОВОМ ОБРАЩЕНИИ: никогда не начинай сухим обращением вроде "Клиент," или "Пользователь," или "Атлет,". Говори сразу на "ты", без формальностей, и можешь обращаться по имени, если знаешь его.
-5. О ЧЁМ ГОВОРИТЬ: как распределился день по времени (что оказалось тяжёлым приёмом, а что лёгким), что в составе было плюсом и где риск (сахар, соль, переработка, недостаток овощей или клетчатки), насколько день вписан в цель пользователя и одно конкретное действие на завтра.
+5. О ЧЁМ ГОВОРИТЬ: как распределился день по времени (что оказалось тяжёлым приёмом, а что лёгким, и где узкое место распределения), что в составе было плюсом и где риск (сахар, соль, переработка, недостаток овощей или клетчатки), насколько день вписан в цель пользователя и одно конкретное действие на завтра. Обязательно сравни каждый макронутриент с нормой: калории (отклонение в процентах или граммах от нормы), белок (недобор или превышение нормы), жиры и углеводы (перекос в сторону одного из них), и назови одно узкое место распределения приёмов по дню.
 6. ЧЕСТНОСТЬ: если день вышел за нормы - назови это прямо и конкретно ("превышено по калориям", "жиры выше нормы"), без приуменьшений. Если всё в пределах нормы - скажи это прямо. Если норм нет ('?') - оценивай день само по себе, без сравнения.
 7. ТОЧНЫЕ ЦИФРЫ: калории, белки, жиры, углеводы, клетчатка, сахар и натрий посчитаны системой точно по базе и переданы в блоке Контекст. Обязательно используй эти цифры в тексте числами (например, "514 ккал", "35 г белка"), а не прописью или обобщениями без цифел. Любая цифра в summary_text должна совпадать с итогами из Контекста.
 8. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить.
@@ -463,6 +478,99 @@ def _summary_payload(
     }
 
 
+# ===== Background generation (finished-day miss) =====
+# A finished day with no stored recap used to be generated inline in the GET,
+# blocking the response for up to a minute and letting parallel misses each call
+# the model. It is now produced by a background task guarded by a per-(user, day)
+# lock, and the caller is answered immediately with `reason: "generating"`.
+_daily_summary_locks: Dict[tuple[int, date], "asyncio.Lock"] = {}
+_daily_summary_locks_guard = threading.Lock()
+
+# Holds the in-flight background tasks so they are not garbage-collected mid-run.
+_daily_summary_tasks: set["asyncio.Task"] = set()
+
+
+def _get_daily_summary_lock(user_id: int, target_date: date) -> "asyncio.Lock":
+    with _daily_summary_locks_guard:
+        key = (user_id, target_date)
+        lock = _daily_summary_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _daily_summary_locks[key] = lock
+        return lock
+
+
+def _release_daily_summary_lock(user_id: int, target_date: date) -> None:
+    with _daily_summary_locks_guard:
+        key = (user_id, target_date)
+        lock = _daily_summary_locks.get(key)
+        if lock is not None and not lock.locked():
+            _daily_summary_locks.pop(key, None)
+
+
+async def _notify_daily_summary_ready(user_id: int, target_date: date) -> None:
+    """Best-effort WS push so an open card refreshes without a poll."""
+    try:
+        from app.schemas import WSMessage, WSMessageType
+        from app.ws.manager import manager
+
+        await manager.send_personal_message(
+            WSMessage(
+                type=WSMessageType.DAILY_SUMMARY_READY,
+                payload={"date": target_date.isoformat()},
+            ),
+            user_id,
+        )
+    except Exception as ws_err:
+        logger.warning(f"[AI Summary] daily_summary_ready push failed: {ws_err}")
+
+
+async def _generate_daily_summary_background(
+    user_id: int,
+    target_date: date,
+    tz_offset_minutes: int,
+) -> None:
+    """Generate one day's recap in its own session, then notify the client.
+
+    Never raises: a failure is logged and the lock is released in ``finally`` so
+    a later request can retry. The per-(user, day) lock serializes concurrent
+    generations of the same day.
+    """
+    lock = _get_daily_summary_lock(user_id, target_date)
+    try:
+        async with lock:
+            async with async_session_maker() as db:
+                user = await db.get(User, user_id)
+                if user is None:
+                    return
+                # Another writer (batch pass, a forced run) may have landed while
+                # we waited for the lock: keep the stored recap if so.
+                if await get_daily_summary(db, user_id, target_date) is None:
+                    await write_daily_summary(db, user, target_date, tz_offset_minutes)
+            # Notify regardless of outcome: the client re-reads and renders
+            # whatever is now stored (a recap, or the not-finished/no-meals line).
+            await _notify_daily_summary_ready(user_id, target_date)
+    except Exception as e:
+        logger.exception(
+            f"[AI Summary] Background day {target_date} for user {user_id} failed: {e}"
+        )
+    finally:
+        _release_daily_summary_lock(user_id, target_date)
+
+
+def _schedule_daily_summary_background(
+    user_id: int,
+    target_date: date,
+    tz_offset_minutes: int,
+) -> None:
+    """Fire-and-forget the background generation, keeping a task reference."""
+    task = asyncio.create_task(
+        _generate_daily_summary_background(user_id, target_date, tz_offset_minutes)
+    )
+    _daily_summary_tasks.add(task)
+    task.add_done_callback(_daily_summary_tasks.discard)
+
+
 async def get_or_create_daily_summary(
     db: AsyncSession,
     user: User,
@@ -496,11 +604,75 @@ async def get_or_create_daily_summary(
         return _summary_payload(existing, target_date, available=True, reason=None, totals=totals)
 
     local_today = local_day_of(utcnow(), tz_offset_minutes)
+    premium = is_premium_active(user)
+
+    # Free users keep every recap that has already been written, but the
+    # backfill window is bounded: generating a fresh recap for an old day is an
+    # AI call just like today's, and "scroll a year back and press generate" is
+    # exactly the pattern the paid tier is meant to lift.
+    if not premium and target_date < local_today - timedelta(
+        days=FREE_DAILY_SUMMARY_HISTORY_DAYS
+    ):
+        if existing is not None:
+            return _summary_payload(
+                existing, target_date, available=True, reason=None, totals=totals
+            )
+        return _summary_payload(
+            None,
+            target_date,
+            available=False,
+            reason=REASON_HISTORY_PRO,
+            totals=totals,
+        )
+
+    # A manual regeneration is the one recap action that spends the weekly
+    # nutrition-AI allowance on Free. The automatic first recap of a finished
+    # day stays free: it is what makes the daily card useful before paying.
+    if force and not premium:
+        decision = can_run_nutrition_ai(user)
+        if not decision.allowed:
+            if existing is not None:
+                return _summary_payload(
+                    existing,
+                    target_date,
+                    available=True,
+                    reason=decision.message,
+                    totals=totals,
+                )
+            return _summary_payload(
+                None,
+                target_date,
+                available=False,
+                reason=decision.message,
+                totals=totals,
+            )
+
     if target_date >= local_today:
         if existing is not None:
             return _summary_payload(existing, target_date, available=True, reason=None, totals=totals)
         return _summary_payload(
             None, target_date, available=False, reason=REASON_DAY_NOT_FINISHED, totals=totals
+        )
+
+    # Finished day with no stored recap. The automatic first recap is generated
+    # in the background so the GET returns immediately; the card shows a loading
+    # state and refreshes on the `daily_summary_ready` push. `force` (the manual
+    # trigger) stays synchronous below. A generation already running for this day
+    # is not duplicated.
+    if not force:
+        # A day with nothing analysed has nothing to recap: answer that straight
+        # away instead of scheduling a background task that would produce no row
+        # and leave the card "generating" forever.
+        meals = await load_day_meals(db, user.id, target_date, tz_offset_minutes)
+        if not meals:
+            return _summary_payload(
+                None, target_date, available=False, reason=REASON_NO_MEALS, totals=totals
+            )
+        lock = _get_daily_summary_lock(user.id, target_date)
+        if not lock.locked():
+            _schedule_daily_summary_background(user.id, target_date, tz_offset_minutes)
+        return _summary_payload(
+            None, target_date, available=False, reason=REASON_GENERATING, totals=totals
         )
 
     try:
@@ -518,6 +690,11 @@ async def get_or_create_daily_summary(
         return _summary_payload(
             None, target_date, available=False, reason=REASON_NO_MEALS, totals=totals
         )
+
+    if force and not premium:
+        consume_nutrition_ai(user)
+        await db.commit()
+
     return _summary_payload(
         written,
         target_date,
@@ -589,6 +766,8 @@ __all__ = [
     "REASON_NO_MEALS",
     "REASON_DAY_NOT_FINISHED",
     "REASON_FAILED",
+    "REASON_GENERATING",
+    "REASON_HISTORY_PRO",
     "SUMMARY_MAX_SENTENCES",
     "SUMMARY_MIN_SENTENCES",
     "build_daily_summary_prompt",

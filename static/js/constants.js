@@ -41,7 +41,6 @@ export const API_ENDPOINTS = {
     WORKOUTS_STATISTICS: '/workouts/statistics',
     WORKOUTS_HISTORY: '/workouts/history',
     WORKOUTS_TONNAGE: '/workouts/tonnage',
-    WORKOUTS_AI_PLAN: '/workouts/ai-plan',
     WORKOUTS_AI_SUMMARY: '/ai/workout-summary',
     
     // AI Synergy
@@ -51,16 +50,10 @@ export const API_ENDPOINTS = {
     AUTH_LOGIN: '/auth/login',
     AUTH_REGISTER: '/auth/register',
     AUTH_FORGOT_PASSWORD: '/auth/forgot-password',
-    AUTH_VERIFY_CODE: '/auth/verify-code',
-    AUTH_NEW_PASSWORD: '/auth/new-password',
     
     // Profile
     USER_ME: '/users/me',
     USER_USAGE: '/users/me/usage',
-    ANTHROPOMETRICS: '/users/anthropometrics',
-    
-    // Sync
-    SYNC_QUEUE: '/sync/queue',
 };
 
 // Cache Configuration

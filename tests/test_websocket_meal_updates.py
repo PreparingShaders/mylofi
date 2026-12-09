@@ -176,16 +176,31 @@ def test_the_client_addresses_the_registered_websocket_route():
     answers it with a close before the handshake, which the browser reports
     as "403 Forbidden". The path is therefore pinned to the route here.
     """
-    source = (STATIC_JS / "api.js").read_text(encoding="utf-8")
+    source = (STATIC_JS / "api" / "constants.js").read_text(encoding="utf-8")
     match = re.search(r"const\s+WS_PATH\s*=\s*['\"]([^'\"]+)['\"]", source)
     assert match, "api.js must define the websocket path as a literal"
     client_path = match.group(1)
 
-    server_paths = {
-        route.path
-        for route in app.routes
-        if getattr(route, "path", "").endswith("/ws")
-    }
+    server_paths = set()
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        if path.endswith("/ws"):
+            server_paths.add(path)
+        prefix = ""
+        if hasattr(route, "include_context") and hasattr(route.include_context, "prefix"):
+            prefix = route.include_context.prefix
+        if hasattr(route, "original_router") and hasattr(route.original_router, "routes"):
+            stack = [(route.original_router, prefix)]
+            while stack:
+                curr_router, curr_prefix = stack.pop()
+                for r in curr_router.routes:
+                    r_path = getattr(r, "path", "")
+                    full_path = curr_prefix.rstrip("/") + "/" + r_path.lstrip("/")
+                    if full_path.endswith("/ws"):
+                        server_paths.add(full_path)
+                    sub_prefix = curr_prefix.rstrip("/") + "/" + r_path.lstrip("/")
+                    if hasattr(r, "original_router") and hasattr(r.original_router, "routes"):
+                        stack.append((r.original_router, sub_prefix))
     assert server_paths, "the server exposes no websocket route"
     assert client_path in server_paths, (
         f"the client opens {client_path!r}, but the server only serves "

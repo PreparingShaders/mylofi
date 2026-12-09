@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Annotated, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
@@ -6,25 +6,14 @@ from typing_extensions import Annotated as TypingAnnotated
 from enum import Enum
 
 
-def _as_utc(value: datetime) -> datetime:
-    """Read a naive datetime as the UTC instant it stands for.
-
-    Rows read back from the database arrive aware, but a datetime that never
-    left the process (a meal created by this very request) is naive and means
-    UTC, like every other naive stamp the app writes. Serialised without an
-    offset, `new Date()` in the browser reads it as *local* time and every card
-    shifts by the device's offset.
-    """
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+from app.core.timeutils import as_utc
 
 
 # JSON only: the Python object keeps whatever the row carried, and only the wire
 # format gains the offset the browser needs.
 UtcDateTime = Annotated[
     datetime,
-    PlainSerializer(_as_utc, return_type=datetime, when_used="json"),
+    PlainSerializer(as_utc, return_type=datetime, when_used="json"),
 ]
 
 
@@ -43,10 +32,16 @@ def _validate_test_email(v: str) -> str:
     # Also allow example.com which is reserved for documentation
     if any(domain.endswith(tld) for tld in reserved_tlds) or domain == "example.com":
         return v
-    # For other domains, use standard email validation
+    # For other domains, use standard email validation.
+    #
+    # Deliverability (a DNS/MX lookup) is deliberately disabled: this validator
+    # runs on *response* serialization too (UserMe, admin lists), so a domain
+    # with a temporarily unreachable DNS server would turn every profile read
+    # into a 500 after a multi-second stall. Syntax validation is what the API
+    # contract needs.
     from email_validator import validate_email
     try:
-        validate_email(v)
+        validate_email(v, check_deliverability=False)
     except Exception as e:
         raise ValueError(str(e))
     return v
@@ -97,11 +92,18 @@ class AiPersona(str, Enum):
 # Auth schemas
 class TokenBase(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
 
 
 class Token(TokenBase):
+    """Response of every auth endpoint that starts a session.
+
+    The refresh token is deliberately absent: it lives only in the HttpOnly
+    cookie, so a successful XSS cannot read it out of the response body or
+    localStorage. The access token remains readable because the frontend needs
+    it for the Authorization header and the WebSocket handshake.
+    """
+
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -115,15 +117,6 @@ class UserRegister(BaseModel):
     email: TestEmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: Optional[str] = Field(None, max_length=255)
-
-
-class UserLogin(BaseModel):
-    email: TestEmailStr
-    password: str
-
-
-class RefreshTokenRequest(BaseModel):
-    refresh_token: str
 
 
 # Verification & password reset schemas
@@ -168,10 +161,6 @@ class UserBase(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
-
-
-class UserCreate(UserBase):
-    password: str = Field(min_length=8, max_length=128)
 
 
 class UserUpdate(BaseModel):
@@ -248,7 +237,6 @@ class UsageLimitEntry(BaseModel):
 
 class UsageLimits(BaseModel):
     meal_ai: UsageLimitEntry
-    workout_templates: UsageLimitEntry
     workout_ai: UsageLimitEntry
     nutrition_ai: UsageLimitEntry
     combined_ai: UsageLimitEntry
@@ -372,18 +360,14 @@ class FeedbackStatus(str, Enum):
     RESOLVED = "resolved"
 
 
-class FeedbackCreate(BaseModel):
-    category: FeedbackCategory
-    message: str = Field(min_length=1, max_length=5000)
-    email: Optional[TestEmailStr] = None
-    # images are handled via multipart form data
-
-
 class FeedbackResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    email: TestEmailStr
+    # Stored verbatim from a guest submission. A stricter output type would
+    # turn a merely unusual address that passed the input check into a 500
+    # *after* the ticket was already committed.
+    email: str
     category: FeedbackCategory
     message: str
     images: Optional[List[str]] = None
@@ -440,6 +424,11 @@ class MealCreate(MealBase):
 
 
 class MealUpdate(BaseModel):
+    # JSON allows the NaN/Infinity literals. PostgreSQL stores them in FLOAT,
+    # and Starlette refuses to serialize them back, so one PATCH used to poison
+    # the meal and every daily summary containing it with a persistent 500.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     calories: Optional[float] = None
     protein_g: Optional[float] = None
     fat_g: Optional[float] = None
@@ -609,6 +598,9 @@ class WorkoutTemplateResponse(WorkoutTemplateBase):
 
 
 class WorkoutSetBase(BaseModel):
+    # See MealUpdate: NaN/Infinity must be rejected at the boundary.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     set_number: int = Field(ge=1)
     weight_kg: Optional[float] = None
     reps: int = Field(ge=1)
@@ -625,7 +617,20 @@ class WorkoutSetCreate(WorkoutSetBase):
     pass
 
 
+class WorkoutSetItem(WorkoutSetCreate):
+    """A set inside a session update: an existing id or a new set without one.
+
+    The update payload used ``WorkoutSetCreate`` here, which has no ``id``
+    field, while the service read ``set_data.id``. Any request that carried
+    sets therefore failed with AttributeError instead of updating them.
+    """
+
+    id: Optional[int] = Field(None, gt=0)
+
+
 class WorkoutSetUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     weight_kg: Optional[float] = None
     reps: Optional[int] = Field(None, ge=1)
     rpe: Optional[float] = Field(None, ge=1, le=10)
@@ -677,7 +682,7 @@ class WorkoutSessionExerciseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
     order: Optional[int] = None
     notes: Optional[str] = None
-    sets: Optional[List[WorkoutSetCreate]] = None
+    sets: Optional[List[WorkoutSetItem]] = None
 
 
 class WorkoutSessionExerciseResponse(WorkoutSessionExerciseBase):
@@ -702,13 +707,22 @@ class OfflineSessionSyncRequest(WorkoutSessionBase):
     """Full session data from an offline-completed workout."""
     started_at: datetime
     completed_at: datetime
-    duration_seconds: int = Field(ge=0)
-    exercises: List[WorkoutSessionExerciseCreate] = []
+    # 24 hours is already implausible for one workout; without an upper bound
+    # a single replay inflated every "total hours" statistic.
+    duration_seconds: int = Field(ge=0, le=86_400)
+    exercises: List[WorkoutSessionExerciseCreate] = Field(default_factory=list, max_length=200)
 
 
 class WorkoutSessionUpdate(BaseModel):
+    """Editable session fields.
+
+    ``status`` is deliberately absent: closing, cancelling and starting have
+    dedicated endpoints with their own side effects. Allowing the raw field let
+    a client set ``active`` on a finished session (the invariant "one active
+    workout" then broke) or ``completed`` without a completion timestamp.
+    """
+
     name: Optional[str] = Field(None, max_length=255)
-    status: Optional[WorkoutSessionStatus] = None
     notes: Optional[str] = None
     exercises: Optional[List[WorkoutSessionExerciseUpdate]] = None
 
@@ -821,6 +835,7 @@ class WSMessageType(str, Enum):
     PING = "ping"
     PONG = "pong"
     WORKOUT_PLAN_READY = "workout_plan_ready"
+    DAILY_SUMMARY_READY = "daily_summary_ready"
 
 
 class WSMessage(BaseModel):
@@ -866,15 +881,12 @@ __all__ = [
     "Token",
     "TokenPayload",
     "UserRegister",
-    "UserLogin",
-    "RefreshTokenRequest",
     "VerificationRequest",
     "VerificationVerify",
     "ResendCodeRequest",
     "PasswordResetConfirm",
     "VerificationResponse",
     "UserBase",
-    "UserCreate",
     "UserUpdate",
     "UserResponse",
     "UserMe",
@@ -944,7 +956,6 @@ __all__ = [
     "WorkoutCompletionResponse",
     "FeedbackCategory",
     "FeedbackStatus",
-    "FeedbackCreate",
     "FeedbackResponse",
     "AdminFeedbackItem",
     "AdminFeedbackListResponse",

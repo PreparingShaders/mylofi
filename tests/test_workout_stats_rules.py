@@ -378,6 +378,79 @@ def test_a_session_replayed_from_the_offline_queue_keeps_the_length_the_client_m
     ) == 2700
 
 
+@pytest.mark.asyncio
+async def test_a_burst_of_checkmarks_does_not_shrink_the_session_to_seconds():
+    """The bug: two sets ticked a second apart while the session was open for
+    two minutes were stored as a one-second workout, and every average and
+    summary built on that figure read zero."""
+    session = _session(
+        [
+            _exercise(
+                1,
+                0,
+                [
+                    _set(11, 1, BASE),
+                    _set(12, 2, BASE + timedelta(seconds=1)),
+                ],
+            )
+        ],
+        started_at=BASE - timedelta(seconds=105),
+    )
+
+    assert resolve_completed_duration(
+        session,
+        client_duration_seconds=124,
+        completed_at=BASE + timedelta(seconds=19),
+    ) == 124
+
+
+def test_a_burst_of_checkmarks_without_a_client_clock_uses_the_session_span():
+    """The client clock is optional: the session stamps alone must not turn a
+    two-minute workout into one second."""
+    session = _session(
+        [
+            _exercise(
+                1,
+                0,
+                [
+                    _set(11, 1, BASE),
+                    _set(12, 2, BASE + timedelta(seconds=1)),
+                ],
+            )
+        ],
+        started_at=BASE - timedelta(seconds=105),
+    )
+
+    assert resolve_completed_duration(
+        session,
+        completed_at=BASE + timedelta(seconds=19),
+    ) == 124
+
+
+def test_a_short_session_keeps_the_set_span():
+    """The fallback only replaces an absurd span: a genuinely short session
+    still reports the time its sets took, not the setup around them."""
+    session = _session(
+        [
+            _exercise(
+                1,
+                0,
+                [
+                    _set(11, 1, BASE),
+                    _set(12, 2, BASE + timedelta(seconds=30)),
+                ],
+            )
+        ],
+        started_at=BASE - timedelta(seconds=10),
+    )
+
+    assert resolve_completed_duration(
+        session,
+        client_duration_seconds=90,
+        completed_at=BASE + timedelta(seconds=40),
+    ) == 30
+
+
 # --- the session as it is closed ----------------------------------------------
 
 @pytest.mark.asyncio
@@ -441,8 +514,8 @@ async def test_the_duration_of_a_session_is_counted_once_and_not_once_per_set(
     stats = await get_workout_statistics(db_session, normal_user.id)
 
     # 45 minutes of training, counted once.
-    assert stats["total_duration_hours"] == 0.8
-    assert stats["avg_workout_duration_min"] == 45.0
+    assert stats["total_duration_seconds"] == 2700
+    assert stats["avg_workout_duration_seconds"] == 2700
     # The volume of the sets is untouched by the fix.
     assert stats["total_sets"] == 9
     assert stats["total_volume_kg"] == 4320.0

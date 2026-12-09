@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import hashlib
-import random
+import logging
 import secrets
 from jose import jwt, JWTError
 import bcrypt
+from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,18 +15,47 @@ from app.models import RefreshToken, RotatedRefreshToken, User, VerificationCode
 from app.schemas import TokenPayload
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # How long a rotated refresh token pair is replayed to duplicate concurrent
 # refresh requests before those requests are treated as invalid.
 REFRESH_ROTATION_GRACE_SECONDS = 10
 
 
+# New hashes are prefixed so a pre-SHA256 bcrypt hash can still verify and be
+# upgraded on the next successful login. Raw bcrypt truncates at 72 bytes: two
+# different long passwords with the same prefix used to be interchangeable.
+PASSWORD_HASH_PREFIX = "sha256$"
+
+
+def _password_digest(password: str) -> bytes:
+    """SHA-256 digest fed to bcrypt, so no password is ever truncated."""
+    return hashlib.sha256(password.encode("utf-8")).digest()
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode()[:72], hashed_password.encode())
+    if hashed_password.startswith(PASSWORD_HASH_PREFIX):
+        stored = hashed_password[len(PASSWORD_HASH_PREFIX):].encode()
+        try:
+            return bcrypt.checkpw(_password_digest(plain_password), stored)
+        except ValueError:
+            return False
+    # Legacy row written before the prefix existed: bcrypt truncated the input
+    # at 72 bytes. Verify it once, then login rehashes with the new scheme.
+    try:
+        return bcrypt.checkpw(plain_password.encode()[:72], hashed_password.encode())
+    except ValueError:
+        return False
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """True for hashes written by the old truncating scheme."""
+    return not hashed_password.startswith(PASSWORD_HASH_PREFIX)
 
 
 def get_password_hash(password: str) -> str:
-    return bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+    digest = bcrypt.hashpw(_password_digest(password), bcrypt.gensalt()).decode()
+    return PASSWORD_HASH_PREFIX + digest
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -54,7 +84,10 @@ def decode_token(token: str) -> Optional[TokenPayload]:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         return TokenPayload(**payload)
-    except JWTError:
+    except (JWTError, ValidationError):
+        # A correctly signed token can still be unusable: an old format may
+        # lack ``sub``/``type`` and Pydantic rejects it. That is an invalid
+        # credential, not a server error, so it must answer 401, not 500.
         return None
 
 
@@ -98,7 +131,13 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
 
 
 async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: int) -> None:
-    """Revoke all refresh tokens for a user"""
+    """Revoke all refresh tokens for a user and drop rotation grace records.
+
+    The rotated-token table holds short-lived pairs that let concurrent refresh
+    requests replay the same result. If they survived a password reset, a
+    request already in flight could still exchange the old token for a new
+    session, so they are deleted here as well.
+    """
     result = await db.execute(
         select(RefreshToken).where(
             RefreshToken.user_id == user_id, ~RefreshToken.revoked
@@ -107,6 +146,9 @@ async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: int) -> None
     tokens = result.scalars().all()
     for token in tokens:
         token.revoked = True
+    await db.execute(
+        delete(RotatedRefreshToken).where(RotatedRefreshToken.user_id == user_id)
+    )
     await db.commit()
 
 
@@ -127,6 +169,11 @@ async def validate_refresh_token(db: AsyncSession, refresh_token: str) -> Option
 
     result = await db.execute(select(User).where(User.id == db_token.user_id))
     user = result.scalar_one_or_none()
+    # Deactivation must also end refresh-based sessions. Without this check a
+    # disabled account could keep minting access tokens; every API call would
+    # then answer 401, and the client would retry refresh forever.
+    if user is None or not user.is_active:
+        return None
     return user
 
 
@@ -147,11 +194,15 @@ async def _record_rotation(
     db: AsyncSession,
     user_id: int,
     old_token_hash: str,
-    access_token: str,
-    new_refresh_token: str,
     rotated_at: datetime,
-) -> tuple[str, str]:
-    """Persist a rotation so duplicate concurrent requests can be replayed idempotently."""
+) -> None:
+    """Persist a rotation so duplicate concurrent requests are detected.
+
+    Only the hash of the consumed token is stored - never the new access or
+    refresh token - so a read of this table cannot yield a working credential.
+    A replay within the grace window is answered by issuing a fresh pair (see
+    ``rotate_refresh_token``), not by replaying stored tokens.
+    """
     # Purge expired records to keep the table small.
     await db.execute(
         delete(RotatedRefreshToken).where(RotatedRefreshToken.expires_at < rotated_at)
@@ -163,40 +214,47 @@ async def _record_rotation(
             RotatedRefreshToken(
                 user_id=user_id,
                 old_token_hash=old_token_hash,
-                new_access_token=access_token,
-                new_refresh_token=new_refresh_token,
                 expires_at=expires_at,
             )
         )
         await db.commit()
-        return access_token, new_refresh_token
-    except IntegrityError:
+    except IntegrityError as exc:
         # Another concurrent request already recorded this rotation. Roll back
-        # our insert and return the existing pair so both callers get the same
-        # valid tokens instead of a 500 UniqueViolationError.
+        # our insert; the caller keeps the valid pair it just created.
         await db.rollback()
-        existing = await _find_recent_rotation(db, old_token_hash, rotated_at)
-        if existing:
-            return existing.new_access_token, existing.new_refresh_token
-        raise
+        sqlstate = getattr(exc.orig, "sqlstate", None) or getattr(
+            exc.orig, "pgcode", None
+        )
+        if sqlstate != "23505":
+            # Anything other than a duplicate-key race is a real database
+            # problem. It must not be swallowed silently: doing so hid a broken
+            # schema and turned refresh rotation into a no-op replay failure.
+            logger.exception(
+                "Could not record refresh rotation for user %s", user_id
+            )
 
 
 async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[str, str]:
-    """Validate refresh token, revoke it, and create new token pair.
+    """Validate refresh token, revoke it, and issue a new token pair.
 
     Idempotent under concurrency: if the same refresh token was already rotated
-    by a parallel request within the grace window, the same new token pair is
-    returned instead of raising 401, so duplicate refreshes do not invalidate a
-    live session.
+    by a parallel request within the grace window, a freshly issued valid pair
+    is returned instead of raising 401, so duplicate refreshes do not invalidate
+    a live session. No token is ever read back from the rotation table - only
+    the old token's hash is stored there.
     """
     token_hash = hash_token(refresh_token)
     now = datetime.now(timezone.utc)
 
-    # A concurrent request may have rotated this token moments ago: hand back
-    # the same new pair rather than failing the duplicate.
+    # A concurrent request may have rotated this token moments ago: issue a new
+    # valid pair for the same user rather than failing the duplicate.
     rotated = await _find_recent_rotation(db, token_hash, now)
     if rotated:
-        return rotated.new_access_token, rotated.new_refresh_token
+        result = await db.execute(select(User).where(User.id == rotated.user_id))
+        user = result.scalar_one_or_none()
+        if user is None or not user.is_active:
+            raise ValueError("Invalid or expired refresh token")
+        return await create_user_tokens(db, user)
 
     user = await validate_refresh_token(db, refresh_token)
     if not user:
@@ -205,10 +263,9 @@ async def rotate_refresh_token(db: AsyncSession, refresh_token: str) -> tuple[st
     # Revoke the old refresh token
     await revoke_refresh_token(db, refresh_token)
 
-    # Create new token pair
+    # Create the new token pair, then record only the consumed token's hash.
     access_token, new_refresh = await create_user_tokens(db, user)
-
-    access_token, new_refresh = await _record_rotation(db, user.id, token_hash, access_token, new_refresh, now)
+    await _record_rotation(db, user.id, token_hash, now)
     return access_token, new_refresh
 
 
@@ -217,8 +274,13 @@ VERIFICATION_CODE_LENGTH = 6
 
 
 def generate_verification_code() -> str:
-    """Generate a random numeric verification code."""
-    return "".join(random.choices("0123456789", k=VERIFICATION_CODE_LENGTH))
+    """Generate a cryptographically strong numeric verification code."""
+    return "".join(str(secrets.randbelow(10)) for _ in range(VERIFICATION_CODE_LENGTH))
+
+
+def verify_verification_code(stored_code: str, provided_code: str) -> bool:
+    """Compare two codes without leaking their first differing position."""
+    return secrets.compare_digest(str(stored_code), str(provided_code))
 
 
 async def store_verification_code(
@@ -257,5 +319,25 @@ async def store_verification_code(
         )
         db.add(db_code)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A parallel request for the same (email, purpose) inserted first.
+        # Replace its row with this code instead of leaving two live codes
+        # (which would make the next read raise MultipleResultsFound).
+        await db.rollback()
+        result = await db.execute(
+            select(VerificationCode).where(
+                VerificationCode.email == email,
+                VerificationCode.purpose == purpose,
+            )
+        )
+        existing = result.scalar_one_or_none()
+        if existing is None:
+            raise
+        existing.code = code
+        existing.expires_at = expires_at
+        existing.password_hash = password_hash
+        existing.full_name = full_name
+        await db.commit()
     return code

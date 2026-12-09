@@ -2,13 +2,14 @@ import json
 import os
 import io
 import uuid
-import shutil
 import base64
 import asyncio
 import logging
 import time
 from datetime import datetime, date, timedelta, timezone
 from typing import Any, Optional, List
+from fastapi import HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Meal, MealStatus, User
 from app.schemas import MealCreate, MealUpdate, MealResponse, MealListResponse
 from app.core.config import get_settings
+from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
 
@@ -50,17 +52,12 @@ STUCK_MEAL_ERROR = "Analysis did not report back: worker stopped mid-task (resta
 # is not a timezone, and letting it through would shift a day window by days.
 MAX_TZ_OFFSET_MINUTES = 14 * 60
 
-
-def utcnow() -> datetime:
-    """Current instant as an aware UTC datetime.
-
-    Aware, not naive, on purpose: asyncpg encodes a naive datetime by reading it
-    as *process-local* time, so a naive "21:30 UTC" written on a Europe/Moscow
-    host lands in the database as 18:30 UTC - the meal appears three hours early
-    and, near midnight, on the wrong day. An aware value is encoded as the
-    instant it is, whatever the host timezone is.
-    """
-    return datetime.now(timezone.utc)
+# The vision model does not need a 12-megapixel frame to recognise a plate, and
+# the browser eventually downloads these files. Cap the long edge and re-encode
+# a little more aggressively; a typical phone photo drops from several MB to a
+# few hundred KB without a visible loss at the sizes the app renders.
+MAX_PHOTO_DIMENSION = 1600
+PHOTO_WEBP_QUALITY = 82
 
 
 def normalize_tz_offset(raw: Optional[Any]) -> int:
@@ -80,18 +77,6 @@ def normalize_tz_offset(raw: Optional[Any]) -> int:
     except (TypeError, ValueError):
         return 0
     return max(-MAX_TZ_OFFSET_MINUTES, min(MAX_TZ_OFFSET_MINUTES, offset))
-
-
-def as_utc(value: datetime, tz_offset_minutes: int = 0) -> datetime:
-    """Read a datetime as the instant it stands for, in aware UTC.
-
-    An aware value already says when it happened. A naive one is read in the
-    client's offset - that is the wall clock the device printed - so a local
-    `00:30` with a UTC+3 offset becomes the instant `21:30Z` of the day before.
-    """
-    if value.tzinfo is None:
-        return (value + timedelta(minutes=tz_offset_minutes)).replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def resolve_eaten_at(raw: Optional[Any], tz_offset_minutes: int = 0) -> datetime:
@@ -128,10 +113,20 @@ def day_bounds_utc(start_date: date, end_date: date, tz_offset_minutes: int = 0)
     the comparison in SQL is between instants and not between local readings.
     """
     shift = timedelta(minutes=tz_offset_minutes)
-    return (
-        as_utc(datetime.combine(start_date, datetime.min.time())) + shift,
-        as_utc(datetime.combine(end_date, datetime.max.time())) + shift,
-    )
+    start = as_utc(datetime.combine(start_date, datetime.min.time()))
+    end = as_utc(datetime.combine(end_date, datetime.max.time()))
+    # A client can send date.min/date.max. Shifting the last representable day
+    # by a real UTC+14 offset overflows ``datetime.max`` and used to answer
+    # 500; clamp to the representable instant instead.
+    try:
+        start += shift
+    except OverflowError:
+        start = datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        end += shift
+    except OverflowError:
+        end = datetime.max.replace(tzinfo=timezone.utc)
+    return start, end
 
 
 def local_day_of(value: datetime, tz_offset_minutes: int = 0) -> date:
@@ -151,9 +146,9 @@ def generate_photo_filename(original_filename: str) -> str:
     """Generate a unique filename for uploaded photo.
 
     The extension is forced to `.webp` regardless of what the client
-    sent: `save_uploaded_photo` normalizes every upload to WebP, and
-    the `/uploads` static mount names the content type from the
-    extension, so the two must agree.
+    sent: `save_uploaded_photo` re-encodes every upload to WebP, and
+    the `/uploads` endpoint names the content type from the extension,
+    so the two must agree.
     """
     return f"{uuid.uuid4().hex}.webp"
 
@@ -162,27 +157,82 @@ async def save_uploaded_photo(
     file_content: bytes,
     original_filename: str
 ) -> tuple[str, str]:
-    """Save uploaded photo bytes as-is. Returns (photo_path, thumbnail_path)."""
+    """Normalize an uploaded image to WebP and persist it.
+
+    Decodes the raw bytes with Pillow (HEIC/HEIF included once
+    `pillow_heif` is registered), converts to RGB, and writes a real WebP
+    file plus a 400px thumbnail. Raises `HTTPException(400)` when the bytes
+    are not a decodable image, so the upload route rejects them instead of
+    storing a `.webp` file that the background task would later fail on.
+    Returns (photo_path, thumbnail_path).
+
+    The Pillow decode/encode and file I/O run in a worker thread: doing them
+    inline would block the event loop for every other request in the single
+    uvicorn worker.
+    """
     upload_dir = await ensure_upload_dir()
     filename = generate_photo_filename(original_filename)
     photo_path = os.path.join(upload_dir, filename)
     thumbnail_path = os.path.join(upload_dir, "thumbnails", filename)
+    return await run_in_threadpool(
+        _save_uploaded_photo_sync, file_content, photo_path, thumbnail_path
+    )
 
-    # Save original bytes directly - no processing, no verification
-    with open(photo_path, "wb") as f:
-        f.write(file_content)
 
-    # Thumbnail: try to create from saved file, fallback to copy
+def _save_uploaded_photo_sync(
+    file_content: bytes,
+    photo_path: str,
+    thumbnail_path: str,
+) -> tuple[str, str]:
+    """Decode, downscale, and encode an upload. Blocking; run in a threadpool."""
     try:
-        with Image.open(photo_path) as img:
-            img.thumbnail((400, 400), Image.Resampling.LANCZOS)
-            if img.mode in ("RGBA", "LA", "P"):
+        with Image.open(io.BytesIO(file_content)) as img:
+            img.load()
+            # Downscale before encoding: `thumbnail` keeps the aspect ratio and
+            # never upscales, so small images are untouched.
+            if max(img.size) > MAX_PHOTO_DIMENSION:
+                img.thumbnail(
+                    (MAX_PHOTO_DIMENSION, MAX_PHOTO_DIMENSION),
+                    Image.Resampling.LANCZOS,
+                )
+            if img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
-            img.save(thumbnail_path, "WEBP", quality=80, optimize=True)
-    except Exception:
-        shutil.copy2(photo_path, thumbnail_path)
+            img.save(photo_path, "WEBP", quality=PHOTO_WEBP_QUALITY, optimize=True)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported or corrupt image file",
+        ) from exc
+
+    with Image.open(photo_path) as img:
+        img.thumbnail((400, 400), Image.Resampling.LANCZOS)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGB")
+        img.save(thumbnail_path, "WEBP", quality=80, optimize=True)
 
     return photo_path, thumbnail_path
+
+
+def _compress_image_for_ai(path: str) -> str:
+    """Resize and encode a stored photo to a base64 JPEG for the vision model.
+
+    Blocking (Pillow decode/resize/encode + file read); callers run it through
+    `run_in_threadpool` so it never stalls the event loop. Raises
+    `UnidentifiedImageError` for a non-image file, which the background task
+    turns into a failed meal.
+    """
+    with Image.open(path) as img:
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGB")
+        max_dim = 512
+        if max(img.size) > max_dim:
+            ratio = max_dim / max(img.size)
+            new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
+            img = img.resize(new_size, Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        img.save(buffer, format="JPEG", quality=60, optimize=True)
+        buffer.seek(0)
+        return base64.b64encode(buffer.read()).decode("utf-8")
 
 
 async def create_meal(
@@ -245,20 +295,35 @@ async def update_meal(
     return meal
 
 
+def delete_photo_files(*paths: Optional[str]) -> None:
+    """Best-effort removal of stored photo files.
+
+    Used when a meal is deleted and when an upload is rejected after its image
+    was already decoded and written (for example, a quota race lost between the
+    pre-check and the locked re-check).
+    """
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("[Nutrition] Could not remove photo file %s", path)
+
+
 async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
     """Delete a meal record"""
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return False
 
-    # Delete photo files if they exist
-    if meal.photo_path and os.path.exists(meal.photo_path):
-        os.remove(meal.photo_path)
-    if meal.photo_thumbnail_path and os.path.exists(meal.photo_thumbnail_path):
-        os.remove(meal.photo_thumbnail_path)
-
+    # Commit the row first: removing the files before a failed commit would
+    # leave a meal pointing at a photo that no longer exists.
+    photo_path = meal.photo_path
+    thumbnail_path = meal.photo_thumbnail_path
     await db.delete(meal)
     await db.commit()
+    delete_photo_files(photo_path, thumbnail_path)
     return True
 
 
@@ -348,10 +413,18 @@ async def load_meals_for_range(
     """
     if end_date < start_date:
         start_date, end_date = end_date, start_date
+    # The list endpoint accepts an arbitrary range, unlike /nutrition/range,
+    # which already clamps. Without the same cap a single request can ask for
+    # the entire history (photos paths included) in one response.
+    if (end_date - start_date).days + 1 > MAX_RANGE_DAYS:
+        end_date = start_date + timedelta(days=MAX_RANGE_DAYS - 1)
 
     # Heal meals whose analysis died with the worker before answering, so this
     # read never hands the dashboard a meal that can only stay pending forever.
-    await fail_stale_meals(db)
+    # The existence check keeps the common case (nothing stuck) to a single cheap
+    # read instead of an unconditional UPDATE + commit on every request.
+    if await _has_stale_meals(db):
+        await fail_stale_meals(db)
 
     start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
 
@@ -396,62 +469,6 @@ async def get_meals_for_range(
     return await load_meals_for_range(db, user_id, start_date, end_date, tz_offset_minutes)
 
 
-async def get_meals_by_status(
-    db: AsyncSession,
-    user_id: int,
-    status: MealStatus,
-) -> List[Meal]:
-    """Get meals by status for a user"""
-    result = await db.execute(
-        select(Meal)
-        .where(Meal.user_id == user_id, Meal.status == status)
-        .order_by(Meal.created_at.desc())
-    )
-    return result.scalars().all()
-
-
-async def update_meal_analysis_result(
-    db: AsyncSession,
-    meal_id: int,
-    calories: float,
-    protein_g: float,
-    fat_g: float,
-    carbs_g: float,
-    dish_name: str,
-    tags: List[str],
-    fiber_g: Optional[float] = None,
-    sugar_g: Optional[float] = None,
-    sodium_mg: Optional[float] = None,
-    quality_score: Optional[float] = None,
-    quality_reason: Optional[str] = None,
-    ai_insight: Optional[str] = None,
-) -> Optional[Meal]:
-    """Update meal with analysis results from vision API"""
-    result = await db.execute(select(Meal).where(Meal.id == meal_id))
-    meal = result.scalar_one_or_none()
-    if not meal:
-        return None
-
-    meal.calories = calories
-    meal.protein_g = protein_g
-    meal.fat_g = fat_g
-    meal.carbs_g = carbs_g
-    meal.fiber_g = fiber_g
-    meal.sugar_g = sugar_g
-    meal.sodium_mg = sodium_mg
-    meal.dish_name = dish_name
-    meal.tags = json.dumps(tags)
-    meal.status = MealStatus.COMPLETED
-    meal.quality_score = quality_score
-    meal.quality_reason = quality_reason
-    meal.ai_insight = ai_insight
-    meal.updated_at = utcnow()
-
-    await db.commit()
-    await db.refresh(meal)
-    return meal
-
-
 async def mark_meal_failed(
     db: AsyncSession,
     meal_id: int,
@@ -486,15 +503,41 @@ async def mark_meal_failed(
     return meal
 
 
+def meal_needs_retry(
+    meal: Meal,
+    now: Optional[datetime] = None,
+) -> bool:
+    """Whether re-running the analysis is meaningful for this meal.
+
+    FAILED always is. PENDING/PROCESSING only when the row has stopped making
+    progress for longer than ``STUCK_MEAL_TIMEOUT``: a task that is still alive
+    must not be started a second time in parallel. COMPLETED never is - a retry
+    would overwrite a result the user may already have edited.
+    """
+    if meal.status == MealStatus.FAILED:
+        return True
+    if meal.status not in (MealStatus.PENDING, MealStatus.PROCESSING):
+        return False
+    last_progress = meal.updated_at or meal.created_at
+    if last_progress is None:
+        return True
+    if last_progress.tzinfo is None:
+        last_progress = last_progress.replace(tzinfo=timezone.utc)
+    return last_progress <= (now or utcnow()) - STUCK_MEAL_TIMEOUT
+
+
 async def retry_meal_analysis(
     db: AsyncSession,
     meal_id: int,
     user_id: int,
 ) -> Optional[Meal]:
-    """Reset a FAILED (or stuck) meal to PENDING so the analysis task can run again.
+    """Reset a FAILED (or genuinely stuck) meal to PENDING for re-analysis.
 
     Only meals with a photo can be retried: without the source image the
-    background task has nothing to feed to the vision cascade.
+    background task has nothing to feed to the vision cascade. ``None`` means
+    there is nothing to retry - completed meals and analyses that are still
+    running are deliberately left untouched so the endpoint cannot start a
+    duplicate AI call or overwrite a finished result.
     """
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
@@ -504,9 +547,11 @@ async def retry_meal_analysis(
         logger.error(f"[Retry] Photo file missing for meal {meal_id}")
         return None
 
-    if meal.status not in (MealStatus.FAILED, MealStatus.PENDING, MealStatus.PROCESSING):
-        logger.info(f"[Retry] Meal {meal_id} already {meal.status}, no retry needed")
-        return meal
+    if not meal_needs_retry(meal):
+        logger.info(
+            f"[Retry] Meal {meal_id} is {meal.status} and not stuck, no retry needed"
+        )
+        return None
 
     meal.status = MealStatus.PENDING
     meal.error_message = None
@@ -559,15 +604,38 @@ async def notify_meal_analysis_update(
         )
 
 
+async def _has_stale_meals(
+    db: AsyncSession,
+    stale_after: timedelta = STUCK_MEAL_TIMEOUT,
+) -> bool:
+    """Cheap check for whether any meal is stuck past the timeout.
+
+    Lets the read path skip the bulk UPDATE + commit when there is nothing to
+    heal, while still guaranteeing a stuck meal is failed as soon as one exists.
+    """
+    cutoff = datetime.now(timezone.utc) - stale_after
+    result = await db.execute(
+        select(Meal.id)
+        .where(
+            Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
+            Meal.updated_at < cutoff,
+        )
+        .limit(1)
+    )
+    return result.first() is not None
+
+
 async def fail_stale_meals(
     db: AsyncSession,
     stale_after: timedelta = STUCK_MEAL_TIMEOUT,
 ) -> int:
     """Fail every meal a dead worker left behind, returning how many were healed.
 
-    Age comes from `created_at`, which the app never writes and which therefore
-    always holds a true instant, and the cutoff is timezone-aware for the same
-    reason: it is compared against the aware UTC stamps this module writes.
+    Age comes from `updated_at`, not `created_at`: a retry of a meal uploaded
+    hours ago moves the row back to PENDING and stamps `updated_at`, while
+    `created_at` stays old. Using creation time made every retry look stuck and
+    the cleanup pass immediately failed it again. The cutoff is timezone-aware
+    and compared against the aware UTC stamps this module writes.
 
     One bulk UPDATE covers every user, which is what makes it cheap enough to
     run on the nutrition read path as well as at startup. Matching rows already
@@ -580,7 +648,7 @@ async def fail_stale_meals(
         update(Meal)
         .where(
             Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
-            Meal.created_at < cutoff,
+            Meal.updated_at < cutoff,
         )
         .values(
             status=MealStatus.FAILED,
@@ -736,27 +804,8 @@ async def get_period_nutrition_summary(
     start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
     days = (end_date - start_date).days + 1
 
-    result = await db.execute(
-        select(
-            func.coalesce(func.sum(Meal.calories), 0).label("calories"),
-            func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
-            func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
-            func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
-        )
-        .where(
-            Meal.user_id == user_id,
-            Meal.eaten_at >= start_dt,
-            Meal.eaten_at <= end_dt,
-            Meal.status == MealStatus.COMPLETED,
-        )
-    )
-    row = result.one()
-
-    total_calories = float(row.calories)
-    total_protein = float(row.protein_g)
-    total_fat = float(row.fat_g)
-    total_carbs = float(row.carbs_g)
-
+    # One pass over the window's completed meals feeds both the grand totals and
+    # the per-day buckets, instead of a separate aggregate query for the totals.
     meals_result = await db.execute(
         select(
             Meal.eaten_at,
@@ -773,9 +822,18 @@ async def get_period_nutrition_summary(
         )
     )
 
+    total_calories = 0.0
+    total_protein = 0.0
+    total_fat = 0.0
+    total_carbs = 0.0
+
     buckets = build_daily_buckets(start_date, end_date)
     bucket_index = {bucket["key"]: bucket for bucket in buckets}
     for entry in meals_result.all():
+        total_calories += float(entry.calories)
+        total_protein += float(entry.protein_g)
+        total_fat += float(entry.fat_g)
+        total_carbs += float(entry.carbs_g)
         # The stored stamp is UTC; the bucket keys are the user's calendar days.
         bucket = bucket_index.get(local_day_of(entry.eaten_at, tz_offset_minutes).strftime("%Y-%m-%d"))
         if bucket is None:
@@ -838,7 +896,11 @@ def _user_facing_error(error: BaseException) -> str:
     return "Ошибка анализа фото. Попробуйте ещё раз."
 
 
-async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> None:
+async def process_meal_photo_task(
+    meal_id: int,
+    tz_offset_minutes: int = 0,
+    meal_type: Optional[str] = None,
+) -> None:
     """Background task to process meal photo with AI vision cascade.
     Runs in isolated DB session to avoid blocking main request thread.
 
@@ -920,20 +982,12 @@ async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> N
             # actually written in even if the profile changes later.
             persona = normalize_persona(persona)
 
-            # Compress for AI (512px JPEG q60)
+            # Compress for AI (512px JPEG q60) in a worker thread so the
+            # Pillow resize/encode does not block the event loop.
             try:
-                with Image.open(meal.photo_path) as img:
-                    if img.mode in ("RGBA", "LA", "P"):
-                        img = img.convert("RGB")
-                    max_dim = 512
-                    if max(img.size) > max_dim:
-                        ratio = max_dim / max(img.size)
-                        new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
-                        img = img.resize(new_size, Image.Resampling.LANCZOS)
-                    buffer = io.BytesIO()
-                    img.save(buffer, format="JPEG", quality=60, optimize=True)
-                    buffer.seek(0)
-                    base64_img = base64.b64encode(buffer.read()).decode("utf-8")
+                base64_img = await run_in_threadpool(
+                    _compress_image_for_ai, meal.photo_path
+                )
             except UnidentifiedImageError:
                 await mark_meal_failed(
                     db,
@@ -960,6 +1014,7 @@ async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> N
                         user_notes=meal.notes,
                         persona=persona,
                         persona_custom_text=persona_custom_text,
+                        meal_type=meal_type,
                     ),
                     timeout=AI_TASK_TIMEOUT,
                 )
@@ -1014,7 +1069,9 @@ async def process_meal_photo_task(meal_id: int, tz_offset_minutes: int = 0) -> N
             await mark_meal_failed(db, meal_id, "File not found", "Фото не найдено на сервере")
         except Exception as e:
             logger.exception(f"[AI Task] Meal {meal_id} failed: {e}")
-            await mark_meal_failed(db, meal_id, f"{type(e).__name__}: {e}", _user_facing_error(e))
+            # The raw exception text goes to the logs only; the DB keeps a
+            # generic message so a read of the row cannot leak internals.
+            await mark_meal_failed(db, meal_id, STUCK_MEAL_ERROR, _user_facing_error(e))
         finally:
             # Ensure meal is not stuck in PROCESSING
             try:

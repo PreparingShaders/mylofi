@@ -1,0 +1,294 @@
+{
+  "operations": {
+    "/": {
+      "get": "serve_index__get"
+    },
+    "/api/v1/admin/feedback": {
+      "get": "list_feedback_api_v1_admin_feedback_get"
+    },
+    "/api/v1/admin/feedback/{feedback_id}": {
+      "get": "get_feedback_api_v1_admin_feedback__feedback_id__get",
+      "patch": "update_feedback_api_v1_admin_feedback__feedback_id__patch"
+    },
+    "/api/v1/admin/feedback/{feedback_id}/reply": {
+      "post": "reply_feedback_api_v1_admin_feedback__feedback_id__reply_post"
+    },
+    "/api/v1/admin/stats": {
+      "get": "get_admin_stats_api_v1_admin_stats_get"
+    },
+    "/api/v1/admin/users": {
+      "get": "list_users_api_v1_admin_users_get"
+    },
+    "/api/v1/admin/users/{user_id}": {
+      "get": "get_user_api_v1_admin_users__user_id__get"
+    },
+    "/api/v1/admin/users/{user_id}/premium": {
+      "patch": "update_user_premium_api_v1_admin_users__user_id__premium_patch"
+    },
+    "/api/v1/admin/users/{user_id}/reset-ai-quota": {
+      "post": "reset_ai_quota_api_v1_admin_users__user_id__reset_ai_quota_post"
+    },
+    "/api/v1/admin/users/{user_id}/status": {
+      "patch": "update_user_status_api_v1_admin_users__user_id__status_patch"
+    },
+    "/api/v1/ai/synergy": {
+      "get": "get_ai_synergy_api_v1_ai_synergy_get",
+      "post": "ai_synergy_api_v1_ai_synergy_post"
+    },
+    "/api/v1/ai/workout-preview": {
+      "post": "ai_workout_preview_api_v1_ai_workout_preview_post"
+    },
+    "/api/v1/ai/workout-summary/{workout_id}": {
+      "get": "ai_workout_summary_read_api_v1_ai_workout_summary__workout_id__get",
+      "post": "ai_workout_summary_api_v1_ai_workout_summary__workout_id__post"
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": "forgot_password_api_v1_auth_forgot_password_post"
+    },
+    "/api/v1/auth/login": {
+      "post": "login_api_v1_auth_login_post"
+    },
+    "/api/v1/auth/logout": {
+      "post": "logout_api_v1_auth_logout_post"
+    },
+    "/api/v1/auth/logout-all": {
+      "post": "logout_all_api_v1_auth_logout_all_post"
+    },
+    "/api/v1/auth/refresh": {
+      "post": "refresh_token_api_v1_auth_refresh_post"
+    },
+    "/api/v1/auth/register": {
+      "post": "register_api_v1_auth_register_post"
+    },
+    "/api/v1/auth/resend-code": {
+      "post": "resend_code_api_v1_auth_resend_code_post"
+    },
+    "/api/v1/auth/reset-password": {
+      "post": "reset_password_api_v1_auth_reset_password_post"
+    },
+    "/api/v1/auth/verify-register": {
+      "post": "verify_register_api_v1_auth_verify_register_post"
+    },
+    "/api/v1/auth/verify-reset-code": {
+      "post": "verify_reset_code_api_v1_auth_verify_reset_code_post"
+    },
+    "/api/v1/feedback": {
+      "post": "create_feedback_api_v1_feedback_post"
+    },
+    "/api/v1/nutrition/daily-summary": {
+      "get": "get_nutrition_daily_summary_api_v1_nutrition_daily_summary_get"
+    },
+    "/api/v1/nutrition/logs": {
+      "get": "get_nutrition_logs_api_v1_nutrition_logs_get"
+    },
+    "/api/v1/nutrition/meals": {
+      "get": "get_nutrition_meals_range_api_v1_nutrition_meals_get"
+    },
+    "/api/v1/nutrition/meals/{meal_id}": {
+      "delete": "delete_meal_endpoint_api_v1_nutrition_meals__meal_id__delete",
+      "get": "get_meal_endpoint_api_v1_nutrition_meals__meal_id__get",
+      "patch": "update_meal_endpoint_api_v1_nutrition_meals__meal_id__patch"
+    },
+    "/api/v1/nutrition/meals/{meal_id}/retry-analysis": {
+      "post": "retry_meal_analysis_endpoint_api_v1_nutrition_meals__meal_id__retry_analysis_post"
+    },
+    "/api/v1/nutrition/month": {
+      "get": "get_nutrition_month_api_v1_nutrition_month_get"
+    },
+    "/api/v1/nutrition/photos": {
+      "post": "upload_meal_photo_api_v1_nutrition_photos_post"
+    },
+    "/api/v1/nutrition/range": {
+      "get": "get_nutrition_range_api_v1_nutrition_range_get"
+    },
+    "/api/v1/nutrition/summary": {
+      "get": "get_nutrition_summary_api_v1_nutrition_summary_get"
+    },
+    "/api/v1/nutrition/week": {
+      "get": "get_nutrition_week_api_v1_nutrition_week_get"
+    },
+    "/api/v1/users/me": {
+      "get": "get_current_user_info_api_v1_users_me_get",
+      "patch": "update_current_user_api_v1_users_me_patch"
+    },
+    "/api/v1/users/me/anthropometrics": {
+      "patch": "update_anthropometrics_api_v1_users_me_anthropometrics_patch"
+    },
+    "/api/v1/users/me/usage": {
+      "get": "get_usage_info_api_v1_users_me_usage_get"
+    },
+    "/api/v1/workouts/exercises": {
+      "get": "list_exercises_api_v1_workouts_exercises_get",
+      "post": "create_exercise_endpoint_api_v1_workouts_exercises_post"
+    },
+    "/api/v1/workouts/exercises/meta": {
+      "get": "list_exercise_categories_api_v1_workouts_exercises_meta_get"
+    },
+    "/api/v1/workouts/exercises/{exercise_id}": {
+      "delete": "delete_exercise_endpoint_api_v1_workouts_exercises__exercise_id__delete",
+      "put": "update_exercise_endpoint_api_v1_workouts_exercises__exercise_id__put"
+    },
+    "/api/v1/workouts/history": {
+      "get": "get_workout_history_endpoint_api_v1_workouts_history_get"
+    },
+    "/api/v1/workouts/history/stats": {
+      "get": "get_workout_history_stats_endpoint_api_v1_workouts_history_stats_get"
+    },
+    "/api/v1/workouts/history/{session_id}": {
+      "get": "get_workout_history_detail_endpoint_api_v1_workouts_history__session_id__get"
+    },
+    "/api/v1/workouts/exercise-progress": {
+      "get": "get_exercise_progress_endpoint_api_v1_workouts_exercise_progress_get"
+    },
+    "/api/v1/workouts/sessions": {
+      "post": "create_workout_session_endpoint_api_v1_workouts_sessions_post"
+    },
+    "/api/v1/workouts/sessions/active": {
+      "get": "get_active_session_api_v1_workouts_sessions_active_get"
+    },
+    "/api/v1/workouts/sessions/build": {
+      "post": "build_workout_session_endpoint_api_v1_workouts_sessions_build_post"
+    },
+    "/api/v1/workouts/sessions/quick-start": {
+      "post": "quick_start_session_api_v1_workouts_sessions_quick_start_post"
+    },
+    "/api/v1/workouts/sessions/sync-offline": {
+      "post": "sync_offline_session_endpoint_api_v1_workouts_sessions_sync_offline_post"
+    },
+    "/api/v1/workouts/sessions/{session_id}": {
+      "delete": "delete_workout_session_endpoint_api_v1_workouts_sessions__session_id__delete",
+      "get": "get_workout_session_endpoint_api_v1_workouts_sessions__session_id__get",
+      "patch": "update_workout_session_endpoint_api_v1_workouts_sessions__session_id__patch"
+    },
+    "/api/v1/workouts/sessions/{session_id}/cancel": {
+      "post": "cancel_workout_session_endpoint_api_v1_workouts_sessions__session_id__cancel_post"
+    },
+    "/api/v1/workouts/sessions/{session_id}/complete": {
+      "post": "complete_workout_session_endpoint_api_v1_workouts_sessions__session_id__complete_post"
+    },
+    "/api/v1/workouts/sessions/{session_id}/exercises": {
+      "post": "add_exercise_to_session_endpoint_api_v1_workouts_sessions__session_id__exercises_post"
+    },
+    "/api/v1/workouts/sets": {
+      "post": "create_set_endpoint_api_v1_workouts_sets_post"
+    },
+    "/api/v1/workouts/sets/{set_id}": {
+      "delete": "delete_set_endpoint_api_v1_workouts_sets__set_id__delete",
+      "patch": "update_set_endpoint_api_v1_workouts_sets__set_id__patch"
+    },
+    "/api/v1/workouts/statistics": {
+      "get": "get_workout_statistics_endpoint_api_v1_workouts_statistics_get"
+    },
+    "/api/v1/workouts/templates": {
+      "get": "get_workout_templates_endpoint_api_v1_workouts_templates_get",
+      "post": "create_workout_template_endpoint_api_v1_workouts_templates_post"
+    },
+    "/api/v1/workouts/templates/{template_id}": {
+      "delete": "delete_workout_template_endpoint_api_v1_workouts_templates__template_id__delete",
+      "get": "get_workout_template_endpoint_api_v1_workouts_templates__template_id__get",
+      "patch": "update_workout_template_endpoint_api_v1_workouts_templates__template_id__patch"
+    },
+    "/api/v1/workouts/templates/{template_id}/start": {
+      "post": "start_workout_from_template_api_v1_workouts_templates__template_id__start_post"
+    },
+    "/api/v1/workouts/tonnage": {
+      "get": "get_tonnage_endpoint_api_v1_workouts_tonnage_get"
+    },
+    "/health": {
+      "get": "health_check_health_get"
+    },
+    "/uploads/{file_path}": {
+      "get": "serve_uploaded_file_uploads__file_path__get"
+    }
+  },
+  "schemas": [
+    "AISynergyFinding",
+    "AISynergyRequest",
+    "AISynergyResponse",
+    "AISynergySavedResponse",
+    "AISynergyVerdict",
+    "AIWorkoutMuscleVolume",
+    "AIWorkoutPreviewExercise",
+    "AIWorkoutPreviewRequest",
+    "AIWorkoutPreviewResponse",
+    "AIWorkoutRecommendation",
+    "AIWorkoutSummaryRequest",
+    "AIWorkoutSummaryResponse",
+    "AddExerciseToSessionRequest",
+    "AdminFeedbackItem",
+    "AdminFeedbackListResponse",
+    "AdminFeedbackReply",
+    "AdminFeedbackUpdate",
+    "AdminPremiumUpdate",
+    "AdminQuotaResetResponse",
+    "AdminStats",
+    "AdminStatusUpdate",
+    "AdminUserDetail",
+    "AdminUserItem",
+    "AdminUserListResponse",
+    "AiPersona",
+    "AnthropometricsResponse",
+    "AnthropometricsUpdate",
+    "Body_create_feedback_api_v1_feedback_post",
+    "Body_login_api_v1_auth_login_post",
+    "Body_upload_meal_photo_api_v1_nutrition_photos_post",
+    "BuildWorkoutSessionRequest",
+    "CreateSetRequest",
+    "DailySummaryResponse",
+    "DailySummaryTotals",
+    "ExerciseCatalogCreate",
+    "ExerciseCatalogResponse",
+    "ExerciseCatalogUpdate",
+    "FeedbackCategory",
+    "FeedbackResponse",
+    "FeedbackStatus",
+    "Gender",
+    "HTTPValidationError",
+    "MacroTargetsResponse",
+    "MealListResponse",
+    "MealResponse",
+    "MealStatus",
+    "MealUpdate",
+    "OfflineSessionSyncRequest",
+    "PasswordResetConfirm",
+    "PhotoUploadResponse",
+    "QuickStartWorkoutRequest",
+    "QuickStartWorkoutResponse",
+    "ResendCodeRequest",
+    "TemplateStartRequest",
+    "Token",
+    "UsageLimitEntry",
+    "UsageLimits",
+    "UsageResponse",
+    "UserGoal",
+    "UserMe",
+    "UserRegister",
+    "UserRole",
+    "UserUpdate",
+    "ValidationError",
+    "VerificationRequest",
+    "VerificationResponse",
+    "VerificationVerify",
+    "WorkoutCompletionRequest",
+    "WorkoutCompletionResponse",
+    "WorkoutGoal",
+    "WorkoutHistoryResponse",
+    "WorkoutHistoryStatsResponse",
+    "WorkoutSessionCreate",
+    "WorkoutSessionExerciseCreate",
+    "WorkoutSessionExerciseResponse",
+    "WorkoutSessionExerciseUpdate",
+    "WorkoutSessionResponse",
+    "WorkoutSessionStatus",
+    "WorkoutSessionUpdate",
+    "WorkoutSetCreate",
+    "WorkoutSetItem",
+    "WorkoutSetResponse",
+    "WorkoutSetUpdate",
+    "WorkoutTemplateCreate",
+    "WorkoutTemplateExerciseCreate",
+    "WorkoutTemplateExerciseResponse",
+    "WorkoutTemplateResponse",
+    "WorkoutTemplateUpdate"
+  ]
+}

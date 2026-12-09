@@ -28,7 +28,7 @@ import logging
 import math
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import case, func, literal, or_, select
@@ -65,6 +65,13 @@ from app.services.workout import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _json_default(obj: Any) -> str:
+    """Serialize values json.dumps cannot handle natively (datetimes in history)."""
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    return str(obj)
 
 # Wall-clock budget for one coach answer. `run_text_cascade` bounds every single
 # model call; this bounds the cascade as a whole, so the request that asked for a
@@ -166,6 +173,21 @@ def _get_ai_preview_lock(session_id: int) -> "asyncio.Lock":
             _ai_preview_locks[session_id] = lock
             logger.debug(f"[AI Workout Preview] Created lock for session {session_id}")
         return lock
+
+
+def _release_ai_preview_lock(session_id: int) -> None:
+    """Drop the per-session lock once no preview request is using it.
+
+    Without this the dict grows one asyncio.Lock per session for the life of the
+    process. A lock that is still held (a sibling request is inside the guarded
+    section) is left in place, so eviction never removes a lock another caller
+    is waiting on; the next request recreates it.
+    """
+    with _ai_preview_locks_guard:
+        lock = _ai_preview_locks.get(session_id)
+        if lock is not None and not lock.locked():
+            _ai_preview_locks.pop(session_id, None)
+            logger.debug(f"[AI Workout Preview] Released lock for session {session_id}")
 
 # Which group an exercise that is not in the catalog is filed under. The session
 # stores free-text names, so this is the honest bucket: it is counted, but the
@@ -1134,6 +1156,10 @@ async def build_workout_preview_and_store(
         nonlocal session_id
         # session_obj is the db/session to use
         fresh_db = session_obj
+        # Bound before the first query: if that query itself raises, the
+        # handler below still needs a value to test instead of hitting
+        # UnboundLocalError and leaving ai_plan_status stuck on "pending".
+        session = None
         try:
             result = await fresh_db.execute(
                 select(WorkoutSession)
@@ -1175,7 +1201,7 @@ async def build_workout_preview_and_store(
             )
 
             if payload.get("available"):
-                session.ai_plan_json = json.dumps(payload, ensure_ascii=False)
+                session.ai_plan_json = json.dumps(payload, ensure_ascii=False, default=_json_default)
                 session.ai_plan_status = AI_PLAN_STATUS_AVAILABLE
                 logger.info(f"[AI Workout Preview] Stored plan for session {session_id} (available=true, status=available)")
             else:
@@ -1569,6 +1595,7 @@ async def store_workout_analysis(
             "next_workout_focus": payload.get("next_workout_focus") or [],
         },
         ensure_ascii=False,
+        default=_json_default,
     )
     session.analyzed_at = now or utcnow()
     # Resolved once here, so the verdict keeps the voice it was actually written in

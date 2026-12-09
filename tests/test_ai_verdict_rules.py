@@ -1,8 +1,8 @@
 """Mock checks for the ai_verdict rules in app/services/ai_vision.py.
 
 No network: the model is replaced by a canned answer, so these assert the two
-halves of the contract - the prompt states the five rules for every persona, and
-the stored verdict obeys them even when the model ignores them.
+halves of the contract - the prompt states the verdict rules for every persona,
+and the stored verdict obeys them even when the model ignores them.
 """
 
 import json
@@ -53,11 +53,8 @@ CHAOTIC_VERDICT = (
 
 GOOD_VERDICT = (
     "Стейк из говядины с овощами гриль — плотный, сытный и с понятным составом. "
-    "Белок в этой порции выше дневной отметки, и это отличная новость для мышц и для сытости. "
-    "Жиры и калории самые высокие за сегодня, поэтому дальше лучше строить день вокруг овощей и белка. "
-    "Овощи здесь несут основную клетчатку, и её стоит оставить, а не заменить гарниром. "
-    "Соль стоит пробовать аккуратно, особенно если гарнир тоже солёный. "
-    "Как улучшение: добавь свежие овощи к этому блюду и не заправляй его дополнительным маслом."
+    "Белок здесь выше дневной отметки, и это отличная новость для мышц и для сытости. "
+    "Как улучшение: добавь свежие овощи и не заправляй блюдо дополнительным маслом."
 )
 
 MOCK_ANALYSIS = {
@@ -105,7 +102,7 @@ def test_prompt_carries_all_five_rules(persona):
     assert "НОЛЬ ЦИФР МАКРОСОВ" in prompt
     assert "внутренний расчёт" in prompt
     assert "сытость" in prompt
-    assert "соответствие цели" in prompt
+    assert "один совет" in prompt
 
     # 3. protein surplus is praise, never a scolding
     assert "БЕЛОК - ВСЕГДА ПЛЮС" in prompt
@@ -115,7 +112,7 @@ def test_prompt_carries_all_five_rules(persona):
     # 5. exact length
     assert f"РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений" in prompt
     assert f'"{VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES}' not in prompt
-    assert '"ai_verdict": "Оценка нутрициолога РОВНО из 5-7' in prompt
+    assert f'"ai_verdict": "Оценка нутрициолога РОВНО из {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES}' in prompt
 
     # the persona never overrides any of the above
     assert "Персона влияет только на тон формулировок ai_verdict" in prompt
@@ -148,7 +145,7 @@ def test_sarcastic_persona_is_dry_british_wit_not_an_insult():
 def test_persona_unknown_falls_back_but_keeps_the_rules():
     prompt = _prompt("joke-mode-that-does-not-exist")
     assert PERSONA_PROMPTS["kind"] in prompt
-    assert "РОВНО 5-7 предложений" in prompt
+    assert f"РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений" in prompt
 
 
 # --- the mock meal analysis ----------------------------------------------------
@@ -180,7 +177,7 @@ def test_sanitize_cuts_a_ramble_on_a_sentence_end():
     rambling = " ".join(f"Замечание номер {i} о составе блюда." for i in range(1, 15))
     sanitized = _sanitize_verdict(rambling)
     assert count_sentences(sanitized) == VERDICT_MAX_SENTENCES
-    assert sanitized.endswith("Замечание номер 7 о составе блюда.")
+    assert sanitized.endswith(f"Замечание номер {VERDICT_MAX_SENTENCES} о составе блюда.")
 
 
 def test_sanitize_does_not_split_a_punctuation_less_run():
@@ -234,6 +231,25 @@ def test_extract_json_object_returns_none_without_an_object():
 def test_parse_still_raises_on_unparsable_text():
     with pytest.raises(json.JSONDecodeError):
         _parse_llm_json("наверное это салат")
+
+
+def test_parse_keeps_the_complete_fields_when_the_answer_is_cut_off():
+    """Hitting the output-token limit must not throw the analysis away.
+
+    The response ends inside the verdict string, so a plain parse reports
+    "Unterminated string" even though every figure before it is intact.
+    """
+    raw = "```json\n" + json.dumps(MOCK_ANALYSIS, ensure_ascii=False)[:-40]
+    parsed = _parse_llm_json(raw)
+
+    assert parsed["dish_name"] == MOCK_ANALYSIS["dish_name"]
+    assert parsed["protein_g"] == MOCK_ANALYSIS["protein_g"]
+    assert parsed["ai_verdict"].startswith(MOCK_ANALYSIS["ai_verdict"][:20])
+
+
+def test_parse_closes_a_dangling_key_with_null():
+    parsed = _parse_llm_json('{"dish_name": "Салат", "calories":')
+    assert parsed == {"dish_name": "Салат", "calories": None}
 
 
 # --- a prompt is prose, not a template: no stray markup -----------------------

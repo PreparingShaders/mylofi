@@ -1,4 +1,4 @@
-console.log("[DEBUG] Loaded sync.js");
+
 import { DB } from './db.js';
 import { Utils } from './utils.js';
 
@@ -6,6 +6,11 @@ const SYNC_TAG = 'mylofi-sync';
 const MAX_RETRIES = 3;
 const SYNC_TTL_MS = 6 * 60 * 60 * 1000;
 const PERIODIC_CLEANUP_INTERVAL_MS = 30 * 60 * 1000;
+// Placeholder used in queued endpoints until the real server session id is known.
+const LOCAL_SESSION_PLACEHOLDER = '__local_session__';
+// A FAILED item is kept briefly for inspection/retry, then purged so the
+// "Ошибка синхронизации" screen does not accumulate dead entries.
+const FAILED_STALE_MS = 60 * 60 * 1000;
 
 async function generatePhotoHash(blob) {
     const buffer = await blob.arrayBuffer();
@@ -23,16 +28,17 @@ function isTransientError(error) {
 }
 
 /**
- * Auth errors (401/403) are never transient: retrying the same expired
- * token just produces the same 401 again. When a queued item fails
- * with an auth error the caller has already failed to refresh, so the
- * queue must halt entirely and the session must be invalidated.
+ * Auth errors are never transient: retrying the same expired token just
+ * produces the same 401 again. Only 401 (or a refresh failure already marked
+ * by the API layer) counts. 403 is *not* an auth error: the backend uses it
+ * for "signed in, but not allowed" (a spent Free quota, a PRO-only feature,
+ * an admin route), and treating it as auth failure would halt the whole queue
+ * and log the user out over a quota.
  */
 function isAuthError(error) {
     if (!error) return false;
     if (error?.authInvalidated) return true;
-    const status = error.status;
-    return status === 401 || status === 403;
+    return error.status === 401;
 }
 
 /**
@@ -178,17 +184,13 @@ export const SyncEngine = {
                 }
                 
                 console.log('[SyncEngine] Photo analysis completed, sync finalized:', item.id);
-                
-                // Trigger UI refresh
+
+                // Single "data changed" signal. The app coalesces bursts of
+                // these into one render, and the previous version also fired
+                // `mylofi:sync-completed` (an in-place carousel rebuild) plus a
+                // direct `renderPage('nutrition')`, so one synced photo used to
+                // re-render the page three times and repeat the read requests.
                 window.dispatchEvent(new CustomEvent('mylofi:offline-sync', { detail: { synced: 1 } }));
-                window.dispatchEvent(new CustomEvent('mylofi:sync-completed', { detail: { syncedCount: 1 } }));
-                
-                const app = window.App;
-                if (app?.state?.currentScreen === 'main' && app?.state?.currentPage === 'nutrition') {
-                    if (typeof app.renderPage === 'function') {
-                        await app.renderPage('nutrition');
-                    }
-                }
             } else {
                 // Analysis failed/timed out - keep item in queue for retry
                 await DB.updateSyncQueue(item.id, {
@@ -349,7 +351,9 @@ export const SyncEngine = {
             isFormData: entry.isFormData || Boolean(entry.formData),
             tempId: entry.tempId ?? null,
             store: entry.store ?? null,
-            accessToken: entry.accessToken ?? null,
+            // Never persist a credential with the mutation. Replay uses the
+            // current session token, so a queue cannot outlive its account.
+            accessToken: null,
             offlineSessionKey: entry.offlineSessionKey ?? null,
             isSessionCreation: entry.isSessionCreation || false,
             status: DB.SYNC_STATUS.PENDING,
@@ -543,15 +547,30 @@ export const SyncEngine = {
                         }
                     }
 
+                    // A queued request still carrying the local-session placeholder
+                    // means session creation never resolved to a real server id
+                    // (creation failed or never happened). Replaying it would hit
+                    // POST /workouts/sessions/__local_session__/complete → 422, so
+                    // drop it instead of letting it linger as a permanent failure.
+                    if (typeof item.endpoint === 'string'
+                        && item.endpoint.includes(LOCAL_SESSION_PLACEHOLDER)
+                        && !item.isSessionCreation) {
+                        await DB.deleteSyncQueue(item.id);
+                        console.warn('[SyncEngine] Dropping unresolved local-session item:', item.endpoint);
+                        continue;
+                    }
+
                     let response = null;
                     let failed = false;
 
                     try {
                         response = await this.replayFn(item);
                     } catch (error) {
-                        // Auth errors (401/403 after refresh attempt) are terminal:
-                        // every remaining item will fail the same way. Halt the
-                        // loop immediately and signal the app to sign out.
+                        // Auth errors (401 after a failed refresh attempt) are
+                        // terminal: every remaining item will fail the same
+                        // way. Halt the loop immediately and signal the app to
+                        // sign out. Quota/PRO 403s are handled as permanent
+                        // item failures instead.
                         if (isAuthError(error)) {
                             console.error('[SyncEngine] Auth failure during queue replay, halting:', error);
                             await DB.updateSyncQueue(item.id, {
@@ -583,6 +602,19 @@ export const SyncEngine = {
                                 console.warn('[SyncEngine] Replay deferred (transient):', error?.message || error);
                                 break;
                             }
+                        } else if (error?.status === 422) {
+                            // 422 is a permanent validation failure and is never
+                            // retryable: keeping it only clutters the sync-errors
+                            // screen. Mark FAILED for the record, then drop it.
+                            failed = true;
+                            await DB.updateSyncQueue(item.id, {
+                                status: DB.SYNC_STATUS.FAILED,
+                                error: error?.message || '422 validation error',
+                                updatedAt: Date.now(),
+                            });
+                            await DB.deleteSyncQueue(item.id);
+                            console.error('[SyncEngine] Dropping non-retryable 422 queued request:', item);
+                            continue;
                         } else {
                             failed = true;
                             await DB.updateSyncQueue(item.id, {
@@ -591,6 +623,18 @@ export const SyncEngine = {
                                 updatedAt: Date.now(),
                             });
                             console.error('[SyncEngine] Permanently failed queued request:', item, error);
+                        }
+                    }
+
+                    // A failed session creation must notify the hook so dependent
+                    // complete/cancel items learn createFailed and are dropped
+                    // (see the unresolved-placeholder guard above) instead of
+                    // waiting forever for a real server id.
+                    if (failed && item.isSessionCreation && typeof this.onItemSynced === 'function') {
+                        try {
+                            await this.onItemSynced(item, null, { failed: true });
+                        } catch (hookError) {
+                            console.error('[SyncEngine] Post-sync hook failed:', hookError);
                         }
                     }
 
@@ -654,17 +698,11 @@ export const SyncEngine = {
                     if (typeof app?.showToast === 'function') {
                         app.showToast(`Синхронизировано изменений: ${synced}`, 'success');
                     }
+                    // One event per flush. `mylofi:offline-sync` makes the app
+                    // refresh the current view; the extra explicit
+                    // `renderPage('nutrition')` that used to sit here raced
+                    // with that refresh and doubled every read request.
                     window.dispatchEvent(new CustomEvent('mylofi:offline-sync', { detail: { synced } }));
-                    window.dispatchEvent(new CustomEvent('mylofi:sync-completed', { detail: { syncedCount: synced } }));
-                    try {
-                        if (app?.state?.currentScreen === 'main' && app?.state?.currentPage === 'nutrition') {
-                            if (typeof app.renderPage === 'function') {
-                                await app.renderPage('nutrition');
-                            }
-                        }
-                    } catch (e) {
-                        console.error('[SyncEngine] Direct nutrition refresh failed:', e);
-                    }
                 }
 
                 return synced > 0;
@@ -691,9 +729,14 @@ export const SyncEngine = {
             if (item.status === DB.SYNC_STATUS.UPLOADED_AWAITING_ANALYSIS) {
                 continue;
             }
-            const stale = !item.createdAt || (now - item.createdAt > SYNC_TTL_MS);
+            // A PENDING item is work that has not been sent yet - a workout
+            // recorded on a plane or in a basement. Deleting it after six
+            // hours silently loses the user's data. Only genuinely stuck
+            // items (retry limit) or retained FAILED entries are purged.
             const stuck = (item.retryCount ?? 0) >= MAX_RETRIES;
-            if (stale || stuck) {
+            const failedStale = item.status === DB.SYNC_STATUS.FAILED
+                && (now - (item.updatedAt || item.createdAt || 0) > FAILED_STALE_MS);
+            if (stuck || failedStale) {
                 try { await DB.deleteSyncQueue(item.id); } catch (e) { console.warn('[SyncEngine] purge delete failed:', e); }
             }
         }

@@ -29,7 +29,15 @@ export const Utils = {
         for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
         return outputArray;
     },
-    formatDate(dateString) { return new Date(dateString).toLocaleDateString('ru-RU'); },
+    formatDate(dateString) {
+        // A bare YYYY-MM-DD is a calendar day, not an instant. `new Date()`
+        // parses it as UTC midnight, which renders as the previous day for
+        // users west of UTC; appending midnight keeps it local.
+        const value = typeof dateString === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateString)
+            ? `${dateString}T00:00:00`
+            : dateString;
+        return new Date(value).toLocaleDateString('ru-RU');
+    },
     formatDayMonth(date) { return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); },
     formatTime(dateString) { return new Date(dateString).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); },
     formatDuration(seconds) {
@@ -37,6 +45,21 @@ export const Utils = {
         const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
         const s = Math.floor(seconds % 60).toString().padStart(2, '0');
         return `${h}:${m}:${s}`;
+    },
+
+    /**
+     * Human-readable duration formatting:
+     * - < 60 sec → "<1 мин"
+     * - < 3600 sec → "N мин"
+     * - otherwise → "Ч ч М мин"
+     */
+    formatDurationHuman(seconds) {
+        if (!seconds || seconds <= 0) return '0 мин';
+        if (seconds < 60) return '<1 мин';
+        if (seconds < 3600) return `${Math.round(seconds / 60)} мин`;
+        const h = Math.floor(seconds / 3600);
+        const m = Math.floor((seconds % 3600) / 60);
+        return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
     },
     calculateRemainingMacros(consumed, targets) {
         return {

@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v18';
-const RUNTIME_CACHE = 'mylofi-runtime-v18';
-const CATALOG_CACHE = 'mylofi-catalog-v18';
+const SHELL_CACHE = 'mylofi-shell-v71';
+const RUNTIME_CACHE = 'mylofi-runtime-v71';
+const CATALOG_CACHE = 'mylofi-catalog-v71';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -20,19 +20,68 @@ const SHELL_ASSETS = [
     '/static/index.html',
     '/static/manifest.json',
     '/static/css/styles.css',
-    '/static/js/app.js',
+    '/static/js/admin.js',
+    '/static/js/admin/shell.js',
+    '/static/js/admin/filters.js',
+    '/static/js/admin/tabs.js',
+    '/static/js/admin/stats.js',
+    '/static/js/admin/users.js',
+    '/static/js/admin/feedback.js',
+    '/static/js/admin/images.js',
     '/static/js/api.js',
+    '/static/js/api/constants.js',
+    '/static/js/api/realtime.js',
+    '/static/js/api/client.js',
+    '/static/js/app.js',
+    '/static/js/app/realtime.js',
+    '/static/js/app/session.js',
+    '/static/js/app/workout.js',
+    '/static/js/app/sync.js',
+    '/static/js/app/ui.js',
+    '/static/js/app/actions.js',
     '/static/js/auth.js',
+    '/static/js/baseSheet.js',
     '/static/js/camera.js',
     '/static/js/components.js',
+    '/static/js/components/auth.js',
+    '/static/js/components/charts.js',
+    '/static/js/components/forms.js',
+    '/static/js/components/meals.js',
+    '/static/js/components/synergy.js',
+    '/static/js/constants.js',
     '/static/js/db.js',
+    '/static/js/html.js',
+    '/static/js/landing.js',
+    '/static/js/mealCard.js',
     '/static/js/network.js',
     '/static/js/sync.js',
     '/static/js/nutrition.js',
+    '/static/js/nutrition/dates.js',
+    '/static/js/nutrition/summary.js',
+    '/static/js/nutrition/synergy.js',
+    '/static/js/nutrition/render.js',
+    '/static/js/nutrition/newMeal.js',
+    '/static/js/nutrition/meals.js',
+    '/static/js/nutrition/editMeal.js',
     '/static/js/profile.js',
+    '/static/js/profile/helpers.js',
+    '/static/js/profile/render.js',
+    '/static/js/profile/persona.js',
+    '/static/js/profile/anthro.js',
+    '/static/js/profile/feedback.js',
     '/static/js/theme.js',
     '/static/js/utils.js',
     '/static/js/workouts.js',
+    '/static/js/workouts/ai.js',
+    '/static/js/workouts/builder.js',
+    '/static/js/workouts/constants.js',
+    '/static/js/workouts/dashboard.js',
+    '/static/js/workouts/history.js',
+    '/static/js/workouts/offline.js',
+    '/static/js/workouts/screen.js',
+    '/static/js/workouts/storage.js',
+    '/static/js/workouts/timer.js',
+    '/static/js/workouts/tonnage.js',
     '/static/icons/icon-128.png',
     '/static/icons/icon-152.png',
     '/static/icons/icon-192.png',
@@ -68,13 +117,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys()
-            .then((names) => Promise.all(
-                names.filter((name) => name.startsWith('mylofi-') && !CURRENT_CACHES.includes(name))
-                    .map((name) => caches.delete(name))
-            ))
-            .then(() => self.clients.claim())
+        caches.keys().then((names) => Promise.all(
+            names.filter((name) => name.startsWith('mylofi-') && !CURRENT_CACHES.includes(name))
+                .map((name) => caches.delete(name))
+        ))
     );
+    // Deliberately no `clients.claim()`: taking over the page that is already
+    // open fires `controllerchange` in the middle of whatever the user is
+    // doing, and a fetch that was in flight at that moment can fail (we saw a
+    // registration POST and an init request die this way). A newly activated
+    // worker already answers the next navigation, including a reload made
+    // offline, so the current page can simply keep its network-loaded shell.
 });
 
 self.addEventListener('message', (event) => {
@@ -94,11 +147,13 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
 
     if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
-        if (CATALOG_PATHS.has(url.pathname)) {
-            event.respondWith(staleWhileRevalidate(request, CATALOG_CACHE));
-        } else {
-            event.respondWith(networkFirst(request, RUNTIME_CACHE));
-        }
+        // API responses are private and user-specific (profile, meals,
+        // workouts, even the "catalog" includes personal exercises). A
+        // service-worker cache is keyed by URL only and is not cleared on
+        // logout, so it used to serve one account's data to the next account
+        // on the same device. The app has its own user-scoped offline cache
+        // (cleared by App.clearLocalUserData), so the SW stays out of the way.
+        event.respondWith(fetch(request));
         return;
     }
 
@@ -112,12 +167,9 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Meal photos: cache-first with background revalidation so previously
-    // loaded dishes stay visible offline.
-    if (url.origin === self.location.origin && url.pathname.startsWith('/uploads/')) {
-        event.respondWith(staleWhileRevalidate(request, RUNTIME_CACHE));
-        return;
-    }
+    // /uploads/* is private (owner-only). It is deliberately not cached here:
+    // a shared browser must not replay one account's meal photo to the next
+    // session that signs in on the same device.
 
     if (RUNTIME_HOSTS.includes(url.hostname)) {
         event.respondWith(staleWhileRevalidate(request, RUNTIME_CACHE));

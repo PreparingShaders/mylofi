@@ -143,6 +143,47 @@ html.dark,
     --macro-danger-text: #FCA5A5;
 }
 
+/* Nutrition surface tokens. The ring arcs/pills keep the --macro-* palette above;
+   these --nut-* tokens carry the quieter chrome around them (labels, recap text,
+   status banners, card borders) so no nutrition rule has to hardcode a hex and
+   both themes stay in step. Light defaults here, graphite overrides in .dark. */
+:root {
+    --nut-macro-label: #3f3f46;
+    --nut-summary-title: #52525b;
+    --nut-summary-text: #3f3f46;
+    --nut-summary-date: #71717a;
+    --nut-summary-muted: #71717a;
+    --nut-score-text: #7e22ce;
+    --nut-score-bg: rgba(168, 85, 247, 0.12);
+    --nut-score-glow: rgba(168, 85, 247, 0.26);
+    --nut-bar-track: rgba(24, 24, 27, 0.08);
+    --nut-border: rgba(24, 24, 27, 0.08);
+    --nut-border-danger: rgba(239, 68, 68, 0.20);
+    --nut-status-pending: #d97706;
+    --nut-status-pending-bg: rgba(245, 158, 11, 0.15);
+    --nut-status-failed: #dc2626;
+    --nut-status-failed-bg: rgba(239, 68, 68, 0.10);
+    --nut-status-neutral: #71717a;
+}
+.dark {
+    --nut-macro-label: #d4d4d8;
+    --nut-summary-title: #a1a1aa;
+    --nut-summary-text: #d4d4d8;
+    --nut-summary-date: #71717a;
+    --nut-summary-muted: #a1a1aa;
+    --nut-score-text: #d8b4fe;
+    --nut-score-bg: rgba(192, 132, 252, 0.16);
+    --nut-score-glow: rgba(192, 132, 252, 0.38);
+    --nut-bar-track: rgba(255, 255, 255, 0.10);
+    --nut-border: rgba(255, 255, 255, 0.08);
+    --nut-border-danger: rgba(248, 113, 113, 0.22);
+    --nut-status-pending: #fbbf24;
+    --nut-status-pending-bg: rgba(245, 158, 11, 0.16);
+    --nut-status-failed: #f87171;
+    --nut-status-failed-bg: rgba(248, 113, 113, 0.14);
+    --nut-status-neutral: #a1a1aa;
+}
+
 /* Unified nutrition ring (single track + multi-segment arcs) */
 .nutrition-ring__track {
     stroke: #e4e4e7;
@@ -354,7 +395,7 @@ html.dark,
    directions, which is what used to trap the finger on the carousel. */
 .meal-carousel,
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot {
     touch-action: pan-x pan-y !important;
@@ -469,7 +510,7 @@ html.dark,
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
     /* Natural height: the card grows with the AI verdict instead of being cut
        at a fixed box, so a long review is printed whole. */
@@ -495,7 +536,7 @@ html.dark,
     --meal-skeleton: rgba(255, 255, 255, 0.16);
 }
 .meal-card--alert {
-    border-color: rgba(239, 68, 68, 0.45);
+    border-color: var(--nut-border-danger);
 }
 
 /* Photo hero: the eaten-at time and the edit/delete buttons sit on its top row,
@@ -572,15 +613,72 @@ html.dark,
 .meal-card-hero__bottom {
     position: absolute;
     inset: auto 8px 7px 8px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
 }
-/* Dish name: two lines of the overlay are the budget, so a long dish name wraps
+/* The name (or the pending / failed status) takes the left of the bottom row and
+   may shrink, so the rings cluster on the right always keeps its room and the two
+   can never overlap on a narrow card. */
+.meal-card-hero__bottom > .meal-card-hero__name,
+.meal-card-hero__bottom > .meal-card-hero__status {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+/* One overlay treatment for all three analysis states (pending / failed /
+   stuck). The geometry is identical; only the status token and the wording
+   change, so a photo never shows three different badge shapes for what is one
+   pipeline. The label reads from the shared --nut-status-* tokens, so pending
+   and failed grade the same way in either theme as the banners elsewhere. */
+.meal-card-hero__status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+.meal-card-hero__status-spinner {
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    border-top-color: var(--nut-status-pending);
+    animation: meal-card-spin 0.8s linear infinite;
+}
+.meal-card-hero__status-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    color: var(--nut-status-failed);
+    background: rgba(0, 0, 0, 0.45);
+}
+.meal-card-hero__status-label {
+    padding: 3px 10px;
+    border-radius: 9999px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #fafafa;
+}
+.meal-card-hero__status--pending .meal-card-hero__status-label { color: var(--nut-status-pending); }
+.meal-card-hero__status--failed .meal-card-hero__status-label { color: var(--nut-status-failed); }
+@keyframes meal-card-spin {
+    to { transform: rotate(360deg); }
+}
+/* Dish name: three lines of the overlay are the budget, so a long dish name wraps
    instead of being cut with an ellipsis. overflow-wrap matters because Russian
    dish names carry single long words. */
 .meal-card-hero__name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     overflow: hidden;
     font-size: 15px;
     font-weight: 700;
@@ -687,10 +785,10 @@ html.dark,
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    padding: 2px 0;
+    padding: 1px 0;
     border-bottom: 1px solid var(--meal-border);
     font-size: 11px;
-    line-height: 1.3;
+    line-height: 1.25;
 }
 .meal-card-row:last-child {
     border-bottom: 0;
@@ -873,7 +971,7 @@ html.dark,
 /* Macro pill row: four soft tiles that carry the figures of the meal. */
 .meal-card-pills {
     display: flex;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
 }
 .meal-card-pill {
@@ -884,7 +982,7 @@ html.dark,
     justify-content: center;
     gap: 1px;
     min-width: 0;
-    padding: 6px 4px;
+    padding: 5px 4px;
     border-radius: 0.625rem;
     background: var(--meal-surface-tint);
     border: 1px solid var(--meal-border);
@@ -911,6 +1009,117 @@ html.dark,
     opacity: 0.5;
 }
 
+/* Meal macro cluster: one compact KBZhU ring (protein / fat / carbs arcs whose
+   lengths are each macro's share of the dish's total macro grams) with the dish
+   calories in the centre, followed by a vertical legend of three B/J/U labels
+   (protein -> fat -> carbs, top to bottom) to its right, no lone `г` header. The
+   cluster is a non-shrinking flex item pinned to the hero's bottom-right over the
+   heavy scrim: the dish name takes the left, the cluster the right, so nothing
+   overlaps by construction and no absolute pixel math is needed. Arcs, track,
+   dots and glow are painted from the same --macro-* tokens as the dashboard
+   ring, so a macro is one colour everywhere and a theme switch recolours it
+   without re-rendering. */
+.meal-card-rings {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+.meal-macro-cluster {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.meal-macro-cluster__legend {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.meal-macro-ring {
+    position: relative;
+    display: inline-block;
+    line-height: 1;
+}
+.meal-macro-ring svg {
+    display: block;
+}
+.meal-macro-ring__track {
+    stroke: rgba(255, 255, 255, 0.28);
+}
+.meal-macro-ring__arc {
+    transition: stroke-dasharray 0.6s ease-out;
+}
+.meal-macro-ring__arc--protein {
+    stroke: var(--macro-protein);
+    filter: drop-shadow(0 0 2px var(--macro-protein-glow));
+}
+.meal-macro-ring__arc--fat {
+    stroke: var(--macro-fat);
+    filter: drop-shadow(0 0 2px var(--macro-fat-glow));
+}
+.meal-macro-ring__arc--carbs {
+    stroke: var(--macro-carbs);
+    filter: drop-shadow(0 0 2px var(--macro-carbs-glow));
+}
+.meal-macro-ring__center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+    line-height: 1;
+    text-align: center;
+    pointer-events: none;
+}
+.meal-macro-ring__center-value {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: #fafafa;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.meal-macro-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fafafa;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.meal-macro-label__dot {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+}
+.meal-macro-label__dot--protein { background: var(--macro-protein); }
+.meal-macro-label__dot--fat { background: var(--macro-fat); }
+.meal-macro-label__dot--carbs { background: var(--macro-carbs); }
+/* Pending / failed (no macros yet): the empty ring breathes so the cluster reads
+   as "working", matching the hero's own pending shimmer. */
+.meal-macro-ring--empty {
+    animation: meal-ring-pulse 1.4s ease-in-out infinite;
+}
+@keyframes meal-ring-pulse {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.85; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-macro-ring--empty {
+        animation: none;
+    }
+    .meal-macro-ring__arc {
+        transition: none;
+    }
+}
+
 /* Nutritionist verdict box. It takes its natural height and never shrinks, so
    the whole review is printed: the card grows to fit it and the page scrolls,
    and nothing in the card is trimmed to make room for the text. */
@@ -925,29 +1134,32 @@ html.dark,
     flex: 0 0 auto;
     min-width: 0;
 }
-/* Persona chip: which voice wrote the verdict below it. Themed from the card
-   tokens, so it is a quiet chip in either theme rather than a badge that only
-   worked on the dark one. */
+/* Persona chip: which voice wrote the verdict below it. A small neutral chip made
+   of an accent dot plus the label - no emoji - themed from the card tokens, so it
+   is a quiet chip in either theme rather than a badge that only worked on the
+   dark one. */
 .meal-card-persona {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     align-self: flex-start;
     max-width: 100%;
     min-width: 0;
-    padding: 2px 8px 2px 6px;
+    padding: 1px 8px 1px 7px;
     border-radius: 9999px;
     font-size: 10px;
     font-weight: 700;
-    line-height: 1.5;
+    line-height: 1.4;
     color: var(--meal-text-muted);
     background: var(--meal-surface-soft);
     border: 1px solid var(--meal-border);
 }
-.meal-card-persona__emoji {
+.meal-card-persona__dot {
     flex-shrink: 0;
-    font-size: 11px;
-    line-height: 1;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--macro-protein-goal);
 }
 .meal-card-verdict {
     display: flex;
@@ -1045,18 +1257,17 @@ html.dark,
 
 /* Card sizing: a slot is as tall as the card in it. Nothing clamps it any more -
    the card grows with its AI verdict and the page scrolls, which is what lets the
-   whole review print. The action tile and the empty-state tile have no verdict
-   to grow for, so they keep a floor that makes them read as full snap targets
-   next to a meal card instead of short stubs. */
+   whole review print. The empty-state tile keeps a floor so it reads as a full
+   snap target next to a meal card; the action stack slot sizes to its contents
+   (compact button + recap card). */
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
     width: min(85vw, 340px);
     align-self: start;
 }
-.meal-action-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
@@ -1064,12 +1275,73 @@ html.dark,
 }
 @media (min-width: 640px) {
 .meal-card-slot,
-.meal-action-slot,
+.meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
     width: 380px;
 }
+}
+
+/* Meal-nav indicator bar: fixed strip above the carousel with a label on
+   each side and a row of dots (one per meal) in the middle. The active dot
+   follows the carousel scroll position. Dots scroll horizontally (no wrap)
+   when there are too many to fit. */
+.meal-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 1rem 0.5rem;
+    user-select: none;
+}
+.meal-nav__label {
+    flex-shrink: 0;
+    font-size: 11px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--nut-text-faint, #a1a1aa);
+}
+.meal-nav__dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.meal-nav__dots::-webkit-scrollbar {
+    display: none;
+}
+.meal-nav__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    background: var(--nut-border, #e4e4e7);
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.dark .meal-nav__dot {
+    background: rgba(255, 255, 255, 0.18);
+}
+.meal-nav__dot:hover {
+    background: #a3e635;
+}
+.meal-nav__dot.is-active {
+    background: #84cc16;
+    transform: scale(1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-nav__dot {
+        transition: none;
+    }
 }
 
 /* Meal carousel: a horizontal strip that is as tall as its tallest card. The cap
@@ -1175,7 +1447,43 @@ html.dark,
     display: none !important;
 }
 
-/* Bottom nav active state */
+/* ============ Bottom navigation ============ */
+/* Three tabs (nutrition, workouts, profile) sit on the bottom edge. The bar is
+   deliberately short: the icon and its caption are one tight stack rather than
+   two separated rows, so the strip costs the least height it can while every
+   tab stays a comfortable tap target. The icon carries the meaning; the caption
+   is small enough to read at a glance without competing with it. */
+.bottom-nav__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px 6px;
+}
+.nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-height: 44px;
+    padding: 1px 2px 2px;
+    border-radius: 12px;
+}
+.nav-item__icon {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+}
+.nav-item__label {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+/* Active state: the tab darkens to the app's ink. No fill and no pill - the bar
+   itself is the surface, and a second highlight would compete with the cards
+   above it. */
 .nav-item.active {
     color: #18181b;
 }
@@ -1238,6 +1546,92 @@ html.dark,
     }
 }
 
+/* ============ "Sent" confirmation ============ */
+/* After a photo is accepted there is nothing left for the user to watch: the
+   analysis is a background job, and the meal card on the day view is where its
+   result lands. This overlay is the whole acknowledgement - a checkmark that
+   draws itself inside a lime disc - and it takes itself off screen after about
+   a second, so the user is back on the nutrition page without waiting. */
+.sent-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: rgba(9, 9, 11, 0.55);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    animation: sent-overlay-in 0.18s ease-out;
+    pointer-events: auto;
+}
+.sent-overlay--out {
+    animation: sent-overlay-out 0.28s ease-in forwards;
+}
+.sent-overlay__disc {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 76px;
+    height: 76px;
+    margin-bottom: 12px;
+    border-radius: 9999px;
+    color: #84cc16;
+    background: rgba(132, 204, 22, 0.14);
+    border: 1.5px solid rgba(132, 204, 22, 0.5);
+    box-shadow: 0 0 0 6px rgba(132, 204, 22, 0.10), 0 0 32px rgba(132, 204, 22, 0.35);
+    animation: sent-disc-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.sent-overlay__check {
+    width: 34px;
+    height: 34px;
+}
+/* The tick is drawn rather than faded: stroke-dashoffset walks the path off and
+   back on, which reads as a hand finishing the mark. */
+.sent-overlay__check path {
+    stroke-dasharray: 18;
+    stroke-dashoffset: 18;
+    animation: sent-check-draw 0.38s 0.16s ease-out forwards;
+}
+.sent-overlay__title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fafafa;
+}
+.sent-overlay__hint {
+    font-size: 12px;
+    color: rgba(250, 250, 250, 0.66);
+}
+@keyframes sent-overlay-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes sent-overlay-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+@keyframes sent-disc-pop {
+    0% { transform: scale(0.7); opacity: 0; }
+    60% { transform: scale(1.06); opacity: 1; }
+    100% { transform: scale(1); }
+}
+@keyframes sent-check-draw {
+    to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sent-overlay,
+    .sent-overlay--out,
+    .sent-overlay__disc,
+    .sent-overlay__check path {
+        animation: none;
+    }
+    .sent-overlay__check path {
+        stroke-dashoffset: 0;
+    }
+}
+
 /* Workout timer */
 .timer-display {
     font-variant-numeric: tabular-nums;
@@ -1271,6 +1665,35 @@ input, select, textarea:focus {
 .btn-press:active {
     transform: scale(0.98);
 }
+
+/* ============ Touch: no double-tap zoom ============ */
+/* Quick repeated taps on steppers, preset chips and toggles used to be read as
+   double-tap-to-zoom on iOS/Android. `manipulation` keeps panning (so scrolling
+   still works), keeps pinch-zoom, and removes the 300ms click delay, but drops
+   the double-tap gesture. Controls get it explicitly; the shell and sheet
+   layers get it as a safety net for taps that land in the gaps between them. */
+button,
+[role="button"],
+[data-action],
+[data-preset],
+input,
+select,
+textarea {
+    touch-action: manipulation;
+}
+
+#app,
+#page-content,
+.screen,
+#modals,
+.drum-sheet,
+.drum-sheet-panel {
+    touch-action: manipulation;
+}
+
+/* The drum keeps its own `touch-action: pan-y` (see the drum picker styles), so
+   vertical scroll and snap are unaffected. Its preset chips live outside the
+   drum and pick up `manipulation` above. */
 
 /* ============ Neon & Depth Button Shadows ============ */
 /* Rich, soft neon shadows on glass surfaces and primary/lime accents to give
@@ -1828,7 +2251,7 @@ input, select, textarea:focus {
     overflow: hidden;
 }
 .macro-label__value {
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 800;
     letter-spacing: -0.02em;
     white-space: nowrap;
@@ -1848,6 +2271,7 @@ input, select, textarea:focus {
     text-transform: uppercase;
     letter-spacing: 0.08em;
     white-space: nowrap;
+    color: var(--nut-macro-label);
 }
 .macro-label__dot {
     width: 5px;
@@ -1871,19 +2295,28 @@ input, select, textarea:focus {
 .macro-label__dot--fat { background: var(--macro-fat); }
 .macro-label__dot--carbs { background: var(--macro-carbs); }
 .macro-label__dot--danger { background: var(--macro-danger); }
-/* Horizontal macro bars share the same tokens as the ring pills, so a bar and
-   the ring agree on whether protein has hit its target. */
-.macro-bar__fill--protein { background: var(--macro-protein); }
-.macro-bar__fill--protein-goal { background: var(--macro-protein-goal); }
-.macro-bar__fill--fat { background: var(--macro-fat); }
-.macro-bar__fill--carbs { background: var(--macro-carbs); }
-.macro-bar__fill--danger { background: var(--macro-danger); }
-/* The figure beside a bar is coloured only where colour carries meaning:
-   protein green once it is at or above its target, a fat overage red. The other
-   rows keep the neutral text colour, so three rows still read as one quiet list
-   of numbers instead of a traffic light. */
-.macro-bar__value--protein-goal { color: var(--macro-protein-goal-text); }
-.macro-bar__value--danger { color: var(--macro-danger-text); }
+
+/* Shared nutrition status + card-outline helpers. The pending banner, the failed
+   sync cards and the add/empty tiles all read from these so a status colour is
+   declared once (as a --nut-status-* token) instead of as inline amber/red
+   utilities scattered across the JS templates. */
+.nut-status--pending {
+    color: var(--nut-status-pending);
+    background: var(--nut-status-pending-bg);
+}
+.nut-status--failed {
+    color: var(--nut-status-failed);
+    background: var(--nut-status-failed-bg);
+}
+.nut-card-outline {
+    border: 1px solid var(--nut-border);
+}
+/* Compound with .glass so the danger border wins over the glass border that the
+   inline <style> in index.html declares later in the cascade. */
+.glass.nut-card-outline--danger,
+.nut-card-outline--danger {
+    border: 1px solid var(--nut-border-danger);
+}
 /* Side labels get their vertical anchor from the JS pill geometry and are pulled
    back by half their own height, so they stay centred on their pill whatever the
    label ends up measuring. The carbs label anchors to the bottom of the box. */
@@ -1945,16 +2378,13 @@ input, select, textarea:focus {
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #52525b;
-}
-.dark .daily-summary__title {
-    color: #a1a1aa;
+    color: var(--nut-summary-title);
 }
 .daily-summary__date {
     min-width: 0;
     font-size: 11px;
     font-weight: 600;
-    color: #71717a;
+    color: var(--nut-summary-date);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1971,61 +2401,31 @@ input, select, textarea:focus {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    color: #7e22ce;
-    background: rgba(168, 85, 247, 0.12);
-    box-shadow: 0 0 10px rgba(168, 85, 247, 0.26);
+    color: var(--nut-score-text);
+    background: var(--nut-score-bg);
+    box-shadow: 0 0 10px var(--nut-score-glow);
 }
-.dark .daily-summary__score {
-    color: #d8b4fe;
-    background: rgba(192, 132, 252, 0.16);
-    box-shadow: 0 0 12px rgba(192, 132, 252, 0.38);
-}
-/* Verdict prose: two clamped lines by default, the full paragraph
-   once expanded. The clamp carries the ellipsis; max-height is what
-   actually animates, so the reveal is a smooth height transition
-   rather than a jump. The expanded state scrolls internally
-   (overflow-y-auto) within a 300px cap so a long recap does not
-   stretch the carousel slot past the other cards. */
+/* The recap prose. No clamp and no height cap: the card grows to fit whatever
+   the model wrote, so the text is never cut and the card never scrolls inside
+   the page's own scroll. */
 .daily-summary__text {
     font-size: 13px;
     line-height: 1.45;
-    color: #3f3f46;
-    overflow-y: auto;
-    max-height: 300px;
-    transition: max-height 0.28s ease;
+    color: var(--nut-summary-text);
 }
-.daily-summary__text.is-collapsed {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    max-height: 2.9em; /* two lines at the 1.45 line-height */
-    overflow: hidden;
-}
-.dark .daily-summary__text {
-    color: #d4d4d8;
-}
-/* Collapsible banner: the prose wrapper and the expand/collapse link
-   under it. The wrapper is plain; the clamp and its animation live
-   on the text itself. */
+/* The prose wrapper. The clamp and its animation are gone - the verdict
+   is always shown in full. */
 .daily-summary__content {
     display: flex;
     flex-direction: column;
     min-width: 0;
-}
-/* The toggle's colours, size and press feedback come from the utility
-   classes on the button (text-purple-400 et al.); the one rule needed
-   here makes the `hidden` attribute win over those utilities when a
-   short verdict has nothing to expand. */
-.daily-summary__toggle[hidden] {
-    display: none;
 }
 /* Empty state: same card, one quiet line. It keeps the slot so the meal carousel
    below does not jump once a recap arrives. */
 .daily-summary__empty {
     font-size: 12px;
     line-height: 1.4;
-    color: #71717a;
+    color: var(--nut-summary-muted);
 }
 /* Manual recap trigger on the empty card: a quiet lime action, the same
    accent the sheet chips use, so the one thing the card can do reads
@@ -2069,11 +2469,11 @@ input, select, textarea:focus {
     height: 20px;
     border-radius: 9999px;
     flex-shrink: 0;
-    color: #a1a1aa;
+    color: var(--nut-summary-muted);
     transition: color 0.15s ease, opacity 0.15s ease;
 }
 .daily-summary__refresh:hover {
-    color: #71717a;
+    color: var(--nut-summary-text);
 }
 .daily-summary__refresh:disabled {
     opacity: 0.55;
@@ -2081,12 +2481,6 @@ input, select, textarea:focus {
 .daily-summary__refresh svg {
     width: 13px;
     height: 13px;
-}
-.dark .daily-summary__refresh {
-    color: #71717a;
-}
-.dark .daily-summary__refresh:hover {
-    color: #a1a1aa;
 }
 
 /* ============ AI workout coach ============ */
@@ -2393,9 +2787,11 @@ input, select, textarea:focus {
 .dark .ai-workout__checklist-title {
     color: #e4e4e7;
 }
-/* Analysis trigger on the workout card, the same lime action the daily recap
-   uses: the card always has exactly one thing it can do, and it reads as a
-   button rather than as another line of prose. */
+/* Analysis trigger on the workout card: an AI action, so it wears the purple /
+   indigo AI accent (not lime) and carries the soft ai-shimmer. The card always
+   has exactly one thing it can do, and it reads as a button rather than as
+   another line of prose. `background-color` (not the shorthand) is used so the
+   shimmer's background-image is not wiped out. */
 .ai-workout__analyze {
     align-self: flex-start;
     display: inline-flex;
@@ -2407,10 +2803,10 @@ input, select, textarea:focus {
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
-    color: #4d7c0f;
-    background: rgba(132, 204, 22, 0.14);
-    border: 1px solid rgba(132, 204, 22, 0.32);
-    box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.12);
+    color: #6d28d9;
+    background-color: rgba(139, 92, 246, 0.14);
+    border: 1px solid rgba(139, 92, 246, 0.32);
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.12);
     transition: opacity 0.15s ease;
 }
 .ai-workout__analyze:disabled {
@@ -2422,10 +2818,10 @@ input, select, textarea:focus {
     flex-shrink: 0;
 }
 .dark .ai-workout__analyze {
-    color: #d9f99d;
-    background: rgba(132, 204, 22, 0.16);
-    border-color: rgba(132, 204, 22, 0.3);
-    box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.2);
+    color: #d8b4fe;
+    background-color: rgba(192, 132, 252, 0.16);
+    border-color: rgba(192, 132, 252, 0.3);
+    box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.2);
 }
 /* The coach's plan on an active exercise card. One soft row: the targets in the
    accent, the focus line beside them, the motivation line underneath in the
@@ -2562,17 +2958,292 @@ input, select, textarea:focus {
     flex-shrink: 0;
 }
 
+/* ===== AI shimmer (purple / indigo / lilac) ===== */
+/* A soft moving sheen for AI surfaces. The gradient is a light lilac band at
+   low alpha, so it reads as a shimmer without tinting the content or hurting
+   text contrast in either theme. It runs continuously only on small
+   badges/indicators; large blocks (see the :hover rules below) animate only
+   while hovered/active, so the page never feels noisy. A static gradient is
+   left in place under prefers-reduced-motion. */
+.ai-shimmer,
+.dark .ai-shimmer {
+    background-image: linear-gradient(100deg,
+        rgba(167, 139, 250, 0) 0%,
+        rgba(167, 139, 250, 0.18) 35%,
+        rgba(224, 214, 255, 0.32) 55%,
+        rgba(167, 139, 250, 0.18) 75%,
+        rgba(167, 139, 250, 0) 100%);
+    background-size: 220% 100%;
+    background-position: 0% 0;
+    animation: ai-shimmer-shift 6s linear infinite;
+}
+@keyframes ai-shimmer-shift {
+    to { background-position: 220% 0; }
+}
+/* Hover / active / pressed intensify the sweep. */
+.ai-shimmer:hover,
+.ai-shimmer.is-active,
+.ai-shimmer[aria-pressed="true"] {
+    animation-duration: 3s;
+    filter: brightness(1.05);
+}
+/* Text helper: keeps digits legible while the band passes under them. */
+.ai-shimmer--text { color: #4c1d95; }
+.dark .ai-shimmer--text { color: #ede9fe; }
+
+/* The workout-card icon is a tiny indicator: round it so the sheen reads as a
+   lit chip rather than a square. */
+.ai-workout__icon {
+    border-radius: 9999px;
+}
+
+/* Blocks: shimmer only while hovered/active, never constantly. */
+.ai-plan:hover,
+.ai-tip:hover,
+.ai-synergy-widget:hover,
+.ai-plan.is-active,
+.ai-tip.is-active,
+.ai-synergy-widget.is-active {
+    background-image: linear-gradient(100deg,
+        rgba(167, 139, 250, 0) 0%,
+        rgba(167, 139, 250, 0.12) 35%,
+        rgba(224, 214, 255, 0.22) 55%,
+        rgba(167, 139, 250, 0.12) 75%,
+        rgba(167, 139, 250, 0) 100%);
+    background-size: 220% 100%;
+    animation: ai-shimmer-shift 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ai-shimmer,
+    .dark .ai-shimmer,
+    .ai-plan:hover,
+    .ai-tip:hover,
+    .ai-synergy-widget:hover,
+    .ai-plan.is-active,
+    .ai-tip.is-active,
+    .ai-synergy-widget.is-active {
+        animation: none;
+        background-position: 50% 0;
+    }
+}
+
 /* ============ AI Synergy stack slot (first carousel slot) ============ */
-/* The day view's first snap slot holds two stacked blocks: the daily
-   recap card on top and the AI Synergy widget directly below it.
-   Both flow in normal flex column order, so collapsing or expanding
-   the recap simply reflows the widget underneath - no absolute
-   positioning, no swapped panes, no layout shift. */
+/* The day view's first snap slot holds the AI Synergy widget on its own.
+   The daily recap card and the add-meal button live in the second slot
+   (.meal-action-stack-slot) directly beside it. */
 .ai-synergy-stack-slot {
     display: flex;
     flex-direction: column;
     gap: 12px;
     align-self: start;
+}
+
+/* ============ Meal action stack slot (second carousel slot) ============ */
+/* The day view's second snap slot stacks the "Добавить приём пищи" button
+   on top of the "Итог дня" recap card in one column. Sizing (width,
+   align-self) comes from the shared slot rules above; this only supplies the
+   vertical flow so the button and recap read as one column. */
+.meal-action-stack-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-self: start;
+}
+
+/* ============ Meal add pill CTA ============ */
+/* Full-width capsule that opens the new-meal sheet. Calm outline style: a quiet
+   app-surface fill (light in light theme, dark graphite in dark theme) so the
+   button never outshouts the КБЖУ ring or the "Итог дня" recap. The accent is a
+   thin violet/indigo/lilac gradient border (double background: surface on
+   padding-box, shimmer band on border-box) plus a soft restrained edge shadow —
+   no acid halo. The lilac border sweeps only on hover/active; reduced-motion
+   leaves a static gradient. The wrapper .meal-action-stack-slot keeps the width
+   and column flow. */
+.meal-add-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem 1.25rem;
+    border-radius: 9999px;
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1.2;
+    color: #4c1d95;
+    border: 1px solid transparent;
+    background:
+        linear-gradient(#ffffff, #ffffff) padding-box,
+        linear-gradient(100deg,
+            rgba(139, 92, 246, 0.55) 0%,
+            rgba(167, 139, 250, 0.85) 35%,
+            rgba(224, 214, 255, 0.95) 55%,
+            rgba(167, 139, 250, 0.85) 75%,
+            rgba(139, 92, 246, 0.55) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 4px 14px rgba(139, 92, 246, 0.14),
+                inset 0 0 0 1px rgba(167, 139, 250, 0.08);
+    cursor: pointer;
+    transition: box-shadow 0.18s ease, transform 0.12s ease, filter 0.18s ease;
+}
+.dark .meal-add-pill {
+    color: #ede9fe;
+    background:
+        linear-gradient(#18181b, #18181b) padding-box,
+        linear-gradient(100deg,
+            rgba(139, 92, 246, 0.6) 0%,
+            rgba(167, 139, 250, 0.9) 35%,
+            rgba(224, 214, 255, 0.95) 55%,
+            rgba(167, 139, 250, 0.9) 75%,
+            rgba(139, 92, 246, 0.6) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 4px 16px rgba(139, 92, 246, 0.22),
+                inset 0 0 0 1px rgba(167, 139, 250, 0.1);
+}
+.meal-add-pill:hover {
+    animation: ai-shimmer-shift 3s linear infinite;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, 0.28),
+                inset 0 0 0 1px rgba(167, 139, 250, 0.14);
+}
+.meal-add-pill:active {
+    transform: scale(0.985);
+    box-shadow: 0 2px 8px rgba(139, 92, 246, 0.2),
+                inset 0 0 0 1px rgba(167, 139, 250, 0.12);
+}
+.meal-add-pill:focus-visible {
+    outline: 2px solid rgba(167, 139, 250, 0.8);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-add-pill {
+        transition: none;
+    }
+    .meal-add-pill:active {
+        transform: none;
+    }
+    .meal-add-pill:hover {
+        animation: none;
+        background-position: 50% 0;
+    }
+}
+/* Calm disabled state: kill shimmer, scale and shadow so a disabled pill reads
+   as intentionally quiet instead of a dirty blurred overlay. */
+.meal-add-pill:disabled,
+.meal-add-pill[disabled] {
+    cursor: not-allowed;
+    color: #a1a1aa;
+    box-shadow: none;
+    animation: none;
+    transform: none;
+    background:
+        linear-gradient(#f4f4f5, #f4f4f5) padding-box,
+        linear-gradient(100deg, rgba(161, 161, 170, 0.35), rgba(161, 161, 170, 0.55), rgba(161, 161, 170, 0.35)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+.dark .meal-add-pill:disabled,
+.dark .meal-add-pill[disabled] {
+    cursor: not-allowed;
+    color: #71717a;
+    box-shadow: none;
+    background:
+        linear-gradient(#27272a, #27272a) padding-box,
+        linear-gradient(100deg, rgba(113, 113, 122, 0.4), rgba(113, 113, 122, 0.6), rgba(113, 113, 122, 0.4)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+
+/* ============ Workout complete pill CTA ============ */
+/* Full-width capsule that finishes the active workout. Mirrors .meal-add-pill
+   structurally (double background: surface on padding-box, shimmer band on
+   border-box, soft edge shadow, hover sweep, active-scale, focus-visible,
+   calm disabled variant, reduced-motion) but in a green palette so the single
+   completion action reads as the primary, positive step. */
+.workout-complete-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem 1.25rem;
+    border-radius: 9999px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #365314;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background:
+        linear-gradient(#f7fee7, #f7fee7) padding-box,
+        linear-gradient(100deg,
+            rgba(132, 204, 22, 0.55) 0%,
+            rgba(163, 230, 53, 0.85) 35%,
+            rgba(217, 249, 157, 0.95) 55%,
+            rgba(163, 230, 53, 0.85) 75%,
+            rgba(132, 204, 22, 0.55) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 10px 30px -12px rgba(132, 204, 22, 0.45);
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background-position 0.5s ease;
+}
+.dark .workout-complete-pill {
+    color: #ecfccb;
+    background:
+        linear-gradient(#1a2e05, #1a2e05) padding-box,
+        linear-gradient(100deg,
+            rgba(132, 204, 22, 0.55) 0%,
+            rgba(163, 230, 53, 0.85) 35%,
+            rgba(217, 249, 157, 0.95) 55%,
+            rgba(163, 230, 53, 0.85) 75%,
+            rgba(132, 204, 22, 0.55) 100%) border-box;
+    background-size: 100% 100%, 220% 100%;
+    background-position: 0% 0;
+    box-shadow: 0 10px 34px -12px rgba(132, 204, 22, 0.5);
+}
+.workout-complete-pill:hover {
+    background-position: 0 0, 100% 0;
+}
+.workout-complete-pill:active {
+    transform: scale(0.985);
+}
+.workout-complete-pill:focus-visible {
+    outline: 2px solid rgba(132, 204, 22, 0.8);
+    outline-offset: 2px;
+}
+.workout-complete-pill:disabled,
+.workout-complete-pill[disabled] {
+    cursor: not-allowed;
+    color: #a1a1aa;
+    box-shadow: none;
+    transform: none;
+    animation: none;
+    background:
+        linear-gradient(#f4f4f5, #f4f4f5) padding-box,
+        linear-gradient(100deg, rgba(161, 161, 170, 0.35), rgba(161, 161, 170, 0.55), rgba(161, 161, 170, 0.35)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+.dark .workout-complete-pill:disabled,
+.dark .workout-complete-pill[disabled] {
+    cursor: not-allowed;
+    color: #71717a;
+    box-shadow: none;
+    background:
+        linear-gradient(#27272a, #27272a) padding-box,
+        linear-gradient(100deg, rgba(113, 113, 122, 0.4), rgba(113, 113, 122, 0.6), rgba(113, 113, 122, 0.4)) border-box;
+    background-size: 100% 100%, 220% 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+    .workout-complete-pill {
+        transition: none;
+    }
+    .workout-complete-pill:active {
+        transform: none;
+    }
+    .workout-complete-pill:hover {
+        background-position: 0% 0;
+    }
 }
 
 /* ============ AI Synergy Full-Screen Modal ============ */
@@ -2673,20 +3344,15 @@ input, select, textarea:focus {
 .dark .ai-synergy-modal__subtitle {
     color: #a1a1aa;
 }
-.ai-synergy-modal__period {
-    font-size: 12px;
+.ai-synergy-modal__meta {
+    font-size: 11px;
     font-weight: 500;
     color: #71717a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
-.dark .ai-synergy-modal__period {
-    color: #a1a1aa;
-}
-.ai-synergy-modal__date {
-    font-size: 11px;
-    font-weight: 600;
-    color: #71717a;
-}
-.dark .ai-synergy-modal__date {
+.dark .ai-synergy-modal__meta {
     color: #a1a1aa;
 }
 .ai-synergy-modal__close {
@@ -2720,8 +3386,15 @@ input, select, textarea:focus {
     padding: 16px 20px 24px;
     min-height: 0;
 }
-.ai-synergy-modal__section {
-    margin-bottom: 16px;
+/* Time-range filters sit between the header and the scrolling report body, so a
+   reanalysis (which swaps only the body) keeps the filter selection on screen. */
+.ai-synergy-modal__filters {
+    flex-shrink: 0;
+    padding: 12px 20px;
+    border-bottom: 1px solid rgba(113, 113, 122, 0.12);
+}
+.dark .ai-synergy-modal__filters {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 .ai-synergy-modal__section-title {
     display: flex;
@@ -2741,15 +3414,18 @@ input, select, textarea:focus {
     flex-shrink: 0;
 }
 .ai-synergy-modal__verdict-headline {
-    font-size: 14px;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 600;
     line-height: 1.5;
-    color: #4b5563;
+    color: #18181b;
 }
 .dark .ai-synergy-modal__verdict-headline {
-    color: #a1a1aa;
+    color: #fafafa;
 }
-.ai-synergy-modal__findings-list {
+.ai-synergy-modal__analysis-section ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -2758,21 +3434,15 @@ input, select, textarea:focus {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 7px 10px;
-    border-radius: 12px;
-    font-size: 12px;
-    line-height: 1.4;
+    padding: 4px 0 4px 10px;
+    font-size: 12.5px;
+    line-height: 1.45;
     color: #3f3f46;
-    background: var(--ai-callout-bg, rgba(24, 24, 27, 0.03));
+    background: transparent;
     border-left: 2px solid var(--ai-callout-accent, rgba(124, 58, 237, 0.4));
-    border-top: 1px solid var(--ai-callout-border, rgba(24, 24, 27, 0.06));
-    border-right: 1px solid var(--ai-callout-border, rgba(24, 24, 27, 0.06));
-    border-bottom: 1px solid var(--ai-callout-border, rgba(24, 24, 27, 0.06));
 }
 .dark .ai-synergy-modal__finding {
     color: #d4d4d8;
-    --ai-callout-bg: rgba(255, 255, 255, 0.03);
-    --ai-callout-border: rgba(255, 255, 255, 0.06);
 }
 .ai-synergy-modal__finding--success {
     --ai-callout-accent: rgba(16, 185, 129, 0.5);
@@ -2860,29 +3530,57 @@ input, select, textarea:focus {
     flex: 1;
     min-width: 0;
 }
-.ai-synergy-modal__metrics {
+/* Two cohesive blocks: Сводка then Разбор */
+.ai-synergy-modal__block + .ai-synergy-modal__block {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+}
+.dark .ai-synergy-modal__block + .ai-synergy-modal__block {
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+/* Block A: unified metrics + goals summary */
+.ai-synergy-modal__summary {
+    display: flex;
+    flex-direction: column;
+}
+.ai-synergy-modal__summary-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ai-synergy-modal__summary-row + .ai-synergy-modal__summary-row {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .ai-synergy-modal__summary-row + .ai-synergy-modal__summary-row {
+    border-top-color: rgba(255, 255, 255, 0.07);
+}
+.ai-synergy-modal__summary-caption {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #a1a1aa;
+}
+.dark .ai-synergy-modal__summary-caption {
+    color: #71717a;
+}
+.ai-synergy-modal__summary-metrics {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 18px;
 }
 .ai-synergy-modal__metric {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 2px;
-    padding: 6px 6px;
-    border-radius: 8px;
-    background: rgba(24, 24, 27, 0.04);
-    border: 1px solid rgba(24, 24, 27, 0.08);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-}
-.dark .ai-synergy-modal__metric {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: rgba(255, 255, 255, 0.08);
+    min-width: 0;
 }
 .ai-synergy-modal__metric-label {
-    font-size: 9px;
+    font-size: 9.5px;
     font-weight: 600;
     color: #71717a;
     text-transform: uppercase;
@@ -2892,43 +3590,108 @@ input, select, textarea:focus {
     color: #a1a1aa;
 }
 .ai-synergy-modal__metric-value {
-    font-size: 12px;
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 16px;
     font-weight: 700;
+    line-height: 1.2;
     color: #18181b;
+    font-variant-numeric: tabular-nums;
 }
 .dark .ai-synergy-modal__metric-value {
     color: #fafafa;
 }
+.ai-synergy-modal__metric-deviation {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #a1a1aa;
+    font-variant-numeric: tabular-nums;
+}
+.dark .ai-synergy-modal__metric-deviation {
+    color: #71717a;
+}
+.ai-synergy-modal__metric-hint {
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: #a1a1aa;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.dark .ai-synergy-modal__metric-hint {
+    color: #71717a;
+}
+
+/* Block B: analytical narrative */
+.ai-synergy-modal__analysis {
+    display: flex;
+    flex-direction: column;
+}
+.ai-synergy-modal__analysis > * + * {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .ai-synergy-modal__analysis > * + * {
+    border-top-color: rgba(255, 255, 255, 0.07);
+}
+.ai-synergy-modal__analysis-section .ai-synergy-modal__section-title {
+    margin-bottom: 8px;
+}
+.ai-synergy-modal__analysis .ai-synergy-modal__adjustment {
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+.ai-synergy-modal__analysis .ai-synergy-modal__adjustment-block + .ai-synergy-modal__adjustment-block {
+    margin-top: 12px;
+    padding-top: 12px;
+}
+@media (max-width: 360px) {
+    .ai-synergy-modal__summary-metrics {
+        gap: 10px 14px;
+    }
+    .ai-synergy-modal__metric-value {
+        font-size: 15px;
+    }
+}
 .ai-synergy-modal__adjustment {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-}
-.ai-synergy-modal__adjustment-item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px;
+    padding: 12px 14px;
     border-radius: 12px;
     background: rgba(24, 24, 27, 0.03);
-    border: 1px solid rgba(24, 24, 27, 0.08);
+    border: 1px solid rgba(24, 24, 27, 0.06);
 }
-.dark .ai-synergy-modal__adjustment-item {
+.dark .ai-synergy-modal__adjustment {
     background: rgba(255, 255, 255, 0.03);
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.06);
 }
-.ai-synergy-modal__adjustment-label {
+.ai-synergy-modal__adjustment-block + .ai-synergy-modal__adjustment-block {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(24, 24, 27, 0.06);
+}
+.dark .ai-synergy-modal__adjustment-block + .ai-synergy-modal__adjustment-block {
+    border-top-color: rgba(255, 255, 255, 0.06);
+}
+.ai-synergy-modal__adjustment-subhead {
+    display: block;
     font-size: 11px;
-    font-weight: 600;
-    color: #71717a;
+    font-weight: 700;
+    color: #52525b;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+    margin-bottom: 4px;
 }
-.dark .ai-synergy-modal__adjustment-label {
+.dark .ai-synergy-modal__adjustment-subhead {
     color: #a1a1aa;
 }
 .ai-synergy-modal__adjustment-text {
-    font-size: 14px;
+    font-size: 13.5px;
     line-height: 1.5;
     color: #3f3f46;
 }
@@ -2977,13 +3740,27 @@ input, select, textarea:focus {
     background: #3f3f46;
 }
 .ai-synergy-modal__footer-btn--disabled {
-    opacity: 0.5;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    color: #71717a;
     cursor: not-allowed;
     box-shadow: none;
 }
+.dark .ai-synergy-modal__footer-btn--disabled {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #a1a1aa;
+}
 .ai-synergy-modal__footer-btn--disabled:hover {
-    opacity: 0.5;
+    background: rgba(24, 24, 27, 0.05);
+    border-color: rgba(24, 24, 27, 0.10);
+    color: #71717a;
     cursor: not-allowed;
+}
+.dark .ai-synergy-modal__footer-btn--disabled:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #a1a1aa;
 }
 .ai-synergy-modal__footer-btn--secondary {
     background: #18181b;
@@ -3049,18 +3826,18 @@ input, select, textarea:focus {
     flex-shrink: 0;
 }
 
-/* New meal modal type chip active state (neon lime) */
+/* New meal modal type chip active state (violet, matching .meal-add-pill) */
 .new-meal-type-chip.active {
-    background: rgba(132, 204, 22, 0.14);
-    color: #4d7c0f;
-    border-color: #84cc16;
-    box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.25);
+    background: rgba(139, 92, 246, 0.12);
+    color: #6d28d9;
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.22);
 }
 .dark .new-meal-type-chip.active {
-    background: rgba(132, 204, 22, 0.16);
-    color: #d9f99d;
-    border-color: #84cc16;
-    box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.3);
+    background: rgba(139, 92, 246, 0.18);
+    color: #ddd6fe;
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.3);
 }
 
 /* Anthropometrics sheet: selected chip (neon lime) and the live KBZhU preview */
@@ -3170,7 +3947,7 @@ input, select, textarea:focus {
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 .drum-sheet-handle {
-    margin-top: 0.5rem;
+    margin-top: 0.375rem;
     margin-bottom: 0.25rem;
 }
 .drum-sheet-backdrop {
@@ -3400,6 +4177,11 @@ input[data-field="reps"] {
     background: #09090b;
 }
 
+/* Three-step "how it works" strip: layout only, no card chrome. */
+.landing-steps {
+    text-align: left;
+}
+
 /* Safe top padding (notebook/phone notch) on the landing mobile sheet */
 .pt-safe-top {
     padding-top: env(safe-area-inset-top, 0px);
@@ -3492,6 +4274,17 @@ input[data-field="reps"] {
 @media (prefers-reduced-motion: reduce) {
     .landing-showcase-screen {
         transition: none;
+    }
+    .landing-page {
+        scroll-behavior: auto;
+    }
+    .landing-glow,
+    .animate-pulse-lime {
+        animation: none;
+    }
+    .landing-menu-backdrop.is-open,
+    .landing-menu.is-open {
+        animation: none;
     }
 }
 
@@ -4128,6 +4921,8 @@ body.has-network-banner main {
    colors so it reads as metadata, not a control. */
 .rest-time-inline {
     margin-left: 1rem;
+    font-size: 0.75rem; /* Increased from 10px to be clearer */
+    font-weight: 500;
 }
 @keyframes rest-time-fade-in {
     from { opacity: 0; transform: translateY(-2px); }
@@ -4255,3 +5050,489 @@ body.has-network-banner main {
     transform: scale(0.98);
     transition: transform 0.05s ease;
 }
+
+/* ===== Rest timer widget (Таймер tab of an exercise card) ===== */
+.rest-timer-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+/* Mode switch: a graphite track with a lime thumb. */
+.rest-timer-mode {
+    position: relative;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.75rem;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .rest-timer-mode {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+.rest-timer-mode__thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc(50% - 4px);
+    border-radius: 0.6rem;
+    background: linear-gradient(135deg, #a3e635 0%, #65a30d 100%);
+    box-shadow: 0 2px 12px rgba(132, 204, 22, 0.4);
+    transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    pointer-events: none;
+}
+.rest-timer-mode__btn {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.6rem;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: #71717a;
+    transition: color 0.18s ease;
+}
+.dark .rest-timer-mode__btn {
+    color: #a1a1aa;
+}
+.rest-timer-mode__btn.is-active {
+    color: #ffffff;
+}
+.dark .rest-timer-mode__btn.is-active {
+    color: #0a0a0a;
+}
+
+/* Preset chips + custom seconds input. */
+.rest-timer-presets {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    overflow-x: auto;
+    padding-bottom: 1px;
+    scrollbar-width: none;
+}
+.rest-timer-presets::-webkit-scrollbar {
+    display: none;
+}
+.rest-timer-presets.hidden {
+    display: none !important;
+}
+.rest-timer-preset {
+    flex-shrink: 0;
+    padding: 0.28rem 0.6rem;
+    border-radius: 0.6rem;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: #52525b;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid transparent;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.dark .rest-timer-preset {
+    color: #d4d4d8;
+    background: rgba(255, 255, 255, 0.06);
+}
+.rest-timer-preset:hover {
+    background: rgba(24, 24, 27, 0.09);
+}
+.dark .rest-timer-preset:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+.rest-timer-preset.is-active {
+    color: #ffffff;
+    background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
+    border-color: rgba(132, 204, 22, 0.55);
+    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.3);
+}
+.dark .rest-timer-preset.is-active {
+    color: #0a0a0a;
+}
+.rest-timer-custom {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    margin-left: auto;
+    padding-left: 0.25rem;
+    font-size: 0.625rem;
+    color: #71717a;
+}
+.dark .rest-timer-custom {
+    color: #a1a1aa;
+}
+.rest-timer-custom__input {
+    width: 3.5rem;
+    padding: 0.3rem 0.25rem;
+    border-radius: 0.55rem;
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The timer face: dim and quiet when idle, lit lime while counting down,
+   rose once the rest is overdue. */
+.rest-timer-face {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    overflow: hidden;
+    padding: 0.7rem 0.8rem 0.8rem;
+    border-radius: 1rem;
+    background: linear-gradient(160deg, rgba(24, 24, 27, 0.055), rgba(24, 24, 27, 0.015));
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.dark .rest-timer-face {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.012));
+    border-color: rgba(255, 255, 255, 0.08);
+}
+.rest-timer-face::before {
+    content: '';
+    position: absolute;
+    top: -55%;
+    left: 50%;
+    width: 130%;
+    height: 100%;
+    transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(132, 204, 22, 0.16), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+.rest-timer-face.is-active {
+    border-color: rgba(132, 204, 22, 0.38);
+    box-shadow: 0 0 0 1px rgba(132, 204, 22, 0.1), 0 10px 30px rgba(132, 204, 22, 0.12);
+}
+.rest-timer-face.is-active::before {
+    opacity: 1;
+}
+.rest-timer-face.is-overtime {
+    border-color: rgba(244, 63, 94, 0.42);
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.1), 0 10px 30px rgba(244, 63, 94, 0.12);
+}
+.rest-timer-face.is-overtime::before {
+    background: radial-gradient(closest-side, rgba(244, 63, 94, 0.16), transparent 70%);
+    opacity: 1;
+}
+
+.rest-timer-face__status {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .rest-timer-face__status {
+    color: #a1a1aa;
+}
+.rest-timer-face__dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 999px;
+    background: #a1a1aa;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.rest-timer-face.is-active .rest-timer-face__dot {
+    background: #84cc16;
+    box-shadow: 0 0 0 4px rgba(132, 204, 22, 0.16);
+    animation: rest-timer-pulse 1.4s ease-in-out infinite;
+}
+.rest-timer-face.is-overtime .rest-timer-face__dot {
+    background: #f43f5e;
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.16);
+    animation: rest-timer-pulse 1s ease-in-out infinite;
+}
+
+.rest-timer-face__time {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.3rem;
+    font-family: 'Inter', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+.rest-timer-face__value {
+    font-size: clamp(1.75rem, 6.2vw, 2.15rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #3f3f46;
+    transition: color 0.2s ease;
+}
+.dark .rest-timer-face__value {
+    color: #e4e4e7;
+}
+.rest-timer-face__ms {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #a1a1aa;
+}
+.dark .rest-timer-face__ms {
+    color: #71717a;
+}
+.rest-timer-face.is-active .rest-timer-face__value {
+    color: #4d7c0f;
+}
+.dark .rest-timer-face.is-active .rest-timer-face__value {
+    color: #a3e635;
+}
+.rest-timer-face.is-overtime .rest-timer-face__value {
+    color: #e11d48;
+    animation: rest-timer-pulse 1.2s ease-in-out infinite;
+}
+.dark .rest-timer-face.is-overtime .rest-timer-face__value {
+    color: #fb7185;
+}
+
+.rest-timer-face__bar {
+    width: 100%;
+    height: 0.375rem;
+    margin-top: 0.15rem;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.08);
+    overflow: hidden;
+}
+.dark .rest-timer-face__bar {
+    background: rgba(255, 255, 255, 0.09);
+}
+.rest-timer-face__bar.hidden {
+    display: none !important;
+}
+.rest-timer-face__bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #65a30d 0%, #a3e635 100%);
+    box-shadow: 0 0 10px rgba(132, 204, 22, 0.45);
+    transition: width 0.2s linear;
+}
+
+.rest-timer-face__actions {
+    position: relative;
+    width: 100%;
+    margin-top: 0.2rem;
+}
+.rest-timer-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    width: 100%;
+    height: 2.125rem;
+    border-radius: 0.7rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    transition: transform 0.12s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+.rest-timer-btn.hidden {
+    display: none !important;
+}
+.rest-timer-btn:active {
+    transform: scale(0.985);
+}
+.rest-timer-btn svg {
+    width: 1rem;
+    height: 1rem;
+}
+.rest-timer-btn--start {
+    color: #ffffff;
+    background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
+    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
+}
+.dark .rest-timer-btn--start {
+    color: #0a0a0a;
+}
+.rest-timer-btn--save {
+    color: #0a0a0a;
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
+}
+.rest-timer-btn--start:hover,
+.rest-timer-btn--save:hover {
+    filter: brightness(1.06);
+}
+
+@keyframes rest-timer-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+}
+
+/* ===== RPE picker (set row) =====
+   The native <select> opened an OS-styled list with a blue selection band that
+   ignored the app theme. The row now renders a glass button plus a hidden
+   input, and this popover supplies the menu in the app's own colours. */
+.set-rpe {
+    position: relative;
+    width: 100%;
+}
+.set-rpe__btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    width: 100%;
+    height: 2.5rem;
+    border-radius: 0.75rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+.set-rpe__btn:hover {
+    border-color: rgba(132, 204, 22, 0.45);
+}
+.set-rpe__chevron {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+    opacity: 0.45;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+}
+.set-rpe__btn[aria-expanded="true"] .set-rpe__chevron {
+    transform: rotate(180deg);
+    opacity: 0.8;
+}
+
+.rpe-popover-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 124;
+    background: transparent;
+}
+.rpe-popover {
+    position: fixed;
+    z-index: 125;
+    width: 112px;
+    padding: 4px;
+    border-radius: 14px;
+    background: rgba(24, 24, 27, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    animation: rpe-popover-in 0.14s ease-out;
+}
+html:not(.dark) .rpe-popover {
+    background: rgba(255, 255, 255, 0.98);
+    border-color: rgba(24, 24, 27, 0.08);
+    box-shadow: 0 18px 44px rgba(24, 24, 27, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.rpe-popover__option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #d4d4d8;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+html:not(.dark) .rpe-popover__option {
+    color: #3f3f46;
+}
+.rpe-popover__option:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+html:not(.dark) .rpe-popover__option:hover {
+    background: rgba(24, 24, 27, 0.06);
+}
+.rpe-popover__option.is-selected {
+    color: #0a0a0a;
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.3);
+}
+.rpe-popover__option.is-selected:hover {
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+}
+@keyframes rpe-popover-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ===== Narrow phones (iPhone 13 mini ≈ 375px … 18 Pro Max ≈ 440px) =====
+   The set row has seven controls; below ~460px the default paddings and the
+   50-60px field minimums push the row past the card edge. Tighten the fixed
+   cells and let the three value fields share the remaining width. */
+@media (max-width: 460px) {
+    .set-row {
+        gap: 0.375rem;
+        padding: 0.35rem;
+    }
+    .set-row .delete-set-btn-start {
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 0.5rem;
+    }
+    .set-row .delete-set-btn-start span {
+        font-size: 0.625rem;
+    }
+    .set-row [data-set-number] {
+        width: 1.15rem;
+        font-size: 0.6875rem;
+    }
+    .set-row .set-prev {
+        width: 2.5rem;
+    }
+    .set-row .set-prev label,
+    .set-row .set-field > label {
+        font-size: 8px;
+    }
+    .set-row .set-prev span {
+        font-size: 0.625rem;
+    }
+    .set-row .set-field {
+        min-width: 0;
+    }
+    .set-row .set-field input,
+    .set-row .set-rpe__btn {
+        height: 2.2rem;
+        border-radius: 0.6rem;
+        font-size: 1rem;
+    }
+    .set-row .set-rpe__btn {
+        gap: 0.05rem;
+    }
+    .set-row .set-rpe__chevron {
+        width: 0.625rem;
+        height: 0.625rem;
+    }
+    .set-row [data-action="toggle-set"] {
+        width: 2rem;
+        height: 2rem;
+    }
+    .rest-timer-widget {
+        gap: 0.4rem;
+    }
+    .rest-timer-face {
+        padding: 0.6rem 0.7rem 0.7rem;
+        gap: 0.25rem;
+    }
+    .rest-timer-face__status {
+        font-size: 0.5625rem;
+    }
+    .rest-timer-face__value {
+        font-size: 1.75rem;
+    }
+    .rest-timer-face__ms {
+        font-size: 0.75rem;
+    }
+    .rest-timer-btn {
+        height: 2rem;
+        font-size: 0.6875rem;
+    }
+}
+
