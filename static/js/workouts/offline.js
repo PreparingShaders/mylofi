@@ -64,6 +64,63 @@ export const offlineMethods = {
     },
 
     /**
+     * Repeat a finished session as a fresh local workout.
+     *
+     * The source session is read-only history: its exercise and set ids belong
+     * to the server, so the new session gets temporary negative ids exactly like
+     * a template-backed local session. Completed sets become the target weight
+     * and reps; if a set was never completed the exercise still keeps its shape
+     * from the set count.
+     */
+    buildLocalSessionFromSession(source) {
+        let setCounter = 0;
+        const exercises = (source?.exercises || [])
+            .filter(ex => ex && ex.name)
+            .map((ex, index) => {
+                const exerciseId = TEMP_EXERCISE_ID_BASE - index;
+                const sourceSets = [...(ex.sets || [])].sort((a, b) => (a.set_number || 0) - (b.set_number || 0));
+                const reference = sourceSets.find(set => set.is_completed && (set.weight_kg > 0 || set.reps > 0))
+                    || sourceSets[0]
+                    || null;
+                const targetSets = Math.max(1, sourceSets.length || ex.target_sets || 1);
+                const targetWeight = reference?.weight_kg ?? ex.target_weight_kg ?? 0;
+                const targetReps = reference?.reps ?? ex.target_reps ?? 10;
+                return {
+                    id: exerciseId,
+                    name: ex.name,
+                    order: ex.order ?? index,
+                    notes: ex.notes ?? null,
+                    sets: Array.from({ length: targetSets }, (_, i) => {
+                        setCounter += 1;
+                        return {
+                            id: TEMP_SET_ID_BASE - setCounter,
+                            exercise_id: exerciseId,
+                            set_number: i + 1,
+                            weight_kg: i === 0 ? targetWeight : 0,
+                            reps: targetReps,
+                            rest_seconds: reference?.rest_seconds ?? ex.rest_seconds ?? null,
+                            is_completed: false,
+                        };
+                    }),
+                };
+            });
+
+        return {
+            key: `local-${Date.now()}`,
+            isLocal: true,
+            status: 'active',
+            name: source?.name ? `${source.name}` : 'Повтор тренировки',
+            started_at: new Date().toISOString(),
+            completed_at: null,
+            duration_seconds: null,
+            exercises,
+            pendingPatches: [],
+            remoteSessionId: null,
+            setIdMap: {},
+        };
+    },
+
+    /**
      * Create a completely empty local workout session (no exercises).
      * Used for "Free-form Workout" / "Blank Slate" flow.
      */

@@ -79,10 +79,63 @@ export const uiMethods = {
     
     showPage(pageName) {
         console.log(`[App] Showing page: ${pageName}`);
+        // The bottom nav and "back" always land on the diary; the nested workout
+        // routes go through openWorkoutRoute() instead and must not be reset.
+        if (pageName === 'workouts' && !this._keepWorkoutRoute) {
+            Workouts.setRoute({ tab: 'diary' });
+        }
         this.markPageActive(pageName);
         this.saveState();
         this.updateHash(pageName);
         this.renderPage(pageName);
+    },
+
+    /**
+     * Open one of the nested workout routes (`workouts/templates`,
+     * `workouts/progress`, `workouts/progress/history`).
+     *
+     * It renders directly instead of going through showPage() so the tab is not
+     * reset to the diary, and it writes the hash first so a refresh/deep link
+     * lands on the same tab.
+     */
+    openWorkoutRoute(route = {}) {
+        Workouts.setRoute(route);
+        this.state.currentPage = 'workouts';
+        this.markPageActive('workouts');
+        this.saveState();
+        this.updateHash('workouts');
+        return this.renderPage('workouts');
+    },
+
+    workoutHashForRoute(route = {}) {
+        const tab = route.tab || 'diary';
+        if (tab === 'templates') {
+            return route.id != null && route.id !== '' ? `workouts/templates/${route.id}` : 'workouts/templates';
+        }
+        if (tab === 'progress') {
+            if (route.sub === 'history') {
+                return route.id != null && route.id !== '' ? `workouts/progress/history/${route.id}` : 'workouts/progress/history';
+            }
+            return 'workouts/progress';
+        }
+        return 'workouts';
+    },
+
+    parseWorkoutHash(segments = []) {
+        const [section, a, b] = segments;
+        if (section === 'session' && a != null) {
+            return { sessionId: a };
+        }
+        if (section === 'templates') {
+            return { route: { tab: 'templates', id: a != null ? a : null } };
+        }
+        if (section === 'progress') {
+            if (a === 'history') {
+                return { route: { tab: 'progress', sub: 'history', id: b != null ? b : null } };
+            }
+            return { route: { tab: 'progress', sub: 'overview' } };
+        }
+        return { route: { tab: 'diary' } };
     },
     
     async renderPage(pageName) {
@@ -240,21 +293,54 @@ export const uiMethods = {
 
     // Hash-based routing for deep linking and browser history
     setupHashRouting() {
+        // The initial hash is applied by loadStateAndShowPage() once the app is
+        // authenticated; listening only here avoids rendering the diary behind
+        // the landing screen on a cold start.
         window.addEventListener('hashchange', () => this.handleHashChange());
-        // Handle initial hash on load
-        this.handleHashChange();
     },
 
     handleHashChange() {
+        if (this.state.currentScreen !== 'main') return;
         const hash = window.location.hash.slice(1); // Remove #
         if (!hash) return;
 
         const [page, ...params] = hash.split('/');
+
+        if (page === 'workouts') {
+            const parsed = this.parseWorkoutHash(params);
+            if (parsed.sessionId != null) {
+                this.state.currentPage = 'workouts';
+                this.markPageActive('workouts');
+                this.saveState();
+                const raw = parsed.sessionId;
+                const sessionId = raw.startsWith('local-') ? raw : parseInt(raw, 10);
+                Workouts.renderWorkoutScreen(this.elements.pageContent, this, sessionId);
+                return;
+            }
+            if (this.applyWorkoutRoute(parsed.route)) {
+                this.renderPage('workouts');
+            }
+            return;
+        }
+
+        // The old bottom-level pages are now sub-modes of the workout tabs.
+        const legacy = {
+            history: { tab: 'progress', sub: 'history' },
+            statistics: { tab: 'progress', sub: 'overview' },
+            templates: { tab: 'templates' },
+        }[page];
+        if (legacy) {
+            Workouts.setRoute(legacy);
+            this.state.currentPage = 'workouts';
+            this.markPageActive('workouts');
+            this.saveState();
+            this.updateHash('workouts');
+            this.renderPage('workouts');
+            return;
+        }
+
         const routeMap = {
             'workouts': 'workouts',
-            'history': 'history',
-            'statistics': 'statistics',
-            'templates': 'templates',
             'nutrition': 'nutrition',
             'camera': 'camera',
             'profile': 'profile',
@@ -268,6 +354,22 @@ export const uiMethods = {
         }
     },
 
+    /**
+     * Point the Workouts singleton at a route. Returns true when the visible
+     * tab/sub-tab changed and the page needs a re-render.
+     */
+    applyWorkoutRoute(route = {}) {
+        const current = Workouts.route || {};
+        const changed = (route.tab || 'diary') !== (current.tab || 'diary')
+            || (route.sub || null) !== (current.sub || null)
+            || String(route.id ?? '') !== String(current.id ?? '');
+        Workouts.setRoute(route);
+        this.state.currentPage = 'workouts';
+        this.markPageActive('workouts');
+        this.saveState();
+        return changed;
+    },
+
     updateHash(pageName) {
         const reverseMap = {
             'workouts': 'workouts',
@@ -279,7 +381,10 @@ export const uiMethods = {
             'profile': 'profile',
             'admin': 'admin',
         };
-        const hash = reverseMap[pageName] || pageName;
+        let hash = reverseMap[pageName] || pageName;
+        if (pageName === 'workouts') {
+            hash = this.workoutHashForRoute(Workouts.route);
+        }
         if (window.location.hash.slice(1) !== hash) {
             window.location.hash = hash;
         }

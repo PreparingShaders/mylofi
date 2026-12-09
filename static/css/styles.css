@@ -5584,3 +5584,455 @@ html:not(.dark) .rpe-popover__option:hover {
     }
 }
 
+
+/* ============================================================================
+   Workouts redesign: Diary / Templates / Progress
+   ----------------------------------------------------------------------------
+   The three modes share one sticky header and one tab bar. Everything below is
+   scoped to the classes those screens emit, so the old history/statistics
+   surfaces keep working while the new shell owns the tab strip, skeletons and
+   the diary cards.
+   ============================================================================ */
+
+.workouts-page {
+    min-height: 100%;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.workouts-sticky-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(250, 250, 250, 0.88);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    border-bottom: 1px solid rgba(24, 24, 27, 0.06);
+}
+.dark .workouts-sticky-head {
+    background: rgba(9, 9, 11, 0.82);
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+/* ---- Mode tabs --------------------------------------------------------- */
+.workouts-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: 14px;
+    background: rgba(24, 24, 27, 0.06);
+}
+.dark .workouts-tabs {
+    background: rgba(255, 255, 255, 0.07);
+}
+.workouts-tab {
+    min-height: 44px;
+    border-radius: 11px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #52525b;
+    transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.workouts-tab:hover {
+    color: #18181b;
+}
+.dark .workouts-tab {
+    color: #a1a1aa;
+}
+.dark .workouts-tab:hover {
+    color: #f4f4f5;
+}
+.workouts-tab[aria-selected="true"] {
+    background: #ffffff;
+    color: #18181b;
+    box-shadow: 0 1px 3px rgba(24, 24, 27, 0.14);
+}
+.dark .workouts-tab[aria-selected="true"] {
+    background: #27272a;
+    color: #fafafa;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* ---- Progress sub-tabs ------------------------------------------------- */
+.workouts-subtabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgba(24, 24, 27, 0.05);
+}
+.dark .workouts-subtabs {
+    background: rgba(255, 255, 255, 0.06);
+}
+.workouts-subtab {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #71717a;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+.dark .workouts-subtab {
+    color: #a1a1aa;
+}
+.workouts-subtab[aria-selected="true"] {
+    background: #ffffff;
+    color: #18181b;
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.12);
+}
+.dark .workouts-subtab[aria-selected="true"] {
+    background: #3f3f46;
+    color: #fafafa;
+}
+
+/* ---- Skeletons --------------------------------------------------------- */
+.workout-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.workout-skeleton__line {
+    display: block;
+    height: 12px;
+    max-width: 100%;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.1);
+    animation: workout-skeleton-pulse 1.4s ease-in-out infinite;
+}
+.dark .workout-skeleton__line {
+    background: rgba(255, 255, 255, 0.1);
+}
+.workout-skeleton__line:first-child {
+    height: 16px;
+}
+@keyframes workout-skeleton-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 0.72; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .workout-skeleton__line { animation: none; opacity: 0.5; }
+}
+
+/* ---- Diary: active session -------------------------------------------- */
+.diary-active-card,
+.diary-start-card {
+    display: block;
+    width: 100%;
+    padding: 16px;
+    border-radius: 18px;
+    text-align: left;
+    background: #ffffff;
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    box-shadow: 0 6px 24px rgba(24, 24, 27, 0.07);
+}
+.dark .diary-active-card,
+.dark .diary-start-card {
+    background: rgba(24, 24, 27, 0.72);
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+.diary-active-card {
+    border-left: 4px solid #84cc16;
+}
+.diary-active-card:active {
+    transform: scale(0.995);
+}
+.diary-timer {
+    flex-shrink: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: #4d7c0f;
+}
+.dark .diary-timer {
+    color: #bef264;
+}
+.diary-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+}
+.dark .diary-badge {
+    color: #fcd34d;
+}
+
+/* ---- Diary: start card ------------------------------------------------ */
+.diary-primary-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 50px;
+    border-radius: 14px;
+    background: #84cc16;
+    color: #09090b;
+    font-size: 15px;
+    font-weight: 800;
+    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
+    transition: transform 0.15s ease, background-color 0.15s ease;
+}
+.diary-primary-cta:hover { background: #a3e635; }
+.diary-primary-cta:active { transform: scale(0.985); }
+
+.diary-secondary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    font-size: 12px;
+    font-weight: 700;
+    color: #3f3f46;
+    transition: background-color 0.15s ease;
+}
+.diary-secondary-btn:hover { background: rgba(24, 24, 27, 0.04); }
+.dark .diary-secondary-btn {
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #e4e4e7;
+}
+.dark .diary-secondary-btn:hover { background: rgba(255, 255, 255, 0.07); }
+
+.diary-start-btn {
+    flex-shrink: 0;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 11px;
+    background: #84cc16;
+    color: #09090b;
+    font-size: 12px;
+    font-weight: 800;
+    box-shadow: 0 3px 12px rgba(132, 204, 22, 0.3);
+}
+.diary-start-btn:active { transform: scale(0.97); }
+
+/* ---- Diary: week strip ------------------------------------------------ */
+.workouts-week-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+}
+.week-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 0;
+    border-radius: 10px;
+    background: rgba(24, 24, 27, 0.04);
+}
+.dark .week-day {
+    background: rgba(255, 255, 255, 0.05);
+}
+.week-day__label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #a1a1aa;
+}
+.week-day__dot {
+    font-size: 10px;
+    line-height: 1;
+    color: #d4d4d8;
+}
+.dark .week-day__dot { color: #3f3f46; }
+.week-day.has-workout {
+    background: rgba(132, 204, 22, 0.16);
+}
+.week-day.has-workout .week-day__dot { color: #65a30d; }
+.dark .week-day.has-workout { background: rgba(132, 204, 22, 0.16); }
+.dark .week-day.has-workout .week-day__dot { color: #bef264; }
+.week-day.is-today {
+    outline: 2px solid #84cc16;
+    outline-offset: -2px;
+}
+.week-day.is-future { opacity: 0.45; }
+
+/* ---- KPIs ------------------------------------------------------------- */
+.workout-kpi {
+    border-radius: 12px;
+    padding: 8px 6px;
+    background: rgba(24, 24, 27, 0.035);
+}
+.dark .workout-kpi {
+    background: rgba(255, 255, 255, 0.045);
+}
+.workout-kpi__value {
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: #18181b;
+}
+.dark .workout-kpi__value { color: #fafafa; }
+.workout-kpi__label {
+    margin-top: 2px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #71717a;
+}
+.dark .workout-kpi__label { color: #a1a1aa; }
+
+.workout-kpi-card {
+    border-radius: 16px;
+    padding: 14px;
+    background: #ffffff;
+    border: 1px solid rgba(24, 24, 27, 0.07);
+    box-shadow: 0 2px 10px rgba(24, 24, 27, 0.04);
+}
+.dark .workout-kpi-card {
+    background: rgba(24, 24, 27, 0.72);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+.workout-kpi-card__value {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: #18181b;
+}
+.dark .workout-kpi-card__value { color: #fafafa; }
+.workout-kpi-card__label {
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #71717a;
+}
+.dark .workout-kpi-card__label { color: #a1a1aa; }
+
+/* ---- Diary: recent rows + record banner ------------------------------- */
+.diary-recent-row {
+    display: flex;
+    align-items: stretch;
+}
+.diary-record-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-radius: 18px;
+    padding: 14px 16px;
+    background: rgba(132, 204, 22, 0.12);
+    border: 1px solid rgba(132, 204, 22, 0.35);
+}
+.dark .diary-record-banner {
+    background: rgba(132, 204, 22, 0.1);
+    border-color: rgba(132, 204, 22, 0.3);
+}
+
+/* ---- Templates -------------------------------------------------------- */
+.template-chip {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    font-size: 12px;
+    font-weight: 600;
+    color: #52525b;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.template-chip:hover { background: rgba(24, 24, 27, 0.04); }
+.dark .template-chip {
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #a1a1aa;
+}
+.dark .template-chip:hover { background: rgba(255, 255, 255, 0.07); }
+.template-chip.is-active {
+    background: #18181b;
+    border-color: #18181b;
+    color: #fafafa;
+}
+.dark .template-chip.is-active {
+    background: #fafafa;
+    border-color: #fafafa;
+    color: #18181b;
+}
+
+/* ---- Progress period tabs --------------------------------------------- */
+.workout-period-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgba(24, 24, 27, 0.05);
+}
+.dark .workout-period-tabs {
+    background: rgba(255, 255, 255, 0.06);
+}
+.workout-period-tab {
+    min-height: 44px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #71717a;
+}
+.dark .workout-period-tab { color: #a1a1aa; }
+.workout-period-tab.is-active {
+    background: #ffffff;
+    color: #18181b;
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.12);
+}
+.dark .workout-period-tab.is-active {
+    background: #3f3f46;
+    color: #fafafa;
+}
+
+/* ---- Shared bottom-sheet options -------------------------------------- */
+.drum-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(24, 24, 27, 0.04);
+    text-align: left;
+    transition: background-color 0.15s ease;
+}
+.drum-option:hover { background: rgba(24, 24, 27, 0.07); }
+.dark .drum-option { background: rgba(255, 255, 255, 0.05); }
+.dark .drum-option:hover { background: rgba(255, 255, 255, 0.09); }
+.drum-option:disabled { opacity: 0.5; cursor: not-allowed; }
+.drum-option__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: rgba(132, 204, 22, 0.16);
+    color: #4d7c0f;
+    font-size: 16px;
+    font-weight: 700;
+}
+.dark .drum-option__icon {
+    background: rgba(132, 204, 22, 0.14);
+    color: #bef264;
+}
+.drum-option--danger .drum-option__icon {
+    background: rgba(225, 29, 72, 0.12);
+    color: #be123c;
+}
+.dark .drum-option--danger .drum-option__icon {
+    background: rgba(225, 29, 72, 0.16);
+    color: #fda4af;
+}
+
+.scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar { display: none; }

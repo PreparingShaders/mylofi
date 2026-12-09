@@ -1,7 +1,7 @@
 # Редизайн раздела «Тренировки»: три режима
 
 > **Дата:** 2026-12-09  
-> **Статус:** предложение, код не изменён  
+> **Статус:** реализовано: `diary.js`, `templates.js`, `progress.js`, `frame.js`; проверено в браузере  
 > **Область:** `static/js/workouts/*`, `static/js/app/ui.js`, `static/js/app/actions.js`, `static/css/styles.css`, точечно API  
 > **Связанные документы:** `docs/workouts-audit-plan.md`, `.kilo/plans/workouts-tab-redesign.md`, `.kilo/plans/history-tab-redesign.md`  
 > **Основание:** живой проход по странице под `free_user@mylofi.test` (3 шаблона, 43 тренировки), разбор `dashboard.js`, `tonnage.js`, `history.js`, `ui.js`.

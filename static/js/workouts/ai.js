@@ -595,9 +595,7 @@ export const aiMethods = {
 
         Workouts.clearActiveSessionState(app);
         app.state.completingWorkout = false;
-        app.state.currentPage = 'history';
-        app.elements.navItems.forEach(item => item.classList.toggle('active', item.dataset.page === 'history'));
-        await this.renderHistoryDetail(app.elements.pageContent, app, sessionId);
+        await app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
     },
 
     /**

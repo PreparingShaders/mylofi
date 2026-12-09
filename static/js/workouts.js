@@ -9,6 +9,10 @@ import { storageMethods } from './workouts/storage.js';
 import { offlineMethods } from './workouts/offline.js';
 import { timerMethods } from './workouts/timer.js';
 import { screenMethods } from './workouts/screen.js';
+import { frameMethods } from './workouts/frame.js';
+import { diaryMethods } from './workouts/diary.js';
+import { templateMethods } from './workouts/templates.js';
+import { progressMethods } from './workouts/progress.js';
 import { dashboardMethods } from './workouts/dashboard.js';
 
 /**
@@ -232,4 +236,19 @@ export const Workouts = {
     },
 };
 
-Object.assign(Workouts, tonnageMethods, historyMethods, aiMethods, builderMethods, storageMethods, offlineMethods, timerMethods, screenMethods, dashboardMethods);
+Object.assign(
+    Workouts,
+    tonnageMethods,
+    historyMethods,
+    aiMethods,
+    builderMethods,
+    storageMethods,
+    offlineMethods,
+    timerMethods,
+    screenMethods,
+    frameMethods,
+    diaryMethods,
+    templateMethods,
+    progressMethods,
+    dashboardMethods,
+);

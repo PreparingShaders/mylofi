@@ -74,6 +74,18 @@ const App = {
      */
     loadStateAndShowPage() {
         const { page: initialPage, workout: initialWorkout, sessionId: initialSessionId } = this.loadState();
+        const hashRoute = this.initialHashRoute();
+
+        // An explicit session link is the destination the user asked for, even
+        // when another workout is still stored as active.
+        if (hashRoute?.sessionId != null) {
+            this.applyInitialHashRoute(hashRoute);
+            return;
+        }
+
+        // A real active session is the most important screen to come back to.
+        // A plain `#workouts` (the diary) therefore does not override it; only
+        // the nested tabs and the legacy links are explicit destinations.
         if (initialWorkout || initialSessionId) {
             this.state.activeWorkout = initialWorkout || this.state.activeWorkout;
             if (initialSessionId && !this.state.currentSessionId) {
@@ -84,9 +96,86 @@ const App = {
             if (sessionId) {
                 this.renderWorkoutScreenSafe(sessionId);
             }
-        } else {
-            this.showPage(initialPage || 'nutrition');
+            return;
         }
+
+        if (hashRoute) {
+            this.applyInitialHashRoute(hashRoute);
+            return;
+        }
+
+        this.showPage(initialPage || 'nutrition');
+    },
+
+    /**
+     * Parse the cold-start hash into a destination without touching the UI.
+     *
+     * Returns `null` when the hash does not name a destination that should win
+     * over the saved page - notably a plain `#workouts`: that is the diary and
+     * a stored active session has to be resumed instead.
+     */
+    initialHashRoute() {
+        const hash = window.location.hash.slice(1);
+        if (!hash) return null;
+        const [page, ...params] = hash.split('/');
+
+        if (page === 'workouts') {
+            const parsed = this.parseWorkoutHash(params);
+            if (parsed.sessionId != null) {
+                return { kind: 'session', sessionId: parsed.sessionId };
+            }
+            const route = parsed.route || {};
+            if ((route.tab || 'diary') === 'diary') return null;
+            return { kind: 'route', route };
+        }
+
+        const legacy = {
+            history: { tab: 'progress', sub: 'history' },
+            statistics: { tab: 'progress', sub: 'overview' },
+            templates: { tab: 'templates' },
+        }[page];
+        if (legacy) return { kind: 'route', route: legacy };
+
+        if (['nutrition', 'camera', 'profile', 'admin'].includes(page)) {
+            return { kind: 'page', page };
+        }
+        return null;
+    },
+
+    /**
+     * Honour `#workouts/templates`, `#workouts/progress/history` and friends on
+     * a cold start. Returns true when the hash decided the initial screen.
+     */
+    applyInitialHashRoute(route = this.initialHashRoute()) {
+        if (!route) return false;
+
+        if (route.kind === 'session') {
+            this.showPage('workouts');
+            const raw = route.sessionId;
+            const desiredHash = `workouts/session/${raw}`;
+            if (window.location.hash.slice(1) !== desiredHash) {
+                // showPage() rewrote the hash to the diary; put the explicit
+                // session link back without firing another hashchange.
+                window.history.replaceState(null, '', `#${desiredHash}`);
+            }
+            const sessionId = raw.startsWith('local-') ? raw : parseInt(raw, 10);
+            this.renderWorkoutScreenSafe(sessionId);
+            return true;
+        }
+
+        if (route.kind === 'route') {
+            this.applyWorkoutRoute(route.route);
+            this._keepWorkoutRoute = true;
+            this.showPage('workouts');
+            this._keepWorkoutRoute = false;
+            return true;
+        }
+
+        if (route.kind === 'page') {
+            this.showPage(route.page);
+            return true;
+        }
+        return false;
     },
 
     async init() {
@@ -108,6 +197,7 @@ const App = {
             this.setupTierLimitHandling();
             this.setupOfflineSync();
             this.setupNetworkBanner();
+            this.setupHashRouting();
             Nutrition.init(this);
 
             // Load tokens from localStorage (instant, may be empty on iOS PWA cold start).

@@ -64,9 +64,14 @@ export const historyMethods = {
 
     // Chronological history: newest first, grouped by month, with a
     // "load more" page that keeps the sessions already on screen.
-    async renderHistory(container, app, { limit = 20, append = false } = {}) {
+    async renderHistory(container, app, { limit = 20, append = false, embedded = false, detailId = null } = {}) {
         this.app = app;
         this.stopWorkoutTimer();
+
+        if (detailId != null) {
+            this.historyState = { ...(this.historyState || {}), embedded: true };
+            return this.renderHistoryDetail(container, app, detailId);
+        }
 
         const historyState = this.historyState || { 
             limit: limit, 
@@ -80,6 +85,7 @@ export const historyMethods = {
             historyState.period = historyState.period || 'all';
             historyState.searchQuery = historyState.searchQuery || '';
         }
+        historyState.embedded = embedded;
         this.historyState = historyState;
 
         let data;
@@ -121,10 +127,10 @@ export const historyMethods = {
         historyState.hasLocalSessions = uniqueLocalSessions.length > 0;
 
         // Fetch stats for the current period
-        const summaryHtml = await this.renderHistorySummary(container, app, historyState.period);
+        const summaryHtml = embedded ? '' : await this.renderHistorySummary(container, app, historyState.period);
 
         // Render full history with summary, search/filter, and list
-        this.renderHistoryList(container, app, historyState, false, summaryHtml);
+        this.renderHistoryList(container, app, historyState, false, summaryHtml, embedded);
     },
 
     // New helper: Get locally completed sessions from localStorage
@@ -156,7 +162,7 @@ export const historyMethods = {
         return sessions;
     },
 
-renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
+renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedded = false) {
         const allSessions = historyState.sessions || [];
         const period = historyState.period || 'all';
         const searchQuery = (historyState.searchQuery || '').toLowerCase().trim();
@@ -327,11 +333,13 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
 
         const searchInputId = 'history-search-input';
         const html = `
-            <div class="p-4">
-                <div class="flex items-center mb-4">
-                    <button data-action="back-to-workouts" class="mr-3 text-surface-500 hover:text-surface-900">←</button>
-                    <h2 class="text-xl font-bold">История тренировок</h2>
-                </div>
+            <div class="${embedded ? '' : 'p-4'}">
+                ${embedded ? '' : `
+                    <div class="flex items-center mb-4">
+                        <button data-action="back-to-workouts" class="mr-3 text-surface-500 hover:text-surface-900">←</button>
+                        <h2 class="text-xl font-bold">История тренировок</h2>
+                    </div>
+                `}
 
                 ${summaryHtml}
 
@@ -343,7 +351,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                             id="${searchInputId}"
                             placeholder="Поиск по названию или упражнению…"
                             value="${this.escapeHtml(historyState.searchQuery || '')}"
-                            class="w-full px-4 py-2.5 pl-10 glass rounded-xl text-sm bg-surface-50 dark:bg-white/5 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                            class="w-full px-4 py-3 pl-10 glass rounded-xl text-sm bg-surface-50 dark:bg-white/5 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                             aria-label="Поиск тренировок"
                         >
                         <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-surface-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -357,7 +365,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                                 role="tab"
                                 aria-selected="${key === period}"
                                 data-period="${key}"
-                                class="history-period-tab-filter px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap flex-shrink-0 ${key === period
+                                class="history-period-tab-filter min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap flex-shrink-0 ${key === period
                                     ? 'bg-primary-600 text-white shadow-sm'
                                     : 'text-surface-500 hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200 bg-surface-100 dark:bg-white/5'}"
                             >${key === 'all' ? 'Всё время' : key === 'month' ? 'Месяц' : 'Неделя'}</button>
@@ -393,7 +401,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => {
                     historyState.searchQuery = e.target.value;
-                    this.renderHistoryList(container, app, historyState, false, summaryHtml);
+                    this.renderHistoryList(container, app, historyState, false, summaryHtml, historyState.embedded === true);
                 }, 300);
             });
         }
@@ -405,8 +413,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 if (newPeriod === historyState.period) return;
                 historyState.period = newPeriod;
                 // Refetch stats for new period
-                const newSummaryHtml = await this.renderHistorySummary(container, app, newPeriod);
-                this.renderHistoryList(container, app, historyState, false, newSummaryHtml);
+                const newSummaryHtml = historyState.embedded ? '' : await this.renderHistorySummary(container, app, newPeriod);
+                this.renderHistoryList(container, app, historyState, false, newSummaryHtml, historyState.embedded === true);
             });
         });
 
@@ -424,14 +432,25 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
             card.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const sessionId = parseInt(e.currentTarget.dataset.sessionId);
-                if (!isNaN(sessionId)) this.renderHistoryDetail(container, app, sessionId);
+                if (isNaN(sessionId)) return;
+                if (historyState.embedded && app.openWorkoutRoute) {
+                    // Keep the detail addressable: the URL becomes
+                    // #workouts/progress/history/<id>, so back and refresh work.
+                    app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
+                    return;
+                }
+                this.renderHistoryDetail(container, app, sessionId);
             });
         });
 
         container.querySelector('[data-action="history-load-more"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
             historyState.limit += 20;
-            this.renderHistory(container, app, { limit: historyState.limit, append: true });
+            this.renderHistory(container, app, {
+                limit: historyState.limit,
+                append: true,
+                embedded: historyState.embedded === true,
+            });
         });
     },
 
@@ -615,7 +634,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
 
         container.querySelector('[data-action="history-detail-back"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.renderHistory(container, app, { limit: this.historyState?.limit || 20 });
+            if (this.historyState?.embedded === true && app.openWorkoutRoute) {
+                app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                return;
+            }
+            this.renderHistory(container, app, {
+                limit: this.historyState?.limit || 20,
+                embedded: this.historyState?.embedded === true,
+            });
         });
 
         container.querySelectorAll('[data-action="view-exercise-progress"]').forEach(btn => {
@@ -650,7 +676,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     this.forgetAiAnalysis(sessionId);
                     this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
                     app.showToast('Тренировка удалена', 'info');
-                    await this.renderHistory(container, app, { limit: this.historyState?.limit || 20 });
+                    if (this.historyState?.embedded === true && app.openWorkoutRoute) {
+                        app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                        return;
+                    }
+                    await this.renderHistory(container, app, {
+                        limit: this.historyState?.limit || 20,
+                        embedded: this.historyState?.embedded === true,
+                    });
                 } catch (err) {
                     console.error('[Workouts] Delete session failed:', err);
                     app.showToast(err?.offlineQueued ? 'Офлайн: удаление недоступно, повторите при подключении' : (err?.message || 'Не удалось удалить тренировку'), 'error');
