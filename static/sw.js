@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v71';
-const RUNTIME_CACHE = 'mylofi-runtime-v71';
-const CATALOG_CACHE = 'mylofi-catalog-v71';
+const SHELL_CACHE = 'mylofi-shell-v76';
+const RUNTIME_CACHE = 'mylofi-runtime-v76';
+const CATALOG_CACHE = 'mylofi-catalog-v76';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -20,6 +20,10 @@ const SHELL_ASSETS = [
     '/static/index.html',
     '/static/manifest.json',
     '/static/css/styles.css',
+    '/static/fonts/inter/inter-cyrillic-ext.woff2',
+    '/static/fonts/inter/inter-cyrillic.woff2',
+    '/static/fonts/inter/inter-latin-ext.woff2',
+    '/static/fonts/inter/inter-latin.woff2',
     '/static/js/admin.js',
     '/static/js/admin/shell.js',
     '/static/js/admin/filters.js',
@@ -97,9 +101,9 @@ const CATALOG_PATHS = new Set([
     '/api/v1/workouts/exercises/meta',
 ]);
 
-// Cross-origin resources (Tailwind CDN, Google Fonts) are cached at runtime only,
-// so a failed precache of the CDN never blocks the app shell install.
-const RUNTIME_HOSTS = ['cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+// Cross-origin resources (Tailwind CDN) are cached at runtime only, so a
+// failed precache of the CDN never blocks the app shell install.
+const RUNTIME_HOSTS = ['cdn.tailwindcss.com'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {

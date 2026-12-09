@@ -259,6 +259,7 @@ aiSynergyWidget({
       */
     aiSynergyModal(result, { targets = {}, period = '14', customStart = '', customEnd = '', todayISO = '' } = {}) {
         const v = result?.verdict || {};
+        const isEmpty = !result || !result.verdict;
         const score = v.overall_score != null ? `${v.overall_score}` : '';
         const headline = v.headline || '';
         const analyzedAt = result?.analyzed_at || '';
@@ -266,10 +267,20 @@ aiSynergyWidget({
         const startDate = result?.start_date || '';
         const endDate = result?.end_date || '';
 
-        // Cooldown: reanalyze is blocked for 7 days after the last analysis
+        // Cooldown: reanalyze is blocked for 7 days after the last analysis.
+        // Only the report for the *selected* bucket may block: switching the
+        // period must not inherit another bucket's cooldown, or a fresh 14-day
+        // report would keep the 30-day analysis unreachable for a week.
         let isReanalyzeDisabled = false;
         let reanalyzeCooldownDateStr = '';
-        if (analyzedAt) {
+        const selectedPeriodType = period === 'custom'
+            ? 'custom'
+            : (Number(period) >= 30 ? 'month' : 'week');
+        const samePeriod = period === 'custom'
+            ? (String(result?.start_date || '').slice(0, 10) === String(customStart)
+                && String(result?.end_date || '').slice(0, 10) === String(customEnd))
+            : result?.period_type === selectedPeriodType;
+        if (analyzedAt && samePeriod) {
             const analyzedDate = new Date(analyzedAt);
             if (!isNaN(analyzedDate.getTime())) {
                 const cooldownEnd = new Date(analyzedDate.getTime() + SYNERGY_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
@@ -429,9 +440,9 @@ aiSynergyWidget({
         `;
 
 return `
-            <div class="ai-synergy-modal" role="dialog" aria-modal="true" aria-labelledby="ai-synergy-modal-title" data-action="close-ai-synergy-modal" tabindex="-1">
+            <div class="ai-synergy-modal" role="dialog" aria-modal="true" aria-labelledby="ai-synergy-modal-title" tabindex="-1">
                 <div class="ai-synergy-modal__backdrop"></div>
-                <div class="ai-synergy-modal__panel" data-action="close-ai-synergy-modal">
+                <div class="ai-synergy-modal__panel">
                     <div class="ai-synergy-modal__header">
                         <div class="ai-synergy-modal__header-left">
                             <div class="ai-synergy-modal__title-group">
@@ -459,20 +470,34 @@ return `
                     </div>
 
                     <div class="ai-synergy-modal__body">
-                        ${summaryHtml ? `<div class="ai-synergy-modal__block">
-                            ${summaryHtml}
-                        </div>` : ''}
+                        ${isEmpty
+                            ? `<div class="ai-synergy-modal__block">
+                                   <div class="ai-synergy-modal__empty flex flex-col items-center text-center gap-2 py-8 px-4">
+                                       <div class="w-12 h-12 rounded-full bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500 dark:text-purple-300">
+                                           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M19 17v4m-2-2h4M13 3l1.5 4.5L19 9l-4.5 1.5L13 15l-1.5-4.5L7 9l4.5-1.5L13 3z"/></svg>
+                                       </div>
+                                       <p class="text-sm font-semibold text-surface-800 dark:text-zinc-100">За выбранный период отчёта пока нет</p>
+                                       <p class="text-xs text-surface-500 dark:text-zinc-400 max-w-[280px]">Запустите анализ, чтобы увидеть разбор питания и тренировок за этот период.</p>
+                                   </div>
+                               </div>`
+                            : `${summaryHtml ? `<div class="ai-synergy-modal__block">
+                                   ${summaryHtml}
+                               </div>` : ''}
 
-                        <div class="ai-synergy-modal__block">
-                            ${analysisHtml}
-                        </div>
+                               <div class="ai-synergy-modal__block">
+                                   ${analysisHtml}
+                               </div>`}
                     </div>
 
                     <div class="ai-synergy-modal__footer">
                         <button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--secondary" data-action="close-ai-synergy-modal">
                             Закрыть
                         </button>
-                         ${isReanalyzeDisabled
+                         ${isEmpty
+                         ? `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary" data-action="reanalyze-ai-synergy">
+                                  Запустить анализ
+                              </button>`
+                         : isReanalyzeDisabled
                          ? `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary ai-synergy-modal__footer-btn--disabled" disabled>
                                  <span>Доступно после ${reanalyzeCooldownDateStr}</span>
                               </button>`

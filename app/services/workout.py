@@ -1948,7 +1948,9 @@ def build_session_summary_text(detail: dict) -> str:
     delta_percent = delta.get("percent")
     if delta_percent is not None:
         direction = "выше" if delta_percent >= 0 else "ниже"
-        parts.append(f"тоннаж на {abs(delta_percent)}% {direction} прошлой тренировки")
+        parts.append(
+            f"тоннаж на {abs(delta_percent)}% {direction} прошлой тренировки этого типа"
+        )
 
     completion = metrics.get("completion_percent", 0)
     if completion < 100:
@@ -1998,7 +2000,13 @@ async def get_workout_session_detail(
     metrics["duration_min"] = round(duration_seconds / 60, 1) if duration_seconds else 0
 
     completed_sessions_result = await db.execute(
-        select(WorkoutSession.id, WorkoutSession.name, WorkoutSession.started_at, WorkoutSession.completed_at)
+        select(
+            WorkoutSession.id,
+            WorkoutSession.name,
+            WorkoutSession.template_id,
+            WorkoutSession.started_at,
+            WorkoutSession.completed_at,
+        )
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
@@ -2010,6 +2018,7 @@ async def get_workout_session_detail(
         {
             "id": row.id,
             "name": row.name,
+            "template_id": row.template_id,
             "timestamp": as_utc(row.completed_at) or as_utc(row.started_at),
         }
         for row in completed_sessions_result.all()
@@ -2020,7 +2029,12 @@ async def get_workout_session_detail(
     # would otherwise leave its own point out of its trend lines.
     if session.id not in history_ids:
         own_timestamp = as_utc(session.completed_at) or as_utc(session.started_at)
-        history_rows.append({"id": session.id, "name": session.name, "timestamp": own_timestamp})
+        history_rows.append({
+            "id": session.id,
+            "name": session.name,
+            "template_id": session.template_id,
+            "timestamp": own_timestamp,
+        })
         history_ids.append(session.id)
 
     # One query for every exercise/set of the recent sessions, then group in
@@ -2072,13 +2086,32 @@ async def get_workout_session_detail(
 
     current_tonnage = metrics["tonnage_kg"]
 
-    # The previous session is the one immediately before this one in
-    # chronological order; the oldest session in the window has none.
+    # The fair comparison is the previous session of the *same type*: the latest
+    # one that finished before this session and shares its template, or - for a
+    # free-form session with no template - its normalised name. Comparing every
+    # session with whatever happened to come before it made "legs" always beat
+    # "back" simply because the user alternates the two.
+    current_template_id = session.template_id
+    current_name_key = (session.name or "").strip().lower()
+    current_index = next(
+        (index for index, entry in enumerate(history_chronological) if entry["id"] == session.id),
+        len(history_chronological),
+    )
+
     previous_entry: Optional[dict] = None
-    for index, entry in enumerate(history_chronological):
-        if entry["id"] == session.id:
-            if index > 0:
-                previous_entry = history_chronological[index - 1]
+    for entry in reversed(history_chronological[:current_index]):
+        if current_template_id is not None:
+            same_type = entry.get("template_id") == current_template_id
+        else:
+            # A free-form session has no template to match, so its name is the
+            # only available type marker. It must also be free-form: a
+            # template-based session that happens to share the generic name
+            # "Свободная тренировка" is a different kind of workout.
+            same_type = entry.get("template_id") is None and bool(current_name_key) and (
+                (entry.get("name") or "").strip().lower() == current_name_key
+            )
+        if same_type:
+            previous_entry = entry
             break
 
     previous_tonnage = None

@@ -88,7 +88,10 @@ export const uiMethods = {
     async renderPage(pageName) {
         const container = this.elements.pageContent;
         if (!container) return;
-        container.innerHTML = Components.loadingSpinner();
+        // Do not blank the current page right away: a fast render swaps content
+        // in place, and a slow one gets a spinner after a short delay instead of
+        // a blink on every tab switch.
+        const cancelLoading = Components.deferredLoading(container);
         try {
             if (pageName === 'nutrition') await Nutrition.render(container, this);
             else if (pageName === 'workouts') await Workouts.render(container, this);
@@ -101,12 +104,14 @@ export const uiMethods = {
                 // The admin panel is ~90 KB that a normal user never opens.
                 // Import it on first visit; the service worker still precaches
                 // it so the panel keeps working offline.
-                const { Admin } = await import('./admin.js');
+                const { Admin } = await import('../admin.js');
                 await Admin.render(container, this);
             }
         } catch (error) {
             console.error('[App] Render error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки');
+        } finally {
+            cancelLoading();
         }
     },
 

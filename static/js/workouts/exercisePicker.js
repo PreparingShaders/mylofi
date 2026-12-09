@@ -35,6 +35,7 @@ export const ExercisePicker = {
 
         this.app = app;
         this.multi = multi;
+        this._closed = false;
         this.selected = new Set(preSelected.map(e => String(e.id || e)));
         this.onSelect = onSelect;
         this.onClose = onClose;
@@ -44,13 +45,17 @@ export const ExercisePicker = {
         let search = '';
         let filterGroup = '';
         let searchTimer = null;
+        let settle = null;
+        let loadError = false;
 
-        // Fetch catalog
+        // Fetch catalog: the meta endpoint only returns the muscle-group and
+        // equipment references, so the exercise list has to be requested too.
         try {
             const { meta: resMeta, exercises: resExercises } = await this.fetchCatalog(token);
             meta = resMeta || { muscle_groups: {}, equipment: {} };
-            exercises = resExercises;
+            exercises = Array.isArray(resExercises) ? resExercises : [];
         } catch (err) {
+            loadError = true;
             console.error('[ExercisePicker] Failed to load catalog:', err);
             app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
         }
@@ -59,14 +64,14 @@ export const ExercisePicker = {
             const listEl = document.getElementById('ep-list');
             if (!listEl) return;
 
-            const rows = exercises.filter(ex => {
+            const rows = (exercises || []).filter(ex => {
                 const g = !filterGroup || ex.muscle_group === filterGroup;
                 const s = !search || ex.name.toLowerCase().includes(search.toLowerCase());
                 return g && s;
             });
 
             listEl.innerHTML = rows.length === 0
-                ? '<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Ничего не найдено</div>'
+                ? `<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">${loadError ? 'Не удалось загрузить каталог' : 'Ничего не найдено'}</div>`
                 : rows.map(ex => {
                     const isSelected = this.selected.has(String(ex.id));
                     return `
@@ -114,13 +119,12 @@ export const ExercisePicker = {
                 }
                 render();
             } else {
-                // Single select - close immediately
-                this.close();
-                this.onSelect?.([ex]);
+                // Single select - close immediately with the picked exercise
+                this.close([ex]);
             }
         };
 
-        const close = () => {
+        const close = (value = null) => {
             if (this._closed) return;
             this._closed = true;
             clearTimeout(searchTimer);
@@ -131,6 +135,10 @@ export const ExercisePicker = {
             document.body.style.overflow = '';
             document.body.style.pointerEvents = '';
             this.onClose?.();
+            // Resolve the promise returned by open(): the picked exercises, or
+            // null when the user cancels.
+            settle?.(value);
+            if (value) this.onSelect?.(value);
         };
 
         const onKeydown = (e) => {
@@ -198,8 +206,7 @@ export const ExercisePicker = {
         root.querySelector('#ep-select-btn')?.addEventListener('click', () => {
             if (this.selected.size === 0) return;
             const selectedExercises = exercises.filter(ex => this.selected.has(String(ex.id)));
-            this.close();
-            this.onSelect?.(selectedExercises);
+            this.close(selectedExercises);
         });
 
         // Search with debounce
@@ -243,11 +250,19 @@ export const ExercisePicker = {
         this.handleSelect = handleSelect;
         this.close = close;
         this.render = render;
+
+        // Callers can await open() to receive the confirmed selection.
+        return new Promise(resolve => {
+            settle = resolve;
+        });
     },
 
     async fetchCatalog(token) {
-        const res = await API.get('/workouts/exercises/meta', token);
-        return res;
+        const [meta, exercises] = await Promise.all([
+            API.get('/workouts/exercises/meta', token),
+            API.get('/workouts/exercises', token),
+        ]);
+        return { meta, exercises };
     },
 
     escapeHtml(text) {

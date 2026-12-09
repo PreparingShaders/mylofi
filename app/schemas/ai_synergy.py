@@ -63,6 +63,8 @@ class AISynergyResponse(BaseModel):
     analyzed_at: UtcDateTime
     period_days: int = 14
     period_type: str = "week"
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
     metrics_snapshot: Dict[str, Any]
     verdict: AISynergyVerdict
     limit: Optional[UsageLimitEntry] = None

@@ -165,8 +165,6 @@ async loadPeriodData() {
         // scrolled to has to be read before the first innerHTML swap wipes it.
         const previousCarouselLeft = container.querySelector('#meal-carousel')?.scrollLeft ?? null;
 
-        container.innerHTML = Components.loadingSpinner();
-
         let serverMeals = [];
         let pendingMeals = [];
 

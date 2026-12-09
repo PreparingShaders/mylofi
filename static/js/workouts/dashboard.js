@@ -89,8 +89,12 @@ export const dashboardMethods = {
         const activePercent = activeMetrics.total > 0
             ? Math.round((activeMetrics.completed / activeMetrics.total) * 100)
             : 0;
-        // Use server-computed personal records (fallback to client-side for offline)
-        const records = stats?.personal_records || this.getPersonalRecords(recentSessions);
+        // Use server-computed personal records (fallback to client-side for offline).
+        // The server returns `best_*` fields, the local fallback returns the plain
+        // ones; normalise both here so every consumer (top-3 and the full screen)
+        // reads the same shape instead of rendering `undefined`/`NaN`.
+        const rawRecords = stats?.personal_records || this.getPersonalRecords(recentSessions);
+        const records = (rawRecords || []).map(record => this.normalizePersonalRecord(record));
 
         const templatesWidget = `
             <div class="mb-6">
@@ -181,11 +185,11 @@ export const dashboardMethods = {
                                     <div class="min-w-0 flex-1">
                                         <h4 class="font-semibold text-sm truncate" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</h4>
                                         <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-                                            ${record.best_reps} повторений · ${record.best_weight_kg} кг${record.achieved_at ? ` · ${Utils.formatDate(record.achieved_at)}` : ''}
+                                            ${record.reps} повторений · ${record.weight_kg} кг${record.date ? ` · ${Utils.formatDate(record.date)}` : ''}
                                         </p>
                                     </div>
                                     <div class="text-right flex-shrink-0">
-                                        <p class="text-lg font-bold text-primary-600 dark:text-primary-400">≈${Math.round(record.best_e1rm)} кг</p>
+                                        <p class="text-lg font-bold text-primary-600 dark:text-primary-400">≈${Math.round(record.e1rm)} кг</p>
                                         <p class="text-[10px] text-surface-400">на 1 повтор</p>
                                     </div>
                                 </div>
@@ -197,11 +201,12 @@ export const dashboardMethods = {
                 <!-- Main Action: Start Free-form Workout -->
                 <div class="mb-6">
                     <button data-action="start-empty-workout"
-                            class="w-full py-4 glass-strong border border-primary-500/30 rounded-2xl flex items-center justify-center gap-3 shadow-lg ${hasActiveSession ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer btn-press hover:border-primary-500'}">
-                        <svg class="w-6 h-6 text-primary-600 dark:text-primary-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            ${hasActiveSession ? 'disabled aria-disabled="true"' : ''}
+                            class="workout-complete-pill workout-start-pill btn-press w-full${hasActiveSession ? '' : ' cursor-pointer'}">
+                        <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                         </svg>
-                        <span class="text-lg font-bold ${hasActiveSession ? 'text-surface-400 dark:text-surface-500' : 'text-primary-600 dark:text-primary-400'}">
+                        <span class="text-lg font-bold">
                             ${hasActiveSession ? 'Активная тренировка' : 'Начать тренировку'}
                         </span>
                     </button>
@@ -364,6 +369,34 @@ export const dashboardMethods = {
         return [...best.values()].sort((a, b) => b.e1rm - a.e1rm);
     },
 
+    /**
+     * Normalise one personal-record row to the shape the UI renders.
+     *
+     * `GET /workouts/statistics` answers with `best_reps` / `best_weight_kg` /
+     * `best_e1rm` / `achieved_at`, while the offline fallback in
+     * `getPersonalRecords` builds `reps` / `weight_kg` / `e1rm` / `date`. Reading
+     * only one of the two shapes is what produced the "undefined повт. undefined
+     * кг ≈NaN кг" card, so both are accepted and coerced to numbers here.
+     */
+    normalizePersonalRecord(record = {}) {
+        const reps = Number(record.reps ?? record.best_reps);
+        const weight = Number(record.weight_kg ?? record.best_weight_kg);
+        const safeReps = Number.isFinite(reps) && reps > 0 ? reps : 0;
+        const safeWeight = Number.isFinite(weight) && weight > 0 ? weight : 0;
+        const rawE1rm = Number(record.e1rm ?? record.best_e1rm);
+        // Epley is a safe fallback when the server did not ship an estimate.
+        const e1rm = Number.isFinite(rawE1rm) && rawE1rm > 0
+            ? rawE1rm
+            : safeWeight * (1 + safeReps / 30);
+        return {
+            name: record.name || 'Упражнение',
+            reps: Math.round(safeReps),
+            weight_kg: Math.round(safeWeight * 10) / 10,
+            e1rm: Number.isFinite(e1rm) ? e1rm : 0,
+            date: record.date ?? record.achieved_at ?? null,
+        };
+    },
+
     async startEmptyWorkout(app) {
         this.app = app;
         this.stopWorkoutTimer();
@@ -379,7 +412,8 @@ export const dashboardMethods = {
     renderPersonalRecords(container, app, records = null) {
         this.app = app;
         this.stopWorkoutTimer();
-        const list = records || this.getPersonalRecords(this.recentSessions || []);
+        const list = (records || this.getPersonalRecords(this.recentSessions || []))
+            .map(record => this.normalizePersonalRecord(record));
 
         container.innerHTML = `
             <div class="p-4">

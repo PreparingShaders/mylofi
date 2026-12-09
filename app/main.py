@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import asyncio
 import logging
@@ -19,6 +20,11 @@ from app.services.nutrition import fail_stale_meals
 from app.services.workout import seed_exercise_catalog
 from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
+
+# Windows does not map .woff2 in the registry, so StaticFiles would serve the
+# self-hosted Inter files as text/plain and browsers could reject them.
+mimetypes.add_type('font/woff2', '.woff2')
+mimetypes.add_type('font/woff', '.woff')
 
 settings = get_settings()
 
