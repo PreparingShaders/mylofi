@@ -69,6 +69,26 @@ export const diaryMethods = {
             : [];
         const stats = statsResult.status === 'fulfilled' ? statsResult.value : null;
 
+        // The tonnage endpoint compares against an equal-length rolling window,
+        // which at the start of a week is the tail of the previous week rather
+        // than "the same moment last week". Pull that window explicitly so the
+        // diary can show a fair week-over-week delta.
+        let previousWeekTonnage = null;
+        if (tonnage?.range?.start && tonnage?.range?.end) {
+            try {
+                const start = new Date(tonnage.range.start);
+                const end = new Date(tonnage.range.end);
+                start.setUTCDate(start.getUTCDate() - 7);
+                end.setUTCDate(end.getUTCDate() - 7);
+                previousWeekTonnage = await API.get(
+                    `/workouts/tonnage?start_date=${encodeURIComponent(start.toISOString())}&end_date=${encodeURIComponent(end.toISOString())}`,
+                    token,
+                );
+            } catch (error) {
+                console.warn('[Workouts] Previous week tonnage load error:', error);
+            }
+        }
+
         const records = (stats?.personal_records || []).map(record => this.normalizePersonalRecord(record));
         const freshRecord = this.findFreshRecord(recent, records);
 
@@ -77,6 +97,7 @@ export const diaryMethods = {
             recent,
             templates,
             tonnage,
+            previousWeekTonnage,
             stats,
             records,
             freshRecord,
@@ -122,11 +143,11 @@ export const diaryMethods = {
 
     renderDiaryBody(data) {
         const blocks = [];
+        blocks.push(this.renderWeekPulse(data.tonnage, data.previousWeekTonnage));
         blocks.push(data.active
             ? this.renderActiveSessionCard(data.active)
             : this.renderStartCard(data.lastSession));
 
-        blocks.push(this.renderWeekPulse(data.tonnage, data.stats));
         blocks.push(this.renderQuickTemplates(data.templates, data.recent));
         blocks.push(this.renderRecentSessions(data.recent));
         if (data.freshRecord) blocks.push(this.renderRecordBanner(data.freshRecord));
@@ -194,7 +215,7 @@ export const diaryMethods = {
         `;
     },
 
-    renderWeekPulse(tonnage, stats) {
+    renderWeekPulse(tonnage, previousWeekTonnage) {
         const series = tonnage?.series || [];
         const byKey = new Map(series.map(bucket => [bucket.key, bucket]));
         const today = new Date();
@@ -209,6 +230,7 @@ export const diaryMethods = {
             const hasWorkout = Number(bucket?.workouts || 0) > 0;
             return {
                 label,
+                date: day.getDate(),
                 hasWorkout,
                 isToday: index === todayIndex,
                 isFuture: index > todayIndex,
@@ -217,39 +239,38 @@ export const diaryMethods = {
 
         const workouts = Number(tonnage?.workouts_count || 0);
         const total = Number(tonnage?.total_tonnage_kg || 0);
-        const streak = Number(stats?.current_streak_weeks || 0);
+        const previousTotal = Number(previousWeekTonnage?.total_tonnage_kg || 0);
+        const hasComparison = workouts > 0 && previousTotal > 0;
         const empty = workouts === 0;
 
+        let deltaHtml = '';
+        if (hasComparison) {
+            const percent = Math.round(((total - previousTotal) / previousTotal) * 100);
+            const direction = percent > 0 ? 'is-up' : percent < 0 ? 'is-down' : 'is-flat';
+            const glyph = percent > 0 ? '▲' : percent < 0 ? '▼' : '=';
+            deltaHtml = `<span class="week-delta ${direction}"><span aria-hidden="true">${glyph}</span>${Math.abs(percent)}%</span>`;
+        }
+
         return `
-            <section class="glass rounded-2xl p-4" aria-labelledby="week-pulse-title">
-                <div class="flex items-center justify-between gap-3">
-                    <h3 id="week-pulse-title" class="text-sm font-semibold text-surface-500 dark:text-surface-400">Эта неделя</h3>
-                    <button type="button" data-diary-progress class="text-xs font-semibold text-lime-600 dark:text-lime-400">Прогресс →</button>
-                </div>
-                <div class="workouts-week-strip mt-3" role="img" aria-label="${empty ? 'На этой неделе тренировок пока нет' : `Тренировок на этой неделе: ${workouts}`}">
+            <section class="glass rounded-2xl p-4 workout-week-card" aria-label="Неделя">
+                <div class="workouts-week-strip" role="img" aria-label="${empty ? 'На этой неделе тренировок пока нет' : `Тренировок на этой неделе: ${workouts}`}">
                     ${days.map(day => `
                         <span class="week-day ${day.hasWorkout ? 'has-workout' : ''} ${day.isToday ? 'is-today' : ''} ${day.isFuture ? 'is-future' : ''}">
                             <span class="week-day__label">${day.label}</span>
-                            <span class="week-day__dot" aria-hidden="true">${day.hasWorkout ? '●' : '○'}</span>
+                            <span class="week-day__date">${day.date}</span>
+                            <span class="week-day__dot${day.hasWorkout ? ' is-on' : ''}" aria-hidden="true"></span>
                         </span>
                     `).join('')}
                 </div>
-                ${empty
-                    ? '<p class="mt-3 text-xs text-surface-500 dark:text-surface-400">Начните первую тренировку на этой неделе.</p>'
-                    : `<div class="mt-3 grid grid-cols-3 gap-2 text-center">
-                        <div class="workout-kpi">
-                            <div class="workout-kpi__value">${workouts}</div>
-                            <div class="workout-kpi__label">${Utils.pluralize(workouts, 'тренировка', 'тренировки', 'тренировок')}</div>
-                        </div>
-                        <div class="workout-kpi">
-                            <div class="workout-kpi__value">${Utils.formatTonnage(total)}</div>
-                            <div class="workout-kpi__label">тоннаж</div>
-                        </div>
-                        <div class="workout-kpi">
-                            <div class="workout-kpi__value">${streak}</div>
-                            <div class="workout-kpi__label">${Utils.pluralize(streak, 'неделя', 'недели', 'недель')} серия</div>
-                        </div>
-                    </div>`}
+                <div class="week-footer">
+                    <div class="week-metric">
+                        ${empty
+                            ? '<span class="week-metric__empty">Начните первую тренировку на этой неделе</span>'
+                            : `<span class="week-metric__value">${Utils.formatTonnage(total)}</span>${deltaHtml}`}
+                    </div>
+                    <button type="button" data-diary-progress class="week-footer__link text-xs font-semibold text-lime-600 dark:text-lime-400">Прогресс →</button>
+                </div>
+                ${empty ? '' : `<p class="week-caption">${hasComparison ? 'к прошлой неделе' : 'тоннаж за неделю'}</p>`}
             </section>
         `;
     },
