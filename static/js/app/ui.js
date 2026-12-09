@@ -104,7 +104,7 @@ export const uiMethods = {
                 // The admin panel is ~90 KB that a normal user never opens.
                 // Import it on first visit; the service worker still precaches
                 // it so the panel keeps working offline.
-                const { Admin } = await import('./admin.js');
+                const { Admin } = await import('../admin.js');
                 await Admin.render(container, this);
             }
         } catch (error) {

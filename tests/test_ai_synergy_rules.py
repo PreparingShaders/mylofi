@@ -343,10 +343,12 @@ def test_resolve_period_type_custom_range():
     assert _resolve_period_type(None, start, end) == "custom"
 
 
-def test_resolve_period_type_month_range():
+def test_resolve_period_type_custom_month_range():
+    # Any explicit range is its own "custom" bucket, even when the span is
+    # 30 days: mapping it to "month" collided with the 30-day preset.
     start = date(2026, 9, 1)
     end = date(2026, 9, 30)
-    assert _resolve_period_type(None, start, end) == "month"
+    assert _resolve_period_type(None, start, end) == "custom"
 
 
 # --- score ceiling & calibration ---------------------------------------------

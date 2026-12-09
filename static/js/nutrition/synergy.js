@@ -15,9 +15,8 @@ export const synergyMethods = {
      * Called on init and on every day-view render. Never throws:
      * the nutrition page must render even when the report cannot be fetched.
      */
-async loadAiSynergyReport() {
+    async loadAiSynergyReport() {
         if (this._state.ui.selectedPeriod !== 'day') return null;
-        const token = this.app.state.tokens.access;
         const user = this.app.state.user || {};
         if (!user?.is_premium) {
             this._state.aiSynergy.result = null;
@@ -25,31 +24,9 @@ async loadAiSynergyReport() {
         }
 
         try {
-            const periodType = this.getAiSynergyPeriodType();
-            let endpoint = `/ai/synergy?period_type=${encodeURIComponent(periodType)}`;
-            // A custom window is keyed by its exact dates on the server, so the
-            // saved-report lookup must carry them too - otherwise every custom
-            // range would resolve to the newest custom report.
-            if (this._state.aiSynergy.period === 'custom') {
-                const { start, end } = this._state.aiSynergy.customRange;
-                if (start && end) {
-                    endpoint += `&start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
-                }
-            }
-            const data = await API.dedupeGet(endpoint, token);
-            if (data && data.available && data.verdict) {
-                this._state.aiSynergy.result = {
-                    success: true,
-                    analyzed_at: data.analyzed_at,
-                    period_days: data.period_days,
-                    period_type: data.period_type,
-                    metrics_snapshot: data.metrics_snapshot || {},
-                    verdict: data.verdict,
-                };
-            } else {
-                this._state.aiSynergy.result = null;
-            }
-            return this._state.aiSynergy.result;
+            const result = await this.fetchSavedAiSynergyReport();
+            this._state.aiSynergy.result = result;
+            return result;
         } catch (error) {
             console.warn('[Nutrition] Saved synergy report unavailable:', error?.message);
             this._state.aiSynergy.result = null;
@@ -57,9 +34,104 @@ async loadAiSynergyReport() {
         }
     },
 
+    /** Shape a saved-report payload into the object the widget/modal expect. */
+    aiSynergyResultFromSaved(data) {
+        if (!data || !data.available || !data.verdict) return null;
+        return {
+            success: true,
+            analyzed_at: data.analyzed_at,
+            period_days: data.period_days,
+            period_type: data.period_type,
+            start_date: data.start_date || null,
+            end_date: data.end_date || null,
+            metrics_snapshot: data.metrics_snapshot || {},
+            verdict: data.verdict,
+        };
+    },
+
+    /** Saved-report endpoint for one period, mirroring the server's bucket key. */
+    aiSynergyReportEndpoint(period = this._state.aiSynergy.period) {
+        let endpoint = `/ai/synergy?period_type=${encodeURIComponent(this.getAiSynergyPeriodType(period))}`;
+        // A custom window is keyed by its exact dates on the server, so the
+        // lookup must carry them too - otherwise every range resolves to the
+        // newest custom report.
+        if (period === 'custom') {
+            const { start, end } = this._state.aiSynergy.customRange;
+            if (start && end) {
+                endpoint += `&start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
+            }
+        }
+        return endpoint;
+    },
+
+    /** Fetch the saved report for a period (defaults to the selected one). */
+    async fetchSavedAiSynergyReport(period = this._state.aiSynergy.period) {
+        const token = this.app.state.tokens.access;
+        if (!token) return null;
+        try {
+            const data = await API.dedupeGet(this.aiSynergyReportEndpoint(period), token);
+            const result = this.aiSynergyResultFromSaved(data);
+            if (result) {
+                this.saveAiSynergySnapshot(period, result);
+                return result;
+            }
+            // An explicit "not generated" answer is authoritative online; only
+            // while offline is the last known verdict a better answer than an
+            // empty widget.
+            const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            return offline ? this.loadAiSynergySnapshot(period) : null;
+        } catch (error) {
+            const snapshot = this.loadAiSynergySnapshot(period);
+            if (snapshot) {
+                console.warn('[Nutrition] Serving saved synergy snapshot after failed request');
+            }
+            return snapshot;
+        }
+    },
+
+    /** Per-user/per-period snapshot of the last report that had a verdict. */
+    aiSynergySnapshotKey(period = this._state.aiSynergy.period) {
+        const userId = this.app.state.user?.id ?? 'anon';
+        const type = this.getAiSynergyPeriodType(period);
+        if (period === 'custom') {
+            const { start, end } = this._state.aiSynergy.customRange;
+            return `synergy_snapshot:${userId}:custom:${start || ''}:${end || ''}`;
+        }
+        return `synergy_snapshot:${userId}:${type}`;
+    },
+
+    saveAiSynergySnapshot(period, result) {
+        if (!result?.verdict) return;
+        try {
+            localStorage.setItem(
+                this.aiSynergySnapshotKey(period),
+                JSON.stringify({ savedAt: Date.now(), result }),
+            );
+        } catch (error) {
+            // Ignore a blocked/full localStorage.
+        }
+    },
+
+    loadAiSynergySnapshot(period) {
+        try {
+            const raw = localStorage.getItem(this.aiSynergySnapshotKey(period));
+            if (!raw) return null;
+            const entry = JSON.parse(raw);
+            if (!entry?.result?.verdict) return null;
+            if (Date.now() - (entry.savedAt || 0) > 30 * 24 * 60 * 60 * 1000) {
+                localStorage.removeItem(this.aiSynergySnapshotKey(period));
+                return null;
+            }
+            return entry.result;
+        } catch (error) {
+            return null;
+        }
+    },
+
     /** Populate the widget from a saved report without a model call. */
     setAiSynergyResultFromSaved(payload) {
         this._state.aiSynergy.result = payload;
+        this.saveAiSynergySnapshot(this._state.aiSynergy.period, payload);
         this._state.aiSynergy.running = false;
         this.renderAiSynergyWidget();
     },
@@ -117,24 +189,20 @@ async loadAiSynergyReport() {
      * `_resolve_period_type` in ai_synergy_service.py so the saved-report GET
      * returns the row for the period the widget is actually showing.
      */
-    getAiSynergyPeriodType() {
-        if (this._state.aiSynergy.period === 'custom') {
-            const start = this._state.aiSynergy.customRange.start;
-            const end = this._state.aiSynergy.customRange.end;
-            if (start && end) {
-                const spanDays = Math.max(1, (
-                    new Date(end + 'T00:00:00Z').getTime() -
-                    new Date(start + 'T00:00:00Z').getTime()
-                ) / 86400000);
-                return spanDays <= 31 ? 'month' : 'custom';
-            }
+    getAiSynergyPeriodType(period = this._state.aiSynergy.period) {
+        if (period === 'custom') {
+            // Any explicit range is stored under its own "custom" bucket and
+            // keyed by the exact dates, so it never collides with the 30-day
+            // preset.
+            return 'custom';
         }
-        const periodDays = Number(this._state.aiSynergy.period);
+        const periodDays = Number(period);
         return periodDays >= 30 ? 'month' : 'week';
     },
 
-/** Period chip handler: update the model and refresh the open filter block.
- *  The displayed report is unchanged until the user runs or reanalyzes. */
+    /** Period chip handler: update the model and refresh the open filter block.
+     *  When the report modal is open, its body is reloaded for the selected
+     *  period so the shown verdict and cooldown always belong to that bucket. */
     selectAiSynergyPeriod(period) {
         if (this._state.aiSynergy.running) return;
         if (period === 'custom' && this._state.aiSynergy.period !== 'custom') {
@@ -142,6 +210,37 @@ async loadAiSynergyReport() {
         }
         this._state.aiSynergy.period = period;
         this.rerenderAiSynergyFilters();
+        if (this._state.modals.aiSynergyModal) {
+            this.refreshOpenAiSynergyReport().catch((error) =>
+                console.warn('[Nutrition] Synergy period refresh failed:', error?.message));
+        }
+    },
+
+    /**
+     * Re-load the report shown in the open modal for the newly selected period.
+     *
+     * The report modal keeps the last rendered verdict in its DOM, so switching
+     * 14 → 30 used to leave the 14-day body (and its 7-day cooldown) in place:
+     * with a fresh 14-day report the "Пересчитать" button stayed disabled and
+     * the 30-day report could never be generated. Reloading the bucket for the
+     * selected period fixes both halves - an existing report is shown, and a
+     * missing one becomes an empty state with an enabled "Запустить анализ".
+     */
+    async refreshOpenAiSynergyReport() {
+        const period = this._state.aiSynergy.period;
+        let result = null;
+        try {
+            result = await this.fetchSavedAiSynergyReport(period);
+        } catch (error) {
+            console.warn('[Nutrition] Saved synergy report unavailable:', error?.message);
+        }
+        // The modal may have been closed, or the period changed again, while
+        // the request was in flight.
+        if (!this._state.modals.aiSynergyModal || this._state.aiSynergy.period !== period) return;
+
+        this._state.aiSynergy.result = result;
+        this.renderAiSynergyWidget();
+        this.openAiSynergyModal(result);
     },
 
     /** Re-renders the single open filter block (report modal or launch sheet)
@@ -173,8 +272,18 @@ async loadAiSynergyReport() {
             btn.onclick = () => this.selectAiSynergyPeriod(btn.dataset.period);
         });
         scope.querySelectorAll('[data-ai-synergy-date]').forEach((input) => {
-            input.addEventListener('change', () => this.syncAiSynergyCustomRange());
             input.addEventListener('input', () => this.syncAiSynergyCustomRange());
+            // `change` fires once the native picker commits. Re-query the saved
+            // report for the new window only after that commit: rebuilding the
+            // modal on every `input` would tear the open picker out from under
+            // the user.
+            input.addEventListener('change', () => {
+                this.syncAiSynergyCustomRange();
+                if (this._state.modals.aiSynergyModal) {
+                    this.refreshOpenAiSynergyReport().catch((error) =>
+                        console.warn('[Nutrition] Synergy range refresh failed:', error?.message));
+                }
+            });
         });
     },
 
@@ -214,20 +323,18 @@ async loadAiSynergyReport() {
     /** Renders the analysis verdict inside the widget after the API answers. */
     setAiSynergyResult(payload) {
         this._state.aiSynergy.result = payload;
+        this.saveAiSynergySnapshot(this._state.aiSynergy.period, payload);
         this._state.aiSynergy.running = false;
         this.renderAiSynergyWidget();
     },
 
-    /** Open the full-screen AI Synergy modal. */
-    openAiSynergyModal() {
-        if (!this._state.aiSynergy.result) return;
-        const container = this.app.elements.pageContent;
-
+    /** Open the full-screen AI Synergy modal for a report (defaults to the saved one). */
+    openAiSynergyModal(result = this._state.aiSynergy.result) {
         // Close any existing modal first
         this.closeAiSynergyModal();
 
         const user = this.app.state.user || {};
-        const html = Components.aiSynergyModal(this._state.aiSynergy.result, {
+        const html = Components.aiSynergyModal(result, {
             targets: {
                 calories: user.target_calories,
                 protein: user.target_protein_g,

@@ -50,6 +50,51 @@ export const summaryMethods = {
     },
 
     /**
+     * Device-local copy of the last recap that actually had a verdict.
+     *
+     * The read cache already stores the GET answer, but it is a shared,
+     * evictable bucket keyed by the full URL; a tz-offset change or a cache
+     * sweep would drop the recap and the card would simply vanish offline. A
+     * dedicated per-user/per-day snapshot is tiny and outlives both, so the
+     * "Итог дня" card keeps its last known verdict while the network is gone.
+     */
+    dailySummarySnapshotKey(dateISO) {
+        const userId = this.app.state.user?.id ?? 'anon';
+        return `nutrition_summary_snapshot:${userId}:${dateISO}`;
+    },
+
+    saveDailySummarySnapshot(dateISO, data) {
+        if (!dateISO || !data || data.available !== true) return;
+        try {
+            localStorage.setItem(
+                this.dailySummarySnapshotKey(dateISO),
+                JSON.stringify({ savedAt: Date.now(), data }),
+            );
+        } catch (error) {
+            // A full/blocked localStorage is not worth breaking the page over.
+        }
+    },
+
+    loadDailySummarySnapshot(dateISO) {
+        if (!dateISO) return null;
+        try {
+            const raw = localStorage.getItem(this.dailySummarySnapshotKey(dateISO));
+            if (!raw) return null;
+            const entry = JSON.parse(raw);
+            if (!entry?.data) return null;
+            // A recap is immutable once generated, but a very old snapshot is
+            // still treated as stale so a deleted day cannot resurrect forever.
+            if (Date.now() - (entry.savedAt || 0) > 30 * 24 * 60 * 60 * 1000) {
+                localStorage.removeItem(this.dailySummarySnapshotKey(dateISO));
+                return null;
+            }
+            return entry.data;
+        } catch (error) {
+            return null;
+        }
+    },
+
+    /**
      * AI recap of the card's day (yesterday while "Today" is selected).
      *
      * Only the day view asks for it: a recap covers one calendar day, so a week
@@ -62,26 +107,39 @@ export const summaryMethods = {
      * Never throws: the nutrition page must render even when the recap cannot be
      * fetched, and it is already reading two other endpoints here.
      */
-async loadDailySummary() {
+    async loadDailySummary() {
         if (this._state.ui.selectedPeriod !== 'day') return null;
 
         const token = this.app.state.tokens.access;
-        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(this.recapDate())}`;
+        const dateISO = this.recapDate();
+        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         try {
             const data = await API.dedupeGet(this.withTimezone(endpoint), token);
-            const summary = (data && typeof data === 'object') ? data : null;
+            let summary = (data && typeof data === 'object') ? data : null;
+
+            if (summary && summary.available === true) {
+                // Refresh the local snapshot with the real verdict.
+                this.saveDailySummarySnapshot(dateISO, summary);
+            } else if (!summary || offline) {
+                // Offline and the cached answer is not a verdict: keep the last
+                // verdict we saw for this day instead of dropping the card.
+                summary = this.loadDailySummarySnapshot(dateISO) || summary;
+            }
+
             this._state.cache.dailySummary = summary;
             // A finished day with no recap is generated in the background now:
             // the card shows a loading state and refreshes on the WS push (or a
             // short fallback re-fetch if the socket is down).
             if (summary && summary.reason === 'generating') {
-                this.watchDailySummaryGenerating(this.recapDate());
+                this.watchDailySummaryGenerating(dateISO);
             }
             return summary;
         } catch (error) {
             console.warn('[Nutrition] Daily summary unavailable:', error?.message);
-            this._state.cache.dailySummary = null;
-            return null;
+            const snapshot = this.loadDailySummarySnapshot(dateISO);
+            this._state.cache.dailySummary = snapshot;
+            return snapshot;
         }
     },
 

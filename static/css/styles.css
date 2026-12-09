@@ -3283,6 +3283,17 @@ textarea {
     }
 }
 
+/* ============ Dashboard "start workout" CTA ============ */
+/* The home screen's single primary action. It reuses the completion pill's
+   green palette and every interaction/disabled state, scaled up so it anchors
+   the dashboard instead of blending in as another frosted card. */
+.workout-start-pill {
+    padding: 1rem 1.5rem;
+    min-height: 3.5rem;
+    font-size: 17px;
+    border-radius: 9999px;
+}
+
 /* ============ AI Synergy Full-Screen Modal ============ */
 /* Full-screen overlay for the detailed AI Synergy report. Opens as a
    bottom-sheet on mobile and a centered modal on desktop. The body scrolls

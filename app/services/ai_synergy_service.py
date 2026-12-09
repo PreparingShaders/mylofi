@@ -526,11 +526,15 @@ def _calibrate_synergy_score(score: Any, aggregated: Dict[str, Any]) -> float:
 
 
 def _resolve_period_type(period_days: Optional[int], start_date: Optional[date], end_date: Optional[date]) -> str:
-    """Derive the period_type label used for storage and rate limiting."""
+    """Derive the period_type label used for storage and rate limiting.
+
+    Any explicit date range is its own bucket (keyed further by its exact
+    dates in `_get_latest_synergy`). Presets keep the 14-day/"week" and
+    30-day/"month" buckets. Earlier this mapped a short custom range to
+    "month", which let a custom report and the 30-day preset collide on the
+    same bucket and made the 30-day view serve an unrelated report.
+    """
     if start_date is not None and end_date is not None:
-        span_days = max(1, (end_date - start_date).days)
-        if span_days <= 31:
-            return "month"
         return "custom"
     if period_days is not None:
         if period_days >= 30:
@@ -561,13 +565,45 @@ async def _get_latest_synergy(
         conditions.append(PeriodSummary.start_date == start_date)
     if end_date is not None:
         conditions.append(PeriodSummary.end_date == end_date)
+
+    # Preset buckets may contain legacy rows written by the old scheme that
+    # mapped a short custom range to "month". Fetch a few newest rows so the
+    # preset lookup can skip one whose real span is not the preset's, instead of
+    # serving an unrelated 7-day report as "30 days".
+    is_preset = start_date is None and end_date is None and period_type in ("week", "month")
+    limit = 10 if is_preset else 1
     result = await db.execute(
         select(PeriodSummary)
         .where(*conditions)
         .order_by(PeriodSummary.created_at.desc())
-        .limit(1)
+        .limit(limit)
     )
-    return result.scalar_one_or_none()
+    rows = result.scalars().all()
+    if not rows:
+        return None
+    if not is_preset:
+        return rows[0]
+
+    expect_month = period_type == "month"
+    for row in rows:
+        days = None
+        try:
+            payload = json.loads(row.payload_json or "{}")
+            if isinstance(payload, dict):
+                days = payload.get("period_days")
+        except (TypeError, ValueError):
+            days = None
+        if days is None and row.start_date and row.end_date:
+            days = max(1, (row.end_date - row.start_date).days)
+        if days is None:
+            continue
+        if expect_month and days >= 28:
+            return row
+        if not expect_month and days < 28:
+            return row
+    # No row proves the expected span (old data without period_days): fall back
+    # to the newest one rather than pretending the bucket is empty.
+    return rows[0]
 
 
 def _check_synergy_rate_limit(latest: Optional[PeriodSummary]) -> Optional[PeriodSummary]:
@@ -711,11 +747,16 @@ async def run_ai_synergy(
 
     overall_score = _calibrate_synergy_score(verdict.get("overall_score"), aggregated)
 
+    resolved_start_date = start_date or (start_dt.date() if start_dt else (now - timedelta(days=period_days)).date())
+    resolved_end_date = end_date or (end_dt.date() if end_dt else now.date())
+
     response = {
         "success": True,
         "analyzed_at": utcnow(),
         "period_days": period_days,
         "period_type": period_type,
+        "start_date": resolved_start_date,
+        "end_date": resolved_end_date,
         "metrics_snapshot": {
             "avg_calories": round(aggregated["period_summary"]["nutrition"]["avg_daily_calories"]),
             "avg_protein": round(aggregated["period_summary"]["nutrition"]["avg_daily_protein_g"]),
@@ -738,8 +779,8 @@ async def run_ai_synergy(
         db,
         user,
         period_type,
-        start_date or (start_dt.date() if start_dt else (now - timedelta(days=period_days)).date()),
-        end_date or (end_dt.date() if end_dt else now.date()),
+        resolved_start_date,
+        resolved_end_date,
         response,
     )
     await db.commit()

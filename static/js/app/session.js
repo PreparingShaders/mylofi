@@ -26,6 +26,8 @@ const USER_DATA_LOCAL_KEYS = new Set([
 ]);
 const USER_DATA_LOCAL_PREFIXES = [
     READ_CACHE_PREFIX,
+    'nutrition_summary_snapshot:',
+    'synergy_snapshot:',
     'completed_session_',
     'session_',
 ];

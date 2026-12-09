@@ -474,7 +474,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 : 'text-rose-500 dark:text-rose-400 bg-rose-500/10 dark:bg-rose-400/10'}">
                     <span>${deltaPercent >= 0 ? '▲' : '▼'}</span>
                     <span class="tabular-nums">${deltaPercent >= 0 ? '+' : ''}${deltaPercent}%</span>
-                    <span class="font-normal opacity-70 truncate max-w-[80px]">к прошлой</span>
+                    <span class="font-normal opacity-70 truncate max-w-[110px]">к прошлой такой</span>
                 </span>`;
 
         // Helper: parse equipment from exercise notes (format: "muscle_group / equipment | description")
