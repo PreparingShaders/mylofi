@@ -52,6 +52,30 @@ export const builderMethods = {
         if (cm) cm.remove();
         const tm = document.getElementById('template-modal');
         if (tm) tm.remove();
+        document.body.style.overflow = '';
+    },
+
+    // The configuration step writes into #bw-sheet, so the sheet shell has to
+    // exist before renderConfigurationScreen() is called. The edit-template flow
+    // builds it as part of its own HTML; the create flow needs the same shell.
+    openBuildShell() {
+        this.closeBuildModal();
+        const html = `
+            <div id="build-modal" class="fixed inset-0 z-50 flex items-end justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto">
+                <div id="bw-sheet"
+                     class="w-full max-w-lg h-[100dvh] sm:h-[90vh] flex flex-col rounded-t-2xl sm:rounded-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-white/10 shadow-2xl pt-safe-top"
+                     role="dialog" aria-modal="true" aria-label="Настройка тренировки"></div>
+            </div>
+        `;
+        const host = document.getElementById('modals') || document.body;
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        const root = wrapper.firstElementChild;
+        host.appendChild(root);
+        document.body.style.overflow = 'hidden';
+        root.addEventListener('click', (e) => {
+            if (e.target === root) this.closeBuildModal();
+        });
     },
 
     async showBuildWorkout(app) {
@@ -79,6 +103,7 @@ export const builderMethods = {
         if (!templateName) return;
 
         // Step 3: Configuration screen (existing logic)
+        this.openBuildShell();
         this.renderConfigurationScreen(app, pickedExercises, async (configuredExercises) => {
             const saveBtn = document.getElementById('bw-save-final');
             if (saveBtn) {
@@ -163,8 +188,12 @@ export const builderMethods = {
 
     renderConfigurationScreen(app, selectedExercises, onSave, template = null) {
         const modal = document.getElementById('build-modal');
-        const content = document.getElementById('bw-sheet') || modal.querySelector('.flex.flex-col');
-        
+        const content = document.getElementById('bw-sheet') || modal?.querySelector('.flex.flex-col');
+        if (!content) {
+            console.error('[Workouts] Configuration sheet is missing');
+            return;
+        }
+
         const findTemplateEx = (exName) => template?.exercises.find(te => te.name === exName);
 
         content.innerHTML = `
