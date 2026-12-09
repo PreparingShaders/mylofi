@@ -313,7 +313,7 @@ export const templateMethods = {
 
                 <div class="mt-4 space-y-2">
                     ${(template.exercises || []).map((ex, index) => `
-                        <div class="flex items-center gap-3 rounded-xl bg-surface-50 p-3 dark:bg-white/5">
+                        <div class="template-exercise-row flex items-center gap-3 rounded-xl bg-surface-50 p-3 dark:bg-white/5">
                             <span class="w-5 text-center text-xs font-semibold text-surface-400">${index + 1}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate text-sm font-semibold">${this.escapeHtml(ex.name)}</p>
