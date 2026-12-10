@@ -27,15 +27,29 @@ export const offlineMethods = {
             .sort((a, b) => (a.order || 0) - (b.order || 0))
             .map((ex, index) => {
                 const exerciseId = TEMP_EXERCISE_ID_BASE - index;
+                const exerciseType = ex.exercise_type || 'weight_reps';
+                const cardio = exerciseType !== 'weight_reps';
                 const targetSets = Math.max(1, ex.target_sets || 1);
                 return {
                     id: exerciseId,
                     name: ex.name,
                     order: ex.order ?? index,
                     notes: ex.notes ?? null,
+                    exercise_type: exerciseType,
+                    equipment: ex.equipment ?? null,
                     sets: Array.from({ length: targetSets }, (_, i) => {
                         setCounter += 1;
-                        return {
+                        return cardio ? {
+                            id: TEMP_SET_ID_BASE - setCounter,
+                            exercise_id: exerciseId,
+                            set_number: i + 1,
+                            weight_kg: null,
+                            reps: null,
+                            duration_seconds: ex.target_duration_seconds ?? null,
+                            distance_m: ex.target_distance_m ?? null,
+                            rest_seconds: null,
+                            is_completed: false,
+                        } : {
                             id: TEMP_SET_ID_BASE - setCounter,
                             exercise_id: exerciseId,
                             set_number: i + 1,
@@ -78,8 +92,12 @@ export const offlineMethods = {
             .filter(ex => ex && ex.name)
             .map((ex, index) => {
                 const exerciseId = TEMP_EXERCISE_ID_BASE - index;
+                const exerciseType = ex.exercise_type || 'weight_reps';
+                const cardio = exerciseType !== 'weight_reps';
                 const sourceSets = [...(ex.sets || [])].sort((a, b) => (a.set_number || 0) - (b.set_number || 0));
-                const reference = sourceSets.find(set => set.is_completed && (set.weight_kg > 0 || set.reps > 0))
+                const reference = sourceSets.find(set => set.is_completed && (
+                    set.weight_kg > 0 || set.reps > 0 || set.duration_seconds > 0 || set.distance_m > 0
+                ))
                     || sourceSets[0]
                     || null;
                 const targetSets = Math.max(1, sourceSets.length || ex.target_sets || 1);
@@ -90,9 +108,23 @@ export const offlineMethods = {
                     name: ex.name,
                     order: ex.order ?? index,
                     notes: ex.notes ?? null,
+                    exercise_type: exerciseType,
+                    equipment: ex.equipment ?? null,
                     sets: Array.from({ length: targetSets }, (_, i) => {
                         setCounter += 1;
-                        return {
+                        return cardio ? {
+                            id: TEMP_SET_ID_BASE - setCounter,
+                            exercise_id: exerciseId,
+                            set_number: i + 1,
+                            weight_kg: null,
+                            reps: null,
+                            duration_seconds: i === 0 ? (reference?.duration_seconds ?? null) : null,
+                            distance_m: i === 0 ? (reference?.distance_m ?? null) : null,
+                            incline_percent: reference?.incline_percent ?? null,
+                            resistance_level: reference?.resistance_level ?? null,
+                            rest_seconds: null,
+                            is_completed: false,
+                        } : {
                             id: TEMP_SET_ID_BASE - setCounter,
                             exercise_id: exerciseId,
                             set_number: i + 1,
@@ -397,12 +429,24 @@ export const offlineMethods = {
                 const repsInput = row.querySelector('[data-field="reps"]');
                 const durationInput = row.querySelector('[data-field="duration"]');
                 const distanceInput = row.querySelector('[data-field="distance"]');
+                const inclineInput = row.querySelector('[data-field="incline"]');
+                const resistanceInput = row.querySelector('[data-field="resistance"]');
+                const caloriesInput = row.querySelector('[data-field="calories"]');
+                const heartRateInput = row.querySelector('[data-field="heart_rate"]');
                 const toggleBtn = row.querySelector('[data-action="toggle-set"]');
 
                 const weight_kg = weightInput ? parseFloat(weightInput.value) : null;
                 const reps = repsInput ? parseInt(repsInput.value, 10) : null;
-                const duration = durationInput ? parseInt(durationInput.value, 10) : null;
-                const distance = distanceInput ? parseFloat(distanceInput.value) : null;
+                // The row types minutes and kilometres; the model stores seconds
+                // and metres.
+                const durationMinutes = durationInput ? parseFloat(durationInput.value) : null;
+                const distanceKm = distanceInput ? parseFloat(distanceInput.value) : null;
+                const duration_seconds = durationMinutes > 0 ? Math.round(durationMinutes * 60) : null;
+                const distance_m = distanceKm > 0 ? Math.round(distanceKm * 1000) : null;
+                const incline_percent = inclineInput && inclineInput.value !== '' ? parseFloat(inclineInput.value) : null;
+                const resistance_level = resistanceInput && resistanceInput.value !== '' ? parseInt(resistanceInput.value, 10) : null;
+                const calories = caloriesInput && caloriesInput.value !== '' ? parseInt(caloriesInput.value, 10) : null;
+                const avg_heart_rate = heartRateInput && heartRateInput.value !== '' ? parseInt(heartRateInput.value, 10) : null;
                 const is_completed = toggleBtn?.dataset.completed === 'true';
 
                 // AUTO-COMPLETE: If weight and reps are filled (for weight_reps exercises)
@@ -410,7 +454,7 @@ export const offlineMethods = {
                 // treat as completed even without checkbox.
                 const exType = existingEx?.exercise_type || 'weight_reps';
                 const hasWeightRepsData = weight_kg !== null && !isNaN(weight_kg) && reps !== null && !isNaN(reps);
-                const hasDurationData = duration !== null && !isNaN(duration);
+                const hasDurationData = duration_seconds !== null && !isNaN(duration_seconds);
                 let inferredCompleted = false;
                 if (exType === 'weight_reps') {
                     inferredCompleted = hasWeightRepsData;
@@ -428,8 +472,12 @@ export const offlineMethods = {
                 const mergedSet = existingSet ? { ...existingSet } : { id: setId };
                 mergedSet.weight_kg = weight_kg;
                 mergedSet.reps = reps;
-                mergedSet.duration = duration;
-                mergedSet.distance = distance;
+                mergedSet.duration_seconds = duration_seconds;
+                mergedSet.distance_m = distance_m;
+                mergedSet.incline_percent = incline_percent;
+                mergedSet.resistance_level = resistance_level;
+                mergedSet.calories = calories;
+                mergedSet.avg_heart_rate = avg_heart_rate;
                 mergedSet.is_completed = is_completed || inferredCompleted;
 
                 sets.push(mergedSet);
@@ -443,6 +491,7 @@ export const offlineMethods = {
                     notes: existingEx?.notes,
                     sets,
                     exercise_type: existingEx?.exercise_type || 'weight_reps',
+                    equipment: existingEx?.equipment ?? null,
                 });
             }
         });

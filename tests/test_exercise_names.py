@@ -22,7 +22,7 @@ def test_russian_renames_are_unambiguous() -> None:
 def test_curated_catalog_and_equipment_are_russian() -> None:
     names = [item["name"] for item in CURATED_EXERCISE_SEED]
 
-    assert len(names) == 120
+    assert len(names) == 134
     assert not any(re.search(r"[A-Za-z]", name) for name in names)
     assert not any(re.search(r"[A-Za-z]", label) for label in EQUIPMENT.values())
 

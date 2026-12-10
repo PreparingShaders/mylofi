@@ -184,20 +184,34 @@ export const storageMethods = {
             started_at: session.started_at,
             completed_at: session.completed_at,
             duration_seconds: session.duration_seconds || 0,
-            exercises: (session.exercises || []).map(ex => ({
-                name: ex.name,
-                order: ex.order || 0,
-                notes: ex.notes || null,
-                sets: (ex.sets || []).map(set => ({
-                    set_number: set.set_number,
-                    weight_kg: set.weight_kg ?? null,
-                    reps: set.reps ?? 10,
-                    rpe: set.rpe ?? null,
-                    is_completed: set.is_completed ?? false,
-                    rest_seconds: set.rest_seconds ?? null,
-                    rest_time_seconds: set.rest_time_seconds ?? null,
-                })).filter(set => set.set_number > 0)
-            })).filter(ex => ex.sets.length > 0)
+            exercises: (session.exercises || []).map(ex => {
+                const exerciseType = ex.exercise_type || 'weight_reps';
+                const cardio = exerciseType !== 'weight_reps';
+                return {
+                    name: ex.name,
+                    order: ex.order || 0,
+                    notes: ex.notes || null,
+                    exercise_type: exerciseType,
+                    equipment: ex.equipment ?? null,
+                    sets: (ex.sets || []).map(set => ({
+                        set_number: set.set_number,
+                        weight_kg: cardio ? null : (set.weight_kg ?? null),
+                        // Duration-based sets have no repetitions at all; a
+                        // strength set without one keeps the historical default.
+                        reps: cardio ? null : (set.reps ?? 10),
+                        rpe: set.rpe ?? null,
+                        is_completed: set.is_completed ?? false,
+                        rest_seconds: set.rest_seconds ?? null,
+                        rest_time_seconds: set.rest_time_seconds ?? null,
+                        duration_seconds: set.duration_seconds ?? null,
+                        distance_m: set.distance_m ?? null,
+                        incline_percent: set.incline_percent ?? null,
+                        resistance_level: set.resistance_level ?? null,
+                        calories: set.calories ?? null,
+                        avg_heart_rate: set.avg_heart_rate ?? null,
+                    })).filter(set => set.set_number > 0)
+                };
+            }).filter(ex => ex.sets.length > 0)
         };
     },
 

@@ -38,8 +38,8 @@ def test_curated_catalog_is_consistent() -> None:
     assert len(EXERCISE_SEED) == 174
     assert len(DEPRECATED_EXERCISES) == 69
     assert len(NEW_BASE_EXERCISES) == 15
-    assert len(curated_names) == 120
-    assert len(set(curated_names)) == 120
+    assert len(curated_names) == 134
+    assert len(set(curated_names)) == 134
 
     assert not (set(curated_names) & set(DEPRECATED_EXERCISES))
     # The archive names are renamed too: no old deprecated name should stay in
@@ -178,7 +178,7 @@ async def test_seed_is_idempotent_archives_and_renames(db_session, normal_user, 
             ExerciseCatalog.user_id.is_(None)
         )
     )
-    assert total_global == 120 + 69
+    assert total_global == 134 + 69
 
     still_archived = await db_session.scalar(
         select(func.count()).select_from(ExerciseCatalog).where(

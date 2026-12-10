@@ -428,7 +428,7 @@ export const actionMethods = {
             const session = Workouts.currentSession;
             if (session) {
                 const hasValidExercises = session.exercises?.some(ex =>
-                    ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration > 0 || s.distance > 0))
+                    ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration_seconds > 0 || s.distance_m > 0))
                 );
 
                 if (!hasValidExercises) {

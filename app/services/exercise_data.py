@@ -13,6 +13,7 @@ MUSCLE_GROUPS: Dict[str, str] = {
     "abs": "Пресс",
     "forearms": "Предплечья",
     "full_body": "Полное тело",
+    "cardio": "Кардио",
 }
 
 # Display order for the grouped exercise picker. Upper body first, then legs,
@@ -45,6 +46,13 @@ EQUIPMENT: Dict[str, str] = {
     "ez_bar": "Изогнутая штанга",
     "hammer": "Хаммер",
     "weight": "Вес",
+    "treadmill": "Дорожка",
+    "bike": "Велотренажёр",
+    "elliptical": "Эллипс",
+    "rower": "Гребной тренажёр",
+    "stair_climber": "Степпер",
+    "jump_rope": "Скакалка",
+    "outdoor": "Улица",
 }
 
 EXERCISE_SEED: List[dict] = [
@@ -383,10 +391,42 @@ NEW_BASE_EXERCISES: List[dict] = [
     {"name": "Фермерская прогулка с гантелями", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
 ]
 
+# Movements measured in time rather than weight x reps. Planks were already in
+# the global catalog; their type is applied by the runtime seed and migration
+# 028 without touching the frozen EXERCISE_SEED.
+DURATION_ONLY_EXERCISES: List[str] = ["Планка", "Боковая планка"]
+
+# Cardio rows are added in PR-4, together with the UI that can display them.
+# Time-only equipment has no distance field; everything else stores both.
+CARDIO_EXERCISES: List[dict] = [
+    {"name": "Бег на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Ходьба на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Ходьба в горку на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервальный бег на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Езда на велотренажёре", "muscle_group": "cardio", "equipment": "bike", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на велотренажёре", "muscle_group": "cardio", "equipment": "bike", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Эллиптический тренажёр", "muscle_group": "cardio", "equipment": "elliptical", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Гребной тренажёр", "muscle_group": "cardio", "equipment": "rower", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на гребном тренажёре", "muscle_group": "cardio", "equipment": "rower", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Степпер (лестничный тренажёр)", "muscle_group": "cardio", "equipment": "stair_climber", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Скакалка", "muscle_group": "cardio", "equipment": "jump_rope", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Прыжки с разведением рук и ног", "muscle_group": "cardio", "equipment": "bodyweight", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Бег на улице", "muscle_group": "cardio", "equipment": "outdoor", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Быстрая ходьба на улице", "muscle_group": "cardio", "equipment": "outdoor", "is_compound": False, "exercise_type": "duration_distance"},
+]
+
+
+def _with_exercise_type(item: dict) -> dict:
+    if item.get("exercise_type"):
+        return item
+    exercise_type = "duration_only" if item["name"] in DURATION_ONLY_EXERCISES else "weight_reps"
+    return {**item, "exercise_type": exercise_type}
+
+
 # What the runtime seed and the UI consider active. EXERCISE_SEED stays
 # untouched because migrations 019/020 import it.
 CURATED_EXERCISE_SEED: List[dict] = [
-    {**item, "name": ALL_RENAMES.get(item["name"], item["name"])}
+    _with_exercise_type({**item, "name": ALL_RENAMES.get(item["name"], item["name"])})
     for item in EXERCISE_SEED
     if item["name"] not in DEPRECATED_EXERCISES
-] + NEW_BASE_EXERCISES
+] + [_with_exercise_type(item) for item in NEW_BASE_EXERCISES] + CARDIO_EXERCISES

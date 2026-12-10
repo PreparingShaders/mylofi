@@ -455,6 +455,12 @@ async def update_set_endpoint(
         set_data.reps,
         set_data.rpe,
         set_data.rest_time_seconds,
+        set_data.duration_seconds,
+        set_data.distance_m,
+        set_data.incline_percent,
+        set_data.resistance_level,
+        set_data.calories,
+        set_data.avg_heart_rate,
     )
     if not workout_set:
         raise HTTPException(
@@ -482,6 +488,12 @@ async def create_set_endpoint(
         set_data.weight_kg,
         set_data.reps,
         set_data.rest_seconds,
+        set_data.duration_seconds,
+        set_data.distance_m,
+        set_data.incline_percent,
+        set_data.resistance_level,
+        set_data.calories,
+        set_data.avg_heart_rate,
     )
     if not workout_set:
         raise HTTPException(

@@ -38,6 +38,18 @@ class WorkoutSessionStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 
+class ExerciseType(str, enum.Enum):
+    """How a set of an exercise is measured.
+
+    ``weight_reps`` is the historical default; existing rows keep that value.
+    Cardio and planks use the duration variants, where reps is NULL.
+    """
+
+    WEIGHT_REPS = "weight_reps"
+    DURATION_ONLY = "duration_only"
+    DURATION_DISTANCE = "duration_distance"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -317,8 +329,14 @@ class WorkoutTemplateExercise(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     target_sets: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
-    target_reps: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    # Cardio templates carry time/distance targets instead of reps.
+    target_reps: Mapped[Optional[int]] = mapped_column(Integer, default=10, nullable=True)
     target_weight_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    target_distance_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    exercise_type: Mapped[str] = mapped_column(
+        String(32), default="weight_reps", server_default=text("'weight_reps'"), nullable=False
+    )
     rest_seconds: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -393,6 +411,13 @@ class WorkoutSessionExercise(Base):
     session_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Snapshot of the catalog type/equipment at the moment the exercise was
+    # added. Archiving or retyping a catalog row later must not change how an
+    # existing workout is displayed.
+    exercise_type: Mapped[str] = mapped_column(
+        String(32), default="weight_reps", server_default=text("'weight_reps'"), nullable=False
+    )
+    equipment: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -407,10 +432,18 @@ class WorkoutSet(Base):
     exercise_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_session_exercises.id", ondelete="CASCADE"), nullable=False, index=True)
     set_number: Mapped[int] = mapped_column(Integer, nullable=False)
     weight_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    reps: Mapped[int] = mapped_column(Integer, nullable=False)
+    reps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     rpe: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # Rate of Perceived Exertion
     is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     rest_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Cardio and duration-based sets. Pace/speed are derived from time and
+    # distance and are never stored; the columns below are the raw measurements.
+    duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    distance_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    incline_percent: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    resistance_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    calories: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    avg_heart_rate: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # Measured rest after this set, as opposed to `rest_seconds` above, which is
     # what the plan asked for. Kept as two columns because the difference is the
     # point: a break that came up short of the target is what the coach reads.
@@ -436,6 +469,9 @@ class ExerciseCatalog(Base):
     muscle_group: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     equipment: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     is_compound: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    exercise_type: Mapped[str] = mapped_column(
+        String(32), default="weight_reps", server_default=text("'weight_reps'"), nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,

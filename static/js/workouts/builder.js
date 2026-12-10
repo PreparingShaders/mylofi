@@ -205,19 +205,39 @@ export const builderMethods = {
             <div class="flex-1 min-h-0 overflow-y-auto px-4 py-2 space-y-2" id="config-list">
                 ${selectedExercises.map((ex, i) => {
                     const te = findTemplateEx(ex.name);
+                    const exerciseType = te?.exercise_type || ex.exercise_type || 'weight_reps';
+                    const cardio = exerciseType !== 'weight_reps';
+                    const hasDistance = exerciseType === 'duration_distance';
+                    const targetSets = te?.target_sets || (cardio ? 1 : 3);
+                    const targetMinutes = te?.target_duration_seconds
+                        ? Number((te.target_duration_seconds / 60).toFixed(1))
+                        : '';
+                    const targetKm = te?.target_distance_m
+                        ? Number((te.target_distance_m / 1000).toFixed(2))
+                        : '';
                     return `
-                    <div class="glass p-3.5 rounded-2xl flex items-center justify-between gap-3" data-ex-id="${ex.id}" data-index="${i}">
+                    <div class="glass p-3.5 rounded-2xl flex items-center justify-between gap-3" data-ex-id="${ex.id}" data-index="${i}" data-ex-type="${exerciseType}">
                         <div class="flex-1 min-w-0">
                             <h4 class="font-bold mb-2 truncate text-sm">${this.escapeHtml(ex.name)}</h4>
-                            <div class="grid grid-cols-2 gap-2">
+                            <div class="grid ${cardio && hasDistance ? 'grid-cols-3' : 'grid-cols-2'} gap-2">
                                 <div>
                                     <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Подходы</label>
-                                    <input type="number" inputmode="numeric" value="${te?.target_sets || 3}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-sets">
+                                    <input type="number" inputmode="numeric" value="${targetSets}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-sets">
                                 </div>
+                                ${cardio ? `
+                                <div>
+                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Время, мин</label>
+                                    <input type="number" inputmode="decimal" step="0.5" min="0" value="${targetMinutes}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-duration">
+                                </div>
+                                ${hasDistance ? `
+                                <div>
+                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Дистанция, км</label>
+                                    <input type="number" inputmode="decimal" step="0.01" min="0" value="${targetKm}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-distance">
+                                </div>` : ''}` : `
                                 <div>
                                     <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Повт.</label>
                                     <input type="number" inputmode="numeric" value="${te?.target_reps || 10}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-reps">
-                                </div>
+                                </div>`}
                             </div>
                         </div>
                         <div class="flex flex-col gap-1.5 flex-shrink-0">
@@ -260,14 +280,26 @@ export const builderMethods = {
 
         document.getElementById('bw-save-final').addEventListener('click', () => {
             const items = content.querySelectorAll('[data-ex-id]');
-            const configured = Array.from(items).map((item, i) => ({
-                name: item.querySelector('h4').textContent,
-                order: i,
-                target_sets: parseInt(item.querySelector('.cfg-sets').value),
-                target_reps: parseInt(item.querySelector('.cfg-reps').value),
-                target_weight_kg: null,
-                rest_seconds: 90
-            }));
+            const configured = Array.from(items).map((item, i) => {
+                const exerciseType = item.dataset.exType || 'weight_reps';
+                const cardio = exerciseType !== 'weight_reps';
+                const minutes = parseFloat(item.querySelector('.cfg-duration')?.value);
+                const km = parseFloat(item.querySelector('.cfg-distance')?.value);
+                const reps = parseInt(item.querySelector('.cfg-reps')?.value);
+                return {
+                    name: item.querySelector('h4').textContent,
+                    order: i,
+                    target_sets: parseInt(item.querySelector('.cfg-sets').value),
+                    target_reps: cardio ? null : (isNaN(reps) ? 10 : reps),
+                    target_weight_kg: null,
+                    target_duration_seconds: cardio && !isNaN(minutes) && minutes > 0
+                        ? Math.round(minutes * 60) : null,
+                    target_distance_m: cardio && !isNaN(km) && km > 0
+                        ? Math.round(km * 1000) : null,
+                    exercise_type: exerciseType,
+                    rest_seconds: cardio ? 0 : 90,
+                };
+            });
             onSave(configured);
         });
     },
@@ -803,16 +835,22 @@ export const builderMethods = {
                 id: `temp-${Date.now()}`,
                 name: ex.name,
                 order: Math.max(0, ...(session.exercises?.map(e => e.order || 0) || [0])) + 1,
-                sets: Array.from({ length: 1 }, (_, i) => ({
-                    id: `temp-set-${Date.now()}-${i}`,
-                    exercise_id: `temp-${Date.now()}`,
-                    set_number: i + 1,
-                    weight_kg: 0,
-                    reps: 10,
-                    rest_seconds: 90,
-                    is_completed: false,
-                })),
+                sets: Array.from({ length: 1 }, (_, i) => {
+                    const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
+                    return {
+                        id: `temp-set-${Date.now()}-${i}`,
+                        exercise_id: `temp-${Date.now()}`,
+                        set_number: i + 1,
+                        weight_kg: cardio ? null : 0,
+                        reps: cardio ? null : 10,
+                        duration_seconds: null,
+                        distance_m: null,
+                        rest_seconds: cardio ? null : 90,
+                        is_completed: false,
+                    };
+                }),
                 exercise_type: ex.exercise_type || 'weight_reps',
+                equipment: ex.equipment ?? null,
             };
 
             session.exercises = [...(session.exercises || []), optimisticEx];

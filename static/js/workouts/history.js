@@ -11,6 +11,52 @@ import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { LOCAL_SESSION_KEY } from './constants.js';
 
+const isCardioExercise = (exercise) => (exercise?.exercise_type || 'weight_reps') !== 'weight_reps';
+
+const formatClock = (seconds) => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h > 0
+        ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        : `${m}:${String(s).padStart(2, '0')}`;
+};
+
+const formatKm = (meters) => {
+    const km = (Number(meters) || 0) / 1000;
+    return km > 0 ? `${Number(km.toFixed(2))} км` : '';
+};
+
+const formatPace = (seconds, meters) => {
+    if (!seconds || !meters) return '';
+    return `${formatClock(Math.round(seconds / (meters / 1000)))} /км`;
+};
+
+const cardioSetLine = (set) => {
+    const parts = [];
+    if (Number(set.duration_seconds) > 0) parts.push(formatClock(set.duration_seconds));
+    const km = formatKm(set.distance_m);
+    if (km) parts.push(km);
+    const pace = formatPace(set.duration_seconds, set.distance_m);
+    if (pace) parts.push(pace);
+    return parts.join(' · ') || '—';
+};
+
+const cardioTotals = (exercises) => {
+    let seconds = 0;
+    let meters = 0;
+    (exercises || []).forEach(ex => {
+        if (!isCardioExercise(ex)) return;
+        (ex.sets || []).forEach(set => {
+            if (!set.is_completed) return;
+            seconds += Number(set.duration_seconds) || 0;
+            meters += Number(set.distance_m) || 0;
+        });
+    });
+    return { seconds, meters };
+};
+
 export const historyMethods = {
     async renderHistorySummary(container, app, period = 'all') {
         let stats = null;
@@ -57,6 +103,14 @@ export const historyMethods = {
                             <span class="text-xs text-surface-400 ml-auto">завершено / всего</span>
                         </div>
                     </div>
+                    ${(stats?.total_cardio_seconds || stats?.total_distance_m) ? `
+                    <div class="glass rounded-2xl p-3 col-span-2">
+                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Кардио</div>
+                        <div class="flex items-baseline gap-2">
+                            <span class="text-2xl font-bold text-sky-600 dark:text-sky-300 tabular-nums">${formatClock(stats.total_cardio_seconds || 0)}</span>
+                            ${stats.total_distance_m ? `<span class="text-sm font-semibold text-sky-600/80 dark:text-sky-300/80">· ${formatKm(stats.total_distance_m)}</span>` : ''}
+                        </div>
+                    </div>` : ''}
                 </div>
             </div>
         `;
@@ -227,7 +281,9 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             const previewLines = topExercises.map(ex => {
                 const completedSets = (ex.sets || []).filter(s => s.is_completed);
                 if (completedSets.length === 0) return null;
+                const cardio = isCardioExercise(ex);
                 const setStrs = completedSets.map(s => {
+                    if (cardio) return cardioSetLine(s);
                     const w = Number(s.weight_kg) || 0;
                     const r = s.reps ?? '?';
                     return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
@@ -308,6 +364,11 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                                         <span>${Utils.formatDurationHuman(session.duration_seconds || 0)}</span>
                                         <span>·</span>
                                         <span>${(session.exercises || []).length} упр.</span>
+                                        ${(() => {
+                                            const c = cardioTotals(session.exercises);
+                                            if (!c.seconds) return '';
+                                            return `<span>·</span><span>${formatClock(c.seconds)} кардио${c.meters ? ` · ${formatKm(c.meters)}` : ''}</span>`;
+                                        })()}
                                         <span>·</span>
                                         <span>${statusLabel(session.status, isLocalOnly)}</span>
                                         ${analyzable ? `<button type="button" data-action="history-analyze-ai" data-session-id="${session.id}"
@@ -509,7 +570,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
 
         const isBodyweight = (exercise) => getEquipmentFromNotes(exercise.notes) === 'bodyweight';
 
-        const formatSetLoad = (set) => {
+        const formatSetLoad = (set, exercise) => {
+            if (isCardioExercise(exercise)) return cardioSetLine(set);
             const w = Number(set.weight_kg) || 0;
             const r = set.reps ?? '—';
             return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
@@ -528,14 +590,20 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         };
 
         const exerciseBlocks = (detail.exercises || []).map(exercise => {
+            const cardio = isCardioExercise(exercise);
             const tonnagePoints = exercise.tonnage_series || [];
             const e1rmPoints = exercise.e1rm_series || [];
             const bw = isBodyweight(exercise);
+            const seconds = Number(exercise.cardio_duration_seconds)
+                || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
+            const meters = Number(exercise.cardio_distance_m)
+                || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.distance_m) || 0), 0);
+            const cardioHead = [seconds ? formatClock(seconds) : '', formatKm(meters)].filter(Boolean).join(' · ') || '—';
             return `
                 <div class="glass rounded-2xl p-4">
                     <div class="flex items-start justify-between gap-3 mb-3">
                         <h4 class="font-semibold text-sm min-w-0 flex-1 break-words" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
-                        <span class="text-sm font-bold text-primary-600 dark:text-primary-400 flex-shrink-0">${formatTonnage(exercise)}</span>
+                        <span class="text-sm font-bold ${cardio ? 'text-sky-600 dark:text-sky-300' : 'text-primary-600 dark:text-primary-400'} flex-shrink-0">${cardio ? cardioHead : formatTonnage(exercise)}</span>
                     </div>
 
                     <div class="grid grid-cols-3 gap-2 text-center mb-3">
@@ -543,6 +611,15 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                             <div class="text-[10px] text-surface-400">Подходы</div>
                             <div class="text-sm font-bold">${exercise.completed_sets}/${exercise.total_sets}</div>
                         </div>
+                        ${cardio ? `
+                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
+                            <div class="text-[10px] text-surface-400">Время</div>
+                            <div class="text-sm font-bold">${seconds ? formatClock(seconds) : '—'}</div>
+                        </div>
+                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
+                            <div class="text-[10px] text-surface-400">Дистанция</div>
+                            <div class="text-sm font-bold">${formatKm(meters) || '—'}</div>
+                        </div>` : `
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
                             <div class="text-[10px] text-surface-400">Повторений</div>
                             <div class="text-sm font-bold">${exercise.reps || 0}</div>
@@ -550,10 +627,10 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
                             <div class="text-[10px] text-surface-400">≈1 ПМ</div>
                             <div class="text-sm font-bold">${formatE1RM(exercise)}</div>
-                        </div>
+                        </div>`}
                     </div>
 
-                    ${!isBodyweight(exercise) ? `
+                    ${!cardio && !bw ? `
                         <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
                                 class="w-full py-2 glass rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 transition-colors flex items-center justify-center gap-1.5">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -561,17 +638,18 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                         </button>
                     ` : ''}
 
+                    ${!cardio ? `
                     <div class="space-y-3">
                         ${tonnagePoints.length > 0 ? Components.sparkline(tonnagePoints, 60, 'Тоннаж по упражнению (кг)') : ''}
                         ${e1rmPoints.length > 0 ? Components.sparkline(e1rmPoints, 60, 'Оценка 1 ПМ (кг)') : ''}
-                    </div>
+                    </div>` : ''}
 
                     ${(exercise.sets || []).length > 0 ? `
                         <div class="mt-3 space-y-1">
                             ${[...(exercise.sets || [])].sort((a, b) => a.set_number - b.set_number).map((set, setIndex, arr) => `
                                 <div class="flex items-center gap-2 text-xs ${set.is_completed ? '' : 'text-surface-400'}">
                                     <span class="w-5 text-center font-semibold">${set.set_number}</span>
-                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set)}</span>
+                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set, exercise)}</span>
                                     ${set.rpe ? `<span class="text-surface-400">RPE ${set.rpe}</span>` : ''}
                                 </div>
                                 ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
@@ -620,6 +698,18 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                         <p class="text-2xl font-bold">${metrics.completion_percent || 0}%</p>
                     </div>
                 </div>
+
+                ${(metrics.cardio_duration_seconds || metrics.cardio_distance_m) ? `
+                    <div class="glass rounded-2xl p-3 mb-4 flex items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs text-surface-500 dark:text-surface-400">Кардио</p>
+                            <p class="text-lg font-bold text-sky-600 dark:text-sky-300">
+                                ${metrics.cardio_duration_seconds ? formatClock(metrics.cardio_duration_seconds) : '—'}
+                                ${metrics.cardio_distance_m ? ` · ${formatKm(metrics.cardio_distance_m)}` : ''}
+                            </p>
+                        </div>
+                        <span class="text-[11px] text-surface-400">${metrics.cardio_exercises_count || 0} упр.</span>
+                    </div>` : ''}
 
                 <div id="ai-workout-detail"></div>
 

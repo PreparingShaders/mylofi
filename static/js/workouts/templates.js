@@ -493,16 +493,22 @@ export const templateMethods = {
         const payload = {
             name: `${last.name || 'Тренировка'} (шаблон)`,
             exercises: (last.exercises || []).map((ex, index) => {
-                const completed = (ex.sets || []).find(set => set.is_completed && (set.weight_kg > 0 || set.reps > 0))
+                const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
+                const completed = (ex.sets || []).find(set => set.is_completed && (
+                    set.weight_kg > 0 || set.reps > 0 || set.duration_seconds > 0 || set.distance_m > 0
+                ))
                     || (ex.sets || [])[0]
                     || {};
                 return {
                     name: ex.name,
                     order: index,
                     target_sets: Math.max(1, (ex.sets || []).length || 1),
-                    target_reps: completed.reps || 10,
-                    target_weight_kg: completed.weight_kg || null,
-                    rest_seconds: completed.rest_seconds ?? 90,
+                    target_reps: cardio ? null : (completed.reps || 10),
+                    target_weight_kg: cardio ? null : (completed.weight_kg || null),
+                    target_duration_seconds: completed.duration_seconds ?? null,
+                    target_distance_m: completed.distance_m ?? null,
+                    exercise_type: ex.exercise_type || 'weight_reps',
+                    rest_seconds: cardio ? 0 : (completed.rest_seconds ?? 90),
                     notes: ex.notes ?? null,
                 };
             }),
