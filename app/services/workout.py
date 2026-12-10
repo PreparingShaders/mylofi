@@ -15,9 +15,9 @@ from app.models import (
     ExerciseCatalog,
 )
 from app.services.exercise_data import (
+    ALL_RENAMES,
     CURATED_EXERCISE_SEED,
     DEPRECATED_EXERCISES,
-    RENAMED_EXERCISES,
 )
 from app.schemas import (
     WorkoutSessionExerciseCreate,
@@ -857,9 +857,9 @@ async def seed_exercise_catalog(db: AsyncSession) -> None:
     by_name = {row.name: row for row in result.scalars().all()}
 
     # Rename before the upsert: a code deploy can reach this function before
-    # migration 026 has run, and then the old TechnoGym names are still in the
-    # table. Renaming here keeps the seed and the migration convergent.
-    for old_name, new_name in RENAMED_EXERCISES.items():
+    # migration 027 has run, and then the old vendor/English names are still in
+    # the table. Renaming here keeps the seed and the migration convergent.
+    for old_name, new_name in ALL_RENAMES.items():
         row = by_name.get(old_name)
         if row is not None and new_name not in by_name:
             row.name = new_name
@@ -882,7 +882,7 @@ async def seed_exercise_catalog(db: AsyncSession) -> None:
             row.description = item["description"]
 
     for name in DEPRECATED_EXERCISES:
-        row = by_name.get(name)
+        row = by_name.get(ALL_RENAMES.get(name, name))
         if row is not None:
             row.is_active = False
 

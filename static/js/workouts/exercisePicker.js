@@ -5,15 +5,17 @@
  *   - Add Exercise to Session modal (showAddExerciseModal, single-select)
  *
  * Layout:
- *   - Grouped accordion: muscle-group headers are expanded by default.
- *   - "Все упражнения" is a separate section collapsed by default.
+ *   - The first screen is a tile grid of muscle groups ("Все упражнения" plus
+ *     one tile per non-empty group), so nothing has to be collapsed first.
+ *   - Opening a group shows its exercises as tiles; "Все упражнения" shows the
+ *     whole catalogue.
  *   - A non-empty search switches to a flat cross-group result list.
- *   - Multi-select keeps the selection while sections/search change.
+ *   - Multi-select keeps the selection while groups/search change.
  */
 import { API } from '../api.js';
 import { DB } from '../db.js';
 
-const ALL_SECTION = '__all__';
+const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
 
 export const ExercisePicker = {
@@ -46,6 +48,8 @@ export const ExercisePicker = {
         let searchTimer = null;
         let settle = null;
         let loadError = false;
+        // null - group tiles, ALL_GROUPS - whole catalogue, otherwise a slug.
+        let activeGroup = null;
 
         // Prefer the live catalog; fall back to the IndexedDB cache when the
         // network is unavailable (the old add-exercise modal supported this).
@@ -69,10 +73,6 @@ export const ExercisePicker = {
                 app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
             }
         }
-
-        // '' is the "Все упражнения" section; its collapsed state lives in the
-        // same set as group codes. It starts collapsed, groups start expanded.
-        const collapsed = new Set(['']);
 
         // Ordered list of muscle groups that actually exist in the meta payload.
         const groupKeys = () => {
@@ -109,99 +109,116 @@ export const ExercisePicker = {
         const groupLabel = (key) =>
             this.escapeHtml(meta.muscle_groups?.[key] || key);
 
-        const rowHtml = (ex) => {
+        const countLabel = (count) => {
+            const mod10 = count % 10;
+            const mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) return `${count} упражнение`;
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+                return `${count} упражнения`;
+            }
+            return `${count} упражнений`;
+        };
+
+        const groupTileHtml = (key, label, count, wide = false) => `
+            <button type="button"
+                    data-ep-group="${this.escapeHtml(key)}"
+                    class="glass rounded-2xl p-4 text-left btn-press transition-all hover:scale-[1.02] flex flex-col justify-between min-h-[86px] ${wide ? 'col-span-2' : ''}">
+                <span class="text-sm font-bold text-surface-900 dark:text-surface-50">${label}</span>
+                <span class="mt-2 text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</span>
+            </button>
+        `;
+
+        const exerciseTileHtml = (ex, showGroup) => {
             const isSelected = this.selected.has(String(ex.id));
             return `
-                <div class="glass rounded-xl p-3 flex items-center justify-between btn-press cursor-pointer transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-primary-500 bg-primary-50 dark:bg-primary-900/20' : ''}" data-ex-id="${ex.id}" role="button" tabindex="0" aria-pressed="${isSelected}">
-                    <div class="flex-1 min-w-0">
-                        <div class="font-semibold text-sm text-surface-900 dark:text-surface-50 truncate">${this.escapeHtml(ex.name)}</div>
-                        <div class="mt-1 flex flex-wrap items-center gap-1">
-                            <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel(ex.muscle_group)}</span>
-                            <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
+                <button type="button"
+                        data-ex-id="${ex.id}"
+                        aria-pressed="${isSelected}"
+                        class="glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
+                    <div class="flex items-start gap-2">
+                        <div class="flex-1 min-w-0">
+                            <div class="font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
+                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                                ${showGroup ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel(ex.muscle_group)}</span>` : ''}
+                                <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
+                            </div>
                         </div>
+                        ${multi ? `
+                            <svg class="w-5 h-5 flex-shrink-0 mt-0.5 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                ${isSelected
+                                    ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>'
+                                    : '<circle cx="12" cy="12" r="8" stroke-width="1.5"/><path stroke-linecap="round" stroke-width="1.5" d="M12 8v8M8 12h8"/>'}
+                            </svg>
+                        ` : `
+                            <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 mt-0.5" aria-hidden="true">⇢</span>
+                        `}
                     </div>
-                    ${multi ? `
-                        <svg class="w-5 h-5 flex-shrink-0 ml-2 ${isSelected ? 'text-primary-600' : 'text-surface-400 dark:text-surface-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${isSelected ? 'M5 13l4 4L19 7' : 'M12 4v16m8-8H4'}"/>
-                        </svg>
-                    ` : `
-                        <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 ml-2" aria-hidden="true">⇢</span>
-                    `}
-                </div>
+                </button>
             `;
         };
 
-        const sectionHtml = (key, label, items, expanded) => {
-            const slug = key || 'all';
-            const controlsId = `ep-section-${slug}`;
-            return `
-                <section class="space-y-1.5">
-                    <button type="button"
-                            class="w-full glass rounded-xl px-3 py-2.5 flex items-center gap-2 btn-press text-left"
-                            data-section="${key ? this.escapeHtml(key) : ALL_SECTION}"
-                            aria-expanded="${expanded}"
-                            ${expanded ? `aria-controls="${controlsId}"` : ''}>
-                        <svg class="w-4 h-4 flex-shrink-0 text-surface-400 dark:text-surface-500 transition-transform ${expanded ? '' : '-rotate-90'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M6 9l6 6 6-6"/>
-                        </svg>
-                        <span class="flex-1 min-w-0 text-sm font-semibold text-surface-900 dark:text-surface-50 truncate">${label}</span>
-                        <span class="text-xs font-medium text-surface-400 dark:text-surface-500 tabular-nums">${items.length}</span>
-                    </button>
-                    ${expanded ? `
-                        <div id="${controlsId}" class="space-y-2">
-                            ${items.map(rowHtml).join('')}
-                        </div>
-                    ` : ''}
-                </section>
-            `;
-        };
+        const viewHeaderHtml = (label, count) => `
+            <div class="flex items-center gap-2">
+                <button type="button" data-ep-back aria-label="Назад"
+                        class="w-9 h-9 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">←</button>
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-bold truncate text-surface-900 dark:text-surface-50">${label}</div>
+                    <div class="text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</div>
+                </div>
+            </div>
+        `;
+
+        const gridHtml = (items, showGroup) => `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${items.map(ex => exerciseTileHtml(ex, showGroup)).join('')}
+            </div>
+        `;
 
         const emptyHtml = (text) =>
             `<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">${this.escapeHtml(text)}</div>`;
 
-        // The whole list body is re-rendered on every state change. Rows and
-        // section headers are handled by one delegated click listener.
-        const render = (focusKey) => {
+        const homeHtml = () => {
+            const groups = [...groupedExercises().entries()].filter(([, items]) => items.length);
+            return `
+                <div class="grid grid-cols-2 gap-2">
+                    ${groupTileHtml(ALL_GROUPS, 'Все упражнения', exercises.length, true)}
+                    ${groups.map(([key, items]) => groupTileHtml(key, groupLabel(key), items.length)).join('')}
+                </div>
+            `;
+        };
+
+        // The whole body is re-rendered on every state change. Tiles, group
+        // headers and the back button are handled by one delegated listener.
+        const render = (focusSelector) => {
             const listEl = document.getElementById('ep-list');
             if (!listEl) return;
 
             const needle = search.trim().toLowerCase();
-            const allExpanded = !collapsed.has('');
-
             let html;
+
             if (loadError && exercises.length === 0) {
                 html = emptyHtml('Не удалось загрузить каталог');
             } else if (needle) {
                 const matches = exercises.filter(ex =>
                     String(ex.name || '').toLowerCase().includes(needle)
                 );
-                html = `
-                    <div class="px-1 text-xs font-medium text-surface-500 dark:text-surface-400">
-                        Результаты поиска: «${this.escapeHtml(search)}» — ${matches.length}
-                    </div>
-                    ${matches.length ? matches.map(rowHtml).join('') : emptyHtml('Ничего не найдено')}
-                `;
-            } else if (allExpanded) {
-                html = sectionHtml('', 'Все упражнения', exercises, true);
+                html = matches.length
+                    ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true)}`
+                    : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+            } else if (activeGroup === null) {
+                html = homeHtml();
+            } else if (activeGroup === ALL_GROUPS) {
+                html = `${viewHeaderHtml('Все упражнения', exercises.length)}${gridHtml(exercises, true)}`;
             } else {
-                const sections = [sectionHtml('', 'Все упражнения', exercises, false)];
-                for (const [key, items] of groupedExercises()) {
-                    if (items.length === 0) continue;
-                    sections.push(
-                        sectionHtml(key, groupLabel(key), items, !collapsed.has(key))
-                    );
-                }
-                html = sections.join('');
+                const items = groupedExercises().get(activeGroup) || [];
+                html = `${viewHeaderHtml(groupLabel(activeGroup), items.length)}${items.length ? gridHtml(items, false) : emptyHtml('В этой группе пока нет упражнений')}`;
             }
 
             listEl.innerHTML = html;
             updateFooter();
 
-            if (focusKey !== undefined) {
-                const target = listEl.querySelector(
-                    `[data-section="${focusKey === '' ? ALL_SECTION : focusKey}"]`
-                );
-                target?.focus();
+            if (focusSelector) {
+                listEl.querySelector(focusSelector)?.focus();
             } else if (needle) {
                 // Keep the caret in the search field after a debounced render.
                 document.getElementById('ep-search')?.focus();
@@ -273,7 +290,7 @@ export const ExercisePicker = {
                     </div>
                     <div class="px-4 pb-2 flex-shrink-0">
                         <div class="relative">
-                            <input id="ep-search" type="text" inputmode="search" enterkeyhint="search" placeholder="Поиск упражнения..."
+                            <input id="ep-search" type="text" inputmode="search" enterkeyhint="search" placeholder="Поиск по всем упражнениям..."
                                    aria-label="Поиск упражнения"
                                    class="w-full px-3 py-2.5 pr-9 text-sm glass-input rounded-xl" autocomplete="off">
                             <button type="button" id="ep-search-clear" aria-label="Очистить поиск"
@@ -304,8 +321,7 @@ export const ExercisePicker = {
         root.querySelector('#ep-reset')?.addEventListener('click', () => {
             this.selected.clear();
             search = '';
-            collapsed.clear();
-            collapsed.add('');
+            activeGroup = null;
             const searchEl = root.querySelector('#ep-search');
             if (searchEl) searchEl.value = '';
             root.querySelector('#ep-search-clear')?.classList.add('hidden');
@@ -323,27 +339,41 @@ export const ExercisePicker = {
         const searchEl = root.querySelector('#ep-search');
         const clearBtn = root.querySelector('#ep-search-clear');
 
+        const clearSearch = () => {
+            search = '';
+            if (searchEl) searchEl.value = '';
+            clearBtn?.classList.add('hidden');
+        };
+
         listEl?.addEventListener('click', (e) => {
-            const sectionBtn = e.target.closest('button[data-section]');
-            if (sectionBtn) {
-                const rawKey = sectionBtn.dataset.section;
-                const key = rawKey === ALL_SECTION ? '' : rawKey;
-                if (collapsed.has(key)) collapsed.delete(key);
-                else collapsed.add(key);
-                render(key);
+            const backBtn = e.target.closest('[data-ep-back]');
+            if (backBtn) {
+                if (search) {
+                    clearSearch();
+                    render();
+                    searchEl?.focus();
+                    return;
+                }
+                const previous = activeGroup;
+                activeGroup = null;
+                render(
+                    previous && previous !== ALL_GROUPS
+                        ? `[data-ep-group="${previous}"]`
+                        : null
+                );
                 return;
             }
-            const row = e.target.closest('[data-ex-id]');
-            if (!row) return;
-            const ex = exercises.find(item => String(item.id) === String(row.dataset.exId));
-            if (ex) handleSelect(ex);
-        });
 
-        listEl?.addEventListener('keydown', (e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const groupBtn = e.target.closest('[data-ep-group]');
+            if (groupBtn) {
+                activeGroup = groupBtn.dataset.epGroup;
+                listEl.scrollTop = 0;
+                render();
+                return;
+            }
+
             const row = e.target.closest('[data-ex-id]');
             if (!row) return;
-            e.preventDefault();
             const ex = exercises.find(item => String(item.id) === String(row.dataset.exId));
             if (ex) handleSelect(ex);
         });
@@ -359,12 +389,9 @@ export const ExercisePicker = {
             });
         }
         clearBtn?.addEventListener('click', () => {
-            if (!searchEl) return;
-            searchEl.value = '';
-            search = '';
-            clearBtn.classList.add('hidden');
+            clearSearch();
             render();
-            searchEl.focus();
+            searchEl?.focus();
         });
 
         // Entrance animation

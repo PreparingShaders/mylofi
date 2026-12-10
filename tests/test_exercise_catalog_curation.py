@@ -6,6 +6,7 @@ with a no-op in the seed test: the transaction is still rolled back by the
 fixture, and the shared catalog is not left modified.
 """
 
+import re
 import uuid
 from unittest.mock import AsyncMock
 
@@ -14,11 +15,11 @@ from sqlalchemy import func, select, update
 
 from app.models import ExerciseCatalog
 from app.services.exercise_data import (
+    ALL_RENAMES,
     CURATED_EXERCISE_SEED,
     DEPRECATED_EXERCISES,
     EXERCISE_SEED,
     NEW_BASE_EXERCISES,
-    RENAMED_EXERCISES,
 )
 from app.services.workout import (
     get_exercises,
@@ -41,8 +42,15 @@ def test_curated_catalog_is_consistent() -> None:
     assert len(set(curated_names)) == 120
 
     assert not (set(curated_names) & set(DEPRECATED_EXERCISES))
-    assert not (set(RENAMED_EXERCISES) & set(DEPRECATED_EXERCISES))
-    assert not (set(RENAMED_EXERCISES.values()) & {item["name"] for item in EXERCISE_SEED})
+    # The archive names are renamed too: no old deprecated name should stay in
+    # the database after the seed, and every new name must be unique.
+    assert len(set(ALL_RENAMES.values())) == len(ALL_RENAMES)
+    assert not (set(ALL_RENAMES.values()) & {item["name"] for item in EXERCISE_SEED})
+    for name in DEPRECATED_EXERCISES:
+        if re.search(r"[A-Za-z]", name):
+            assert name in ALL_RENAMES
+    # The catalogue the user sees is fully Russian.
+    assert not any(re.search(r"[A-Za-z]", name) for name in curated_names)
 
 
 @pytest.mark.asyncio
@@ -140,9 +148,11 @@ async def test_seed_is_idempotent_archives_and_renames(db_session, normal_user, 
             ExerciseCatalog.is_active.is_(False),
         )
     )
-    assert set(archived_global.scalars().all()) == set(DEPRECATED_EXERCISES)
+    assert set(archived_global.scalars().all()) == {
+        ALL_RENAMES.get(name, name) for name in DEPRECATED_EXERCISES
+    }
 
-    for old_name, new_name in RENAMED_EXERCISES.items():
+    for old_name, new_name in ALL_RENAMES.items():
         assert await db_session.scalar(
             select(func.count()).select_from(ExerciseCatalog).where(
                 ExerciseCatalog.user_id.is_(None),
@@ -174,7 +184,9 @@ async def test_seed_is_idempotent_archives_and_renames(db_session, normal_user, 
         select(func.count()).select_from(ExerciseCatalog).where(
             ExerciseCatalog.user_id.is_(None),
             ExerciseCatalog.is_active.is_(False),
-            ExerciseCatalog.name.in_(DEPRECATED_EXERCISES[:10]),
+            ExerciseCatalog.name.in_(
+                [ALL_RENAMES.get(name, name) for name in DEPRECATED_EXERCISES[:10]]
+            ),
         )
     )
     assert still_archived == 10

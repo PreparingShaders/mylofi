@@ -42,7 +42,7 @@ EQUIPMENT: Dict[str, str] = {
     "kettlebell": "Гиря",
     "resistance_band": "Резинка",
     "smith_machine": "Смит",
-    "ez_bar": "EZ-штанга",
+    "ez_bar": "Изогнутая штанга",
     "hammer": "Хаммер",
     "weight": "Вес",
 }
@@ -337,29 +337,56 @@ RENAMED_EXERCISES: Dict[str, str] = {
     "Сгибания ног сидя в тренажере TechnoGym": "Сгибания ног сидя в тренажере",
 }
 
+# Vendor words and English movement names left in the catalog. The catalog and
+# the user's saved sessions/templates are renamed together by migration 027 so
+# the history keeps resolving muscle groups by name.
+RUSSIAN_RENAMES: Dict[str, str] = {
+    "Bird dog": "Подъём противоположной руки и ноги",
+    "Dead bug": "Мёртвый жук",
+    "Good morning со штангой": "Наклоны вперёд со штангой",
+    "Hollow body hold (лодочка)": "Лодочка",
+    "Mountain climbers": "Скалолаз",
+    "Вертикальная тяга в тренажере TechnoGym Selection": "Вертикальная тяга в тренажере",
+    "Горизонтальная тяга в тренажере TechnoGym Selection": "Горизонтальная тяга в тренажере",
+    "Жим в тренажере Artis Chest Press": "Жим в рычажном тренажере на грудь",
+    "Жим в тренажере TechnoGym Pure Strength горизонтальный": "Горизонтальный жим в тренажере",
+    "Жим в тренажере TechnoGym Selection наклонный": "Жим в тренажере наклонный",
+    "Кубковые приседания (Goblet Squat) с гантелью": "Кубковые приседания с гантелью",
+    "Подтягивания обратным хватом (chin-up)": "Подтягивания обратным хватом",
+    "Сгибания рук на скамье Скотта с EZ-грифом": "Сгибания рук на скамье Скотта с изогнутым грифом",
+    "Сгибания рук с EZ-грифом стоя": "Сгибания рук с изогнутым грифом стоя",
+    "Тяга к лицу (Face Pull) на верхнем блоке": "Тяга к лицу на верхнем блоке",
+    "Французский жим с EZ-грифом": "Французский жим с изогнутым грифом",
+    "Ягодичный мостик со штангой (Hip Thrust)": "Ягодичный мостик со штангой",
+}
+
+# Everything the runtime seed and migration 027 rename. Migration 026 keeps
+# importing RENAMED_EXERCISES directly and must not change its behaviour.
+ALL_RENAMES: Dict[str, str] = {**RENAMED_EXERCISES, **RUSSIAN_RENAMES}
+
 # Basic movements the DDX catalog was missing; cardio rows arrive in PR-4.
 NEW_BASE_EXERCISES: List[dict] = [
     {"name": "Жим штанги на наклонной скамье", "muscle_group": "chest", "equipment": "barbell", "is_compound": True},
-    {"name": "Подтягивания обратным хватом (chin-up)", "muscle_group": "back", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Подтягивания обратным хватом", "muscle_group": "back", "equipment": "bodyweight", "is_compound": True},
     {"name": "Австралийские подтягивания (тяга в наклоне на перекладине)", "muscle_group": "back", "equipment": "bodyweight", "is_compound": True},
     {"name": "Фронтальные приседания со штангой", "muscle_group": "quadriceps", "equipment": "barbell", "is_compound": True},
     {"name": "Зашагивания на платформу с гантелями", "muscle_group": "quadriceps", "equipment": "dumbbell", "is_compound": True},
     {"name": "Приседания с собственным весом", "muscle_group": "quadriceps", "equipment": "bodyweight", "is_compound": True},
     {"name": "Обратные выпады без веса", "muscle_group": "quadriceps", "equipment": "bodyweight", "is_compound": True},
-    {"name": "Good morning со штангой", "muscle_group": "hamstrings", "equipment": "barbell", "is_compound": True},
+    {"name": "Наклоны вперёд со штангой", "muscle_group": "hamstrings", "equipment": "barbell", "is_compound": True},
     {"name": "Ягодичный мостик одной ногой", "muscle_group": "glutes", "equipment": "bodyweight", "is_compound": False},
     {"name": "Ягодичный мостик без веса", "muscle_group": "glutes", "equipment": "bodyweight", "is_compound": False},
-    {"name": "Dead bug", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
-    {"name": "Bird dog", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
-    {"name": "Hollow body hold (лодочка)", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
-    {"name": "Mountain climbers", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Мёртвый жук", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Подъём противоположной руки и ноги", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Лодочка", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Скалолаз", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": True},
     {"name": "Фермерская прогулка с гантелями", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
 ]
 
 # What the runtime seed and the UI consider active. EXERCISE_SEED stays
 # untouched because migrations 019/020 import it.
 CURATED_EXERCISE_SEED: List[dict] = [
-    {**item, "name": RENAMED_EXERCISES.get(item["name"], item["name"])}
+    {**item, "name": ALL_RENAMES.get(item["name"], item["name"])}
     for item in EXERCISE_SEED
     if item["name"] not in DEPRECATED_EXERCISES
 ] + NEW_BASE_EXERCISES
