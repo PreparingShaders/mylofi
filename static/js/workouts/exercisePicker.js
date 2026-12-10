@@ -1,19 +1,22 @@
 /**
  * ExercisePicker - shared component for picking exercises from the catalog.
  * Used by:
- *   - Build Workout modal (showBuildWorkout)
- *   - Add Exercise to Session modal (showAddExerciseModal)
- *   - Quick Start exercise selection (if needed)
+ *   - Build Workout modal (showBuildWorkout, multi-select)
+ *   - Add Exercise to Session modal (showAddExerciseModal, single-select)
  *
- * Features:
- *   - Search with debounce
- *   - Filter chips by muscle group
- *   - Keyboard navigation (Escape to close)
- *   - Multi-select (for builder) or single-select (for add to session)
- *   - Virtual scrolling for large catalogs
+ * Layout:
+ *   - The first screen is a tile grid of muscle groups ("Все упражнения" plus
+ *     one tile per non-empty group), so nothing has to be collapsed first.
+ *   - Opening a group shows its exercises as tiles; "Все упражнения" shows the
+ *     whole catalogue.
+ *   - A non-empty search switches to a flat cross-group result list.
+ *   - Multi-select keeps the selection while groups/search change.
  */
 import { API } from '../api.js';
-import { Components } from '../components.js';
+import { DB } from '../db.js';
+
+const ALL_GROUPS = '__all__';
+const SEARCH_DEBOUNCE_MS = 300;
 
 export const ExercisePicker = {
     /**
@@ -29,7 +32,6 @@ export const ExercisePicker = {
      * @param {string} options.selectButtonText - Text for confirm button (multi mode)
      */
     async open({ app, token, multi = false, preSelected = [], onSelect, onClose, title = 'Выбрать упражнение', selectButtonText = 'Далее' }) {
-        // Cleanup any existing picker
         const existing = document.getElementById('exercise-picker-modal');
         if (existing) existing.remove();
 
@@ -40,87 +42,198 @@ export const ExercisePicker = {
         this.onSelect = onSelect;
         this.onClose = onClose;
 
-        let meta = { muscle_groups: {}, equipment: {} };
+        let meta = { muscle_groups: {}, muscle_group_order: [], equipment: {} };
         let exercises = [];
         let search = '';
-        let filterGroup = '';
         let searchTimer = null;
         let settle = null;
         let loadError = false;
+        // null - group tiles, ALL_GROUPS - whole catalogue, otherwise a slug.
+        let activeGroup = null;
 
-        // Fetch catalog: the meta endpoint only returns the muscle-group and
-        // equipment references, so the exercise list has to be requested too.
+        // Prefer the live catalog; fall back to the IndexedDB cache when the
+        // network is unavailable (the old add-exercise modal supported this).
         try {
             const { meta: resMeta, exercises: resExercises } = await this.fetchCatalog(token);
-            meta = resMeta || { muscle_groups: {}, equipment: {} };
+            meta = resMeta || meta;
             exercises = Array.isArray(resExercises) ? resExercises : [];
         } catch (err) {
-            loadError = true;
-            console.error('[ExercisePicker] Failed to load catalog:', err);
-            app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
+            try {
+                const [cachedExercises, cachedMeta] = await Promise.all([
+                    DB.getExerciseCatalog(),
+                    DB.getExerciseCatalogMeta(),
+                ]);
+                if (!cachedExercises?.length) throw err;
+                meta = cachedMeta || meta;
+                exercises = cachedExercises;
+                app.showToast('Каталог загружен из кэша (оффлайн)', 'info');
+            } catch (cacheError) {
+                loadError = true;
+                console.error('[ExercisePicker] Failed to load catalog:', err);
+                app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
+            }
         }
 
-        const render = () => {
+        // Ordered list of muscle groups that actually exist in the meta payload.
+        const groupKeys = () => {
+            const groups = meta.muscle_groups || {};
+            const order = Array.isArray(meta.muscle_group_order)
+                ? meta.muscle_group_order
+                : [];
+            const keys = [];
+            const seen = new Set();
+            for (const key of order) {
+                if (groups[key] && !seen.has(key)) {
+                    keys.push(key);
+                    seen.add(key);
+                }
+            }
+            for (const key of Object.keys(groups)) {
+                if (!seen.has(key)) {
+                    keys.push(key);
+                    seen.add(key);
+                }
+            }
+            return keys;
+        };
+
+        const groupedExercises = () => {
+            const buckets = new Map(groupKeys().map(key => [key, []]));
+            for (const ex of exercises) {
+                if (!buckets.has(ex.muscle_group)) buckets.set(ex.muscle_group, []);
+                buckets.get(ex.muscle_group).push(ex);
+            }
+            return buckets;
+        };
+
+        const groupLabel = (key) =>
+            this.escapeHtml(meta.muscle_groups?.[key] || key);
+
+        const countLabel = (count) => {
+            const mod10 = count % 10;
+            const mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) return `${count} упражнение`;
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+                return `${count} упражнения`;
+            }
+            return `${count} упражнений`;
+        };
+
+        const groupTileHtml = (key, label, count, wide = false) => `
+            <button type="button"
+                    data-ep-group="${this.escapeHtml(key)}"
+                    class="glass rounded-2xl p-4 text-left btn-press transition-all hover:scale-[1.02] flex flex-col justify-between min-h-[86px] ${wide ? 'col-span-2' : ''}">
+                <span class="text-sm font-bold text-surface-900 dark:text-surface-50">${label}</span>
+                <span class="mt-2 text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</span>
+            </button>
+        `;
+
+        const exerciseTileHtml = (ex, showGroup) => {
+            const isSelected = this.selected.has(String(ex.id));
+            return `
+                <button type="button"
+                        data-ex-id="${ex.id}"
+                        aria-pressed="${isSelected}"
+                        class="glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
+                    <div class="flex items-start gap-2">
+                        <div class="flex-1 min-w-0">
+                            <div class="font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
+                            <div class="mt-1 flex flex-wrap items-center gap-1">
+                                ${showGroup ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel(ex.muscle_group)}</span>` : ''}
+                                <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
+                            </div>
+                        </div>
+                        ${multi ? `
+                            <svg class="w-5 h-5 flex-shrink-0 mt-0.5 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                ${isSelected
+                                    ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>'
+                                    : '<circle cx="12" cy="12" r="8" stroke-width="1.5"/><path stroke-linecap="round" stroke-width="1.5" d="M12 8v8M8 12h8"/>'}
+                            </svg>
+                        ` : `
+                            <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 mt-0.5" aria-hidden="true">⇢</span>
+                        `}
+                    </div>
+                </button>
+            `;
+        };
+
+        const viewHeaderHtml = (label, count) => `
+            <div class="flex items-center gap-2">
+                <button type="button" data-ep-back aria-label="Назад"
+                        class="w-9 h-9 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">←</button>
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-bold truncate text-surface-900 dark:text-surface-50">${label}</div>
+                    <div class="text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</div>
+                </div>
+            </div>
+        `;
+
+        const gridHtml = (items, showGroup) => `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${items.map(ex => exerciseTileHtml(ex, showGroup)).join('')}
+            </div>
+        `;
+
+        const emptyHtml = (text) =>
+            `<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">${this.escapeHtml(text)}</div>`;
+
+        const homeHtml = () => {
+            const groups = [...groupedExercises().entries()].filter(([, items]) => items.length);
+            return `
+                <div class="grid grid-cols-2 gap-2">
+                    ${groupTileHtml(ALL_GROUPS, 'Все упражнения', exercises.length, true)}
+                    ${groups.map(([key, items]) => groupTileHtml(key, groupLabel(key), items.length)).join('')}
+                </div>
+            `;
+        };
+
+        // The whole body is re-rendered on every state change. Tiles, group
+        // headers and the back button are handled by one delegated listener.
+        const render = (focusSelector) => {
             const listEl = document.getElementById('ep-list');
             if (!listEl) return;
 
-            const rows = (exercises || []).filter(ex => {
-                const g = !filterGroup || ex.muscle_group === filterGroup;
-                const s = !search || ex.name.toLowerCase().includes(search.toLowerCase());
-                return g && s;
-            });
+            const needle = search.trim().toLowerCase();
+            let html;
 
-            listEl.innerHTML = rows.length === 0
-                ? `<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">${loadError ? 'Не удалось загрузить каталог' : 'Ничего не найдено'}</div>`
-                : rows.map(ex => {
-                    const isSelected = this.selected.has(String(ex.id));
-                    return `
-                        <div class="glass rounded-xl p-3 flex items-center justify-between btn-press cursor-pointer transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-primary-500 bg-primary-50 dark:bg-primary-900/20' : ''}" data-ex-id="${ex.id}">
-                            <div class="flex-1 min-w-0">
-                                <div class="font-semibold text-sm text-surface-900 dark:text-surface-50 truncate">${this.escapeHtml(ex.name)}</div>
-                                <div class="mt-1 flex flex-wrap items-center gap-1">
-                                    <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${this.escapeHtml(meta.muscle_groups?.[ex.muscle_group] || ex.muscle_group)}</span>
-                                    <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
-                                </div>
-                            </div>
-                            ${multi ? `
-                                <svg class="w-5 h-5 flex-shrink-0 ml-2 ${isSelected ? 'text-primary-600' : 'text-surface-400 dark:text-surface-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${isSelected ? 'M5 13l4 4L19 7' : 'M12 4v16m8-8H4'}"/>
-                                </svg>
-                            ` : `
-                                <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 ml-2">⇢</span>
-                            `}
-                        </div>
-                    `;
-                }).join('');
+            if (loadError && exercises.length === 0) {
+                html = emptyHtml('Не удалось загрузить каталог');
+            } else if (needle) {
+                const matches = exercises.filter(ex =>
+                    String(ex.name || '').toLowerCase().includes(needle)
+                );
+                html = matches.length
+                    ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true)}`
+                    : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+            } else if (activeGroup === null) {
+                html = homeHtml();
+            } else if (activeGroup === ALL_GROUPS) {
+                html = `${viewHeaderHtml('Все упражнения', exercises.length)}${gridHtml(exercises, true)}`;
+            } else {
+                const items = groupedExercises().get(activeGroup) || [];
+                html = `${viewHeaderHtml(groupLabel(activeGroup), items.length)}${items.length ? gridHtml(items, false) : emptyHtml('В этой группе пока нет упражнений')}`;
+            }
 
-            listEl.querySelectorAll('[data-ex-id]').forEach(item => {
-                item.addEventListener('click', () => {
-                    const ex = exercises.find(e => String(e.id) === String(item.dataset.exId));
-                    if (ex) this.handleSelect(ex, item);
-                });
-            });
+            listEl.innerHTML = html;
+            updateFooter();
 
-            // Update select button state
-            const selectBtn = document.getElementById('ep-select-btn');
-            if (selectBtn) {
-                selectBtn.disabled = this.selected.size === 0;
-                selectBtn.textContent = multi ? `${selectButtonText} (выбрано: ${this.selected.size})` : selectButtonText;
+            if (focusSelector) {
+                listEl.querySelector(focusSelector)?.focus();
+            } else if (needle) {
+                // Keep the caret in the search field after a debounced render.
+                document.getElementById('ep-search')?.focus();
             }
         };
 
-        const handleSelect = (ex, itemEl) => {
+        const handleSelect = (ex) => {
             const id = String(ex.id);
             if (this.multi) {
-                if (this.selected.has(id)) {
-                    this.selected.delete(id);
-                } else {
-                    this.selected.add(id);
-                }
+                if (this.selected.has(id)) this.selected.delete(id);
+                else this.selected.add(id);
                 render();
             } else {
-                // Single select - close immediately with the picked exercise
-                this.close([ex]);
+                // Single select - close immediately with the picked exercise.
+                close([ex]);
             }
         };
 
@@ -145,10 +258,23 @@ export const ExercisePicker = {
             if (e.key === 'Escape') close();
         };
 
-        // Build modal HTML
-        const groupOptions = Object.entries(meta.muscle_groups || {}).map(([v, l]) =>
-            `<button type="button" data-group="${v}" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === v ? 'bg-primary-600 text-white' : ''}">${this.escapeHtml(l)}</button>`
-        ).join('');
+        const updateFooter = () => {
+            const selectBtn = document.getElementById('ep-select-btn');
+            if (!selectBtn) return;
+            selectBtn.disabled = this.selected.size === 0;
+            selectBtn.textContent = `${selectButtonText} (выбрано: ${this.selected.size})`;
+        };
+
+        const footerHtml = multi ? `
+            <div class="sticky bottom-0 p-4 border-t border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center gap-2 flex-shrink-0 drum-sheet-safe">
+                <button type="button" id="ep-reset"
+                        class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Сбросить</button>
+                <button type="button" id="ep-select-btn"
+                        class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none" disabled>
+                    ${this.escapeHtml(selectButtonText)}
+                </button>
+            </div>
+        ` : '';
 
         const modalHtml = `
             <div id="exercise-picker-modal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto opacity-0 transition-opacity duration-200">
@@ -159,27 +285,22 @@ export const ExercisePicker = {
                             <h3 class="text-lg font-bold truncate">${this.escapeHtml(title)}</h3>
                         </div>
                         <button type="button" id="ep-close"
+                                aria-label="Закрыть"
                                 class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">✕</button>
                     </div>
-                    <input id="ep-search" type="text" placeholder="Поиск упражнения..."
-                           class="w-full mt-0 px-3 py-2.5 text-sm glass-input rounded-xl mx-4 mb-2" autocomplete="off" style="width: calc(100% - 2rem);">
-                    <div class="px-4 pb-2 flex-shrink-0 overflow-x-auto">
-                        <div class="flex gap-1.5 items-center whitespace-nowrap">
-                            <button type="button" data-group="" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === '' ? 'bg-primary-600 text-white' : ''}">Все</button>
-                            ${groupOptions}
+                    <div class="px-4 pb-2 flex-shrink-0">
+                        <div class="relative">
+                            <input id="ep-search" type="text" inputmode="search" enterkeyhint="search" placeholder="Поиск по всем упражнениям..."
+                                   aria-label="Поиск упражнения"
+                                   class="w-full px-3 py-2.5 pr-9 text-sm glass-input rounded-xl" autocomplete="off">
+                            <button type="button" id="ep-search-clear" aria-label="Очистить поиск"
+                                    class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-300 text-xs hover:bg-zinc-300 dark:hover:bg-white/20 transition-colors">✕</button>
                         </div>
                     </div>
-                    <div id="ep-list" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-2">
+                    <div id="ep-list" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3">
                         <div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Загрузка...</div>
                     </div>
-                    <div class="sticky bottom-0 p-4 border-t border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center gap-2 flex-shrink-0 drum-sheet-safe">
-                        <button type="button" id="ep-reset"
-                                class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Сбросить</button>
-                        <button id="ep-select-btn"
-                                class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md btn-press disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none" disabled>
-                            ${selectButtonText}
-                        </button>
-                    </div>
+                    ${footerHtml}
                 </div>
             </div>
         `;
@@ -196,41 +317,81 @@ export const ExercisePicker = {
             if (e.target === root) close();
         });
 
-        // Wire up events
-        root.querySelector('#ep-close')?.addEventListener('click', close);
+        root.querySelector('#ep-close')?.addEventListener('click', () => close());
         root.querySelector('#ep-reset')?.addEventListener('click', () => {
             this.selected.clear();
+            search = '';
+            activeGroup = null;
+            const searchEl = root.querySelector('#ep-search');
+            if (searchEl) searchEl.value = '';
+            root.querySelector('#ep-search-clear')?.classList.add('hidden');
             render();
+            searchEl?.focus();
         });
 
         root.querySelector('#ep-select-btn')?.addEventListener('click', () => {
             if (this.selected.size === 0) return;
             const selectedExercises = exercises.filter(ex => this.selected.has(String(ex.id)));
-            this.close(selectedExercises);
+            close(selectedExercises);
         });
 
-        // Search with debounce
+        const listEl = root.querySelector('#ep-list');
         const searchEl = root.querySelector('#ep-search');
+        const clearBtn = root.querySelector('#ep-search-clear');
+
+        const clearSearch = () => {
+            search = '';
+            if (searchEl) searchEl.value = '';
+            clearBtn?.classList.add('hidden');
+        };
+
+        listEl?.addEventListener('click', (e) => {
+            const backBtn = e.target.closest('[data-ep-back]');
+            if (backBtn) {
+                if (search) {
+                    clearSearch();
+                    render();
+                    searchEl?.focus();
+                    return;
+                }
+                const previous = activeGroup;
+                activeGroup = null;
+                render(
+                    previous && previous !== ALL_GROUPS
+                        ? `[data-ep-group="${previous}"]`
+                        : null
+                );
+                return;
+            }
+
+            const groupBtn = e.target.closest('[data-ep-group]');
+            if (groupBtn) {
+                activeGroup = groupBtn.dataset.epGroup;
+                listEl.scrollTop = 0;
+                render();
+                return;
+            }
+
+            const row = e.target.closest('[data-ex-id]');
+            if (!row) return;
+            const ex = exercises.find(item => String(item.id) === String(row.dataset.exId));
+            if (ex) handleSelect(ex);
+        });
+
         if (searchEl) {
             searchEl.addEventListener('input', () => {
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
                     search = searchEl.value.trim();
+                    clearBtn?.classList.toggle('hidden', !searchEl.value);
                     render();
-                }, 300);
+                }, SEARCH_DEBOUNCE_MS);
             });
         }
-
-        // Filter chips
-        root.querySelectorAll('button[data-group]').forEach(chip => {
-            chip.addEventListener('click', () => {
-                filterGroup = chip.dataset.group;
-                root.querySelectorAll('button[data-group]').forEach(c => {
-                    c.classList.toggle('bg-primary-600', c === chip);
-                    c.classList.toggle('text-white', c === chip);
-                });
-                render();
-            });
+        clearBtn?.addEventListener('click', () => {
+            clearSearch();
+            render();
+            searchEl?.focus();
         });
 
         // Entrance animation
@@ -243,12 +404,8 @@ export const ExercisePicker = {
             if (searchEl) searchEl.focus();
         });
 
-        // Initial render
         render();
 
-        // Store methods for internal use
-        this.handleSelect = handleSelect;
-        this.close = close;
         this.render = render;
 
         // Callers can await open() to receive the confirmed selection.
@@ -266,12 +423,12 @@ export const ExercisePicker = {
     },
 
     escapeHtml(text) {
-        if (!text) return '';
-        return text
+        if (text === null || text === undefined) return '';
+        return String(text)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#039;');
-    }
+    },
 };

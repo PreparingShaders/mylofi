@@ -44,7 +44,7 @@ export const actionMethods = {
                 this.toggleLandingMenu(false);
                 break;
             case 'view-history':
-                this.showPage('history');
+                this.openWorkoutRoute({ tab: 'progress', sub: 'history' });
                 break;
             case 'back-to-workouts':
                 // The user closed the workout on purpose: the resume handler
@@ -428,7 +428,7 @@ export const actionMethods = {
             const session = Workouts.currentSession;
             if (session) {
                 const hasValidExercises = session.exercises?.some(ex =>
-                    ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration > 0 || s.distance > 0))
+                    ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration_seconds > 0 || s.distance_m > 0))
                 );
 
                 if (!hasValidExercises) {

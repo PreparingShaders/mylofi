@@ -9,6 +9,10 @@ import { storageMethods } from './workouts/storage.js';
 import { offlineMethods } from './workouts/offline.js';
 import { timerMethods } from './workouts/timer.js';
 import { screenMethods } from './workouts/screen.js';
+import { frameMethods } from './workouts/frame.js';
+import { diaryMethods } from './workouts/diary.js';
+import { templateMethods } from './workouts/templates.js';
+import { progressMethods } from './workouts/progress.js';
 import { dashboardMethods } from './workouts/dashboard.js';
 
 /**
@@ -86,8 +90,6 @@ export const Workouts = {
     // Per-exercise auto-start preference for the rest timer. Stored as a Map
     // keyed by exercise id; missing entries default to true (auto-start on).
     restAutoStart: null,
-    // Active tab map per exercise during the session
-    exerciseActiveTabs: new Map(),
     // Cached completed history sessions, available to computePrevText for
     // dynamically inserted set rows that are added outside of renderWorkoutScreen.
     completedHistorySessions: [],
@@ -232,4 +234,19 @@ export const Workouts = {
     },
 };
 
-Object.assign(Workouts, tonnageMethods, historyMethods, aiMethods, builderMethods, storageMethods, offlineMethods, timerMethods, screenMethods, dashboardMethods);
+Object.assign(
+    Workouts,
+    tonnageMethods,
+    historyMethods,
+    aiMethods,
+    builderMethods,
+    storageMethods,
+    offlineMethods,
+    timerMethods,
+    screenMethods,
+    frameMethods,
+    diaryMethods,
+    templateMethods,
+    progressMethods,
+    dashboardMethods,
+);

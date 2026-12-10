@@ -61,6 +61,7 @@ export const aiMethods = {
             || this.aiPlan.available === false;
         if (!shouldFetch) return this.aiPlan;
         if (!navigator.onLine || app.state?.isOnline === false) return null;
+        this._aiPlanLoadingFor = String(sessionId);
         try {
             const plan = await this.loadAiPlan(app, { session_id: sessionId });
             if (plan) {
@@ -71,6 +72,8 @@ export const aiMethods = {
         } catch (err) {
             console.warn('[Workouts] AI plan fetch on tab switch failed:', err);
             return null;
+        } finally {
+            if (this._aiPlanLoadingFor === String(sessionId)) this._aiPlanLoadingFor = null;
         }
     },
 
@@ -168,57 +171,60 @@ export const aiMethods = {
      */
     updateAiPlanBadges(container, session = null) {
         if (!container) return;
-        const collapsed = this.isAiAnalysisCollapsed();
-        const sessionStatus = session?.ai_plan_status;
-        const planLoading = sessionStatus === 'pending' || (!this.aiPlan && sessionStatus !== 'failed' && sessionStatus !== 'no_exercises');
+        const activeSession = session || this.currentSession || null;
+        const isLocal = activeSession ? this.isLocalSession(activeSession) : false;
+        const sessionStatus = activeSession?.ai_plan_status;
+        const activeKey = String(activeSession?.id || activeSession?.key || '');
+        const planLoading = !isLocal && (
+            sessionStatus === 'pending'
+            || (!this.aiPlan && this._aiPlanLoadingFor === activeKey)
+        );
+
         container.querySelectorAll('.workout-card[data-exercise-id]').forEach(card => {
-            const nameEl = card.querySelector('h3');
+            const nameEl = card.querySelector('.workout-card__title') || card.querySelector('h3');
             const name = nameEl?.textContent || '';
             const rec = this.findAiPlanFor(name);
             const badgeEl = card.querySelector('[data-ai-badge]');
-
-            // Update compact badge in the toggle button
-            if (rec && (rec.weight_kg || rec.reps)) {
-                const badgeText = `${rec.weight_kg || '—'}кг × ${rec.reps || '—'}`;
-                if (badgeEl) {
-                    badgeEl.textContent = badgeText;
-                    badgeEl.classList.remove('hidden');
-                }
-            } else if (badgeEl) {
-                badgeEl.classList.add('hidden');
-            }
-
-            const contentEl = card.querySelector('[data-ai-analysis] .ai-analysis-content');
-            const toggleBtn = card.querySelector('[data-action="toggle-ai-analysis"]');
-            if (!contentEl) return;
+            const chipEl = card.querySelector('.exercise-module__ai');
+            const tipEl = card.querySelector('[data-ai-tip]');
+            const tipTextEl = tipEl?.querySelector('[data-ai-tip-text]');
 
             if (rec) {
-                const badgeHtml = Components.aiWorkoutPlanBadge(rec);
-                contentEl.innerHTML = badgeHtml;
-                if (toggleBtn) {
-                    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+                const weight = Number(rec.weight_kg) > 0 ? rec.weight_kg : null;
+                const reps = rec.reps ? String(rec.reps) : '';
+                const sets = rec.sets ? String(rec.sets) : '';
+                let badgeText = '—';
+                if (weight && reps) badgeText = `${weight} кг × ${reps}`;
+                else if (sets && reps) badgeText = `${sets} × ${reps}`;
+                else if (reps) badgeText = `${reps} повт.`;
+
+                if (badgeEl) badgeEl.textContent = badgeText;
+
+                const focus = typeof rec.focus === 'string' ? rec.focus.trim() : '';
+                const motivation = typeof rec.motivation === 'string' ? rec.motivation.trim() : '';
+                const tip = focus || motivation;
+                if (tipEl && tipTextEl) {
+                    tipTextEl.textContent = tip;
+                    tipEl.hidden = !tip;
+                    tipEl.title = [focus, motivation].filter(Boolean).join(' · ');
                 }
-            } else if (planLoading) {
-                contentEl.innerHTML = `<div class="ai-analysis_placeholder text-xs text-surface-500 dark:text-surface-400">${AI_PLAN_LOADING_MESSAGE}</div>`;
-                if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+                chipEl?.classList.remove('is-unavailable');
+                chipEl?.removeAttribute('title');
             } else {
-                contentEl.innerHTML = '';
-                if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+                if (badgeEl) badgeEl.textContent = planLoading ? '…' : '—';
+                if (tipEl) tipEl.hidden = true;
+                if (chipEl) {
+                    chipEl.classList.toggle('is-unavailable', !planLoading);
+                    if (isLocal) {
+                        chipEl.title = 'ИИ-план появится после синхронизации тренировки';
+                    } else if (!planLoading) {
+                        chipEl.title = AI_PLAN_UNAVAILABLE_MESSAGE;
+                    } else {
+                        chipEl.removeAttribute('title');
+                    }
+                }
             }
         });
-    },
-
-    // Read/write collapse state for the AI analysis block from localStorage.
-    isAiAnalysisCollapsed() {
-        try {
-            return localStorage.getItem('aiAnalysisCollapsed') === 'true';
-        } catch (e) { return false; }
-    },
-
-    setAiAnalysisCollapsed(value) {
-        try {
-            localStorage.setItem('aiAnalysisCollapsed', String(value));
-        } catch (e) {}
     },
 
     /** The stored verdict of a session, or null when there is none to read. */
@@ -595,9 +601,7 @@ export const aiMethods = {
 
         Workouts.clearActiveSessionState(app);
         app.state.completingWorkout = false;
-        app.state.currentPage = 'history';
-        app.elements.navItems.forEach(item => item.classList.toggle('active', item.dataset.page === 'history'));
-        await this.renderHistoryDetail(app.elements.pageContent, app, sessionId);
+        await app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
     },
 
     /**

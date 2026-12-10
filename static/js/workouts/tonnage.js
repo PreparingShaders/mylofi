@@ -219,7 +219,7 @@ export const tonnageMethods = {
             btn.addEventListener('click', () => this.showTonnageFiltersSheet(app));
         });
         container.querySelectorAll('[data-action="view-statistics"]').forEach(btn => {
-            btn.addEventListener('click', () => app.showPage('statistics'));
+            btn.addEventListener('click', () => this.openWorkoutTab(app, 'progress', { sub: 'overview' }));
         });
         container.querySelectorAll('[data-role="tonnage-chart"]').forEach(chart => {
             this.bindTonnageChart(chart);

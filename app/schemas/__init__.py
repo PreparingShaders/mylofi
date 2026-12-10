@@ -543,8 +543,11 @@ class WorkoutTemplateExerciseBase(BaseModel):
     name: str = Field(max_length=255)
     order: int = 0
     target_sets: int = Field(default=3, ge=1)
-    target_reps: int = Field(default=10, ge=1)
+    target_reps: Optional[int] = Field(default=10, ge=1)
     target_weight_kg: Optional[float] = None
+    target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    exercise_type: str = Field(default="weight_reps", max_length=32)
     rest_seconds: int = Field(default=90, ge=0)
     notes: Optional[str] = None
 
@@ -559,6 +562,9 @@ class WorkoutTemplateExerciseUpdate(BaseModel):
     target_sets: Optional[int] = Field(None, ge=1)
     target_reps: Optional[int] = Field(None, ge=1)
     target_weight_kg: Optional[float] = None
+    target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    exercise_type: Optional[str] = Field(None, max_length=32)
     rest_seconds: Optional[int] = Field(None, ge=0)
     notes: Optional[str] = None
 
@@ -603,7 +609,10 @@ class WorkoutSetBase(BaseModel):
 
     set_number: int = Field(ge=1)
     weight_kg: Optional[float] = None
-    reps: int = Field(ge=1)
+    # Nullable because duration-based sets have no repetitions. A completed
+    # weight set still has to provide reps; that rule lives in the service,
+    # which knows the exercise type.
+    reps: Optional[int] = Field(None, ge=0)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: bool = False
     # Rest target for this set (what the plan asked for) and rest measured after
@@ -611,6 +620,12 @@ class WorkoutSetBase(BaseModel):
     # is the only thing a rest timer can tell us.
     rest_seconds: Optional[int] = Field(None, ge=0)
     rest_time_seconds: Optional[int] = Field(None, ge=0)
+    duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    incline_percent: Optional[float] = Field(None, ge=0, le=30)
+    resistance_level: Optional[int] = Field(None, ge=0, le=50)
+    calories: Optional[int] = Field(None, ge=0, le=10_000)
+    avg_heart_rate: Optional[int] = Field(None, ge=30, le=250)
 
 
 class WorkoutSetCreate(WorkoutSetBase):
@@ -637,6 +652,12 @@ class WorkoutSetUpdate(BaseModel):
     is_completed: Optional[bool] = None
     rest_seconds: Optional[int] = Field(None, ge=0)
     rest_time_seconds: Optional[int] = Field(None, ge=0)
+    duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    incline_percent: Optional[float] = Field(None, ge=0, le=30)
+    resistance_level: Optional[int] = Field(None, ge=0, le=50)
+    calories: Optional[int] = Field(None, ge=0, le=10_000)
+    avg_heart_rate: Optional[int] = Field(None, ge=30, le=250)
 
 
 class WorkoutSetResponse(WorkoutSetBase):
@@ -656,6 +677,12 @@ class CreateSetRequest(BaseModel):
     weight_kg: Optional[float] = None
     reps: Optional[int] = Field(None, ge=1)
     rest_seconds: Optional[int] = Field(None, ge=0)
+    duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    incline_percent: Optional[float] = Field(None, ge=0, le=30)
+    resistance_level: Optional[int] = Field(None, ge=0, le=50)
+    calories: Optional[int] = Field(None, ge=0, le=10_000)
+    avg_heart_rate: Optional[int] = Field(None, ge=30, le=250)
 
 
 class AddExerciseToSessionRequest(BaseModel):
@@ -671,6 +698,8 @@ class WorkoutSessionExerciseBase(BaseModel):
     name: str = Field(max_length=255)
     order: int = 0
     notes: Optional[str] = None
+    exercise_type: str = Field(default="weight_reps", max_length=32)
+    equipment: Optional[str] = Field(None, max_length=50)
 
 
 class WorkoutSessionExerciseCreate(WorkoutSessionExerciseBase):
@@ -682,6 +711,8 @@ class WorkoutSessionExerciseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
     order: Optional[int] = None
     notes: Optional[str] = None
+    exercise_type: Optional[str] = Field(None, max_length=32)
+    equipment: Optional[str] = Field(None, max_length=50)
     sets: Optional[List[WorkoutSetItem]] = None
 
 
@@ -760,6 +791,9 @@ class WorkoutHistoryStatsResponse(BaseModel):
     avg_duration_seconds: int
     total_sets: int
     completed_sets: int
+    # Cardio is reported next to tonnage, never inside it.
+    total_cardio_seconds: int = 0
+    total_distance_m: float = 0.0
 
 
 # Exercise catalog schemas
@@ -778,6 +812,7 @@ class ExerciseCatalogResponse(BaseModel):
     muscle_group: str
     equipment: str
     is_compound: bool
+    exercise_type: str
     description: Optional[str] = None
     created_at: datetime
     updated_at: datetime
@@ -788,6 +823,7 @@ class ExerciseCatalogCreate(BaseModel):
     muscle_group: str = Field(max_length=50)
     equipment: str = Field(max_length=50)
     is_compound: bool = True
+    exercise_type: str = Field(default="weight_reps", max_length=32)
     description: Optional[str] = None
 
 
@@ -796,6 +832,7 @@ class ExerciseCatalogUpdate(BaseModel):
     muscle_group: Optional[str] = Field(None, max_length=50)
     equipment: Optional[str] = Field(None, max_length=50)
     is_compound: Optional[bool] = None
+    exercise_type: Optional[str] = Field(None, max_length=32)
     description: Optional[str] = None
 
 

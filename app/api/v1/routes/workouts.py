@@ -13,7 +13,11 @@ from app.schemas import (
     WorkoutTemplateResponse,
     WorkoutTemplateUpdate,
 )
-from app.services.exercise_data import EQUIPMENT, MUSCLE_GROUPS
+from app.services.exercise_data import (
+    EQUIPMENT,
+    MUSCLE_GROUP_ORDER,
+    MUSCLE_GROUPS,
+)
 from app.services.limits import (
     count_workout_templates,
 )
@@ -60,7 +64,11 @@ async def list_exercises(
 @router.get("/workouts/exercises/meta")
 async def list_exercise_categories():
     """Categories reference (muscle groups + equipment) for filters/UI"""
-    return {"muscle_groups": MUSCLE_GROUPS, "equipment": EQUIPMENT}
+    return {
+        "muscle_groups": MUSCLE_GROUPS,
+        "muscle_group_order": MUSCLE_GROUP_ORDER,
+        "equipment": EQUIPMENT,
+    }
 
 
 @router.post(

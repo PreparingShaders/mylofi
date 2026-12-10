@@ -165,7 +165,7 @@ export const sessionMethods = {
     loadState() {
         const lastPage = localStorage.getItem('last_active_page');
         const activeWorkout = localStorage.getItem('active_workout');
-        const activeSessionId = localStorage.getItem('active_session_id');
+        let activeSessionId = localStorage.getItem('active_session_id');
         let parsedWorkout = null;
         if (activeWorkout) {
             try {
@@ -174,6 +174,24 @@ export const sessionMethods = {
                 parsedWorkout = null;
                 localStorage.removeItem('active_workout');
             }
+        }
+        // A local workout lives only in `offline_local_session`. When that copy
+        // is gone (finished, discarded or cleaned by the browser) the marker is
+        // stale and must not hijack the next cold start.
+        if (activeSessionId
+            && String(activeSessionId).startsWith('local-')
+            && !Workouts.getActiveLocalSession()) {
+            localStorage.removeItem('active_session_id');
+            activeSessionId = null;
+        }
+        // Same for a session that was completed/cancelled offline: the
+        // tombstone means it cannot be resumed any more.
+        const lastClosedId = localStorage.getItem('last_closed_session_id');
+        if (activeSessionId && lastClosedId === String(activeSessionId)) {
+            localStorage.removeItem('active_session_id');
+            localStorage.removeItem('active_workout');
+            activeSessionId = null;
+            parsedWorkout = null;
         }
         return {
             page: lastPage || 'nutrition',

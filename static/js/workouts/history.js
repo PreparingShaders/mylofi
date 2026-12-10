@@ -11,6 +11,52 @@ import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { LOCAL_SESSION_KEY } from './constants.js';
 
+const isCardioExercise = (exercise) => (exercise?.exercise_type || 'weight_reps') !== 'weight_reps';
+
+const formatClock = (seconds) => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h > 0
+        ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        : `${m}:${String(s).padStart(2, '0')}`;
+};
+
+const formatKm = (meters) => {
+    const km = (Number(meters) || 0) / 1000;
+    return km > 0 ? `${Number(km.toFixed(2))} км` : '';
+};
+
+const formatPace = (seconds, meters) => {
+    if (!seconds || !meters) return '';
+    return `${formatClock(Math.round(seconds / (meters / 1000)))} /км`;
+};
+
+const cardioSetLine = (set) => {
+    const parts = [];
+    if (Number(set.duration_seconds) > 0) parts.push(formatClock(set.duration_seconds));
+    const km = formatKm(set.distance_m);
+    if (km) parts.push(km);
+    const pace = formatPace(set.duration_seconds, set.distance_m);
+    if (pace) parts.push(pace);
+    return parts.join(' · ') || '—';
+};
+
+const cardioTotals = (exercises) => {
+    let seconds = 0;
+    let meters = 0;
+    (exercises || []).forEach(ex => {
+        if (!isCardioExercise(ex)) return;
+        (ex.sets || []).forEach(set => {
+            if (!set.is_completed) return;
+            seconds += Number(set.duration_seconds) || 0;
+            meters += Number(set.distance_m) || 0;
+        });
+    });
+    return { seconds, meters };
+};
+
 export const historyMethods = {
     async renderHistorySummary(container, app, period = 'all') {
         let stats = null;
@@ -57,6 +103,14 @@ export const historyMethods = {
                             <span class="text-xs text-surface-400 ml-auto">завершено / всего</span>
                         </div>
                     </div>
+                    ${(stats?.total_cardio_seconds || stats?.total_distance_m) ? `
+                    <div class="glass rounded-2xl p-3 col-span-2">
+                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Кардио</div>
+                        <div class="flex items-baseline gap-2">
+                            <span class="text-2xl font-bold text-sky-600 dark:text-sky-300 tabular-nums">${formatClock(stats.total_cardio_seconds || 0)}</span>
+                            ${stats.total_distance_m ? `<span class="text-sm font-semibold text-sky-600/80 dark:text-sky-300/80">· ${formatKm(stats.total_distance_m)}</span>` : ''}
+                        </div>
+                    </div>` : ''}
                 </div>
             </div>
         `;
@@ -64,9 +118,14 @@ export const historyMethods = {
 
     // Chronological history: newest first, grouped by month, with a
     // "load more" page that keeps the sessions already on screen.
-    async renderHistory(container, app, { limit = 20, append = false } = {}) {
+    async renderHistory(container, app, { limit = 20, append = false, embedded = false, detailId = null } = {}) {
         this.app = app;
         this.stopWorkoutTimer();
+
+        if (detailId != null) {
+            this.historyState = { ...(this.historyState || {}), embedded: true };
+            return this.renderHistoryDetail(container, app, detailId);
+        }
 
         const historyState = this.historyState || { 
             limit: limit, 
@@ -80,6 +139,7 @@ export const historyMethods = {
             historyState.period = historyState.period || 'all';
             historyState.searchQuery = historyState.searchQuery || '';
         }
+        historyState.embedded = embedded;
         this.historyState = historyState;
 
         let data;
@@ -121,10 +181,10 @@ export const historyMethods = {
         historyState.hasLocalSessions = uniqueLocalSessions.length > 0;
 
         // Fetch stats for the current period
-        const summaryHtml = await this.renderHistorySummary(container, app, historyState.period);
+        const summaryHtml = embedded ? '' : await this.renderHistorySummary(container, app, historyState.period);
 
         // Render full history with summary, search/filter, and list
-        this.renderHistoryList(container, app, historyState, false, summaryHtml);
+        this.renderHistoryList(container, app, historyState, false, summaryHtml, embedded);
     },
 
     // New helper: Get locally completed sessions from localStorage
@@ -156,7 +216,7 @@ export const historyMethods = {
         return sessions;
     },
 
-renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
+renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedded = false) {
         const allSessions = historyState.sessions || [];
         const period = historyState.period || 'all';
         const searchQuery = (historyState.searchQuery || '').toLowerCase().trim();
@@ -221,7 +281,9 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
             const previewLines = topExercises.map(ex => {
                 const completedSets = (ex.sets || []).filter(s => s.is_completed);
                 if (completedSets.length === 0) return null;
+                const cardio = isCardioExercise(ex);
                 const setStrs = completedSets.map(s => {
+                    if (cardio) return cardioSetLine(s);
                     const w = Number(s.weight_kg) || 0;
                     const r = s.reps ?? '?';
                     return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
@@ -302,6 +364,11 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                                         <span>${Utils.formatDurationHuman(session.duration_seconds || 0)}</span>
                                         <span>·</span>
                                         <span>${(session.exercises || []).length} упр.</span>
+                                        ${(() => {
+                                            const c = cardioTotals(session.exercises);
+                                            if (!c.seconds) return '';
+                                            return `<span>·</span><span>${formatClock(c.seconds)} кардио${c.meters ? ` · ${formatKm(c.meters)}` : ''}</span>`;
+                                        })()}
                                         <span>·</span>
                                         <span>${statusLabel(session.status, isLocalOnly)}</span>
                                         ${analyzable ? `<button type="button" data-action="history-analyze-ai" data-session-id="${session.id}"
@@ -327,11 +394,13 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
 
         const searchInputId = 'history-search-input';
         const html = `
-            <div class="p-4">
-                <div class="flex items-center mb-4">
-                    <button data-action="back-to-workouts" class="mr-3 text-surface-500 hover:text-surface-900">←</button>
-                    <h2 class="text-xl font-bold">История тренировок</h2>
-                </div>
+            <div class="${embedded ? '' : 'p-4'}">
+                ${embedded ? '' : `
+                    <div class="flex items-center mb-4">
+                        <button data-action="back-to-workouts" class="mr-3 text-surface-500 hover:text-surface-900">←</button>
+                        <h2 class="text-xl font-bold">История тренировок</h2>
+                    </div>
+                `}
 
                 ${summaryHtml}
 
@@ -343,7 +412,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                             id="${searchInputId}"
                             placeholder="Поиск по названию или упражнению…"
                             value="${this.escapeHtml(historyState.searchQuery || '')}"
-                            class="w-full px-4 py-2.5 pl-10 glass rounded-xl text-sm bg-surface-50 dark:bg-white/5 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                            class="w-full px-4 py-3 pl-10 glass rounded-xl text-sm bg-surface-50 dark:bg-white/5 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
                             aria-label="Поиск тренировок"
                         >
                         <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-surface-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -357,7 +426,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                                 role="tab"
                                 aria-selected="${key === period}"
                                 data-period="${key}"
-                                class="history-period-tab-filter px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap flex-shrink-0 ${key === period
+                                class="history-period-tab-filter min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap flex-shrink-0 ${key === period
                                     ? 'bg-primary-600 text-white shadow-sm'
                                     : 'text-surface-500 hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200 bg-surface-100 dark:bg-white/5'}"
                             >${key === 'all' ? 'Всё время' : key === 'month' ? 'Месяц' : 'Неделя'}</button>
@@ -393,7 +462,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => {
                     historyState.searchQuery = e.target.value;
-                    this.renderHistoryList(container, app, historyState, false, summaryHtml);
+                    this.renderHistoryList(container, app, historyState, false, summaryHtml, historyState.embedded === true);
                 }, 300);
             });
         }
@@ -405,8 +474,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                 if (newPeriod === historyState.period) return;
                 historyState.period = newPeriod;
                 // Refetch stats for new period
-                const newSummaryHtml = await this.renderHistorySummary(container, app, newPeriod);
-                this.renderHistoryList(container, app, historyState, false, newSummaryHtml);
+                const newSummaryHtml = historyState.embedded ? '' : await this.renderHistorySummary(container, app, newPeriod);
+                this.renderHistoryList(container, app, historyState, false, newSummaryHtml, historyState.embedded === true);
             });
         });
 
@@ -424,14 +493,25 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
             card.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const sessionId = parseInt(e.currentTarget.dataset.sessionId);
-                if (!isNaN(sessionId)) this.renderHistoryDetail(container, app, sessionId);
+                if (isNaN(sessionId)) return;
+                if (historyState.embedded && app.openWorkoutRoute) {
+                    // Keep the detail addressable: the URL becomes
+                    // #workouts/progress/history/<id>, so back and refresh work.
+                    app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
+                    return;
+                }
+                this.renderHistoryDetail(container, app, sessionId);
             });
         });
 
         container.querySelector('[data-action="history-load-more"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
             historyState.limit += 20;
-            this.renderHistory(container, app, { limit: historyState.limit, append: true });
+            this.renderHistory(container, app, {
+                limit: historyState.limit,
+                append: true,
+                embedded: historyState.embedded === true,
+            });
         });
     },
 
@@ -490,7 +570,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
 
         const isBodyweight = (exercise) => getEquipmentFromNotes(exercise.notes) === 'bodyweight';
 
-        const formatSetLoad = (set) => {
+        const formatSetLoad = (set, exercise) => {
+            if (isCardioExercise(exercise)) return cardioSetLine(set);
             const w = Number(set.weight_kg) || 0;
             const r = set.reps ?? '—';
             return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
@@ -509,14 +590,20 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
         };
 
         const exerciseBlocks = (detail.exercises || []).map(exercise => {
+            const cardio = isCardioExercise(exercise);
             const tonnagePoints = exercise.tonnage_series || [];
             const e1rmPoints = exercise.e1rm_series || [];
             const bw = isBodyweight(exercise);
+            const seconds = Number(exercise.cardio_duration_seconds)
+                || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
+            const meters = Number(exercise.cardio_distance_m)
+                || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.distance_m) || 0), 0);
+            const cardioHead = [seconds ? formatClock(seconds) : '', formatKm(meters)].filter(Boolean).join(' · ') || '—';
             return `
                 <div class="glass rounded-2xl p-4">
                     <div class="flex items-start justify-between gap-3 mb-3">
                         <h4 class="font-semibold text-sm min-w-0 flex-1 break-words" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
-                        <span class="text-sm font-bold text-primary-600 dark:text-primary-400 flex-shrink-0">${formatTonnage(exercise)}</span>
+                        <span class="text-sm font-bold ${cardio ? 'text-sky-600 dark:text-sky-300' : 'text-primary-600 dark:text-primary-400'} flex-shrink-0">${cardio ? cardioHead : formatTonnage(exercise)}</span>
                     </div>
 
                     <div class="grid grid-cols-3 gap-2 text-center mb-3">
@@ -524,6 +611,15 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                             <div class="text-[10px] text-surface-400">Подходы</div>
                             <div class="text-sm font-bold">${exercise.completed_sets}/${exercise.total_sets}</div>
                         </div>
+                        ${cardio ? `
+                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
+                            <div class="text-[10px] text-surface-400">Время</div>
+                            <div class="text-sm font-bold">${seconds ? formatClock(seconds) : '—'}</div>
+                        </div>
+                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
+                            <div class="text-[10px] text-surface-400">Дистанция</div>
+                            <div class="text-sm font-bold">${formatKm(meters) || '—'}</div>
+                        </div>` : `
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
                             <div class="text-[10px] text-surface-400">Повторений</div>
                             <div class="text-sm font-bold">${exercise.reps || 0}</div>
@@ -531,10 +627,10 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
                             <div class="text-[10px] text-surface-400">≈1 ПМ</div>
                             <div class="text-sm font-bold">${formatE1RM(exercise)}</div>
-                        </div>
+                        </div>`}
                     </div>
 
-                    ${!isBodyweight(exercise) ? `
+                    ${!cardio && !bw ? `
                         <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
                                 class="w-full py-2 glass rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 transition-colors flex items-center justify-center gap-1.5">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -542,17 +638,18 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                         </button>
                     ` : ''}
 
+                    ${!cardio ? `
                     <div class="space-y-3">
                         ${tonnagePoints.length > 0 ? Components.sparkline(tonnagePoints, 60, 'Тоннаж по упражнению (кг)') : ''}
                         ${e1rmPoints.length > 0 ? Components.sparkline(e1rmPoints, 60, 'Оценка 1 ПМ (кг)') : ''}
-                    </div>
+                    </div>` : ''}
 
                     ${(exercise.sets || []).length > 0 ? `
                         <div class="mt-3 space-y-1">
                             ${[...(exercise.sets || [])].sort((a, b) => a.set_number - b.set_number).map((set, setIndex, arr) => `
                                 <div class="flex items-center gap-2 text-xs ${set.is_completed ? '' : 'text-surface-400'}">
                                     <span class="w-5 text-center font-semibold">${set.set_number}</span>
-                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set)}</span>
+                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set, exercise)}</span>
                                     ${set.rpe ? `<span class="text-surface-400">RPE ${set.rpe}</span>` : ''}
                                 </div>
                                 ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
@@ -602,6 +699,18 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     </div>
                 </div>
 
+                ${(metrics.cardio_duration_seconds || metrics.cardio_distance_m) ? `
+                    <div class="glass rounded-2xl p-3 mb-4 flex items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs text-surface-500 dark:text-surface-400">Кардио</p>
+                            <p class="text-lg font-bold text-sky-600 dark:text-sky-300">
+                                ${metrics.cardio_duration_seconds ? formatClock(metrics.cardio_duration_seconds) : '—'}
+                                ${metrics.cardio_distance_m ? ` · ${formatKm(metrics.cardio_distance_m)}` : ''}
+                            </p>
+                        </div>
+                        <span class="text-[11px] text-surface-400">${metrics.cardio_exercises_count || 0} упр.</span>
+                    </div>` : ''}
+
                 <div id="ai-workout-detail"></div>
 
                 <h3 class="text-sm font-semibold text-surface-500 uppercase tracking-wider mb-3">
@@ -615,7 +724,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
 
         container.querySelector('[data-action="history-detail-back"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.renderHistory(container, app, { limit: this.historyState?.limit || 20 });
+            if (this.historyState?.embedded === true && app.openWorkoutRoute) {
+                app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                return;
+            }
+            this.renderHistory(container, app, {
+                limit: this.historyState?.limit || 20,
+                embedded: this.historyState?.embedded === true,
+            });
         });
 
         container.querySelectorAll('[data-action="view-exercise-progress"]').forEach(btn => {
@@ -650,7 +766,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '') {
                     this.forgetAiAnalysis(sessionId);
                     this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
                     app.showToast('Тренировка удалена', 'info');
-                    await this.renderHistory(container, app, { limit: this.historyState?.limit || 20 });
+                    if (this.historyState?.embedded === true && app.openWorkoutRoute) {
+                        app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                        return;
+                    }
+                    await this.renderHistory(container, app, {
+                        limit: this.historyState?.limit || 20,
+                        embedded: this.historyState?.embedded === true,
+                    });
                 } catch (err) {
                     console.error('[Workouts] Delete session failed:', err);
                     app.showToast(err?.offlineQueued ? 'Офлайн: удаление недоступно, повторите при подключении' : (err?.message || 'Не удалось удалить тренировку'), 'error');

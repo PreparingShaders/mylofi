@@ -40,6 +40,47 @@ export const Utils = {
     },
     formatDayMonth(date) { return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); },
     formatTime(dateString) { return new Date(dateString).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); },
+
+    /**
+     * Russian plural for a count.
+     *
+     * `Utils.pluralize(3, 'тренировка', 'тренировки', 'тренировок')` → «3 тренировки».
+     * The one/few/many forms are passed explicitly because the rules differ by
+     * word (шаблон/шаблона/шаблонов, день/дня/дней) and guessing them in code is
+     * how half the app ended up with «5 шаблонов» next to «2 шаблона».
+     */
+    pluralize(count, one, few, many) {
+        const n = Math.abs(Math.trunc(Number(count) || 0));
+        const mod100 = n % 100;
+        const mod10 = n % 10;
+        if (mod100 >= 11 && mod100 <= 14) return many;
+        if (mod10 === 1) return one;
+        if (mod10 >= 2 && mod10 <= 4) return few;
+        return many;
+    },
+
+    /** Tonnage in the compact form used across the workout screens. */
+    formatTonnage(kg, { forceTons = false } = {}) {
+        const value = Math.max(0, Number(kg) || 0);
+        if (forceTons || value >= 1000) {
+            return `${(value / 1000).toFixed(1).replace('.', ',')} т`;
+        }
+        return `${Math.round(value)} кг`;
+    },
+
+    /** «сегодня», «вчера» or «8 дек» for the diary's recent rows. */
+    formatRelativeDate(dateString) {
+        if (!dateString) return '';
+        const date = new Date(dateString);
+        if (isNaN(date.getTime())) return '';
+        const today = new Date();
+        const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const diffDays = Math.round((startOfToday - startOfDate) / 86400000);
+        if (diffDays === 0) return 'сегодня';
+        if (diffDays === 1) return 'вчера';
+        return this.formatDayMonth(date);
+    },
     formatDuration(seconds) {
         const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
         const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');

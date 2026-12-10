@@ -29,6 +29,105 @@ import {
     TOGGLE_UNCOMPLETED,
 } from './constants.js';
 
+// Cardio sets are measured in time and distance. Seconds and metres are the
+// stored units; the row shows minutes and kilometres, so every conversion lives
+// here instead of being spread across the render and event code.
+const CARDIO_TYPES = new Set(['duration_only', 'duration_distance']);
+const RESISTANCE_EQUIPMENT = new Set(['bike', 'elliptical', 'rower', 'stair_climber']);
+
+const isCardioExercise = (exercise) => CARDIO_TYPES.has(exercise?.exercise_type || '');
+
+const cardioSeconds = (set) => Number(set?.duration_seconds) || 0;
+const cardioMeters = (set) => Number(set?.distance_m) || 0;
+
+const formatClock = (seconds) => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h > 0
+        ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        : `${m}:${String(s).padStart(2, '0')}`;
+};
+
+const formatKm = (meters) => {
+    const km = (Number(meters) || 0) / 1000;
+    if (km <= 0) return '';
+    return `${Number(km.toFixed(2))} км`;
+};
+
+const formatPace = (seconds, meters) => {
+    if (!seconds || !meters) return '';
+    const paceSeconds = Math.round(seconds / (meters / 1000));
+    return `${formatClock(paceSeconds)} /км`;
+};
+
+const cardioSetText = (set) => {
+    const parts = [];
+    const clock = formatClock(cardioSeconds(set));
+    if (cardioSeconds(set) > 0) parts.push(clock);
+    const km = formatKm(cardioMeters(set));
+    if (km) parts.push(km);
+    const pace = formatPace(cardioSeconds(set), cardioMeters(set));
+    if (pace) parts.push(pace);
+    return parts.join(' · ');
+};
+
+const cardioSummaryText = (exercise) => {
+    const sets = exercise?.sets || [];
+    const seconds = sets.reduce((sum, set) => sum + cardioSeconds(set), 0);
+    const meters = sets.reduce((sum, set) => sum + cardioMeters(set), 0);
+    if (!seconds && !meters) return 'Всего: —';
+    const parts = [];
+    if (seconds) parts.push(formatClock(seconds));
+    if (meters) parts.push(formatKm(meters));
+    const pace = formatPace(seconds, meters);
+    if (pace) parts.push(`темп ${pace}`);
+    return `Всего: ${parts.join(' · ')}`;
+};
+
+// Which model column each editable field writes, and how its DOM value maps to
+// the stored unit. Duration is typed in minutes, distance in kilometres.
+const SET_FIELD_MODEL = {
+    weight: 'weight_kg',
+    reps: 'reps',
+    rpe: 'rpe',
+    duration: 'duration_seconds',
+    distance: 'distance_m',
+    incline: 'incline_percent',
+    resistance: 'resistance_level',
+    calories: 'calories',
+    heart_rate: 'avg_heart_rate',
+};
+
+const parseSetField = (field, raw) => {
+    const text = String(raw ?? '').trim();
+    if (field === 'duration') {
+        const minutes = parseFloat(text);
+        return isNaN(minutes) || minutes <= 0 ? null : Math.round(minutes * 60);
+    }
+    if (field === 'distance') {
+        const km = parseFloat(text);
+        return isNaN(km) || km <= 0 ? null : Math.round(km * 1000);
+    }
+    if (field === 'weight' || field === 'incline') {
+        const value = parseFloat(text);
+        return isNaN(value) ? null : value;
+    }
+    const value = parseInt(text, 10);
+    return isNaN(value) ? null : value;
+};
+
+const minutesValue = (set) => {
+    if (!cardioSeconds(set)) return '';
+    return Number((cardioSeconds(set) / 60).toFixed(1));
+};
+
+const kmValue = (set) => {
+    if (!cardioMeters(set)) return '';
+    return Number((cardioMeters(set) / 1000).toFixed(2));
+};
+
 const drumClampTenths = (tenths) => Math.min(DRUM_WEIGHT_MAX_TENTHS, Math.max(0, Math.round(tenths)));
 const drumTenthsToWeight = (tenths) => drumClampTenths(tenths) / 10;
 const drumWeightToTenths = (weight) => drumClampTenths((Number(weight) || 0) * 10);
@@ -53,7 +152,10 @@ export const screenMethods = {
             if (pastEx) {
                 const pastSets = [...(pastEx.sets || [])].sort((a, b) => a.set_number - b.set_number);
                 const pastSet = pastSets.find(s => s.set_number === setIndex + 1) || pastSets[setIndex];
-                if (pastSet && pastSet.weight_kg != null && pastSet.reps != null) {
+                if (pastSet && CARDIO_TYPES.has(pastEx.exercise_type || '')) {
+                    const text = cardioSetText(pastSet);
+                    if (text) prevText = text;
+                } else if (pastSet && pastSet.weight_kg != null && pastSet.reps != null) {
                     const w = pastSet.weight_kg;
                     const r = pastSet.reps;
                     prevText = w > 0 ? `${w}\u00d7${r}` : `${r} повт.`;
@@ -69,11 +171,14 @@ export const screenMethods = {
         if (!row) return;
         const isLocal = session ? this.isLocalSession(session) : false;
         const token = app?.state?.tokens?.access;
+        const exerciseType = exercise?.exercise_type || 'weight_reps';
+        const isCardio = CARDIO_TYPES.has(exerciseType);
         const DEBOUNCE_MS = 400;
         const pendingTimers = new Map();
 
-        // Weight/reps/rpe inputs
-        const inputs = row.querySelectorAll('[data-field="weight"], [data-field="reps"], [data-field="rpe"]');
+        // Every editable field of the row: weight/reps/rpe for strength,
+        // time/distance/incline/resistance/calories/heart rate for cardio.
+        const inputs = row.querySelectorAll('[data-field]');
 
         // --- Persistence handlers (input/change/blur) ---
         const applyLocalValue = (input) => {
@@ -81,31 +186,22 @@ export const screenMethods = {
             if (!r) return null;
             const setId = parseInt(r.dataset.setId);
             const field = input.dataset.field;
-            let value = null;
-            if (field === 'weight') {
-                value = parseFloat(input.value);
-                if (isNaN(value)) value = null;
-            } else if (field === 'reps') {
-                value = parseInt(input.value);
-                if (isNaN(value)) value = null;
-            } else if (field === 'rpe') {
-                value = input.value ? parseInt(input.value) : null;
-                if (isNaN(value)) value = null;
-            } else {
-                value = parseInt(input.value);
-                if (isNaN(value)) return null;
-            }
+            const modelKey = SET_FIELD_MODEL[field];
+            if (!modelKey) return null;
+            const value = parseSetField(field, input.value);
 
             if (session) {
                 const sessionSet = this.findSetInSession(session, setId);
                 if (sessionSet) {
-                    if (field === 'weight') sessionSet.weight_kg = value;
-                    else if (field === 'reps') sessionSet.reps = value;
-                    else if (field === 'rpe') sessionSet.rpe = value;
+                    sessionSet[modelKey] = value;
+                    if (isCardio) {
+                        this.updateCardioSummaryUI(session);
+                        this.updateCardioPaceUI(r, sessionSet);
+                    }
                     this.updateWorkoutMetricsUI(session);
                 }
             }
-            return { row: r, setId, field, value };
+            return { row: r, setId, field, modelKey, value };
         };
 
         const propagateWeightReps = (r, weightVal, repsVal) => {
@@ -164,7 +260,7 @@ export const screenMethods = {
         const persistSet = async (input) => {
             const parsed = applyLocalValue(input);
             if (!parsed) return;
-            const { row: r, setId, field, value } = parsed;
+            const { row: r, setId, field, modelKey, value } = parsed;
 
             if (field === 'weight' || field === 'reps') {
                 const exerciseContainer = r.closest('[data-exercise-id]');
@@ -180,7 +276,7 @@ export const screenMethods = {
 
             if (isLocal && session) {
                 this.persistLocalSession(session);
-                this.recordLocalSetPatch(session.key, setId, { [field]: value });
+                this.recordLocalSetPatch(session.key, setId, { [modelKey]: value });
                 this.autoSaveSession(session);
                 return;
             }
@@ -193,7 +289,7 @@ export const screenMethods = {
 
             if (app?.ensureFreshToken) await app.ensureFreshToken();
             try {
-                await API.patch(`/workouts/sets/${setId}`, { [field]: value }, token);
+                await API.patch(`/workouts/sets/${setId}`, { [modelKey]: value }, token);
             } catch (err) {
                 if (!err?.offlineQueued) app?.showToast(err.message || 'Ошибка сохранения', 'error');
             }
@@ -230,7 +326,7 @@ export const screenMethods = {
 
         // --- Drum picker handlers ---
         inputs.forEach(input => {
-            if (input.dataset.field === 'rpe') return;
+            if (input.dataset.field !== 'weight' && input.dataset.field !== 'reps') return;
             const openPicker = (e) => {
                 e?.preventDefault();
                 const toggle = row.querySelector('[data-action="toggle-set"]');
@@ -256,6 +352,18 @@ export const screenMethods = {
             });
         }
 
+        // --- Cardio "Доп." block: optional calories and average heart rate ---
+        const extraBtn = row.querySelector('[data-action="toggle-cardio-extra"]');
+        if (extraBtn) {
+            extraBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const panel = row.querySelector('[data-cardio-extra]');
+                if (!panel) return;
+                const visible = panel.classList.toggle('hidden') === false;
+                extraBtn.setAttribute('aria-expanded', String(visible));
+            });
+        }
+
         // --- Toggle set completion handler ---
         const toggleBtn = row.querySelector('[data-action="toggle-set"]');
         if (toggleBtn) {
@@ -268,10 +376,14 @@ export const screenMethods = {
                     return;
                 }
 
-                const weightInput = row.querySelector('[data-field="weight"]');
-                const repsInput = row.querySelector('[data-field="reps"]');
-                const weight_kg = weightInput ? parseFloat(weightInput.value) : null;
-                const reps = repsInput ? parseInt(repsInput.value) : null;
+                // Read every editable field of this row, so a cardio set sends
+                // its time/distance and a strength set keeps sending weight/reps.
+                const fieldPayload = {};
+                row.querySelectorAll('[data-field]').forEach(inp => {
+                    const modelKey = SET_FIELD_MODEL[inp.dataset.field];
+                    if (!modelKey) return;
+                    fieldPayload[modelKey] = parseSetField(inp.dataset.field, inp.value);
+                });
 
                 const wasCompleted = button.dataset.completed === 'true';
                 const isCompleted = !wasCompleted;
@@ -280,9 +392,9 @@ export const screenMethods = {
                     if (session) {
                         const sessionSet = this.findSetInSession(session, setId);
                         if (sessionSet) {
+                            Object.assign(sessionSet, fieldPayload);
                             sessionSet.is_completed = completed;
-                            sessionSet.weight_kg = isNaN(weight_kg) ? null : weight_kg;
-                            sessionSet.reps = isNaN(reps) ? null : reps;
+                            if (isCardio) this.updateCardioSummaryUI(session);
                         }
                         this.updateWorkoutMetricsUI(session);
                     }
@@ -328,8 +440,10 @@ export const screenMethods = {
                     }
                     if (session) {
                         const { exercise: ex, set: sessionSet } = this.findExerciseOfSet(session, setId);
-                        // Only start rest timer if this is NOT the last set of the exercise
-                        if (ex && sessionSet && sessionSet.set_number < (ex.sets || []).length) {
+                        // Cardio is a continuous effort, not a set/reps cycle, so
+                        // the rest timer never starts on its own between intervals.
+                        // Only start it if this is NOT the last set of the exercise.
+                        if (!isCardio && ex && sessionSet && sessionSet.set_number < (ex.sets || []).length) {
                             if (!(this.restAutoStart && this.restAutoStart.get(ex.id) === false)) {
                                 this.startRestTimer(sessionSet, ex, session);
                             }
@@ -343,11 +457,7 @@ export const screenMethods = {
                         this.dismissRestTimer();
                     }
                 }
-                const payload = {
-                    is_completed: isCompleted,
-                    weight_kg: isNaN(weight_kg) ? null : weight_kg,
-                    reps: isNaN(reps) ? null : reps
-                };
+                const payload = { ...fieldPayload, is_completed: isCompleted };
                 if (isLocal && session) {
                     this.persistLocalSession(session);
                     this.recordLocalSetPatch(session.key, setId, payload);
@@ -456,11 +566,19 @@ export const screenMethods = {
                 <div class="glass rounded-xl p-4">
                     <h3 class="font-semibold mb-3">Упражнения (${template.exercises.length})</h3>
                     <ul class="space-y-2">
-                        ${template.exercises.map(ex => `
+                        ${template.exercises.map(ex => {
+                            const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
+                            const target = cardio
+                                ? [
+                                    ex.target_duration_seconds ? formatClock(ex.target_duration_seconds) : null,
+                                    ex.target_distance_m ? formatKm(ex.target_distance_m) : null,
+                                ].filter(Boolean).join(' · ') || '—'
+                                : `${ex.target_reps ?? '—'} повт.`;
+                            return `
                             <li class="text-sm py-2 border-b  last:border-0">
-                                ${this.escapeHtml(ex.name)} - ${ex.target_sets} подх. × ${ex.target_reps} повт.
-                            </li>
-                        `).join('')}
+                                ${this.escapeHtml(ex.name)} - ${ex.target_sets} подх. × ${target}
+                            </li>`;
+                        }).join('')}
                     </ul>
                 </div>
             </div>
@@ -495,7 +613,10 @@ export const screenMethods = {
 
     // Render a single set row's HTML (set row div + optional inline rest time)
     // so it can be reused both in full screen renders and in DOM insertions.
-     renderSetRowHtml(set, setIndex, setsArr, prevText) {
+     renderSetRowHtml(set, setIndex, setsArr, prevText, exercise = null) {
+        if (isCardioExercise(exercise)) {
+            return this.renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise);
+        }
         return `
             <div class="set-row flex items-center gap-2 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
                 
@@ -552,6 +673,115 @@ export const screenMethods = {
         `;
     },
 
+    // Cardio row: time and distance replace weight and reps, and the secondary
+    // measurements sit on a second line so the row still fits a phone.
+    renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise) {
+        const equipment = exercise?.equipment || '';
+        const hasDistance = (exercise?.exercise_type || '') === 'duration_distance';
+        const showIncline = equipment === 'treadmill' && (exercise?.exercise_type || '') === 'duration_distance';
+        const showResistance = RESISTANCE_EQUIPMENT.has(equipment);
+        const dim = set.is_completed ? SET_DIM.join(' ') : '';
+        const pace = formatPace(cardioSeconds(set), cardioMeters(set));
+        return `
+            <div class="set-row flex flex-col gap-1.5 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
+                <div class="flex items-center gap-1.5 w-full">
+                    <button type="button"
+                            data-action="delete-set"
+                            data-set-id="${set.id}"
+                            class="delete-set-btn-start w-7 h-7 rounded-xl glass text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0 flex items-center justify-center transition-colors"
+                            aria-label="Удалить подход">
+                        <span class="text-xs font-bold leading-none">✕</span>
+                    </button>
+
+                    <span class="font-bold w-6 text-center text-xs ${set.is_completed ? dim : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
+                    <div class="set-prev w-16 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
+                        <span class="text-[10px] font-semibold text-surface-600 dark:text-surface-300 h-8 flex items-center justify-center truncate leading-tight text-center">${prevText}</span>
+                    </div>
+
+                    <div class="flex-1 grid ${hasDistance ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 min-w-0">
+                        <div class="set-field flex flex-col min-w-0">
+                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Время, мин</label>
+                            <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
+                                   value="${minutesValue(set)}"
+                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                                   data-field="duration">
+                        </div>
+                        ${hasDistance ? `
+                        <div class="set-field flex flex-col min-w-0">
+                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Дистанция, км</label>
+                            <input type="number" min="0" step="0.01" placeholder="—" inputmode="decimal"
+                                   value="${kmValue(set)}"
+                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                                   data-field="distance">
+                        </div>` : ''}
+                    </div>
+
+                    <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
+                            class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
+                        ✓
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-1.5 pl-7 pr-0.5">
+                    ${showIncline ? `
+                    <div class="set-field flex flex-col w-20 flex-shrink-0">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Наклон, %</label>
+                        <input type="number" min="0" max="30" step="0.5" placeholder="—" inputmode="decimal"
+                               value="${set.incline_percent != null ? Number(set.incline_percent) : ''}"
+                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               data-field="incline">
+                    </div>` : ''}
+                    ${showResistance ? `
+                    <div class="set-field flex flex-col w-20 flex-shrink-0">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Сопр.</label>
+                        <input type="number" min="0" max="50" step="1" placeholder="—" inputmode="numeric"
+                               value="${set.resistance_level != null ? set.resistance_level : ''}"
+                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               data-field="resistance">
+                    </div>` : ''}
+
+                    <div class="set-field set-field--rpe w-16 flex-shrink-0">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
+                        <div class="set-rpe">
+                            <button type="button" data-action="rpe-picker"
+                                    class="set-rpe__btn glass-input${set.is_completed ? ' ' + dim : ''}"
+                                    aria-haspopup="listbox" aria-expanded="false"
+                                    aria-label="RPE подхода ${set.set_number}">
+                                <span data-rpe-value>${set.rpe != null ? set.rpe : '—'}</span>
+                                <svg class="set-rpe__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                            </button>
+                            <input type="hidden" data-field="rpe" value="${set.rpe != null ? set.rpe : ''}">
+                        </div>
+                    </div>
+
+                    <button type="button" data-action="toggle-cardio-extra"
+                            class="px-2 h-8 rounded-xl glass text-[10px] font-semibold text-surface-500 hover:text-primary-600 transition-colors"
+                            aria-expanded="false">Доп.</button>
+                    <span data-cardio-pace class="ml-auto text-[10px] font-semibold text-surface-500 dark:text-surface-400 truncate">${pace ? `темп ${pace}` : ''}</span>
+                </div>
+
+                <div data-cardio-extra class="hidden grid grid-cols-2 gap-1.5 pl-7 pr-0.5">
+                    <div class="set-field flex flex-col min-w-0">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Калории</label>
+                        <input type="number" min="0" max="10000" step="1" placeholder="—" inputmode="numeric"
+                               value="${set.calories != null ? set.calories : ''}"
+                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               data-field="calories">
+                    </div>
+                    <div class="set-field flex flex-col min-w-0">
+                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пульс, уд/мин</label>
+                        <input type="number" min="30" max="250" step="1" placeholder="—" inputmode="numeric"
+                               value="${set.avg_heart_rate != null ? set.avg_heart_rate : ''}"
+                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               data-field="heart_rate">
+                    </div>
+                </div>
+            </div>
+            ${set.rest_time_seconds != null && setIndex < setsArr.length - 1 ? this.renderRestTimeInline(set) : ''}
+        `;
+    },
+
     // Resolve the exercise card for an id. The exercise track circles above the
     // carousel also carry `data-exercise-id`, and they come first in the DOM, so
     // a plain `[data-exercise-id="..."]` query picks the circle instead of the
@@ -583,7 +813,7 @@ export const screenMethods = {
         // Compute prevText using the shared helper so it matches the full render
         const prevText = this.computePrevText(exercise, idx, this.completedHistorySessions);
         const wrapper = document.createElement('div');
-        wrapper.innerHTML = this.renderSetRowHtml(set, idx, exercise.sets, prevText);
+        wrapper.innerHTML = this.renderSetRowHtml(set, idx, exercise.sets, prevText, exercise);
         const rowEl = wrapper.firstElementChild;
         rowEl.classList.add('set-row-enter');
         buttons.parentNode.insertBefore(rowEl, buttons);
@@ -798,7 +1028,7 @@ export const screenMethods = {
                     this.cancelAiPlanPoll();
                     this.aiPlan = plan ? { ...plan, sessionId: sessionIdForPolling } : null;
                     if (this.aiPlan) this.persistAiPlan(sessionIdForPolling, this.aiPlan);
-                    this.updateAiPlanBadges(container);
+                    this.updateAiPlanBadges(container, session);
                 };
                 if (app.realtime) {
                     const wsHandler = (payload) => {
@@ -856,80 +1086,48 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                 .filter(v => v != null && v > 0)
                 .slice(-10);
 
-            const isCollapsibleCollapsed = this.isAiAnalysisCollapsed();
-            const activeTab = this.getStoredTabState(ex.id);
-            const isDynamics = activeTab === 'dynamics';
-            const isAi = activeTab === 'ai-analysis' || activeTab === 'ai_advice';
-            const isTimer = activeTab === 'timer';
+            const dynamicsHtml = this.renderExerciseDynamics(historyPoints);
 
              return `
-              <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col space-y-3" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
-                <div class="flex justify-between items-start mb-3 gap-1.5">
-                    <h3 class="font-bold text-base text-surface-900 dark:text-surface-50 leading-tight flex-1 min-w-0 break-words" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
-                    <div class="flex items-center gap-1 flex-shrink-0">
-                         <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
-                                 class="reorder-handle w-7 h-7 glass rounded-xl text-xs flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 transition-colors"
-                                 aria-label="Изменить порядок упражнений">
-                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
-                         </button>
-                         <button type="button"
-                                 data-action="toggle-rest-auto"
-                                 data-ex-id="${ex.id}"
-                                 class="rest-auto-toggle w-6 h-6 rounded-lg glass hover:text-surface-900 dark:hover:text-surface-100 flex items-center justify-center text-xs transition-colors"
-                                 aria-label="Автозапуск таймера отдыха"
-                                 aria-pressed="true">
-                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                             </svg>
-                         </button>
-                     </div>
+              <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
+                <div class="workout-card__head">
+                    <div class="workout-card__title-row">
+                        <h3 class="workout-card__title" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
+                        ${isCardioExercise(ex) ? `<span class="ml-1 flex-shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wide bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-500/20">Кардио</span>` : ''}
+                        <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
+                                class="workout-card__tool"
+                                aria-label="Изменить порядок упражнений" title="Порядок упражнений">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
+                        </button>
+                    </div>
                 </div>
 
-                    <div class="exercise-tabs">
-                        <div class="exercise-tab-bar flex gap-1 p-1 rounded-xl mb-2">
-                            <button type="button" data-tab="dynamics" data-active="${isDynamics}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">Динамика</button>
-                            <button type="button" data-tab="ai-analysis" data-active="${isAi}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">ИИ-совет</button>
-                            <button type="button" data-tab="timer" data-active="${isTimer}"
-                                    class="exercise-tab-btn flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold">Таймер</button>
+                <div class="exercise-module">
+                    <div class="exercise-module__insight">
+                        <div class="exercise-module__dynamics" aria-label="Динамика упражнения">
+                            <span class="exercise-module__label">Динамика</span>
+                            ${dynamicsHtml}
                         </div>
-                        <div class="exercise-tab-panels">
-                            <div data-tab-panel="dynamics" data-panel="dynamics" class="exercise-tab-panel ${isDynamics ? '' : 'hidden'}">
-                                <div class="min-h-[120px]" data-sparkline>
-                                    ${Components.sparkline(historyPoints, 60)}
-                                </div>
-                            </div>
-                            <div data-tab-panel="ai-analysis" data-panel="ai-analysis" class="exercise-tab-panel ${isAi ? '' : 'hidden'}">
-                                <div class="ai-analysis-block" data-ai-analysis>
-                                    <button type="button"
-                                            data-action="toggle-ai-analysis"
-                                            class="ai-analysis-toggle w-full flex items-center justify-between gap-2 text-xs font-semibold text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 py-1.5 px-2 rounded-xl glass transition-colors"
-                                            aria-expanded="${!isCollapsibleCollapsed}">
-                                        <span>ИИ-анализ</span>
-                                        <span class="ai-analysis-badge hidden" data-ai-badge></span>
-                                        <svg class="chevron w-4 h-4 transition-transform duration-150" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path fill="currentColor" d="M7 10l5 5 5-5z"/>
-                                        </svg>
-                                    </button>
-                                    <div class="ai-analysis-content overflow-hidden transition-all duration-200 ease"
-                                         style="display: ${isCollapsibleCollapsed ? 'none' : 'block'};">
-                                    </div>
-                                </div>
-                            </div>
-                            <div data-tab-panel="timer" data-panel="timer" class="exercise-tab-panel ${isTimer ? '' : 'hidden'}" data-timer-panel-ex-id="${ex.id}">
-                                <div class="timer-panel-content py-2" data-timer-panel-content>
-                                    ${this.renderTimerPanel(ex)}
-                                </div>
-                            </div>
+                        <div class="exercise-module__ai" data-ai-analysis>
+                            <span class="exercise-module__label">ИИ</span>
+                            <span class="exercise-module__ai-value" data-ai-badge>&mdash;</span>
                         </div>
                     </div>
+                    <div class="exercise-module__ai-tip" data-ai-tip hidden>
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.6 5.2L19 9l-5.4 1.8L12 16l-1.6-5.2L5 9l5.4-1.8L12 2zm7 11l.9 2.6L22 16.5l-2.1.9L19 20l-.9-2.6L16 16.5l2.1-.9L19 13z"/></svg>
+                        <span data-ai-tip-text></span>
+                    </div>
+                    <div class="exercise-module__timer" data-timer-panel-content>
+                        ${this.renderTimerPanel(ex)}
+                    </div>
+                </div>
 
                    <div class="space-y-1.5" data-set-container>
                       ${(ex.sets || []).map((set, setIndex, setsArr) => {
                           const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
-                          return this.renderSetRowHtml(set, setIndex, setsArr, prevText);
+                          return this.renderSetRowHtml(set, setIndex, setsArr, prevText, ex);
                       }).join('')}
+                    ${isCardioExercise(ex) ? `<div class="pt-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
                     <div class="flex items-center justify-between gap-2 pt-1.5" data-add-set-buttons>
                         <button type="button" data-action="add-set" data-ex-id="${ex.id}"
                                 class="flex items-center gap-1 text-xs font-semibold text-lime-600 dark:text-lime-400 hover:text-lime-700 dark:hover:text-lime-300 py-1 px-2 rounded-xl glass transition-colors">
@@ -942,8 +1140,17 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
 
         // Cards
         const sessionKey = session.isLocal ? session.key : session.id;
+        const initialMetrics = this.getWorkoutMetrics(session);
+        const initialPercent = initialMetrics.total > 0
+            ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
+            : 0;
          const completeCard = `
-            <div class="workout-card snap-center glass rounded-2xl p-6 flex flex-col items-center justify-center gap-3 min-h-[520px]">
+            <div class="workout-card snap-center glass rounded-2xl workout-finish-card">
+                <div class="workout-finish-card__mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                </div>
+                <h3 class="workout-finish-card__title">Готовы завершить?</h3>
+                <p class="workout-finish-card__meta" id="workout-finish-meta">${initialMetrics.completed} из ${initialMetrics.total} подходов · ${initialPercent}%</p>
                 <button data-action="complete-workout" data-session-id="${sessionKey}"
                         class="workout-complete-pill btn-press w-full">
                     <span>Завершить тренировку</span>
@@ -952,33 +1159,32 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         `;
         const allCards = [...exerciseCards, completeCard];
 
-        const initialMetrics = this.getWorkoutMetrics(session);
-        const initialPercent = initialMetrics.total > 0
-            ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
-            : 0;
         const hasExercises = (session.exercises || []).length > 0;
 
         let html = `
             <div class="p-3 pt-6" id="workout-container">
-                <div class="flex items-center justify-between mb-2">
-                    <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900 dark:text-surface-400 text-base">←</button>
-                    <h2 class="text-lg font-bold text-center flex-1 ${!session.name ? 'truncate' : ''}">${this.escapeHtml(session.name || 'Тренировка')}</h2>
-                    <div class="flex items-center gap-2">
-                        <span id="workout-timer" class="text-sm text-lime-600 dark:text-lime-400 font-mono tabular-nums">00:00</span>
+                <div class="workout-topbar">
+                    <button type="button" data-action="back-to-workouts" class="workout-topbar__icon" aria-label="Назад к тренировкам" title="Назад">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="workout-topbar__title">
+                        <h2>${this.escapeHtml(session.name || 'Тренировка')}</h2>
+                        <span id="workout-progress-text" class="workout-topbar__sub">Сделано ${initialMetrics.completed} из ${initialMetrics.total} · ${initialPercent}%</span>
+                    </div>
+                    <div class="workout-topbar__actions">
+                        <span id="workout-timer" class="workout-topbar__clock">00:00</span>
                         <button type="button" data-action="cancel-workout" data-session-id="${sessionKey}"
-                                class="w-8 h-8 rounded-xl glass text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center justify-center transition-colors"
-                                aria-label="Отменить тренировку" title="Отменить тренировку">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
-                            </svg>
+                                class="workout-topbar__icon workout-topbar__icon--danger"
+                                aria-label="Сбросить тренировку" title="Сбросить тренировку">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
+                    </div>
+                    <div class="workout-topbar__progress" aria-hidden="true">
+                        <span id="workout-progress-bar" style="width: ${initialPercent}%"></span>
                     </div>
                 </div>
 
-                <div class="mb-2">
-                    <div class="flex items-center justify-between gap-2 mb-2">
-                        <span id="workout-progress-text" class="text-xs font-semibold text-surface-600 dark:text-surface-300">Сделано ${initialMetrics.completed} из ${initialMetrics.total} подходов (${initialPercent}%)</span>
-                    </div>
+                <div class="workout-track-row">
                     ${this.buildExerciseTrackHtml(session)}
                 </div>
 
@@ -1007,9 +1213,29 @@ ${allCards.join('')}
         // Event listeners for workout screen
         this.bindWorkoutScreenEvents(container, app, session);
 
-        // Apply cached plan badges/tips to the newly rendered DOM (after binding)
-        if (this.aiPlan) {
-            this.updateAiPlanBadges(container);
+        // The merged module shows dynamics, the coach's target and the timer at
+        // once, so hydrate the badges for whatever plan is already cached and
+        // fetch the plan for a resumed server session without a tab switch.
+        const planPromise = (!this.isLocalSession(session)
+            && !this.aiPlan
+            && session.ai_plan_status !== 'pending'
+            && session.ai_plan_status !== 'failed'
+            && session.ai_plan_status !== 'no_exercises'
+            && window.App?.state?.isOnline !== false
+            && navigator.onLine !== false)
+            ? this.ensureAiPlanLoaded(app, session.id)
+            : null;
+        // Render after starting the fetch so an in-flight plan shows the loading
+        // dot instead of briefly claiming there is no advice.
+        this.updateAiPlanBadges(container, session);
+        if (planPromise) {
+            planPromise
+                .then(() => {
+                    if (this.currentSession && String(this.currentSession.id) === String(session.id)) {
+                        this.updateAiPlanBadges(container, this.currentSession);
+                    }
+                })
+                .catch(() => {});
         }
 
         // Restore rest timer state if re-rendering the same session —
@@ -1051,6 +1277,60 @@ ${allCards.join('')}
             });
         });
         return { total, completed, tonnage };
+    },
+
+    // Compact tonnage trend for the merged exercise module. The full sparkline
+    // component carries a header, dates and a label; the card only needs the
+    // shape, the last value and the direction, all in a 64x24 box.
+    renderExerciseDynamics(points) {
+        const values = (points || [])
+            .map(p => typeof p === 'number' ? p : Number(p?.value ?? p))
+            .filter(v => Number.isFinite(v) && v > 0);
+
+        if (values.length === 0) {
+            return '<span class="exercise-module__empty">Нет истории</span>';
+        }
+
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const range = max - min || 1;
+        const width = 64;
+        const height = 24;
+        const pad = 3;
+        const coords = values.map((value, index) => ({
+            x: values.length > 1
+                ? pad + (index / (values.length - 1)) * (width - pad * 2)
+                : width / 2,
+            y: height - pad - ((value - min) / range) * (height - pad * 2),
+        }));
+
+        const line = coords
+            .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
+            .join(' ');
+        const lastPoint = coords[coords.length - 1];
+        const area = `${line} L${lastPoint.x.toFixed(1)} ${height} L${coords[0].x.toFixed(1)} ${height} Z`;
+        const last = values[values.length - 1];
+        const previous = values.length > 1 ? values[values.length - 2] : last;
+        const delta = last - previous;
+        const trend = delta > 0.5 ? '↑' : delta < -0.5 ? '↓' : '→';
+        const trendClass = delta > 0.5 ? 'is-up' : delta < -0.5 ? 'is-down' : 'is-flat';
+
+        return `
+            <svg class="exercise-mini-spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+                <path d="${area}" fill="currentColor" opacity="0.12"/>
+                <path d="${line}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                <circle cx="${lastPoint.x.toFixed(1)}" cy="${lastPoint.y.toFixed(1)}" r="1.8" fill="currentColor"/>
+            </svg>
+            <span class="exercise-module__trend ${trendClass}">${this.formatTonnage(last)} ${trend}</span>
+        `;
+    },
+
+    formatTonnage(value) {
+        const n = Number(value) || 0;
+        if (n >= 1000) {
+            return `${(Math.round((n / 1000) * 10) / 10).toFixed(1).replace(/\.0$/, '')} т`;
+        }
+        return `${Math.round(n)} кг`;
     },
 
     findSetInSession(session, setId) {
@@ -1108,7 +1388,7 @@ ${allCards.join('')}
         if (!circles) return '';
 
         return `
-            <div class="exercise-track-indicator overflow-x-auto flex items-center gap-2 pb-2 px-1" role="tablist" aria-label="Прогресс упражнений">
+            <div class="exercise-track-indicator overflow-x-auto flex items-center gap-2 pb-2 px-1" aria-label="Прогресс упражнений">
                 <div class="flex items-center gap-2" id="exercise-track-circles">
                     ${circles}
                 </div>
@@ -1151,8 +1431,8 @@ ${allCards.join('')}
             <button type="button"
                     data-exercise-index="${i}"
                     data-exercise-id="${ex.id}"
-                    role="tab"
                     aria-label="Упражнение ${i + 1}: ${this.escapeHtml(ex.name)}"
+                    aria-current="${isActive ? 'true' : 'false'}"
                     class="exercise-track-circle ${state} ${isActive ? 'active' : ''}"
                     style="--fill-percent: ${fillPercent}%; --fill-color: ${this.getFillColor(state)}; --border-color: ${this.getBorderColor(state, isActive)};"
                     data-track-state="${state}"
@@ -1171,7 +1451,6 @@ ${allCards.join('')}
         return `
             <button type="button"
                     data-action="add-exercise-from-track"
-                    role="tab"
                     aria-label="Добавить упражнение"
                     class="exercise-track-circle add">
                 <div class="circle-content">
@@ -1540,10 +1819,33 @@ ${allCards.join('')}
         if (bar) bar.style.width = `${percent}%`;
 
         const text = document.getElementById('workout-progress-text');
-        if (text) text.textContent = `Сделано ${completed} из ${total} подходов (${percent}%)`;
+        if (text) text.textContent = `Сделано ${completed} из ${total} · ${percent}%`;
+
+        const finishMeta = document.getElementById('workout-finish-meta');
+        if (finishMeta) finishMeta.textContent = `${completed} из ${total} подходов · ${percent}%`;
 
         // Refresh exercise track circles after a set toggle
         this.updateExerciseTrack(session);
+    },
+
+    // Live "Всего: 30:00 · 5.2 км · темп 5:46 /км" line under a cardio card.
+    updateCardioSummaryUI(session) {
+        if (!session) return;
+        (session.exercises || []).forEach(exercise => {
+            if (!isCardioExercise(exercise)) return;
+            const card = this.findExerciseCard(exercise.id);
+            const el = card?.querySelector('[data-cardio-summary]');
+            if (el) el.textContent = cardioSummaryText(exercise);
+        });
+    },
+
+    // Pace is derived from the row's own time and distance, so it updates while
+    // the user types without waiting for a server round-trip.
+    updateCardioPaceUI(row, set) {
+        const el = row?.querySelector('[data-cardio-pace]');
+        if (!el) return;
+        const pace = formatPace(cardioSeconds(set), cardioMeters(set));
+        el.textContent = pace ? `темп ${pace}` : '';
     },
 
     // Lime pulse on a set row confirming the save. The class is dropped after
@@ -1599,19 +1901,13 @@ ${allCards.join('')}
         }
         // Remove any existing delegated listeners to prevent duplicates on re-render
         container.removeEventListener('click', this._boundWorkoutClickHandler);
-        container.removeEventListener('input', this._boundWorkoutInputHandler);
-        container.removeEventListener('change', this._boundWorkoutChangeHandler);
         // Remove previous set delete handler to prevent duplicate modals on click
         container.removeEventListener('click', this._boundSetDeleteHandler);
 
         // Store bound handlers for cleanup
         this._boundWorkoutClickHandler = this._handleWorkoutClick.bind(this);
-        this._boundWorkoutInputHandler = this._handleWorkoutInput.bind(this);
-        this._boundWorkoutChangeHandler = this._handleWorkoutChange.bind(this);
 
         container.addEventListener('click', this._boundWorkoutClickHandler);
-        container.addEventListener('input', this._boundWorkoutInputHandler);
-        container.addEventListener('change', this._boundWorkoutChangeHandler);
 
         console.log('[Workouts] bindWorkoutScreenEvents called, container:', container.tagName, container.id);
         const isLocal = this.isLocalSession(session);
@@ -1652,42 +1948,6 @@ ${allCards.join('')}
             }, { passive: true });
         }
 
-        // AI analysis block toggle
-        container.querySelectorAll('[data-action="toggle-ai-analysis"]').forEach(toggle => {
-            toggle.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const card = e.currentTarget.closest('[data-exercise-id]');
-                if (!card) return;
-                const content = card.querySelector('.ai-analysis-content');
-                const isExpanded = e.currentTarget.getAttribute('aria-expanded') === 'true';
-                const newState = !isExpanded;
-                e.currentTarget.setAttribute('aria-expanded', String(newState));
-                if (content) {
-                    content.style.display = newState ? 'block' : 'none';
-                }
-                this.setAiAnalysisCollapsed(!newState);
-            });
-        });
-
-        // Exercise card tab switching (Dynamics / AI Advice / Timer)
-        const workoutContainerEl = document.getElementById('workout-container') || container;
-        if (workoutContainerEl && !workoutContainerEl._tabDelegationBound) {
-            workoutContainerEl._tabDelegationBound = true;
-            workoutContainerEl.addEventListener('click', (e) => {
-                const tabBtn = e.target.closest('[data-tab]');
-                if (!tabBtn) return;
-                
-                const exerciseCard = tabBtn.closest('[data-exercise-id]');
-                if (!exerciseCard) return;
-
-                const exerciseId = exerciseCard.getAttribute('data-exercise-id');
-                const targetTab = tabBtn.getAttribute('data-tab');
-
-                e.stopPropagation();
-                this.switchExerciseTab(exerciseId, targetTab, exerciseCard);
-            });
-        }
-
         // Bind per-row event handlers (toggle completion, drum picker, persistence)
         container.querySelectorAll('[data-set-id]').forEach(rowEl => {
             const exId = rowEl.closest('[data-exercise-id]')?.dataset.exerciseId;
@@ -1709,20 +1969,14 @@ ${allCards.join('')}
             });
         });
 
-        // Timer auto-start toggle in exercise card header
+        // Timer auto-start toggle. The button lives inside the rest-timer panel,
+        // which is re-rendered when the tab switches, so the click is handled by
+        // the delegated listener in _handleWorkoutClick. Here we only sync the
+        // stored per-exercise state onto the freshly rendered buttons.
         container.querySelectorAll('[data-action="toggle-rest-auto"]').forEach(btn => {
             const exId = parseInt(btn.dataset.exId);
             const isOff = this.restAutoStart && this.restAutoStart.get(exId) === false;
-            // Sync ARIA state: CSS [aria-pressed] selectors drive the visual
-            // states — lime glow when active (true), muted gray when inactive (false).
             btn.setAttribute('aria-pressed', String(!isOff));
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const exIdNum = parseInt(e.currentTarget.dataset.exId);
-                const isOn = e.currentTarget.getAttribute('aria-pressed') === 'true';
-                e.currentTarget.setAttribute('aria-pressed', String(!isOn));
-                if (this.restAutoStart) this.restAutoStart.set(exIdNum, !isOn);
-            });
         });
 
         // Add/Remove Set buttons
@@ -1734,15 +1988,22 @@ ${allCards.join('')}
                 if (!exercise) return;
                 this.exercisesModified = true;
                 const lastSet = (exercise.sets || [])[(exercise.sets || []).length - 1] || { set_number: 0, weight_kg: null, reps: 10, rest_seconds: 90 };
+                const cardio = isCardioExercise(exercise);
                 const newSet = {
                     id: isLocal ? TEMP_SET_ID_BASE - Math.floor(Math.random() * 999999) : null,
                     exercise_id: exercise.id,
                     set_number: (lastSet.set_number || 0) + 1,
                     // Copy weight if previous set had weight > 0, otherwise null
-                    weight_kg: (lastSet.weight_kg !== null && lastSet.weight_kg > 0) ? lastSet.weight_kg : null,
+                    weight_kg: cardio ? null : ((lastSet.weight_kg !== null && lastSet.weight_kg > 0) ? lastSet.weight_kg : null),
                     // Copy reps if previous set had reps > 0, otherwise default to 10
-                    reps: (lastSet.reps !== null && lastSet.reps > 0) ? lastSet.reps : 10,
-                    rest_seconds: lastSet.rest_seconds || 90,
+                    reps: cardio ? null : ((lastSet.reps !== null && lastSet.reps > 0) ? lastSet.reps : 10),
+                    // Cardio intervals copy the previous time/distance and never
+                    // start a rest timer on their own.
+                    duration_seconds: cardio ? (lastSet.duration_seconds ?? null) : undefined,
+                    distance_m: cardio ? (lastSet.distance_m ?? null) : undefined,
+                    incline_percent: cardio ? (lastSet.incline_percent ?? null) : undefined,
+                    resistance_level: cardio ? (lastSet.resistance_level ?? null) : undefined,
+                    rest_seconds: cardio ? null : (lastSet.rest_seconds || 90),
                     is_completed: false,
                 };
                 exercise.sets = [...(exercise.sets || []), newSet];
@@ -1766,6 +2027,12 @@ ${allCards.join('')}
                         weight_kg: newSet.weight_kg,
                         reps: newSet.reps,
                         rest_seconds: newSet.rest_seconds,
+                        ...(cardio ? {
+                            duration_seconds: newSet.duration_seconds,
+                            distance_m: newSet.distance_m,
+                            incline_percent: newSet.incline_percent,
+                            resistance_level: newSet.resistance_level,
+                        } : {}),
                     }, token);
                     newSet.id = created.id;
                     const inserted = this.insertSetRow(container, exId, newSet, exercise);
@@ -1905,6 +2172,16 @@ ${allCards.join('')}
     },
 
     _handleWorkoutClick(e) {
+        const autoBtn = e.target.closest('[data-action="toggle-rest-auto"]');
+        if (autoBtn) {
+            e.stopPropagation();
+            const exIdNum = parseInt(autoBtn.dataset.exId);
+            const isOn = autoBtn.getAttribute('aria-pressed') === 'true';
+            autoBtn.setAttribute('aria-pressed', String(!isOn));
+            if (this.restAutoStart) this.restAutoStart.set(exIdNum, !isOn);
+            return;
+        }
+
         const modeBtn = e.target.closest('[data-action="rest-timer-mode"]');
         if (modeBtn) {
             e.stopPropagation();
@@ -1914,13 +2191,14 @@ ${allCards.join('')}
             return;
         }
 
-        const presetBtn = e.target.closest('[data-action="rest-timer-preset"]');
-        if (presetBtn) {
+        const adjustBtn = e.target.closest('[data-action="rest-timer-adjust"]');
+        if (adjustBtn) {
             e.stopPropagation();
-            const seconds = parseInt(presetBtn.dataset.preset);
-            if (!isNaN(seconds)) {
-                this.updateTimerDuration(seconds);
-                this.updateAllTimerControlsUI();
+            const step = parseInt(adjustBtn.dataset.step, 10);
+            if (!isNaN(step)) {
+                const current = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
+                const next = Math.min(600, Math.max(15, current + step));
+                this.updateTimerDuration(next);
             }
             return;
         }
@@ -1941,23 +2219,6 @@ ${allCards.join('')}
                 this.startRestTimer(null, exercise, this.currentSession);
             }
             return;
-        }
-    },
-
-    _handleWorkoutInput(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (customInput) {
-            this.syncRestTimerPresetChips(customInput);
-        }
-    },
-
-    _handleWorkoutChange(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (customInput) {
-            const seconds = parseInt(customInput.value);
-            if (isNaN(seconds) || seconds < 1) return;
-            this.updateTimerDuration(seconds);
-            this.updateAllTimerControlsUI();
         }
     },
 
