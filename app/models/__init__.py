@@ -436,6 +436,13 @@ class ExerciseCatalog(Base):
     muscle_group: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     equipment: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     is_compound: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+        index=True,
+    )
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

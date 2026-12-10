@@ -15,6 +15,7 @@ MUSCLE_GROUPS: Dict[str, str] = {
     "full_body": "Полное тело",
 }
 
+
 EQUIPMENT: Dict[str, str] = {
     "barbell": "Штанга",
     "dumbbell": "Гантели",
@@ -237,3 +238,111 @@ EXERCISE_SEED: List[dict] = [
     {"name": "Сгибания запястий с гантелями сидя", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
     {"name": "Разгибания запястий с гантелями сидя", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
 ]
+
+
+# --- Curated catalog (PR-1) -------------------------------------------------
+# Kept exactly as seeded since migration 020; the two TechnoGym rows are
+# renamed here so the catalog does not depend on the vendor line.
+DEPRECATED_EXERCISES: List[str] = [
+    "Боковые скручивания на полу",
+    "Болгарские сплит-приседания в тренажере Смита",
+    "Выпады в Смите",
+    "Выпады с гантелями назад",
+    "Горизонтальная тяга в кроссовере",
+    "Горизонтальная тяга в тренажере TechnoGym Selection",
+    "Жим Свена (сдавливание блина перед грудью)",
+    "Жим в Смите сидя на плечи",
+    "Жим в Смите сидя с обратным хватом",
+    "Жим в Хаммере с обратным хватом",
+    "Жим в тренажере TechnoGym Selection наклонный",
+    "Жим гантелей на горизонтальной скамье с нейтральным хватом",
+    "Жим гантели одной рукой стоя",
+    "Жим гири одной рукой",
+    "Жим на наклонной скамье в Смите",
+    "Концентрированные сгибания на бицепс с гантелью",
+    "Манмейкеры",
+    "Махи в кроссовере одной рукой в стороны",
+    "Махи гантелями перед собой",
+    "Махи лежа на наклонной скамье на заднюю дельту",
+    "Махи ногой назад с резинкой",
+    "Мертвая тяга со штангой",
+    "Ножницы на полу",
+    "Обратная гиперэкстензия",
+    "Отжимания на брусьях широким хватом с акцентом на грудь",
+    "Подъем передней дельты в наклоне с гантелями",
+    "Подъем рук вперед на тренажере Смита",
+    "Подъем рук перед собой в кроссовере",
+    "Подъем туловища на римском стуле",
+    "Подъемы на носки в тренажере для жима ногами",
+    "Приведение бедра в кроссовере",
+    "Приседания с гантелями по бокам",
+    "Пуловер на верхнем блоке с прямой рукоятью",
+    "Пуловер на нижнем блоке",
+    "Пуловер с гантелью лежа на скамье",
+    "Разведение гантели на наклонной скамье",
+    "Разведение рук с резинкой",
+    "Разгибания запястий с гантелями сидя",
+    "Разгибания одной руки с гантелью из-за головы сидя",
+    "Разгибания рук обратным хватом на нижнем блоке",
+    "Разгибания рук одной рукой из-за головы стоя",
+    "Разгибания рук с канатом на нижнем блоке",
+    "Разгибания рук с канатом обратным хватом на верхнем блоке",
+    "Сведение рук в кроссовере стоя",
+    "Сведение рук в тренажере «Баттерфляй»",
+    "Сведения в кроссовере сверху вниз (на низ груди)",
+    "Сведения в кроссовере снизу вверх (на верх груди)",
+    "Сгибание ног лежа с гантелями",
+    "Сгибания «Зоттмана» с гантелями",
+    "Сгибания запястий с гантелями сидя",
+    "Сгибания рук на скамье Скотта с гантелями",
+    "Сгибания рук с EZ-грифом стоя",
+    "Сгибания рук с гантелями из-за головы сидя",
+    "Скручивания на наклонной скамье",
+    "Становая тяга на прямых ногах",
+    "Трастеры со штангой",
+    "Турецкий подъём",
+    "Тяга Т-грифа в тренажере",
+    "Тяга вертикальная в Хаммере",
+    "Тяга верхнего блока обратным хватом",
+    "Тяга верхнего блока узким хватом",
+    "Тяга нижнего блока узким параллельным хватом",
+    "Тяга одной рукой в кроссовере с верхнего блока",
+    "Тяга одной рукой в кроссовере с нижнего блока",
+    "Французский жим с гантелями лежа",
+    "Французский жим с гантелями стоя",
+    "Французский жим со штангой сидя",
+    "Шраги в Смите",
+    "Шраги с гантелями сидя",
+]
+
+RENAMED_EXERCISES: Dict[str, str] = {
+    "Подъемы на носки сидя в тренажере TechnoGym": "Подъемы на носки сидя в тренажере",
+    "Сгибания ног сидя в тренажере TechnoGym": "Сгибания ног сидя в тренажере",
+}
+
+# Basic movements the DDX catalog was missing; cardio rows arrive in PR-4.
+NEW_BASE_EXERCISES: List[dict] = [
+    {"name": "Жим штанги на наклонной скамье", "muscle_group": "chest", "equipment": "barbell", "is_compound": True},
+    {"name": "Подтягивания обратным хватом (chin-up)", "muscle_group": "back", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Австралийские подтягивания (тяга в наклоне на перекладине)", "muscle_group": "back", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Фронтальные приседания со штангой", "muscle_group": "quadriceps", "equipment": "barbell", "is_compound": True},
+    {"name": "Зашагивания на платформу с гантелями", "muscle_group": "quadriceps", "equipment": "dumbbell", "is_compound": True},
+    {"name": "Приседания с собственным весом", "muscle_group": "quadriceps", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Обратные выпады без веса", "muscle_group": "quadriceps", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Good morning со штангой", "muscle_group": "hamstrings", "equipment": "barbell", "is_compound": True},
+    {"name": "Ягодичный мостик одной ногой", "muscle_group": "glutes", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Ягодичный мостик без веса", "muscle_group": "glutes", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Dead bug", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Bird dog", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Hollow body hold (лодочка)", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Mountain climbers", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Фермерская прогулка с гантелями", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
+]
+
+# What the runtime seed and the UI consider active. EXERCISE_SEED stays
+# untouched because migrations 019/020 import it.
+CURATED_EXERCISE_SEED: List[dict] = [
+    {**item, "name": RENAMED_EXERCISES.get(item["name"], item["name"])}
+    for item in EXERCISE_SEED
+    if item["name"] not in DEPRECATED_EXERCISES
+] + NEW_BASE_EXERCISES

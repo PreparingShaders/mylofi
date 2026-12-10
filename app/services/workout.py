@@ -14,7 +14,11 @@ from app.models import (
     WorkoutSessionStatus,
     ExerciseCatalog,
 )
-from app.services.exercise_data import EXERCISE_SEED
+from app.services.exercise_data import (
+    CURATED_EXERCISE_SEED,
+    DEPRECATED_EXERCISES,
+    RENAMED_EXERCISES,
+)
 from app.schemas import (
     WorkoutSessionExerciseCreate,
     WorkoutSessionCreate,
@@ -841,17 +845,48 @@ MAJOR_MUSCLE_GROUPS = ["quadriceps", "glutes", "chest", "back", "shoulders"]
 
 
 async def seed_exercise_catalog(db: AsyncSession) -> None:
-    """Insert catalog exercises that are missing (preserves personal ones)."""
+    """Keep the global catalog in sync with the curated seed.
+
+    Personal rows are never touched. Global rows listed in
+    ``DEPRECATED_EXERCISES`` are archived instead of deleted, so history and the
+    AI joins by exercise name keep resolving their muscle group.
+    """
     result = await db.execute(
-        select(ExerciseCatalog.name).where(ExerciseCatalog.user_id.is_(None))
+        select(ExerciseCatalog).where(ExerciseCatalog.user_id.is_(None))
     )
-    existing_names = {row for row in result.scalars().all()}
-    new_items = [
-        ExerciseCatalog(**item) for item in EXERCISE_SEED if item["name"] not in existing_names
-    ]
-    if new_items:
-        db.add_all(new_items)
-        await db.commit()
+    by_name = {row.name: row for row in result.scalars().all()}
+
+    # Rename before the upsert: a code deploy can reach this function before
+    # migration 026 has run, and then the old TechnoGym names are still in the
+    # table. Renaming here keeps the seed and the migration convergent.
+    for old_name, new_name in RENAMED_EXERCISES.items():
+        row = by_name.get(old_name)
+        if row is not None and new_name not in by_name:
+            row.name = new_name
+            row.updated_at = datetime.now(timezone.utc)
+            by_name[new_name] = row
+            del by_name[old_name]
+
+    for item in CURATED_EXERCISE_SEED:
+        row = by_name.get(item["name"])
+        if row is None:
+            row = ExerciseCatalog(**item, is_active=True)
+            db.add(row)
+            by_name[item["name"]] = row
+            continue
+        row.muscle_group = item["muscle_group"]
+        row.equipment = item["equipment"]
+        row.is_compound = item.get("is_compound", True)
+        row.is_active = True
+        if item.get("description"):
+            row.description = item["description"]
+
+    for name in DEPRECATED_EXERCISES:
+        row = by_name.get(name)
+        if row is not None:
+            row.is_active = False
+
+    await db.commit()
 
 
 async def get_exercises(
@@ -862,12 +897,25 @@ async def get_exercises(
 ) -> List[ExerciseCatalog]:
     """Return exercises from the catalog, optionally filtered.
 
-    Includes global exercises plus the given user's personal exercises.
+    Global rows are returned only while active. A user's personal rows are
+    always returned: the archive flag is a curation tool for the shared
+    catalog, not a way to hide somebody's own exercises.
     """
     query = select(ExerciseCatalog)
     if user_id is not None:
         query = query.where(
-            or_(ExerciseCatalog.user_id.is_(None), ExerciseCatalog.user_id == user_id)
+            or_(
+                and_(
+                    ExerciseCatalog.user_id.is_(None),
+                    ExerciseCatalog.is_active.is_(True),
+                ),
+                ExerciseCatalog.user_id == user_id,
+            )
+        )
+    else:
+        query = query.where(
+            ExerciseCatalog.user_id.is_(None),
+            ExerciseCatalog.is_active.is_(True),
         )
     if muscle_group:
         query = query.where(ExerciseCatalog.muscle_group == muscle_group)
@@ -1106,6 +1154,7 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
             .where(
                 ExerciseCatalog.muscle_group == group,
                 ExerciseCatalog.is_compound.is_(True),
+                ExerciseCatalog.is_active.is_(True),
             )
             .order_by(ExerciseCatalog.name)
             .limit(1)
@@ -1121,6 +1170,7 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
                 .where(
                     ExerciseCatalog.muscle_group == group,
                     ExerciseCatalog.is_compound.is_(False),
+                    ExerciseCatalog.is_active.is_(True),
                 )
                 .order_by(ExerciseCatalog.name)
                 .limit(1)
