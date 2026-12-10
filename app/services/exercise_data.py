@@ -15,6 +15,23 @@ MUSCLE_GROUPS: Dict[str, str] = {
     "full_body": "Полное тело",
 }
 
+# Display order for the grouped exercise picker. Upper body first, then legs,
+# then full body; cardio is the last section and is registered in PR-4.
+MUSCLE_GROUP_ORDER: List[str] = [
+    "chest",
+    "back",
+    "shoulders",
+    "biceps",
+    "triceps",
+    "forearms",
+    "abs",
+    "quadriceps",
+    "hamstrings",
+    "glutes",
+    "calves",
+    "full_body",
+    "cardio",
+]
 
 EQUIPMENT: Dict[str, str] = {
     "barbell": "Штанга",

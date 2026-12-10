@@ -749,72 +749,24 @@ export const builderMethods = {
     },
 
     async showAddExerciseModal(app, session, sessionId) {
-        // Force cleanup of any existing modal
-        const existing = document.getElementById('add-exercise-modal');
-        if (existing) existing.remove();
-        this.addExerciseModalOpen = false;
         if (this.addExerciseModalOpen) return;
         this.addExerciseModalOpen = true;
         this.app = app;
-        const token = app.state.tokens.access;
-        const isLocal = this.isLocalSession(session);
-        const sessionKey = session.isLocal ? session.key : session.id;
 
-        let meta = { muscle_groups: {}, equipment: {} };
-        let exercises = [];
-        let search = '';
-        let filterGroup = '';
-        let searchTimer = null;
+        try {
+            const token = app.state.tokens.access;
+            const isLocal = this.isLocalSession(session);
+            const sessionKey = session.isLocal ? session.key : session.id;
 
-        const listExercies = () => {
-            const listEl = document.getElementById('ae-list');
-            if (!listEl) return;
-            const rows = exercises.filter(ex => {
-                const g = !filterGroup || ex.muscle_group === filterGroup;
-                const s = !search || ex.name.toLowerCase().includes(search.toLowerCase());
-                return g && s;
+            const picked = await ExercisePicker.open({
+                app,
+                token,
+                multi: false,
+                title: 'Добавить упражнение',
             });
-            listEl.innerHTML = rows.length === 0
-                ? '<div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Ничего не найдено</div>'
-                : rows.map(ex => `
-                    <div class="glass rounded-xl p-3 flex items-center justify-between btn-press cursor-pointer transition-all hover:scale-[1.01]" data-ex-id="${ex.id}">
-                        <div class="flex-1 min-w-0">
-                            <div class="font-semibold text-sm text-surface-900 dark:text-surface-50 truncate">${this.escapeHtml(ex.name)}</div>
-                            <div class="mt-1 flex flex-wrap items-center gap-1">
-                                <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${this.escapeHtml(meta.muscle_groups?.[ex.muscle_group] || ex.muscle_group)}</span>
-                                <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
-                            </div>
-                        </div>
-                        <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 ml-2">⇢</span>
-                    </div>
-                `).join('');
+            if (!picked?.length) return;
+            const ex = picked[0];
 
-            listEl.querySelectorAll('[data-ex-id]').forEach(item => {
-                item.addEventListener('click', () => {
-                    const ex = exercises.find(e => String(e.id) === String(item.dataset.exId));
-                    if (ex) selectExercise(ex);
-                });
-            });
-        };
-
-        const closeModal = () => {
-            if (!this.addExerciseModalOpen) return;
-            this.addExerciseModalOpen = false;
-            clearTimeout(searchTimer);
-            searchTimer = null;
-            document.removeEventListener('keydown', onKeydown);
-            const m = document.getElementById('add-exercise-modal');
-            if (m) m.remove();
-            document.body.style.overflow = '';
-            document.body.style.pointerEvents = '';
-        };
-
-        const onKeydown = (e) => {
-            if (e.key === 'Escape') closeModal();
-        };
-
-        const selectExercise = async (ex) => {
-            closeModal();
             if (isLocal) {
                 const newExerciseId = TEMP_EXERCISE_ID_BASE - Math.floor(Math.random() * 10000);
                 const maxOrder = Math.max(0, ...session.exercises.map(e => e.order || 0));
@@ -867,13 +819,9 @@ export const builderMethods = {
             this.exercisesModified = true;
             this.persistLocalSession(session); // Save optimistically
 
-            const panel = document.querySelector('#add-exercise-modal > div');
-            if (panel) {
-                panel.classList.add('opacity-70', 'cursor-wait');
-            }
             try {
                 await app.ensureFreshToken();
-                const resp = await API.post(`/workouts/sessions/${sessionId}/exercises`, {
+                await API.post(`/workouts/sessions/${sessionId}/exercises`, {
                     exercise_id: ex.id,
                 }, token);
                 app.showToast('Упражнение добавлено!', 'success');
@@ -889,136 +837,9 @@ export const builderMethods = {
                     // Offline: keep optimistic add, will sync when online
                     await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
                 }
-            } finally {
-                if (panel) {
-                    panel.classList.remove('opacity-70', 'cursor-wait');
-                }
             }
-        };
-
-        const groupOptions = Object.entries(meta.muscle_groups || {}).map(([v, l]) =>
-            `<button type="button" data-group="${v}" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === v ? 'bg-primary-600 text-white' : ''}">${this.escapeHtml(l)}</button>`
-        ).join('');
-
-        const modalHtml = `
-            <div id="add-exercise-modal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto opacity-0 transition-opacity duration-200">
-                <div class="w-full sm:max-w-md bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all duration-200 scale-95 opacity-0 drum-sheet-safe">
-                    <div class="w-12 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2 mb-1 flex-shrink-0"></div>
-                     <div class="px-4 pb-3 flex-shrink-0 flex items-center justify-between gap-3">
-                         <div class="min-w-0">
-                             <h3 class="text-lg font-bold truncate">Добавить упражнение</h3>
-                         </div>
-                         <button type="button" data-action="close-add-exercise"
-                                 class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">✕</button>
-                     </div>
-                    <input id="ae-search" type="text" placeholder="Поиск упражнения..."
-                           class="w-full mt-0 px-3 py-2.5 text-sm glass-input rounded-xl mx-4 mb-2" autocomplete="off" style="width: calc(100% - 2rem);">
-                    <div class="px-4 pb-2 flex-shrink-0 overflow-x-auto">
-                        <div class="flex gap-1.5 items-center whitespace-nowrap">
-                            <button type="button" data-group="" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === '' ? 'bg-primary-600 text-white' : ''}">Все</button>
-                            ${groupOptions}
-                        </div>
-                    </div>
-                    <div id="ae-list" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-2">
-                        <div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Загрузка...</div>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        const modal = document.createElement('div');
-        modal.innerHTML = modalHtml;
-        const root = modal.firstElementChild;
-        (document.getElementById('modals') || document.body).appendChild(root);
-        const panel = root.querySelector(':scope > div');
-        document.body.style.overflow = 'hidden';
-
-        document.addEventListener('keydown', onKeydown);
-        root.addEventListener('click', (e) => {
-            if (e.target === root) closeModal();
-        });
-
-        root.querySelector('[data-action="close-add-exercise"]')?.addEventListener('click', closeModal);
-
-        // Wire up search input with debounce
-        const searchEl = root.querySelector('#ae-search');
-        if (searchEl) {
-            searchEl.addEventListener('input', () => {
-                clearTimeout(searchTimer);
-                searchTimer = setTimeout(() => {
-                    search = searchEl.value.trim();
-                    listExercies();
-                }, 300);
-            });
-        }
-
-        // Wire up filter chips
-        root.querySelectorAll('button[data-group]').forEach(chip => {
-            chip.addEventListener('click', () => {
-                filterGroup = chip.dataset.group;
-                root.querySelectorAll('button[data-group]').forEach(c => {
-                    c.classList.toggle('bg-primary-600', c === chip);
-                    c.classList.toggle('text-white', c === chip);
-                });
-                listExercies();
-            });
-        });
-
-        // Entrance animation
-        requestAnimationFrame(() => {
-            root.classList.add('opacity-100');
-            if (panel) {
-                panel.classList.remove('scale-95', 'opacity-0');
-                panel.classList.add('scale-100', 'opacity-100');
-            }
-            if (searchEl) searchEl.focus();
-        });
-
-        // Fetch exercises
-        try {
-            const { meta: resMeta, exercises: resExercises } = await this.fetchExerciseCatalog(token);
-            meta = resMeta || { muscle_groups: {}, equipment: {} };
-            exercises = resExercises;
-            // Re-render filter chips with the updated meta
-            const chipsContainer = root.querySelector('.px-4.pb-2.overflow-x-auto');
-            if (chipsContainer) {
-                chipsContainer.innerHTML = `
-                    <div class="flex gap-1.5 items-center whitespace-nowrap">
-                        <button type="button" data-group="" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === '' ? 'bg-primary-600 text-white' : ''}">Все</button>
-                        ${Object.entries(meta.muscle_groups || {}).map(([v, l]) =>
-                            `<button type="button" data-group="${v}" class="px-3 py-1.5 text-xs rounded-xl glass transition-all ${filterGroup === v ? 'bg-primary-600 text-white' : ''}">${this.escapeHtml(l)}</button>`
-                        ).join('')}
-                    </div>
-                `;
-                root.querySelectorAll('button[data-group]').forEach(chip => {
-                    chip.addEventListener('click', () => {
-                        filterGroup = chip.dataset.group;
-                        root.querySelectorAll('button[data-group]').forEach(c => {
-                            c.classList.toggle('bg-primary-600', c === chip);
-                            c.classList.toggle('text-white', c === chip);
-                        });
-                        listExercies();
-                    });
-                });
-            }
-            listExercies();
-        } catch (err) {
-            try {
-                const [cachedExercises, cachedMeta] = await Promise.all([
-                    DB.getExerciseCatalog(),
-                    DB.getExerciseCatalogMeta(),
-                ]);
-                if (cachedExercises && cachedExercises.length > 0) {
-                    meta = cachedMeta || { muscle_groups: {}, equipment: {} };
-                    exercises = cachedExercises;
-                    listExercies();
-                    app.showToast('Каталог загружен из кэша (оффлайн)', 'info');
-                } else {
-                    app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
-                }
-            } catch (cacheError) {
-                app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
-            }
+        } finally {
+            this.addExerciseModalOpen = false;
         }
     }
 };
