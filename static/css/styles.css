@@ -4907,50 +4907,6 @@ body.has-network-banner main {
     text-transform: uppercase;
 }
 
-/* Row 3: Presets / custom input */
-.rest-timer-controls {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 0.625rem !important;
-}
-
-/* Presets — scrollable and compact */
-.rest-timer-presets {
-    display: flex !important;
-    gap: 6px !important;
-    overflow-x: auto !important;
-    scroll-snap-type: x mandatory !important;
-    -webkit-overflow-scrolling: touch !important;
-    padding-bottom: 4px !important;
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-}
-.rest-timer-presets::-webkit-scrollbar {
-    display: none !important;
-}
-
-.preset-btn {
-    flex-shrink: 0 !important;
-    height: 32px !important;
-    padding: 0 10px !important;
-    scroll-snap-align: start !important;
-}
-
-/* Custom input — neat row alignment */
-.rest-timer-custom {
-    display: flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-}
-
-/* Stopwatch mode content */
-[data-stopwatch-mode] {
-    display: none !important;
-}
-[data-stopwatch-mode].hidden {
-    display: none !important;
-}
-
 /* Row 4: Full-width dismiss button at the bottom */
 .rest-timer-dismiss {
     width: 100% !important;
@@ -5151,74 +5107,6 @@ body.has-network-banner main {
 }
 .dark .rest-timer-mode__btn.is-active {
     color: #0a0a0a;
-}
-
-/* Preset chips + custom seconds input. */
-.rest-timer-presets {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    overflow-x: auto;
-    padding-bottom: 1px;
-    scrollbar-width: none;
-}
-.rest-timer-presets::-webkit-scrollbar {
-    display: none;
-}
-.rest-timer-presets.hidden {
-    display: none !important;
-}
-.rest-timer-preset {
-    flex-shrink: 0;
-    padding: 0.28rem 0.6rem;
-    border-radius: 0.6rem;
-    font-size: 0.65rem;
-    font-weight: 600;
-    color: #52525b;
-    background: rgba(24, 24, 27, 0.05);
-    border: 1px solid transparent;
-    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
-}
-.dark .rest-timer-preset {
-    color: #d4d4d8;
-    background: rgba(255, 255, 255, 0.06);
-}
-.rest-timer-preset:hover {
-    background: rgba(24, 24, 27, 0.09);
-}
-.dark .rest-timer-preset:hover {
-    background: rgba(255, 255, 255, 0.12);
-}
-.rest-timer-preset.is-active {
-    color: #ffffff;
-    background: linear-gradient(135deg, #84cc16 0%, #65a30d 100%);
-    border-color: rgba(132, 204, 22, 0.55);
-    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.3);
-}
-.dark .rest-timer-preset.is-active {
-    color: #0a0a0a;
-}
-.rest-timer-custom {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    flex-shrink: 0;
-    margin-left: auto;
-    padding-left: 0.25rem;
-    font-size: 0.625rem;
-    color: #71717a;
-}
-.dark .rest-timer-custom {
-    color: #a1a1aa;
-}
-.rest-timer-custom__input {
-    width: 3.5rem;
-    padding: 0.3rem 0.25rem;
-    border-radius: 0.55rem;
-    text-align: center;
-    font-size: 0.75rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
 }
 
 /* The timer face: dim and quiet when idle, lit lime while counting down,
@@ -7045,51 +6933,6 @@ html:not(.dark) .rpe-popover__option:hover {
     background: rgba(132, 204, 22, 0.16);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-#workout-container .rest-timer-topline .rest-timer-presets {
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 4px;
-    padding: 0;
-    border: none;
-    background: transparent;
-}
-#workout-container .rest-timer-topline .rest-timer-preset {
-    height: 26px;
-    padding: 0 8px;
-    border-radius: 8px;
-    font-size: 10.5px;
-    font-weight: 700;
-    line-height: 1;
-    color: #52525b;
-    background: rgba(24, 24, 27, 0.05);
-    border: 1px solid transparent;
-}
-.dark #workout-container .rest-timer-topline .rest-timer-preset {
-    color: #d4d4d8;
-    background: rgba(255, 255, 255, 0.06);
-}
-#workout-container .rest-timer-topline .rest-timer-preset.is-active {
-    color: #ffffff;
-    background: linear-gradient(135deg, #84cc16, #65a30d);
-    border-color: rgba(132, 204, 22, 0.55);
-    box-shadow: 0 2px 10px rgba(132, 204, 22, 0.28);
-}
-.dark #workout-container .rest-timer-topline .rest-timer-preset.is-active {
-    color: #0a0a0a;
-}
-#workout-container .rest-timer-custom {
-    margin-left: 2px;
-    padding-left: 0;
-    gap: 2px;
-    font-size: 10px;
-}
-#workout-container .rest-timer-custom__input {
-    width: 42px;
-    height: 26px;
-    padding: 0 4px;
-    border-radius: 8px;
-    font-size: 11.5px;
-}
 #workout-container .rest-auto-toggle--inline {
     flex: 0 0 auto;
     width: 28px;
@@ -7141,22 +6984,25 @@ html:not(.dark) .rpe-popover__option:hover {
     position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: 10px;
     width: 100%;
+    padding: 0 44px;
 }
 #workout-container .rest-timer-face__info {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 2px;
     min-width: 0;
+    text-align: center;
 }
 #workout-container .rest-timer-face__status {
     font-size: 9px;
     letter-spacing: 0.07em;
 }
 #workout-container .rest-timer-face__time {
-    justify-content: flex-start;
+    justify-content: center;
     gap: 4px;
 }
 #workout-container .rest-timer-face__value {
@@ -7166,7 +7012,10 @@ html:not(.dark) .rpe-popover__option:hover {
     font-size: 0.75rem;
 }
 #workout-container .rest-timer-face__actions {
-    flex: 0 0 auto;
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
     width: auto;
     margin-top: 0;
     display: flex;

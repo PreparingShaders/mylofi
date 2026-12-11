@@ -197,7 +197,6 @@ export const timerMethods = {
 
     updateAllTimerControlsUI() {
         const mode = this.restTimerMode || this.getStoredRestTimerMode();
-        const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
 
         document.querySelectorAll('[data-rest-timer-widget]').forEach(widget => {
             widget.querySelectorAll('[data-action="rest-timer-mode"]').forEach(btn => {
@@ -214,34 +213,6 @@ export const timerMethods = {
             widget.querySelectorAll('[data-action="rest-timer-adjust"]').forEach(btn => {
                 btn.classList.toggle('hidden', mode === 'stopwatch');
             });
-
-            widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-                const isActive = parseInt(btn.dataset.preset, 10) === currentPreset;
-                btn.classList.toggle('is-active', isActive);
-                btn.setAttribute('aria-pressed', String(isActive));
-            });
-
-            const presets = widget.querySelector('[data-timer-presets]');
-            if (presets) presets.classList.toggle('hidden', mode === 'stopwatch');
-
-            const customInput = widget.querySelector('[data-action="rest-timer-custom"]');
-            if (customInput && document.activeElement !== customInput) {
-                customInput.value = String(currentPreset);
-            }
-        });
-    },
-
-    // Keeps the preset chips in sync while the user types a custom duration.
-    // Unlike updateAllTimerControlsUI this never rewrites the input value, so
-    // typing is not interrupted.
-    syncRestTimerPresetChips(input) {
-        const widget = input?.closest?.('[data-rest-timer-widget]');
-        if (!widget) return;
-        const value = parseInt(input.value, 10);
-        widget.querySelectorAll('[data-action="rest-timer-preset"]').forEach(btn => {
-            const isActive = !isNaN(value) && parseInt(btn.dataset.preset, 10) === value;
-            btn.classList.toggle('is-active', isActive);
-            btn.setAttribute('aria-pressed', String(isActive));
         });
     },
 
@@ -441,12 +412,6 @@ export const timerMethods = {
      // updateRestTimerUI() only has to write values and toggle classes.
      renderTimerPanel(exercise) {
          const mode = this.restTimerMode || this.getStoredRestTimerMode();
-         const currentPreset = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-         // Quick duration chips plus a custom seconds field. The +/- steppers
-         // around the idle clock remain for fine tuning, but the chips are the
-         // obvious way to change the rest length.
-         const presets = [30, 60, 90, 120, 180];
-         const presetLabels = { 30: '30с', 60: '1м', 90: '1.5м', 120: '2м', 180: '3м' };
          const isActive = this.isRestTimerActiveFor(exercise.id);
          const vm = this.buildRestTimerViewModel(isActive);
          const autoOn = !(this.restAutoStart && this.restAutoStart.get(Number(exercise.id)) === false);
@@ -467,23 +432,6 @@ export const timerMethods = {
                                  aria-pressed="${mode === 'stopwatch'}">
                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v4l2.4 1.7"/><path d="M9.5 2.5h5"/><path d="M12 2.5V5"/><path d="M19.2 6.3l1.4 1.4"/></svg>
                          </button>
-                     </div>
-
-                     <div class="rest-timer-presets${mode === 'stopwatch' ? ' hidden' : ''}" data-timer-presets>
-                         ${presets.map(sec => `
-                             <button type="button" data-action="rest-timer-preset" data-preset="${sec}"
-                                     class="rest-timer-preset${currentPreset === sec ? ' is-active' : ''}"
-                                     aria-pressed="${currentPreset === sec}">
-                                 ${presetLabels[sec] || (sec + 'с')}
-                             </button>
-                         `).join('')}
-                         <label class="rest-timer-custom">
-                             <input type="number" min="1" max="600" inputmode="numeric"
-                                    data-action="rest-timer-custom" aria-label="Своя длительность отдыха, секунды"
-                                    value="${currentPreset}" placeholder="Сек"
-                                    class="glass-input rest-timer-custom__input">
-                             <span>с</span>
-                         </label>
                      </div>
 
                      <button type="button" data-action="toggle-rest-auto" data-ex-id="${exercise.id}"

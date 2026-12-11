@@ -673,17 +673,26 @@ export const screenMethods = {
         `;
     },
 
-    // Cardio row: time and distance replace weight and reps, and the secondary
-    // measurements sit on a second line so the row still fits a phone.
+    // Cardio row: a small header (number, previous result, done) above a tidy
+    // two-column field grid, so time/distance and the optional incline or
+    // resistance stay aligned instead of floating around the tile.
     renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise) {
         const equipment = exercise?.equipment || '';
         const hasDistance = (exercise?.exercise_type || '') === 'duration_distance';
-        const showIncline = equipment === 'treadmill' && (exercise?.exercise_type || '') === 'duration_distance';
+        const showIncline = equipment === 'treadmill' && hasDistance;
         const showResistance = RESISTANCE_EQUIPMENT.has(equipment);
         const dim = set.is_completed ? SET_DIM.join(' ') : '';
         const pace = formatPace(cardioSeconds(set), cardioMeters(set));
+        const fieldCount = 2 + (hasDistance ? 1 : 0)
+            + (showIncline ? 1 : 0) + (showResistance ? 1 : 0); // time + RPE + optional
+        const rpeWide = fieldCount % 2 === 1;
+        const fieldClass = `w-full h-9 text-center text-base font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}`;
+        const labelClass = 'text-[9px] text-surface-500 uppercase font-semibold text-center';
+        const previous = prevText && prevText !== '—'
+            ? `<span class="min-w-0 flex-1 truncate text-[10px] font-medium text-surface-500 dark:text-surface-400" title="Прошлый подход">Пред.: ${prevText}</span>`
+            : '<span class="flex-1"></span>';
         return `
-            <div class="set-row flex flex-col gap-1.5 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
+            <div class="set-row cardio-set flex flex-col gap-1.5 glass p-2 rounded-2xl relative" data-set-id="${set.id}">
                 <div class="flex items-center gap-1.5 w-full">
                     <button type="button"
                             data-action="delete-set"
@@ -694,28 +703,7 @@ export const screenMethods = {
                     </button>
 
                     <span class="font-bold w-6 text-center text-xs ${set.is_completed ? dim : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
-                    <div class="set-prev w-16 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
-                        <span class="text-[10px] font-semibold text-surface-600 dark:text-surface-300 h-8 flex items-center justify-center truncate leading-tight text-center">${prevText}</span>
-                    </div>
-
-                    <div class="flex-1 grid ${hasDistance ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 min-w-0">
-                        <div class="set-field flex flex-col min-w-0">
-                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Время, мин</label>
-                            <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
-                                   value="${minutesValue(set)}"
-                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
-                                   data-field="duration">
-                        </div>
-                        ${hasDistance ? `
-                        <div class="set-field flex flex-col min-w-0">
-                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Дистанция, км</label>
-                            <input type="number" min="0" step="0.01" placeholder="—" inputmode="decimal"
-                                   value="${kmValue(set)}"
-                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
-                                   data-field="distance">
-                        </div>` : ''}
-                    </div>
+                    ${previous}
 
                     <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
                             class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
@@ -723,27 +711,43 @@ export const screenMethods = {
                     </button>
                 </div>
 
-                <div class="flex items-center gap-1.5 pl-7 pr-0.5">
+                <div class="grid grid-cols-2 gap-1.5 w-full">
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Время, мин</label>
+                        <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
+                               value="${minutesValue(set)}"
+                               class="${fieldClass}"
+                               data-field="duration">
+                    </div>
+                    ${hasDistance ? `
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Дистанция, км</label>
+                        <input type="number" min="0" step="0.01" placeholder="—" inputmode="decimal"
+                               value="${kmValue(set)}"
+                               class="${fieldClass}"
+                               data-field="distance">
+                    </div>` : ''}
+
                     ${showIncline ? `
-                    <div class="set-field flex flex-col w-20 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Наклон, %</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Наклон, %</label>
                         <input type="number" min="0" max="30" step="0.5" placeholder="—" inputmode="decimal"
                                value="${set.incline_percent != null ? Number(set.incline_percent) : ''}"
-                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="incline">
                     </div>` : ''}
                     ${showResistance ? `
-                    <div class="set-field flex flex-col w-20 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Сопр.</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Сопр.</label>
                         <input type="number" min="0" max="50" step="1" placeholder="—" inputmode="numeric"
                                value="${set.resistance_level != null ? set.resistance_level : ''}"
-                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="resistance">
                     </div>` : ''}
 
-                    <div class="set-field set-field--rpe w-16 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
-                        <div class="set-rpe">
+                    <div class="set-field set-field--rpe flex flex-col gap-1 min-w-0${rpeWide ? ' col-span-2' : ''}">
+                        <label class="${labelClass}">RPE</label>
+                        <div class="set-rpe${rpeWide ? ' mx-auto w-full max-w-[150px]' : ''}">
                             <button type="button" data-action="rpe-picker"
                                     class="set-rpe__btn glass-input${set.is_completed ? ' ' + dim : ''}"
                                     aria-haspopup="listbox" aria-expanded="false"
@@ -754,26 +758,28 @@ export const screenMethods = {
                             <input type="hidden" data-field="rpe" value="${set.rpe != null ? set.rpe : ''}">
                         </div>
                     </div>
+                </div>
 
+                <div class="flex items-center gap-2 w-full">
                     <button type="button" data-action="toggle-cardio-extra"
-                            class="px-2 h-8 rounded-xl glass text-[10px] font-semibold text-surface-500 hover:text-primary-600 transition-colors"
+                            class="px-2 h-7 rounded-xl glass text-[10px] font-semibold text-surface-500 hover:text-primary-600 transition-colors"
                             aria-expanded="false">Доп.</button>
                     <span data-cardio-pace class="ml-auto text-[10px] font-semibold text-surface-500 dark:text-surface-400 truncate">${pace ? `темп ${pace}` : ''}</span>
                 </div>
 
-                <div data-cardio-extra class="hidden grid grid-cols-2 gap-1.5 pl-7 pr-0.5">
-                    <div class="set-field flex flex-col min-w-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Калории</label>
+                <div data-cardio-extra class="hidden grid grid-cols-2 gap-1.5 w-full">
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Калории</label>
                         <input type="number" min="0" max="10000" step="1" placeholder="—" inputmode="numeric"
                                value="${set.calories != null ? set.calories : ''}"
-                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="calories">
                     </div>
-                    <div class="set-field flex flex-col min-w-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пульс, уд/мин</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Пульс, уд/мин</label>
                         <input type="number" min="30" max="250" step="1" placeholder="—" inputmode="numeric"
                                value="${set.avg_heart_rate != null ? set.avg_heart_rate : ''}"
-                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="heart_rate">
                     </div>
                 </div>
@@ -1147,7 +1153,6 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                           const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
                           return this.renderSetRowHtml(set, setIndex, setsArr, prevText, ex);
                       }).join('')}
-                    ${isCardioExercise(ex) ? `<div class="pt-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
                     <div class="flex items-center justify-between gap-2 pt-1.5" data-add-set-buttons>
                         <button type="button" data-action="add-set" data-ex-id="${ex.id}"
                                 class="flex items-center gap-1 text-xs font-semibold text-lime-600 dark:text-lime-400 hover:text-lime-700 dark:hover:text-lime-300 py-1 px-2 rounded-xl glass transition-colors">
@@ -1155,6 +1160,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                         </button>
                     </div>
                  </div>
+                 ${isCardioExercise(ex) ? `<div class="pt-1.5 pl-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
              </div>
          `}).join('');
 
@@ -1928,19 +1934,13 @@ ${allCards.join('')}
         }
         // Remove any existing delegated listeners to prevent duplicates on re-render
         container.removeEventListener('click', this._boundWorkoutClickHandler);
-        container.removeEventListener('input', this._boundWorkoutInputHandler);
-        container.removeEventListener('change', this._boundWorkoutChangeHandler);
         // Remove previous set delete handler to prevent duplicate modals on click
         container.removeEventListener('click', this._boundSetDeleteHandler);
 
         // Store bound handlers for cleanup
         this._boundWorkoutClickHandler = this._handleWorkoutClick.bind(this);
-        this._boundWorkoutInputHandler = this._handleWorkoutInput.bind(this);
-        this._boundWorkoutChangeHandler = this._handleWorkoutChange.bind(this);
 
         container.addEventListener('click', this._boundWorkoutClickHandler);
-        container.addEventListener('input', this._boundWorkoutInputHandler);
-        container.addEventListener('change', this._boundWorkoutChangeHandler);
 
         console.log('[Workouts] bindWorkoutScreenEvents called, container:', container.tagName, container.id);
         const isLocal = this.isLocalSession(session);
@@ -2236,17 +2236,6 @@ ${allCards.join('')}
             return;
         }
 
-        const presetBtn = e.target.closest('[data-action="rest-timer-preset"]');
-        if (presetBtn) {
-            e.stopPropagation();
-            const seconds = parseInt(presetBtn.dataset.preset, 10);
-            if (!isNaN(seconds)) {
-                this.updateTimerDuration(seconds);
-                this.updateAllTimerControlsUI();
-            }
-            return;
-        }
-
         const dismissBtn = e.target.closest('[data-action="dismiss-rest-timer"]');
         if (dismissBtn) {
             e.stopPropagation();
@@ -2264,26 +2253,6 @@ ${allCards.join('')}
             }
             return;
         }
-    },
-
-    // Handles the custom rest-duration field: typing only syncs the chips, the
-    // value is committed on change/blur so a partially typed number never
-    // becomes the preset.
-    _handleWorkoutInput(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (customInput) {
-            this.syncRestTimerPresetChips(customInput);
-        }
-    },
-
-    _handleWorkoutChange(e) {
-        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
-        if (!customInput) return;
-        const seconds = parseInt(customInput.value, 10);
-        if (isNaN(seconds) || seconds < 1) return;
-        const next = Math.min(600, Math.max(15, seconds));
-        this.updateTimerDuration(next);
-        this.updateAllTimerControlsUI();
     },
 
     // Writes a value into a set input and replays the native input/change events
