@@ -35,16 +35,14 @@ from app.services.limits import (
     consume_nutrition_ai,
     is_premium_active,
 )
+from app.prompts.nutrition import build_daily_summary_prompt as build_daily_summary_text
+from app.prompts.versions import DAILY_PROMPT_VERSION
 from app.services.ai_vision import (
-    PERSONA_PROMPTS,
     clamp_sentences,
     count_sentences,
-    describe_goal,
     format_amount,
     normalise_score,
-    normalize_persona,
     run_text_cascade,
-    sanitize_persona_text,
     strip_emojis,
 )
 from app.services.nutrition import as_utc, day_bounds_utc, local_day_of, utcnow
@@ -205,10 +203,9 @@ def build_daily_summary_prompt(
 ) -> str:
     """Prompt for one day's recap, in the user's own nutritionist voice.
 
-    The persona is a tone of voice, not a task: it is stated once and the rules
-    below (the JSON contract, the length, the no-emoji rule, the exact-digits rule,
-    the direct-address rule) stay binding regardless of voice, exactly as they do
-    for the dish verdict.
+    The totals and per-meal lines are assembled here because they are read from
+    SQL rows; the wording, JSON contract and persona block live in
+    :mod:`app.prompts.nutrition`, so the prompt is reviewable on its own.
 
     `totals` are the exact day sums the database produced (`load_day_totals`). They
     are context for the judgement and the model is required to restate them as
@@ -248,41 +245,14 @@ def build_daily_summary_prompt(
         )
     )
 
-    persona_key = normalize_persona(persona)
-    persona_text = sanitize_persona_text(persona_custom_text)
-    persona_line = (
-        f"Персонализация: {PERSONA_PROMPTS[persona_key]}"
-        + (
-            f' Пользовательский стиль: "{persona_text}". '
-            if persona_key == "custom" and persona_text
-            else ""
-        )
-        + " Персона влияет только на тон формулировок summary_text: длина, отсутствие эмодзи, "
-        "формат ответа и все правила оценки выше действуют в полном объёме."
+    return build_daily_summary_text(
+        user_goal=user_goal,
+        targets_line=targets_line,
+        totals_line=totals_line,
+        meals_line=meals_line,
+        persona=persona,
+        persona_custom_text=persona_custom_text,
     )
-
-    return f"""Ты — нутрициолог. Ты уже видел все приёмы пищи пользователя за один день и верни СТРОГО валидный JSON с полями:
-{{
-  "summary_text": "Итог дня РОВНО из 3-5 связанных предложений: без эмодзи, с точными цифрами.",
-  "overall_score": 7.5
-}}
-Все числовые значения — float. overall_score от 1.0 до 10.0: это оценка дня целиком, а не средняя оценка блюд. summary_text — связный текст РОВНО из 3-5 предложений без воды и без эмодзи. Никаких пояснений, только JSON.
-
-Правила итога дня (обязательно):
-1. ДЛИНА: в summary_text РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений, связанных в один связный текст. Меньше {SUMMARY_MIN_SENTENCES} или больше {SUMMARY_MAX_SENTENCES} - нарушение. Каждое предложение несу: не добивай объём дежурными фразами.
-2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи. Только обычные буквы, пробелы и знаки препинания.
-3. НИКАКИХ СПИСКОВ И РАЗМЕТОК: summary_text - один абзац обычным текстом, без маркеров, нумерации, заголовков и переносов строк.
-4. О БАЗОВОМ ОБРАЩЕНИИ: никогда не начинай сухим обращением вроде "Клиент," или "Пользователь," или "Атлет,". Говори сразу на "ты", без формальностей, и можешь обращаться по имени, если знаешь его.
-5. О ЧЁМ ГОВОРИТЬ: как распределился день по времени (что оказалось тяжёлым приёмом, а что лёгким, и где узкое место распределения), что в составе было плюсом и где риск (сахар, соль, переработка, недостаток овощей или клетчатки), насколько день вписан в цель пользователя и одно конкретное действие на завтра. Обязательно сравни каждый макронутриент с нормой: калории (отклонение в процентах или граммах от нормы), белок (недобор или превышение нормы), жиры и углеводы (перекос в сторону одного из них), и назови одно узкое место распределения приёмов по дню.
-6. ЧЕСТНОСТЬ: если день вышел за нормы - назови это прямо и конкретно ("превышено по калориям", "жиры выше нормы"), без приуменьшений. Если всё в пределах нормы - скажи это прямо. Если норм нет ('?') - оценивай день само по себе, без сравнения.
-7. ТОЧНЫЕ ЦИФРЫ: калории, белки, жиры, углеводы, клетчатка, сахар и натрий посчитаны системой точно по базе и переданы в блоке Контекст. Обязательно используй эти цифры в тексте числами (например, "514 ккал", "35 г белка"), а не прописью или обобщениями без цифел. Любая цифра в summary_text должна совпадать с итогами из Контекста.
-8. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить.
-9. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Длина, отсутствие эмодзи, запрет списков, точность цифел, прямота обращения, формат ответа, честность по превышениям и похвала белку действуют при любой персоне.
-
-{persona_line}
-
-Контекст:
-Цель пользователя: {describe_goal(user_goal)}. {targets_line}{totals_line}{meals_line}"""
 
 
 def _sanitize_summary(text: str) -> str:
@@ -343,10 +313,14 @@ async def generate_daily_summary_payload(
         persona=persona,
         persona_custom_text=persona_custom_text,
     )
-    return await asyncio.wait_for(
+    result = await asyncio.wait_for(
         run_text_cascade(prompt, _validate_daily_summary),
         timeout=DAILY_SUMMARY_TASK_TIMEOUT,
     )
+    # In the in-memory result only: the stored row is written from named fields,
+    # so the version becomes a column in the migration PR.
+    result["prompt_version"] = DAILY_PROMPT_VERSION
+    return result
 
 
 async def get_daily_summary(

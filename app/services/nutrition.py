@@ -11,7 +11,7 @@ from typing import Any, Optional, List
 from fastapi import HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select, func, update
+from sqlalchemy import case, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Meal, MealStatus, User
@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
+from app.services.limits import claim_meal_ai_reservation
 
 settings = get_settings()
 
@@ -241,8 +242,13 @@ async def create_meal(
     meal_data: MealCreate,
     photo_path: Optional[str] = None,
     thumbnail_path: Optional[str] = None,
+    ai_quota_reserved: bool = False,
 ) -> Meal:
-    """Create a new meal record"""
+    """Create a new meal record.
+
+    `ai_quota_reserved` is set in the same insert as the meal, so the quota and
+    the row it belongs to can never be committed separately.
+    """
     meal = Meal(
         user_id=user_id,
         eaten_at=meal_data.eaten_at,
@@ -250,6 +256,7 @@ async def create_meal(
         photo_path=photo_path,
         photo_thumbnail_path=thumbnail_path,
         status=MealStatus.PENDING if photo_path else MealStatus.COMPLETED,
+        ai_quota_reserved=ai_quota_reserved,
     )
     db.add(meal)
     await db.commit()
@@ -311,11 +318,39 @@ def delete_photo_files(*paths: Optional[str]) -> None:
             logger.warning("[Nutrition] Could not remove photo file %s", path)
 
 
+async def _release_meal_quota(db: AsyncSession, meal: Meal) -> bool:
+    """Give a still-reserved photo attempt back to the user's daily quota.
+
+    The flag check keeps the helper cheap on the common completed path, while
+    the conditional UPDATE inside ``claim_meal_ai_reservation`` makes the
+    transition safe when a success or a stale sweep is racing us. Only the
+    caller that actually clears the flag decrements the counter.
+    """
+    if not meal.ai_quota_reserved:
+        return False
+    refunded = await claim_meal_ai_reservation(db, meal.id)
+    meal.ai_quota_reserved = False
+    if not refunded:
+        return False
+
+    locked_user = await db.execute(
+        select(User).where(User.id == meal.user_id).with_for_update()
+    )
+    user = locked_user.scalar_one_or_none()
+    if user:
+        user.meal_ai_daily_count = max((user.meal_ai_daily_count or 0) - 1, 0)
+    return True
+
+
 async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
-    """Delete a meal record"""
+    """Delete a meal record, returning a still-reserved analysis to the quota."""
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return False
+
+    # A meal deleted while its analysis is still running must not keep the quota
+    # reservation: the background task will never commit it.
+    await _release_meal_quota(db, meal)
 
     # Commit the row first: removing the files before a failed commit would
     # leave a meal pointing at a photo that no longer exists.
@@ -369,6 +404,10 @@ def meal_to_response(meal: Meal) -> MealResponse:
         quality_score=meal.quality_score,
         quality_reason=meal.quality_reason,
         ai_insight=meal.ai_insight,
+        ai_summary=meal.ai_summary,
+        ai_description=meal.ai_description,
+        ai_recommendation=meal.ai_recommendation,
+        ai_prompt_version=meal.ai_prompt_version,
         ai_persona=meal.ai_persona,
         eaten_at=meal.eaten_at,
         created_at=meal.created_at,
@@ -485,10 +524,15 @@ async def mark_meal_failed(
     if not meal:
         return None
 
+    # A failed analysis never charges the user: give the reserved attempt back
+    # before writing the failure, so the refund cannot race the status update.
+    await _release_meal_quota(db, meal)
+
     meal.status = MealStatus.FAILED
     meal.error_message = error_message
     if quality_reason is not None:
         meal.quality_reason = quality_reason
+
     meal.updated_at = utcnow()
 
     await db.commit()
@@ -530,6 +574,7 @@ async def retry_meal_analysis(
     db: AsyncSession,
     meal_id: int,
     user_id: int,
+    ai_quota_reserved: bool = False,
 ) -> Optional[Meal]:
     """Reset a FAILED (or genuinely stuck) meal to PENDING for re-analysis.
 
@@ -537,7 +582,8 @@ async def retry_meal_analysis(
     background task has nothing to feed to the vision cascade. ``None`` means
     there is nothing to retry - completed meals and analyses that are still
     running are deliberately left untouched so the endpoint cannot start a
-    duplicate AI call or overwrite a finished result.
+    duplicate AI call or overwrite a finished result. `ai_quota_reserved` marks
+    the new attempt as pending so a failure can refund it.
     """
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
@@ -553,9 +599,16 @@ async def retry_meal_analysis(
         )
         return None
 
+    # A stuck attempt may still be holding its reservation. Return the old one
+    # before the endpoint reserves the new attempt, so a single meal never holds
+    # two daily slots.
+    await _release_meal_quota(db, meal)
+
     meal.status = MealStatus.PENDING
     meal.error_message = None
     meal.quality_reason = None
+    if ai_quota_reserved:
+        meal.ai_quota_reserved = True
     meal.updated_at = utcnow()
 
     await db.commit()
@@ -644,34 +697,65 @@ async def fail_stale_meals(
     """
     cutoff = datetime.now(timezone.utc) - stale_after
 
+    # Read first so the reservation flag is known before it is cleared. The
+    # bulk UPDATE can only return the new value, which would hide which meals
+    # actually held a reserved quota and owe a refund.
     result = await db.execute(
-        update(Meal)
+        select(Meal.id, Meal.user_id, Meal.ai_quota_reserved)
         .where(
             Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
             Meal.updated_at < cutoff,
         )
-        .values(
-            status=MealStatus.FAILED,
-            error_message=STUCK_MEAL_ERROR,
-            quality_reason=STUCK_MEAL_REASON,
-            updated_at=datetime.now(timezone.utc),
-        )
-        .returning(Meal.id, Meal.user_id)
-        .execution_options(synchronize_session="fetch")
+        .with_for_update()
     )
     stale = list(result.all())
     if not stale:
         return 0
 
+    stale_ids = [meal_id for meal_id, _, _ in stale]
+    await db.execute(
+        update(Meal)
+        .where(Meal.id.in_(stale_ids))
+        .values(
+            status=MealStatus.FAILED,
+            error_message=STUCK_MEAL_ERROR,
+            quality_reason=STUCK_MEAL_REASON,
+            ai_quota_reserved=False,
+            updated_at=datetime.now(timezone.utc),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+
+    # Refund every reserved analysis the dead worker never finished, in one
+    # counter update per user so the daily cap cannot go below zero.
+    refunds: dict[int, int] = {}
+    for _, owner_id, reserved in stale:
+        if reserved:
+            refunds[owner_id] = refunds.get(owner_id, 0) + 1
+    for owner_id, amount in refunds.items():
+        await db.execute(
+            update(User)
+            .where(User.id == owner_id)
+            .values(
+                meal_ai_daily_count=case(
+                    (
+                        User.meal_ai_daily_count >= amount,
+                        User.meal_ai_daily_count - amount,
+                    ),
+                    else_=0,
+                )
+            )
+        )
+
     await db.commit()
     logger.warning(
         f"[Meal Cleanup] Marked {len(stale)} stuck meal(s) as FAILED "
-        f"(pending/processing older than {stale_after}): {[meal_id for meal_id, _ in stale]}"
+        f"(pending/processing older than {stale_after}): {stale_ids}"
     )
 
     # A client may be waiting on one of these meals right now: tell it the
     # analysis is over instead of letting it poll until its deadline.
-    for meal_id, owner_id in stale:
+    for meal_id, owner_id, _ in stale:
         await notify_meal_analysis_update(
             db,
             meal_id,
@@ -1024,6 +1108,20 @@ async def process_meal_photo_task(
                 ) from None
             logger.info(f"[AI Task] ai_vision returned a result for meal {meal_id}")
 
+            # Claim the reservation before storing anything. A stale sweep or a
+            # deletion may have released it while the model was busy; then this
+            # result is no longer the one of record and must not overwrite the
+            # row that already moved on.
+            if meal.ai_quota_reserved:
+                claimed = await claim_meal_ai_reservation(db, meal.id)
+                if not claimed:
+                    logger.warning(
+                        f"[AI Task] Meal {meal_id} reservation was already "
+                        "released, discarding the late result"
+                    )
+                    return
+                meal.ai_quota_reserved = False
+
             # Update meal with results
             meal.calories = float(analysis["calories"])
             meal.protein_g = float(analysis["protein_g"])
@@ -1037,10 +1135,34 @@ async def process_meal_photo_task(
             meal.quality_score = float(analysis["quality_score"])
             meal.quality_reason = json.dumps(analysis.get("quality_metrics", []), ensure_ascii=False)
             meal.ai_insight = analysis.get("ai_verdict")
+            meal.ai_details_json = json.dumps(
+                {
+                    "summary": analysis.get("dish_summary"),
+                    "description": analysis.get("dish_description"),
+                    "recommendation": analysis.get("recommendation"),
+                    "prompt_version": analysis.get("prompt_version"),
+                },
+                ensure_ascii=False,
+            )
             meal.ai_persona = persona
             meal.status = MealStatus.COMPLETED
             meal.error_message = None
             meal.updated_at = utcnow()
+
+            # The analysis succeeded, so the reserved attempt becomes a spent
+            # one and the generation is counted exactly once. Lock the user row
+            # so a concurrent upload or retry serialises its counter update.
+            quota_result = await db.execute(
+                select(User)
+                .where(User.id == meal.user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            quota_user = quota_result.scalar_one_or_none()
+            if quota_user:
+                quota_user.total_ai_requests = (
+                    quota_user.total_ai_requests or 0
+                ) + 1
 
             await db.commit()
             elapsed = time.perf_counter() - started_at

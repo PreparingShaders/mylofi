@@ -20,13 +20,13 @@ from app.models import (
     WorkoutSet,
     ExerciseCatalog,
 )
-from app.services.ai_vision import (
-    normalise_score,
-    normalize_persona,
-    run_text_cascade,
-    strip_emojis,
-    sanitize_persona_text,
+from app.prompts.nutrition import build_synergy_prompt as build_synergy_text
+from app.prompts.versions import SYNERGY_PROMPT_VERSION
+from app.services.ai_text import (
+    DEFAULT_PERSONA,
+    SYNERGY_PERSONA_PROMPTS as PERSONA_PROMPTS,
 )
+from app.services.ai_vision import normalise_score, run_text_cascade, strip_emojis
 from app.services.nutrition import utcnow
 
 logger = logging.getLogger(__name__)
@@ -72,27 +72,6 @@ def _translate_muscle_group(value: Any) -> str:
     return MUSCLE_GROUP_LABELS.get(key, key)
 
 
-PERSONA_PROMPTS = {
-    "kind": (
-        "Ты — добрый эксперт по спортивной нутрициологии и силовой подготовке. "
-        "Говори тепло, поддерживающе и конструктивно."
-    ),
-    "strict": (
-        "Ты — строгий эксперт по спортивной нутрициологии и силовой подготовке. "
-        "Говори коротко, по делу и без уступок."
-    ),
-    "sarcastic": (
-        "Ты — эксперт в духе Джарвиса: спокойный, умный, с сухим английским юмором. "
-        "Ирония направлена на подходы и привычки, а не на человека."
-    ),
-    "custom": (
-        "Ты — эксперт по спортивной нутрициологии и силовой подготовке. "
-        "Стиль общения пользователь задаёт сам."
-    ),
-}
-DEFAULT_PERSONA = "kind"
-
-
 def _format_amount(value: Any) -> str:
     if value is None:
         return "?"
@@ -121,74 +100,13 @@ def build_synergy_prompt(
     aggregated: Dict[str, Any],
     avg_sleep_hours: Optional[float] = None,
 ) -> str:
-    persona_key = normalize_persona(user.ai_persona)
-    persona_text = sanitize_persona_text(user.ai_persona_custom_text)
-    persona_line = (
-        f"Персонализация: {PERSONA_PROMPTS[persona_key]}"
-        + (
-            f' Пользовательский стиль: "{persona_text}". '
-            if persona_key == "custom" and persona_text
-            else ""
-        )
-        + " Персона влияет только на тон формулировок: стилистика ответа и уровень детализации. "
-        "Все правила анализа, оценки (overall_score) и JSON-контракта действуют при любой персоне."
+    """Backward-compatible wrapper around the versioned synergy prompt builder."""
+    return build_synergy_text(
+        aggregated=aggregated,
+        avg_sleep_hours=avg_sleep_hours,
+        persona=user.ai_persona,
+        persona_custom_text=user.ai_persona_custom_text,
     )
-
-    days_analyzed = aggregated.get("period_summary", {}).get("days_analyzed", 14) if isinstance(aggregated, dict) else 14
-    sleep_str = f"{avg_sleep_hours} часов" if avg_sleep_hours is not None else "данные о сне отсутствуют"
-
-    prompt = f"""Ты — ведущий эксперт по спортивной нутриционологии и силовой подготовке, обладающий знаниями на уровне элитного тренера и спортивного питателя. Твоя задача — провести глубокий перекрёстный анализ данных пользователя за последние {days_analyzed} дней (питание, тренировки, антропометрия, сон) и выявить скрытые причины стагнации или точки прорыва.
-
-{persona_line}
-
-Правила анализа (обязательны):
-1. Сопоставь реальное потребление калорий и белка с целью пользователя (набор массы / похудение / поддержание).
-2. Оцени связь между качеством питания и силовыми результатами (тоннаж, RPE, прогресс по весам): объясни причинно-следственную связь между дефицитом/профицитом калорий, уровнем белка и динамикой тоннажа и интенсивности тренировок.
-3. Учти влияние сна ({sleep_str}) на восстановление и RPE: объясни, как сон влияет на результаты тренировок и прогресс.
-4. Прогноз: объясни, почему текущие метрики приведут к предсказанным результатам через 2–4 недели, и какие изменения дадут ускоренный прогресс.
-5. Дай конструктивные, научно обоснованные и при этом практичные рекомендации без воды.
-
-=== ИНСТРУКЦИИ ПО ОЦЕНКЕ (overall_score) ===
-Оценка должна честно отражать баланс питания и тренировок. Используй полный диапазон 1–10:
-- 1–2: Критический дефицит калорий (>30% ниже цели) ИЛИ белок <1.0 г/кг веса ИЛИ полное отсутствие тренировок при цели набора массы.
-- 3–4: Сильный дефицит калорий (20–30% ниже цели) ИЛИ белок 1.0–1.4 г/кг ИЛИ сильный перекос по макронутриентам (жиры/углеводы >40% от цели) ИЛИ тренировки есть, но объём/интенсивность не соответствуют цели.
-- 5–6: Умеренные отклонения: калории ±15% от цели, белок 1.4–1.8 г/кг, тренировки регулярны, но прогресс по тоннажу стагнирует.
-- 7: Хороший баланс: калории ±10% от цели, белок 1.8–2.2 г/кг, тренировки систематичны, тоннаж растёт.
-- 8–9: Отличная синергия: калории и белок в цели, макросы сбалансированы, тоннаж прогрессирует, RPE в норме, сон 7+ ч.
-- 10: Идеальное выполнение: все метрики в зелёной зоне, прогресс по весам стабилен, восстановление оптимально.
-
-НИКОГДА не ставь 8–10 при дефиците калорий >15% или белке <1.6 г/кг (для цели набора) или при отсутствии прогресса тоннажа за 2+ недели.
-
-    Данные пользователя:
-{json.dumps(aggregated, ensure_ascii=False, indent=2)}
-
-Формат ответа (строго валидный JSON):
-{{
-  "verdict_headline": "Краткий вердикт синергии (до 10 слов)",
-  "overall_score": 8.5,
-  "key_findings": [
-    {{ "text": "Пункт анализа 1...", "tone": "success" }},
-    {{ "text": "Пункт анализа 2...", "tone": "warning" }}
-  ],
-  "growth_points": [
-    {{ "text": "Точка роста 1 (что улучшить)...", "tone": "warning" }}
-  ],
-  "risk_factors": [
-    {{ "text": "Риск или узкое место 1...", "tone": "risk" }}
-  ],
-  "nutrition_adjustment": "Комплексная рекомендация по питанию под тренировочный план",
-  "workout_adjustment": "Рекомендация по тренировкам под текущий рацион"
-}}
-
-Правила разметки tone для каждого массива:
-- key_findings: "success" для позитивных выводов (соответствие цели, рост тоннажа, хорошее качество питания),
-  "warning" для нейтральных/информационных выводов, "risk" для выявленных проблем (дефицит калорий/белка, стагнация).
-- growth_points: всегда "warning" (область для улучшения), "risk" только если проблема критическая.
-- risk_factors: всегда "risk".
-
-Ответ должен быть только валидным JSON без комментариев.
-"""
-    return prompt
 
 
 VALID_TONES = ("success", "warning", "risk")
@@ -752,6 +670,7 @@ async def run_ai_synergy(
 
     response = {
         "success": True,
+        "prompt_version": SYNERGY_PROMPT_VERSION,
         "analyzed_at": utcnow(),
         "period_days": period_days,
         "period_type": period_type,

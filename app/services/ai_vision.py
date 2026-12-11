@@ -10,83 +10,35 @@ from app.core.config import get_settings
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
+from app.prompts.nutrition import build_dish_prompt
+from app.prompts.versions import DISH_PROMPT_VERSION
+from app.services.ai_text import (
+    DEFAULT_PERSONA,
+    EMOJI_PATTERN,
+    GOAL_LABELS,
+    MAX_PERSONA_TEXT_CHARS,
+    MAX_USER_NOTES_CHARS,
+    PERSONA_PROMPTS,
+    SENTENCE_SPLIT_PATTERN,
+    VERDICT_MAX_SENTENCES,
+    VERDICT_MIN_SENTENCES,
+    clamp_sentences,
+    count_sentences,
+    describe_goal,
+    format_amount,
+    normalise_score,
+    normalize_persona,
+    sanitize_persona_text,
+    sanitize_user_notes,
+    strip_emojis,
+    strip_macro_numbers,
+)
+
 # Every single upstream call is bounded. Without a hard timeout a hanging
 # worker keeps the background task (and the frontend poll loop) alive
 # indefinitely, which is exactly the failure mode this module must not have.
 MODEL_REQUEST_TIMEOUT = 90.0
 MODEL_CONNECT_TIMEOUT = 30.0
-
-# The user comment is context, not an instruction: it is flattened to a single
-# line and capped so a long note cannot crowd out the rest of the prompt.
-MAX_USER_NOTES_CHARS = 400
-
-# The custom persona instruction is the user writing their own prompt. The cap
-# matches the API's max_length, so what the profile accepts is what reaches the
-# model: the text is flattened to one line (a multi-line block invites the model
-# to answer with a list instead of the JSON the contract requires) and can never
-# crowd out the rules below.
-MAX_PERSONA_TEXT_CHARS = 1000
-
-# ai_verdict is a short verdict on the dish, not a spreadsheet: the prompt asks
-# for exactly 2-3 connected sentences - one short assessment and one concrete
-# tip - and _sanitize_verdict enforces the upper bound, because a chatty model
-# drifting to a dozen sentences is a wall of text on a meal card while a terse
-# one is still a usable answer. The lower bound is a prompt rule only - padding a
-# verdict the model already wrote well is worse than a slightly short one.
-VERDICT_MIN_SENTENCES = 2
-VERDICT_MAX_SENTENCES = 3
-
-# Emoji, pictographs, dingbats, flags, skin-tone modifiers, variation selectors
-# and the zero-width joiner that glues emoji sequences together. Every one of
-# them is stripped from ai_verdict before it is stored, so the model is told the
-# rule and the answer is checked regardless of whether it listened.
-EMOJI_PATTERN = re.compile(
-    "["
-    "\u2600-\u26ff"  # misc symbols
-    "\u2700-\u27bf"  # dingbats
-    "\u2b00-\u2bff"  # misc symbols and arrows
-    "\U0001f000-\U0001faff"  # mahjong, cards, emoticons, transport, pictographs
-    "\u200d"  # zero width joiner
-    "\u20e3"  # combining enclosing keycap
-    "\ufe0e\ufe0f"  # variation selectors
-    "]+"
-)
-
-# A sentence ends at . ! ? or the ellipsis, followed by whitespace. Abbreviations
-# and decimals ("т. е.", "12.5") split a bit early, which only ever makes the
-# count slightly generous - harmless for a clamp that only ever cuts.
-SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?…])\s+")
-
-# The voice the verdict is written in. Only the wording of ai_verdict and the
-# comments around the numbers change - the JSON contract, the length and
-# formatting rules below stay fixed, so a persona can never talk the model out
-# of returning a parsable answer or into emojis, digits or a bullet list.
-PERSONA_PROMPTS = {
-    "kind": (
-        "Ты — добрый нутрициолог. Говори тепло и поддерживающе, без нравоучений: "
-        "сначала что получилось хорошо, потом что можно улучшить, и всегда с конкретным действием."
-    ),
-    "strict": (
-        "Ты — строгий нутрициолог-тренер. Говори коротко, по делу и без уступок: называй "
-        "ошибки прямо, требуй конкретных действий и не смягчай оценку легендами о пользе."
-    ),
-    "sarcastic": (
-        "Ты — нутрициолог в духе Джарвиса: спокойный, умный, с сухим английским юмором "
-        "и иронией, которая звучит фоном, а не фокусом. Ирония направлена на блюдо, "
-        "состав и привычки, а не на человека: никаких насмешек над пользователем, "
-        "никакого сарказма в его адрес и никакой снисходительности. Текст всё равно "
-        "остаётся точной профессиональной оценкой: ирония слышна фоном, а выводы "
-        "по блюду - серьёзно."
-    ),
-    "custom": (
-        "Ты — нутрициолог. Стиль общения пользователь задаёт сам, и он указан сразу после этого предложения. "
-        "Следуй ему в формулировках ai_verdict, не меняя при этом факты, цифры и JSON-формат ответа."
-    ),
-}
-
-# Used when the profile carries no persona (an old row, or a value the app no
-# longer knows). The warm default is what an unset column should read as.
-DEFAULT_PERSONA = "kind"
 
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
@@ -109,73 +61,6 @@ UNIFIED_MODEL_CASCADE = [
 ]
 
 
-def _sanitize_user_notes(notes: Optional[str]) -> str:
-    """Flatten the user comment into a single bounded prompt line."""
-    if not notes:
-        return ""
-    cleaned = re.sub(r"\s+", " ", str(notes)).strip()
-    if not cleaned:
-        return ""
-    if len(cleaned) > MAX_USER_NOTES_CHARS:
-        cleaned = cleaned[:MAX_USER_NOTES_CHARS].rstrip() + "..."
-    return cleaned
-
-
-def format_amount(value: Any) -> str:
-    """Format a target/consumed figure for the prompt.
-
-    None (the profile has no such number yet) becomes "?", but a real zero is
-    printed as 0: `or '?'` used to swallow it and the model read "0 ккал" as
-    missing context.
-    """
-    if value is None:
-        return "?"
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return "?"
-    return f"{number:g}"
-
-
-# How the stored goal key reads inside a prompt. Shared by the dish verdict and
-# the daily recap so the same profile never describes itself two different ways.
-GOAL_LABELS = {
-    "lose": "дефицит калорий (похудение)",
-    "maintain": "поддержание веса",
-    "gain": "профицит калорий (набор массы)",
-    "deficit": "дефицит калорий (похудение)",
-    "surplus": "профицит калорий (набор массы)",
-}
-
-
-def describe_goal(user_goal: Optional[str]) -> str:
-    """Prompt wording for a stored goal key, falling back to 'not set'."""
-    return GOAL_LABELS.get(user_goal or "", "не определена")
-
-
-def normalize_persona(persona: Optional[str]) -> str:
-    """The persona key to use, falling back to the default for unusable input.
-
-    Anything the app does not know about - a persona retired from the enum, a
-    typo, an empty column - resolves to the default rather than raising: a
-    missing tone must never cost the user their nutrition analysis.
-    """
-    key = str(persona or "").strip().lower()
-    return key if key in PERSONA_PROMPTS else DEFAULT_PERSONA
-
-
-def sanitize_persona_text(text: Optional[str]) -> str:
-    """Flatten the user's own persona wording into a bounded prompt block."""
-    if not text:
-        return ""
-    cleaned = re.sub(r"\s+", " ", str(text)).strip()
-    if not cleaned:
-        return ""
-    if len(cleaned) > MAX_PERSONA_TEXT_CHARS:
-        cleaned = cleaned[:MAX_PERSONA_TEXT_CHARS].rstrip() + "..."
-    return cleaned
-
-
 def build_prompt(
     user_goal: Optional[str] = None,
     targets: Optional[Dict[str, Any]] = None,
@@ -185,112 +70,16 @@ def build_prompt(
     persona_custom_text: Optional[str] = None,
     meal_type: Optional[str] = None,
 ) -> str:
-    goal_text = describe_goal(user_goal)
-
-    t_cal = targets.get("target_calories") if targets else None
-    t_pro = targets.get("target_protein_g") if targets else None
-    t_fat = targets.get("target_fat_g") if targets else None
-    t_carb = targets.get("target_carbs_g") if targets else None
-
-    b_cal = current_balance.get("calories") if current_balance else None
-    b_pro = current_balance.get("protein_g") if current_balance else None
-    b_fat = current_balance.get("fat_g") if current_balance else None
-    b_carb = current_balance.get("carbs_g") if current_balance else None
-
-    target_line = (
-        f"Цель пользователя: {goal_text}. "
-        f"Дневные нормы: {format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
-        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г. "
-        if t_cal or t_pro or t_fat or t_carb
-        else "Дневные нормы пользователя не заданы (знак '?' означает, что нормы нет): оценивай блюдо без сравнения с нормами. "
+    """Backward-compatible wrapper around the versioned dish prompt builder."""
+    return build_dish_prompt(
+        user_goal=user_goal,
+        targets=targets,
+        current_balance=current_balance,
+        user_notes=user_notes,
+        persona=persona,
+        persona_custom_text=persona_custom_text,
+        meal_type=meal_type,
     )
-    balance_line = (
-        f"Уже потреблено сегодня до этого приёма пищи: {format_amount(b_cal)} ккал, белки {format_amount(b_pro)} г, "
-        f"жиры {format_amount(b_fat)} г, углеводы {format_amount(b_carb)} г. "
-        if b_cal is not None or b_pro is not None or b_fat is not None or b_carb is not None
-        else ""
-    )
-
-    # The comment is what the model cannot see: the portion the user knows, the
-    # hidden oil or sugar, the dish eaten at a restaurant. It outranks a vague
-    # guess from the photo but never overrides what is visible.
-    user_notes_text = _sanitize_user_notes(user_notes)
-    notes_line = (
-        f'Комментарий пользователя к блюду: "{user_notes_text}". '
-        "Используй его при оценке порции и состава, приоритетно перед догадками по фото. "
-        if user_notes_text
-        else ""
-    )
-
-    meal_type_labels = {
-        "breakfast": "завтрак",
-        "lunch": "обед",
-        "dinner": "ужин",
-        "snack": "перекус",
-    }
-    meal_type_key = (meal_type or "").strip().lower()
-    meal_type_word = meal_type_labels.get(meal_type_key)
-    meal_type_line = (
-        f"Тип приёма пищи: {meal_type_word}. Учитывай это при оценке состава и порции. "
-        if meal_type_word
-        else ""
-    )
-
-    # The persona is a tone of voice, not a task: it is stated once, up front, and
-    # the rules below keep every one of them (the JSON contract, the verdict
-    # length, the no-emoji and no-digits rules) binding regardless of voice.
-    persona_key = normalize_persona(persona)
-    persona_text = sanitize_persona_text(persona_custom_text)
-    persona_line = (
-        f"Персонализация: {PERSONA_PROMPTS[persona_key]}"
-        + (
-            f' Пользовательский стиль: "{persona_text}". '
-            if persona_key == "custom" and persona_text
-            else ""
-        )
-        + " Персона влияет только на тон формулировок ai_verdict: длина, отсутствие эмодзи, "
-        "запрет на повторение цифр макросов и все правила оценки выше действуют в полном объёме."
-    )
-
-    return f"""Ты — нутрициолог. Проанализируй фото еды с учётом цели и текущего баланса пользователя и верни СТРОГО валидный JSON с полями:
-{{
-  "dish_name": "название блюда на русском",
-  "calories": 350.0,
-  "protein_g": 12.0,
-  "fat_g": 6.0,
-  "carbs_g": 58.0,
-  "fiber_g": 5.0,
-  "sugar_g": 10.0,
-  "sodium_mg": 120.0,
-  "tags": ["каша", "завтрак", "ягоды"],
-  "quality_score": 8.5,
-  "quality_metrics": [
-    {{"label": "Белок", "score": 8.0}},
-    {{"label": "Клетчатка", "score": 7.5}},
-    {{"label": "Обработка", "score": 6.5}}
-  ],
-  "ai_verdict": "Оценка нутрициолога РОВНО из 2-3 связанных предложений: одно короткое заключение и один конкретный совет, без эмодзи и без повторения цифр макросов."
-}}
-Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). ai_verdict — связный текст РОВНО из 2-3 предложений, без воды и без эмодзи. Никаких пояснений, только JSON.
-
-Правила оценки блюда и вердикта (обязательно):
-1. ДЛИНА: в ai_verdict РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложений: одно короткое заключение о блюде и ровно один конкретный прикладной совет. Меньше {VERDICT_MIN_SENTENCES} или больше {VERDICT_MAX_SENTENCES} - нарушение. Без воды и повторов, не добивай объём дежурными фразами.
-2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи - ни в ai_verdict, ни в dish_name, ни в tags, ни в label у quality_metrics. Только обычные буквы, пробелы и знаки препинания.
-3. НОЛЬ ЦИФР МАКРОСОВ В ТЕКСТЕ: в ai_verdict не пиши калории, граммы белков, жиров, углеводов, проценты и остаток по нормам ("превышение на 240 ккал", "белок больше нормы на 18 г" - запрещено). Цифры живут только в числовых полях JSON, а пользователь уже видит их в бейджах на карточке. Дневные нормы из контекста нужны тебе как внутренний расчёт, чтобы понимать, где блюдо стоит относительно цели, а не чтобы пересказывать их вслух.
-4. О ЧЁМ ГОВОРИТЬ: одно главное по блюду (качество и состав ингредиентов, сытость или баланс БЖУ внутри блюда) и ровно один совет. Опирайся на сахар, натрий, клетчатку и баланс БЖУ как на внутренний расчёт; называй проблему прямо, без цифр.
-5. ПРЕВЫШЕНИЕ: если сахар, натрий или калории выше нормы - назови показатель словом и дай замену ("сахар выше нормы - замените сладкий соус на лимон и специи"); не приуменьшай ("чуть выше", "близко к норме", "в пределах нормы" - запрещено). Если всё в пределах нормы - скажи это прямо, без цифр. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
-6. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток, перебор или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить и похвалить.
-7. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Длина, отсутствие эмодзи, запрет на цифры макросов, честность по превышениям и похвала белка действуют при любой персона.
-8. ВИЗУАЛЬНЫЙ МАСШТАБ И ВЕС: сравнивай размер блюда со стандартной посудой (тарелки, миски, чашки, приборы) и окружающими предметами, чтобы оценить реальный объём и массу. Оценивай вес каждого компонента в граммах (белки, углеводы, соусы) перед расчётом макросов. Ориентиры порций: стандартное основное блюдо 350-500 г, порция супа в миске 300-450 г, если пользователь не указал иное.
-9. ПОРЯДОК РАСЧЁТА (внутренний, в ответе не показывай): сначала определи блюдо и основные видимые компоненты, затем оцени примерную массу каждого компонента в граммах (сравнивай с посудой и приборами), затем учти скрытые жиры/масла/соусы/заправки и только потом считай итоговые калории, белки, жиры и углеводы. Итог должен быть согласован с оценёнными граммовками, а не взятым из головы.
-10. НЕ ВЫДУМЫВАЙ: не добавляй ингредиенты, которых нет на фото и в комментарии пользователя. Если состав неоднозначен - выбери самый вероятный вариант и держи оценку консервативной; не приписывай блюду лишние калории/ингредиенты на всякий случай.
-11. КОММЕНТАРИЙ ПОЛЬЗОВАТЕЛЯ ПРИОРИТЕТЕН над визуальной догадкой (порция, скрытое масло, реальный состав). Если комментарий противоречит фото - доверяй комментарию.
-12. НЕЧЁТКОЕ/НЕРАЗБИРАЕМОЕ ФОТО: если изображение размыто, не относится к еде или не читается, не отказывайся от ответа (схема требует поля) - верни осторожную минимальную оценку и честно отметь в ai_verdict, что фото нечёткое и оценка приблизительная (без цифр).
-
-{persona_line}
-
-Контекст:
-{target_line}{balance_line}{notes_line}{meal_type_line}"""
 
 
 def _strip_markdown_json(text: str) -> str:
@@ -406,51 +195,18 @@ def _parse_llm_json(text: str) -> Dict[str, Any]:
         raise
 
 
-def count_sentences(text: str) -> int:
-    """How many sentences a verdict actually reads as."""
-    stripped = re.sub(r"\s+", " ", text or "").strip()
-    if not stripped:
-        return 0
-    return len(SENTENCE_SPLIT_PATTERN.split(stripped))
-
-
-def strip_emojis(text: str) -> str:
-    """Drop every emoji and its glue, then repair the spacing it leaves."""
-    cleaned = EMOJI_PATTERN.sub("", text)
-    # An emoji between words leaves a doubled or trailing space, and between two
-    # words it can leave nothing at all; both read as a typo on the card.
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\s+([,.!?;:])", r"\1", cleaned)
-    return cleaned.strip()
-
-
-def clamp_sentences(text: str, max_sentences: int = VERDICT_MAX_SENTENCES) -> str:
-    """Keep the first `max_sentences` sentences, cutting only on a sentence end.
-
-    Every kept segment ends in sentence punctuation by construction: a split only
-    happens after . ! ? or the ellipsis, so the last segment can be unterminated
-    but is never one of the ones kept.
-    """
-    sentences = SENTENCE_SPLIT_PATTERN.split(text.strip())
-    if len(sentences) <= max_sentences:
-        return text.strip()
-    kept = [s for s in sentences[:max_sentences] if s.strip()]
-    logger.info(
-        f"[AI Vision] ai_verdict clipped to {len(kept)} sentences "
-        f"(model wrote {len(sentences)})"
-    )
-    return " ".join(kept).strip()
-
-
 def _sanitize_verdict(verdict: str) -> str:
     """Apply the verdict rules the model is asked for but cannot be trusted with.
 
-    The prompt asks for 2-3 emoji-free sentences; this enforces the two rules a
-    user would actually notice being broken - an emoji on a meal card and a
-    verdict that runs on for a dozen sentences. It never adds content: a verdict
-    that came back too short is left short rather than padded with filler.
+    The prompt asks for 2-3 emoji-free sentences without macro figures; this
+    enforces the rules a user would actually notice being broken - an emoji or a
+    stray "720 ккал" on a meal card, and a verdict that runs on for a dozen
+    sentences. It never adds content: a verdict that came back too short is left
+    short rather than padded with filler.
     """
     cleaned = strip_emojis(re.sub(r"\s+", " ", verdict).strip())
+    cleaned = strip_macro_numbers(cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if count_sentences(cleaned) > VERDICT_MAX_SENTENCES:
         cleaned = clamp_sentences(cleaned)
     if count_sentences(cleaned) < VERDICT_MIN_SENTENCES:
@@ -459,6 +215,32 @@ def _sanitize_verdict(verdict: str) -> str:
             f"{count_sentences(cleaned)}"
         )
     return cleaned
+
+
+def _sanitize_dish_text(
+    value: Any,
+    *,
+    max_sentences: int,
+    strip_numbers: bool = True,
+) -> str:
+    """Clean one structured dish field the same way for every model.
+
+    The field rules are part of the contract, not a suggestion: emojis are
+    removed everywhere, macro figures are removed from the summary and the
+    advice, and a field that runs past its sentence budget is cut at a sentence
+    end. `dish_description` keeps its digits because a portion in grams is
+    allowed there.
+    """
+    if not isinstance(value, str):
+        return ""
+    cleaned = strip_emojis(re.sub(r"\s+", " ", value).strip())
+    if strip_numbers:
+        cleaned = strip_macro_numbers(cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if count_sentences(cleaned) > max_sentences:
+        cleaned = clamp_sentences(cleaned, max_sentences=max_sentences)
+    return cleaned.strip()
+
 
 
 def _is_gemini_model(model_name: str) -> bool:
@@ -601,22 +383,8 @@ async def _call_openrouter_text(model_name: str, client: httpx.AsyncClient, prom
 REQUIRED_FIELDS = [
     "dish_name", "calories", "protein_g", "fat_g", "carbs_g",
     "fiber_g", "sugar_g", "sodium_mg", "tags", "quality_score",
-    "quality_metrics", "ai_verdict",
+    "quality_metrics",
 ]
-
-
-def normalise_score(raw: Any, low: float = 1.0, high: float = 10.0) -> float:
-    """Put a model score on the 1-10 scale the UI prints.
-
-    Models answer either 1.0-10.0 or the same judgement written as 0.0-1.0; a
-    value below 1.0 can only be the second form (1.0 itself is a valid, if
-    terrible, score on the first), so it is scaled up. Everything is then clamped
-    so the badge can never read "0.8/10" or "85/10".
-    """
-    score = float(raw)
-    if 0.0 < score < 1.0:
-        score *= 10.0
-    return max(low, min(high, score))
 
 
 def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
@@ -649,16 +417,49 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("Each quality_metric must have label and score")
         item["score"] = normalise_score(item["score"], low=0.0)
 
-    if not isinstance(result.get("ai_verdict"), str) or not result["ai_verdict"].strip():
-        raise ValueError("ai_verdict must be a non-empty string")
+    summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
+    description = _sanitize_dish_text(
+        result.get("dish_description"), max_sentences=2, strip_numbers=False
+    )
+    recommendation = _sanitize_dish_text(result.get("recommendation"), max_sentences=2)
 
-    # Sanitising here rather than in the caller keeps the rule on the one path
-    # every answer travels: the cascade can hand back the payload from any
-    # model in the list, and all of them are prompted, none of them are obeyed.
-    sanitized = _sanitize_verdict(result["ai_verdict"])
-    if not sanitized.strip():
-        raise ValueError("ai_verdict is empty after removing emoji")
-    result["ai_verdict"] = sanitized
+    legacy = result.get("ai_verdict")
+    legacy_verdict = (
+        _sanitize_verdict(legacy)
+        if isinstance(legacy, str) and legacy.strip()
+        else ""
+    )
+
+    # Old models answered with ai_verdict only. Keep that payload usable by
+    # splitting it into the two structured fields the card now renders: the
+    # first sentence is the summary, the rest is the advice.
+    if (not summary or not recommendation) and legacy_verdict:
+        sentences = [
+            sentence
+            for sentence in SENTENCE_SPLIT_PATTERN.split(legacy_verdict)
+            if sentence.strip()
+        ]
+        if not summary and sentences:
+            summary = sentences[0].strip()
+        if not recommendation and len(sentences) > 1:
+            recommendation = " ".join(sentences[1:]).strip()
+
+    if not summary:
+        raise ValueError("dish_summary must be a non-empty string")
+    if not recommendation and not legacy_verdict:
+        raise ValueError("recommendation must be a non-empty string")
+
+    # Prefer a verdict the model wrote itself (it may be legacy-shaped); build
+    # the compatibility text only when it did not. Either path ends sanitised,
+    # so old clients keep receiving ai_verdict.
+    verdict = legacy_verdict or _sanitize_verdict(f"{summary} {recommendation}")
+    if not verdict.strip():
+        raise ValueError("ai_verdict is empty after sanitizing")
+
+    result["dish_summary"] = summary
+    result["dish_description"] = description or None
+    result["recommendation"] = recommendation or None
+    result["ai_verdict"] = verdict
 
     return result
 
@@ -851,4 +652,7 @@ async def analyze_meal_photo(
 
     result = await _run_cascade(call_model, _validate_analysis, "[AI Vision]")
     logger.info(f"[AI Vision] Analysis answered: {result['dish_name']}")
+    # Stamped by the code that built the prompt, not by the model, so the stored
+    # meal always names the prompt version that produced this answer.
+    result["prompt_version"] = DISH_PROMPT_VERSION
     return result

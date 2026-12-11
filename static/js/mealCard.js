@@ -64,6 +64,13 @@ export class MealCard {
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
 
+        // New analyses carry three separate text blocks. Older rows only have
+        // the combined ai_insight, so the summary/description stay empty and the
+        // existing verdict keeps rendering unchanged.
+        const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
+        const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
+        const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
+
         const heroBackground = safeSrc
             ? `style="background-image: url('${safeSrc}');"`
             : 'class="meal-card-hero__fallback"';
@@ -86,6 +93,9 @@ export class MealCard {
             `
             : `
                 <h3 class="meal-card-hero__name">${escName}</h3>
+                ${aiSummary
+                    ? `<p class="meal-card-hero__note">${escapeHtml(aiSummary)}</p>`
+                    : ''}
             `;
 
         // Compact KBZhU ring with the B/J/U labels placed around it. It is a
@@ -97,7 +107,7 @@ export class MealCard {
             </div>
         `;
 
-        const insight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const insight = aiRecommendation || (typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '');
         const verdictContent = isPending
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
@@ -123,6 +133,15 @@ export class MealCard {
                             ${verdictContent}
                         </div>
                     </div>
+                </div>
+            `
+            : '';
+
+        const descriptionBlock = !isPending && !isAlert && aiDescription
+            ? `
+                <div class="meal-card-section">
+                    <p class="meal-card-section__label">Описание</p>
+                    <p class="meal-card-ai__text">${escapeHtml(aiDescription)}</p>
                 </div>
             `
             : '';
@@ -159,6 +178,7 @@ export class MealCard {
                         </div>
                     </div>
 
+                    ${descriptionBlock}
                     ${verdictBlock}
                 </div>
             </article>

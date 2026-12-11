@@ -469,6 +469,10 @@ class MealResponse(MealBase):
     quality_score: Optional[float] = None
     quality_reason: Optional[str] = None
     ai_insight: Optional[str] = None
+    ai_summary: Optional[str] = None
+    ai_description: Optional[str] = None
+    ai_recommendation: Optional[str] = None
+    ai_prompt_version: Optional[str] = None
     ai_persona: Optional[str] = None
     created_at: UtcDateTime
     updated_at: UtcDateTime

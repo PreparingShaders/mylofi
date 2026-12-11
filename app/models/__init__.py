@@ -1,4 +1,5 @@
 import enum
+import json
 from datetime import date, datetime
 from typing import Optional
 from sqlalchemy import (
@@ -199,6 +200,15 @@ class Meal(Base):
     quality_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     quality_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     ai_insight: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Structured dish text: {"summary", "description", "recommendation",
+    # "prompt_version"}. The legacy ai_insight is still filled so old clients
+    # and old rows keep working.
+    ai_details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # True from the moment a photo analysis is reserved until it is committed or
+    # released. Makes the free daily counter reversible without double refunds.
+    ai_quota_reserved: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="false"
+    )
     # Persona the verdict was written in. Copied from the user at analysis time
     # rather than read live, so the card keeps labelling the voice the user
     # actually got even after they switch persona.
@@ -220,6 +230,41 @@ class Meal(Base):
         # PENDING without changing created_at.
         Index("ix_meals_status_updated", "status", "updated_at"),
     )
+
+    @property
+    def ai_details(self) -> dict:
+        """Decoded structured AI text, or an empty dict for old/broken rows."""
+        if not self.ai_details_json:
+            return {}
+        try:
+            details = json.loads(self.ai_details_json)
+        except (TypeError, ValueError):
+            return {}
+        return details if isinstance(details, dict) else {}
+
+    @property
+    def ai_summary(self) -> Optional[str]:
+        value = self.ai_details.get("summary")
+        return value if isinstance(value, str) and value.strip() else None
+
+    @property
+    def ai_description(self) -> Optional[str]:
+        value = self.ai_details.get("description")
+        return value if isinstance(value, str) and value.strip() else None
+
+    @property
+    def ai_recommendation(self) -> Optional[str]:
+        value = self.ai_details.get("recommendation")
+        if isinstance(value, str) and value.strip():
+            return value
+        # Old rows only have the combined verdict; the card keeps showing it in
+        # the advice slot rather than going blank.
+        return self.ai_insight
+
+    @property
+    def ai_prompt_version(self) -> Optional[str]:
+        value = self.ai_details.get("prompt_version")
+        return value if isinstance(value, str) and value.strip() else None
 
 
 class DailySummary(Base):
@@ -245,6 +290,9 @@ class DailySummary(Base):
     # time, for the same reason meals carry theirs: switching persona must not
     # relabel text that was written in another voice.
     ai_persona: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Which prompt wrote this recap. Nullable because rows written before PR-2
+    # have no version to report.
+    prompt_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

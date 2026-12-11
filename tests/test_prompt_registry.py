@@ -1,0 +1,225 @@
+"""Snapshot and wiring tests for the versioned prompt registry.
+
+PR-1 moved the prompt text out of the service modules without changing a word.
+These tests freeze that baseline: each builder is rendered from a fixed context
+and compared with a committed snapshot. A deliberate wording change updates the
+snapshot with `python tests/test_prompt_registry.py`; an accidental one fails.
+
+The wrappers are checked too, because every caller still imports `build_prompt`,
+`build_daily_summary_prompt`, `build_synergy_prompt` and the two coach builders
+from the service modules. A wrapper that drifts from its builder would change
+production behaviour while the builder snapshots stayed green.
+"""
+
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.models import Meal, User  # noqa: E402
+from app.prompts import (  # noqa: E402
+    DAILY_PROMPT_VERSION,
+    DISH_PROMPT_VERSION,
+    SYNERGY_PROMPT_VERSION,
+    WORKOUT_PREVIEW_PROMPT_VERSION,
+    WORKOUT_SUMMARY_PROMPT_VERSION,
+)
+from app.prompts.nutrition import (  # noqa: E402
+    build_dish_prompt,
+    build_synergy_prompt as build_synergy_text,
+)
+from app.prompts.workout import (  # noqa: E402
+    build_workout_preview_prompt as build_preview_text,
+    build_workout_summary_prompt as build_summary_text,
+)
+import app.services.ai_summary as ai_summary  # noqa: E402
+import app.services.ai_synergy_service as ai_synergy  # noqa: E402
+import app.services.ai_vision as ai_vision  # noqa: E402
+import app.services.ai_workout_service as ai_workout  # noqa: E402
+
+SNAPSHOT_DIR = Path(__file__).resolve().parent / "snapshots"
+
+MEAL = Meal(
+    dish_name="Овсянка с ягодами",
+    calories=350.0,
+    protein_g=12.0,
+    fat_g=6.0,
+    carbs_g=58.0,
+    eaten_at=datetime(2026, 12, 11, 8, 30, tzinfo=timezone.utc),
+)
+
+TOTALS = {
+    "meals_count": 2,
+    "calories": 2410.0,
+    "protein_g": 164.0,
+    "fat_g": 78.0,
+    "carbs_g": 251.0,
+    "fiber_g": 26.0,
+    "sugar_g": 54.0,
+    "sodium_mg": 3120.0,
+}
+
+TARGETS = {
+    "target_calories": 2600,
+    "target_protein_g": 170,
+    "target_fat_g": 80,
+    "target_carbs_g": 300,
+}
+
+EXERCISES = [
+    {"name": "Приседания со штангой", "sets": 4, "reps": 6, "weight_kg": 80},
+    {"name": "Жим лёжа", "sets": 4, "reps": 8},
+    {"name": "Тяга в наклоне", "sets": 3, "reps": 10, "weight_kg": 50.5},
+]
+
+PERFORMANCE = [
+    "- Приседания со штангой: прошлый рабочий вес 80 кг на 6; 80x6, 80x5",
+    "- Жим лёжа: история пуста",
+]
+
+METRICS = {
+    "duration_seconds": 4200,
+    "tonnage_kg": 5210.5,
+    "completed_sets": 11,
+    "sets_count": 12,
+    "reps": 95,
+    "top_weight_kg": 90,
+}
+
+AGGREGATED = {
+    "user_profile": {"goal": "gain", "weight_kg": 82.0, "target_calories": 2800},
+    "period_summary": {
+        "days_analyzed": 14,
+        "nutrition": {"avg_daily_calories": 2600.0, "avg_daily_protein_g": 150.0},
+        "workouts": {"total_workouts": 8, "tonnage_trend_pct": 3.5},
+        "lifestyle": {"avg_sleep_hours": 7.5},
+    },
+}
+
+
+def _user(persona="kind", custom=None):
+    return User(ai_persona=persona, ai_persona_custom_text=custom)
+
+
+def _cases():
+    """The fixed contexts whose rendered prompts are frozen."""
+    return {
+        "dish_default": lambda: build_dish_prompt(),
+        "dish_goal_targets": lambda: build_dish_prompt(
+            user_goal="gain", targets=TARGETS,
+            current_balance={"calories": 900, "protein_g": 70, "fat_g": 25, "carbs_g": 80},
+            user_notes="  большая\nпорция, много масла  ", meal_type="dinner",
+        ),
+        "dish_persona_strict": lambda: build_dish_prompt(
+            user_goal="lose", targets=TARGETS, persona="strict",
+        ),
+        "dish_persona_custom": lambda: build_dish_prompt(
+            persona="custom", persona_custom_text="говори как пират",
+        ),
+        "daily_default": lambda: ai_summary.build_daily_summary_prompt(
+            target_date=date(2026, 12, 11), totals=TOTALS, meals=[MEAL],
+            tz_offset_minutes=180, user_goal=None, targets=None,
+        ),
+        "daily_persona": lambda: ai_summary.build_daily_summary_prompt(
+            target_date=date(2026, 12, 11), totals=TOTALS, meals=[MEAL],
+            tz_offset_minutes=-120, user_goal="gain", targets=TARGETS,
+            persona="sarcastic",
+        ),
+        "synergy_default": lambda: build_synergy_text(
+            aggregated=AGGREGATED, avg_sleep_hours=7.5,
+        ),
+        "synergy_persona_custom": lambda: build_synergy_text(
+            aggregated=AGGREGATED, avg_sleep_hours=None,
+            persona="custom", persona_custom_text="говори как пират",
+        ),
+        "preview_default": lambda: build_preview_text(EXERCISES),
+        "preview_context": lambda: build_preview_text(
+            EXERCISES, session_name="Ноги+жим", goal="strength",
+            athlete_line="Атлет: 82 кг.\n", performance_lines=PERFORMANCE,
+        ),
+        "preview_reduce_persona": lambda: build_preview_text(
+            EXERCISES, persona="sarcastic", reduce=True,
+        ),
+        "summary_default": lambda: build_summary_text(
+            session_name="Ноги+жим", metrics=METRICS,
+            muscle_lines=["- Квадрицепс: 10 подходов"],
+        ),
+        "summary_context": lambda: build_summary_text(
+            session_name="Ноги+жим", metrics=METRICS, muscle_lines=[],
+            performance_lines=PERFORMANCE, notes="  тяжело\nшло  ",
+            goal="hypertrophy", athlete_line="Атлет: 82 кг. ",
+            rest_stats={"avg_rest_seconds": 120, "max_rest_seconds": 240},
+        ),
+    }
+
+
+def _normalise(text):
+    return text.replace("\r\n", "\n")
+
+
+@pytest.mark.parametrize("name", sorted(_cases()))
+def test_prompt_snapshot(name):
+    path = SNAPSHOT_DIR / f"{name}.txt"
+    assert path.exists(), f"missing snapshot {path}; run python tests/test_prompt_registry.py"
+    expected = _normalise(path.read_text(encoding="utf-8"))
+    assert _normalise(_cases()[name]()) == expected
+
+
+def test_prompt_versions_are_set_and_distinct():
+    versions = [
+        DISH_PROMPT_VERSION,
+        DAILY_PROMPT_VERSION,
+        SYNERGY_PROMPT_VERSION,
+        WORKOUT_PREVIEW_PROMPT_VERSION,
+        WORKOUT_SUMMARY_PROMPT_VERSION,
+    ]
+    assert all(isinstance(v, str) and v.strip() for v in versions)
+    assert len(set(versions)) == len(versions)
+
+
+def test_service_wrappers_delegate_to_the_registry():
+    assert ai_vision.build_prompt(user_goal="lose") == build_dish_prompt(user_goal="lose")
+
+    daily_kwargs = dict(
+        target_date=date(2026, 12, 11),
+        totals=TOTALS,
+        meals=[MEAL],
+        tz_offset_minutes=180,
+        user_goal="gain",
+        targets=TARGETS,
+        persona="strict",
+    )
+    # The daily wrapper owns the SQL-derived lines; its full text is frozen by the
+    # snapshot above, so here it only has to keep reaching the registry builder.
+    wrapper_prompt = ai_summary.build_daily_summary_prompt(**daily_kwargs)
+    assert "Ты — нутрициолог." in wrapper_prompt
+    assert "Персонализация: Ты — строгий нутрициолог-тренер." in wrapper_prompt
+
+    user = _user("strict")
+    assert ai_synergy.build_synergy_prompt(user, AGGREGATED, 7.5) == build_synergy_text(
+        aggregated=AGGREGATED, avg_sleep_hours=7.5,
+        persona="strict", persona_custom_text=None,
+    )
+
+    assert ai_workout.build_workout_preview_prompt(EXERCISES) == build_preview_text(EXERCISES)
+    assert ai_workout.build_workout_summary_prompt(
+        session_name="Ноги+жим", metrics=METRICS,
+        muscle_lines=["- Квадрицепс: 10 подходов"],
+    ) == build_summary_text(
+        session_name="Ноги+жим", metrics=METRICS,
+        muscle_lines=["- Квадрицепс: 10 подходов"],
+    )
+
+
+def regenerate():
+    SNAPSHOT_DIR.mkdir(exist_ok=True)
+    for name, build in _cases().items():
+        (SNAPSHOT_DIR / f"{name}.txt").write_text(_normalise(build()), encoding="utf-8")
+    print(f"wrote {len(_cases())} snapshots to {SNAPSHOT_DIR}")
+
+
+if __name__ == "__main__":
+    regenerate()

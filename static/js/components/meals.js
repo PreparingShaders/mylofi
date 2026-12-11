@@ -858,6 +858,12 @@ export const mealComponents = {
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
 
+        // New analyses carry three separate text blocks. Older rows only have
+        // the combined ai_insight, so the card silently keeps its old layout.
+        const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
+        const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
+        const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
+
         const breakdown = isPending ? null : this.mealBreakdown(meal);
 
         const heroBackground = safeSrc
@@ -882,9 +888,11 @@ export const mealComponents = {
             `
             : `
                 <h3 class="meal-card-hero__name">${escName}</h3>
-                ${breakdown?.portion
-                    ? `<p class="meal-card-hero__note">${escapeHtml(String(breakdown.portion))} г</p>`
-                    : ''}
+                ${aiSummary
+                    ? `<p class="meal-card-hero__note">${escapeHtml(aiSummary)}</p>`
+                    : breakdown?.portion
+                        ? `<p class="meal-card-hero__note">${escapeHtml(String(breakdown.portion))} г</p>`
+                        : ''}
             `;
 
         const macroPill = (label, value, pending) => `
@@ -914,7 +922,16 @@ export const mealComponents = {
             `
             : '';
 
-        const insight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const descriptionBlock = !isPending && !isAlert && aiDescription
+            ? `
+                <div class="meal-card-section">
+                    <p class="meal-card-section__label">Описание</p>
+                    <p class="meal-card-ai__text">${escapeHtml(aiDescription)}</p>
+                </div>
+            `
+            : '';
+
+        const insight = aiRecommendation || (typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '');
         const verdictContent = isPending
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
@@ -975,6 +992,7 @@ export const mealComponents = {
 
                     ${macroBar}
                     ${compositionBlock}
+                    ${descriptionBlock}
                     ${verdictBlock}
                 </div>
             </article>
