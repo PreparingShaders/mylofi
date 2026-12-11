@@ -60,6 +60,7 @@ export const Nutrition = {
             mealSubmitInFlight: false,
             scrollTargetMealId: null,
             expandedCompositions: new Set(),
+            expandedDescriptions: new Set(),
         },
     },
 

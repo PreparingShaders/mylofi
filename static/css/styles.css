@@ -1255,6 +1255,66 @@ html.dark,
 .meal-card-verdict__body .meal-card-metrics {
     flex-wrap: wrap;
 }
+/* Structured AI panel: summary, description and advice are separate labelled
+   blocks, separated by a hairline so the three parts of the answer read as an
+   answer rather than one run-on paragraph. */
+.meal-card-insight__section {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.meal-card-insight__section + .meal-card-insight__section {
+    padding-top: 8px;
+    border-top: 1px solid var(--meal-border);
+}
+.meal-card-insight__summary {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--meal-text);
+    overflow-wrap: break-word;
+}
+/* Description: three lines by default. The card stays compact, and the toggle
+   below is the only way text is ever hidden - a clamped paragraph without one
+   would silently drop the end of the sentence. */
+.meal-card-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+}
+.meal-card-description[data-expanded="true"] {
+    display: block;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    overflow: visible;
+}
+.meal-card-description__toggle {
+    align-self: flex-start;
+    margin-top: 1px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--meal-text-muted);
+    cursor: pointer;
+}
+.meal-card-description__toggle:hover {
+    color: var(--meal-text);
+}
+.meal-card-description__less {
+    display: none;
+}
+.meal-card-description__toggle[aria-expanded="true"] .meal-card-description__more {
+    display: none;
+}
+.meal-card-description__toggle[aria-expanded="true"] .meal-card-description__less {
+    display: inline;
+}
 
 /* Shimmer placeholder for a meal that is still being analysed */
 .meal-skeleton {

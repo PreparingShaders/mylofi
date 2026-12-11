@@ -65,8 +65,7 @@ export class MealCard {
         const escName = escapeHtml(dishName);
 
         // New analyses carry three separate text blocks. Older rows only have
-        // the combined ai_insight, so the summary/description stay empty and the
-        // existing verdict keeps rendering unchanged.
+        // the combined ai_insight, which falls back to one paragraph below.
         const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
         const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
         const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
@@ -91,12 +90,7 @@ export class MealCard {
                     <span class="meal-card-hero__status-label">${isStuck ? 'Анализ застрел' : 'Ошибка анализа'}</span>
                 </div>
             `
-            : `
-                <h3 class="meal-card-hero__name">${escName}</h3>
-                ${aiSummary
-                    ? `<p class="meal-card-hero__note">${escapeHtml(aiSummary)}</p>`
-                    : ''}
-            `;
+            : `<h3 class="meal-card-hero__name">${escName}</h3>`;
 
         // Compact KBZhU ring with the B/J/U labels placed around it. It is a
         // non-shrinking flex sibling of the name in the hero's bottom row, so it
@@ -107,14 +101,56 @@ export class MealCard {
             </div>
         `;
 
-        const insight = aiRecommendation || (typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '');
+        // One panel, three labelled blocks. The summary used to live on the photo,
+        // where a two-sentence answer ran into the rings and was clipped by the
+        // hero's fixed aspect ratio. Keeping all of the AI text below the photo
+        // gives every part the full card width, and the description is clamped to
+        // three lines with an explicit "show all" control instead of silently
+        // pushing the advice off the card.
+        const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
+        const summaryBlock = aiSummary
+            ? `
+                <div class="meal-card-insight__section">
+                    <p class="meal-card-section__label">Кратко</p>
+                    <p class="meal-card-insight__summary">${escapeHtml(aiSummary)}</p>
+                </div>
+            `
+            : '';
+        const descriptionBlock = aiDescription
+            ? `
+                <div class="meal-card-insight__section meal-card-description-section" data-meal-description-section>
+                    <p class="meal-card-section__label">Описание</p>
+                    <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
+                    <button type="button" class="meal-card-description__toggle" data-description-toggle aria-expanded="false" hidden>
+                        <span class="meal-card-description__more">Показать полностью</span>
+                        <span class="meal-card-description__less">Свернуть</span>
+                    </button>
+                </div>
+            `
+            : '';
+        const recommendationBlock = aiRecommendation
+            ? `
+                <div class="meal-card-insight__section meal-card-insight__section--advice">
+                    <p class="meal-card-section__label">Совет</p>
+                    <p class="meal-card-ai__text">${escapeHtml(aiRecommendation)}</p>
+                </div>
+            `
+            : '';
+        // Old rows only have the combined ai_insight. It is a verdict, not a
+        // separate description or advice, so it prints as one paragraph.
+        const legacyBlock = !hasStructuredText && legacyInsight
+            ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
+            : '';
+        const structuredContent = [summaryBlock, descriptionBlock, recommendationBlock, legacyBlock]
+            .filter(Boolean)
+            .join('');
+
         const verdictContent = isPending
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : insight
-            ? `<p class="meal-card-ai__text">${escapeHtml(insight)}</p>`
-            : Components.qualityMetrics(meal.quality_reason);
+            : structuredContent || Components.qualityMetrics(meal.quality_reason);
 
         // The persona chip sits directly above the verdict box and inside the same
         // wrapper, so the pair keeps one 4px gap whatever the card's own 12px
@@ -126,22 +162,13 @@ export class MealCard {
                     ${Components.personaBadge(meal.ai_persona)}
                     <div class="meal-card-verdict">
                         <div class="meal-card-verdict__header">
-                            <span class="meal-card-verdict__title">Совет</span>
+                            <span class="meal-card-verdict__title">${isPending || isAlert ? 'Анализ' : 'Разбор блюда'}</span>
                             ${Components.qualityBadge(qualityScore)}
                         </div>
                         <div class="meal-card-verdict__body">
                             ${verdictContent}
                         </div>
                     </div>
-                </div>
-            `
-            : '';
-
-        const descriptionBlock = !isPending && !isAlert && aiDescription
-            ? `
-                <div class="meal-card-section">
-                    <p class="meal-card-section__label">Описание</p>
-                    <p class="meal-card-ai__text">${escapeHtml(aiDescription)}</p>
                 </div>
             `
             : '';
@@ -178,7 +205,6 @@ export class MealCard {
                         </div>
                     </div>
 
-                    ${descriptionBlock}
                     ${verdictBlock}
                 </div>
             </article>
