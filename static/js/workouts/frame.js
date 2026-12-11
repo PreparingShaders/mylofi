@@ -116,6 +116,14 @@ export const frameMethods = {
         const seconds = (template?.exercises || []).reduce((sum, ex) => {
             const sets = Math.max(1, ex.target_sets || 1);
             const rest = Number.isFinite(Number(ex.rest_seconds)) ? Number(ex.rest_seconds) : 90;
+            // A cardio target already carries its own work time; the generic
+            // 30 s per set would report a 30-minute run as a 5-minute plan.
+            if ((ex.exercise_type || 'weight_reps') !== 'weight_reps') {
+                const perSet = Number(ex.target_duration_seconds) > 0
+                    ? Number(ex.target_duration_seconds)
+                    : 600;
+                return sum + sets * perSet + Math.max(0, sets - 1) * rest;
+            }
             return sum + sets * (rest + 30);
         }, 0);
         return Math.max(5, Math.round(seconds / 60 / 5) * 5);

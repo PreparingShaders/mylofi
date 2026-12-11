@@ -312,17 +312,27 @@ export const templateMethods = {
                 </div>
 
                 <div class="mt-4 space-y-2">
-                    ${(template.exercises || []).map((ex, index) => `
+                    ${(template.exercises || []).map((ex, index) => {
+                        const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
+                        const duration = Number(ex.target_duration_seconds) > 0
+                            ? Utils.formatDurationHuman(Number(ex.target_duration_seconds))
+                            : '';
+                        const distance = Number(ex.target_distance_m) > 0
+                            ? `${Number((ex.target_distance_m / 1000).toFixed(2))} км`
+                            : '';
+                        const target = cardio
+                            ? [`${ex.target_sets || 1} подх.`, duration, distance].filter(Boolean).join(' · ')
+                            : `${ex.target_sets || 1} подх. × ${ex.target_reps || 10} повт.${ex.target_weight_kg ? ` · ${ex.target_weight_kg} кг` : ''}`;
+                        return `
                         <div class="template-exercise-row flex items-center gap-3 rounded-xl bg-surface-50 p-3 dark:bg-white/5">
                             <span class="w-5 text-center text-xs font-semibold text-surface-400">${index + 1}</span>
                             <div class="min-w-0 flex-1">
                                 <p class="truncate text-sm font-semibold">${this.escapeHtml(ex.name)}</p>
-                                <p class="text-[11px] text-surface-500 dark:text-surface-400">
-                                    ${ex.target_sets || 1} подх. × ${ex.target_reps || 10} повт.${ex.target_weight_kg ? ` · ${ex.target_weight_kg} кг` : ''}
-                                </p>
+                                <p class="text-[11px] text-surface-500 dark:text-surface-400">${target}</p>
                             </div>
                         </div>
-                    `).join('')}
+                    `;
+                    }).join('')}
                 </div>
 
                 <button type="button" data-template-detail-start ${disabled ? 'disabled' : ''}

@@ -966,16 +966,32 @@ export const screenMethods = {
                     if (template && template.exercises && template.exercises.length > 0) {
                         session.exercises = template.exercises.map((ex, index) => {
                             const targetSets = Math.max(1, ex.target_sets || 1);
+                            const exerciseType = ex.exercise_type || 'weight_reps';
+                            const cardio = exerciseType !== 'weight_reps';
                             return {
                                 id: ex.id || `temp-${index}`,
                                 name: ex.name,
                                 order: ex.order ?? index,
                                 target_sets: ex.target_sets || targetSets,
-                                target_reps: ex.target_reps || 10,
-                                target_weight_kg: ex.target_weight_kg || 0,
-                                rest_seconds: ex.rest_seconds || 90,
+                                target_reps: cardio ? null : (ex.target_reps || 10),
+                                target_weight_kg: cardio ? null : (ex.target_weight_kg || 0),
+                                target_duration_seconds: ex.target_duration_seconds ?? null,
+                                target_distance_m: ex.target_distance_m ?? null,
+                                exercise_type: exerciseType,
+                                equipment: ex.equipment ?? null,
+                                rest_seconds: cardio ? null : (ex.rest_seconds || 90),
                                 notes: ex.notes ?? null,
-                                sets: Array.from({ length: targetSets }, (_, i) => ({
+                                sets: Array.from({ length: targetSets }, (_, i) => (cardio ? {
+                                    id: `temp-set-${index}-${i}`,
+                                    exercise_id: ex.id || `temp-${index}`,
+                                    set_number: i + 1,
+                                    weight_kg: null,
+                                    reps: null,
+                                    duration_seconds: ex.target_duration_seconds ?? null,
+                                    distance_m: ex.target_distance_m ?? null,
+                                    rest_seconds: null,
+                                    is_completed: false,
+                                } : {
                                     id: `temp-set-${index}-${i}`,
                                     exercise_id: ex.id || `temp-${index}`,
                                     set_number: i + 1,
@@ -1003,6 +1019,10 @@ export const screenMethods = {
         if (isFreeFormLocal && !session.exercises) {
             session.exercises = [];
         }
+        // Local workouts saved before the cardio release only carry exercise
+        // names, so recover their type/equipment from the catalog before the
+        // cards decide between weight/reps and time/distance fields.
+        await this.hydrateSessionExerciseMeta(session);
         // The plan belongs to the session it was made for: resuming that one keeps
         // the badges, and starting any other workout drops them.
         if (this.aiPlan && String(this.aiPlan.sessionId) !== String(session.id)) {
@@ -1267,16 +1287,23 @@ ${allCards.join('')}
         let total = 0;
         let completed = 0;
         let tonnage = 0;
+        let cardioSeconds = 0;
+        let cardioMeters = 0;
         (session.exercises || []).forEach(ex => {
+            const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
             (ex.sets || []).forEach(set => {
                 total += 1;
                 if (set.is_completed) {
                     completed += 1;
                     tonnage += (set.weight_kg || 0) * (set.reps || 0);
                 }
+                if (cardio) {
+                    cardioSeconds += Number(set.duration_seconds) || 0;
+                    cardioMeters += Number(set.distance_m) || 0;
+                }
             });
         });
-        return { total, completed, tonnage };
+        return { total, completed, tonnage, cardioSeconds, cardioMeters };
     },
 
     // Compact tonnage trend for the merged exercise module. The full sparkline
@@ -1901,13 +1928,19 @@ ${allCards.join('')}
         }
         // Remove any existing delegated listeners to prevent duplicates on re-render
         container.removeEventListener('click', this._boundWorkoutClickHandler);
+        container.removeEventListener('input', this._boundWorkoutInputHandler);
+        container.removeEventListener('change', this._boundWorkoutChangeHandler);
         // Remove previous set delete handler to prevent duplicate modals on click
         container.removeEventListener('click', this._boundSetDeleteHandler);
 
         // Store bound handlers for cleanup
         this._boundWorkoutClickHandler = this._handleWorkoutClick.bind(this);
+        this._boundWorkoutInputHandler = this._handleWorkoutInput.bind(this);
+        this._boundWorkoutChangeHandler = this._handleWorkoutChange.bind(this);
 
         container.addEventListener('click', this._boundWorkoutClickHandler);
+        container.addEventListener('input', this._boundWorkoutInputHandler);
+        container.addEventListener('change', this._boundWorkoutChangeHandler);
 
         console.log('[Workouts] bindWorkoutScreenEvents called, container:', container.tagName, container.id);
         const isLocal = this.isLocalSession(session);
@@ -2203,6 +2236,17 @@ ${allCards.join('')}
             return;
         }
 
+        const presetBtn = e.target.closest('[data-action="rest-timer-preset"]');
+        if (presetBtn) {
+            e.stopPropagation();
+            const seconds = parseInt(presetBtn.dataset.preset, 10);
+            if (!isNaN(seconds)) {
+                this.updateTimerDuration(seconds);
+                this.updateAllTimerControlsUI();
+            }
+            return;
+        }
+
         const dismissBtn = e.target.closest('[data-action="dismiss-rest-timer"]');
         if (dismissBtn) {
             e.stopPropagation();
@@ -2220,6 +2264,26 @@ ${allCards.join('')}
             }
             return;
         }
+    },
+
+    // Handles the custom rest-duration field: typing only syncs the chips, the
+    // value is committed on change/blur so a partially typed number never
+    // becomes the preset.
+    _handleWorkoutInput(e) {
+        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
+        if (customInput) {
+            this.syncRestTimerPresetChips(customInput);
+        }
+    },
+
+    _handleWorkoutChange(e) {
+        const customInput = e.target.closest('[data-action="rest-timer-custom"]');
+        if (!customInput) return;
+        const seconds = parseInt(customInput.value, 10);
+        if (isNaN(seconds) || seconds < 1) return;
+        const next = Math.min(600, Math.max(15, seconds));
+        this.updateTimerDuration(next);
+        this.updateAllTimerControlsUI();
     },
 
     // Writes a value into a set input and replays the native input/change events

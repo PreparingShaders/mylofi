@@ -160,7 +160,7 @@ class TestOfflineWorkout:
 
         # ── Warm the exercise catalog cache while online ──────────────────
         await page.click('.nav-item[data-page="workouts"]')
-        await page.wait_for_selector('h2:has-text("Тренировки")', timeout=15000)
+        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=15000)
         # API/DB are module-scoped, not on window - import them by URL.
         await page.evaluate(
             """async () => {
@@ -180,15 +180,18 @@ class TestOfflineWorkout:
         await page.context.set_offline(True)
         await page.wait_for_function("() => navigator.onLine === false")
 
-        await page.click('[data-action="start-empty-workout"]')
+        await page.click('[data-diary-start-empty]')
         await page.wait_for_selector("#workout-container", timeout=10000)
 
-        # Add an exercise from the cached catalog.
+        # Add an exercise from the cached catalog. The picker opens on muscle
+        # group tiles; "Все упражнения" then lists the whole catalogue.
         await page.click('[data-action="add-exercise-from-track"]')
-        await page.wait_for_selector("#add-exercise-modal", state="attached", timeout=10000)
-        await page.wait_for_selector("#ae-list [data-ex-id]", timeout=10000)
+        await page.wait_for_selector("#exercise-picker-modal", state="attached", timeout=10000)
+        await page.wait_for_selector("#exercise-picker-modal [data-ep-group]", timeout=10000)
+        await page.click('#exercise-picker-modal [data-ep-group]')
+        await page.wait_for_selector("#exercise-picker-modal [data-ex-id]", timeout=10000)
         # Pick the first exercise row in the list.
-        await page.click("#ae-list [data-ex-id]")
+        await page.click("#exercise-picker-modal [data-ex-id]")
         await page.wait_for_selector("[data-set-id]", timeout=10000)
 
         # Log the set: a free-form exercise starts with one set - mark it done.
@@ -210,7 +213,7 @@ class TestOfflineWorkout:
             else:
                 await confirm.first.click()
             await page.wait_for_timeout(400)
-        await page.wait_for_selector('h2:has-text("Тренировки")', timeout=10000)
+        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=10000)
 
         # The completed session must be persisted locally and a completion
         # request must be queued for later replay.

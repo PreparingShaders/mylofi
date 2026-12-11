@@ -805,14 +805,31 @@ export const builderMethods = {
                 // FORCE 1 set for free-form additions, ignore catalog default
                 const targetSets = 1;
                 let setCounter = 0;
+                // The picker returns catalog rows, so the local copy must carry
+                // the same type/equipment the server session would snapshot.
+                // Without it a cardio exercise was added as weight × reps.
+                const exerciseType = ex.exercise_type || 'weight_reps';
+                const cardio = exerciseType !== 'weight_reps';
                 const newLocalEx = {
                     id: newExerciseId,
                     name: ex.name,
                     order: maxOrder + 1,
                     notes: ex.muscle_group ? `${ex.muscle_group} / ${ex.equipment}` : null,
+                    exercise_type: exerciseType,
+                    equipment: ex.equipment ?? null,
                     sets: Array.from({ length: targetSets }, (_, i) => {
                         setCounter += 1;
-                        return {
+                        return cardio ? {
+                            id: TEMP_SET_ID_BASE - setCounter,
+                            exercise_id: newExerciseId,
+                            set_number: i + 1,
+                            weight_kg: null,
+                            reps: null,
+                            duration_seconds: null,
+                            distance_m: null,
+                            rest_seconds: null,
+                            is_completed: false,
+                        } : {
                             id: TEMP_SET_ID_BASE - setCounter,
                             exercise_id: newExerciseId,
                             set_number: i + 1,

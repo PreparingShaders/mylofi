@@ -302,6 +302,46 @@ async def test_template_carries_cardio_targets_into_session(
 
 
 @pytest.mark.asyncio
+async def test_stale_template_inherits_catalog_cardio_type(
+    db_session, normal_user
+) -> None:
+    """A template saved before cardio types existed must inherit the new metrics."""
+    template = WorkoutTemplate(user_id=normal_user.id, name="Old plan")
+    db_session.add(template)
+    await db_session.flush()
+    db_session.add(
+        WorkoutTemplateExercise(
+            template_id=template.id,
+            name=CARDIO_NAME,
+            order=0,
+            target_sets=1,
+            target_reps=10,
+            # The column default a pre-cardio build wrote.
+            exercise_type="weight_reps",
+            target_duration_seconds=1800,
+            target_distance_m=5200,
+            rest_seconds=90,
+        )
+    )
+    await db_session.flush()
+    await db_session.refresh(template, attribute_names=["exercises"])
+
+    built = await build_session_exercises_from_template(
+        db_session, template, normal_user.id
+    )
+
+    assert len(built) == 1
+    exercise = built[0]
+    assert exercise.exercise_type == "duration_distance"
+    assert exercise.equipment == "treadmill"
+    workout_set = exercise.sets[0]
+    assert workout_set.reps is None
+    assert workout_set.weight_kg is None
+    assert workout_set.duration_seconds == 1800
+    assert workout_set.distance_m == 5200
+
+
+@pytest.mark.asyncio
 async def test_creating_another_cardio_interval_copies_previous_measurements(
     db_session, normal_user, monkeypatch
 ) -> None:

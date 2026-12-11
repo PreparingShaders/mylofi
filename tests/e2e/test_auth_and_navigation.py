@@ -412,8 +412,8 @@ class TestNavigation:
         await page.wait_for_selector("#page-content")
 
         # Check for workouts content (uses h2)
-        await page.wait_for_selector('h2:has-text("Тренировки")', timeout=10000)
-        workouts_title = await page.locator('h2:has-text("Тренировки")').count()
+        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=10000)
+        workouts_title = await page.locator('#page-content h1:has-text("Тренировки")').count()
         assert workouts_title > 0
 
     async def test_navigate_to_profile_tab(self, page: Page):
