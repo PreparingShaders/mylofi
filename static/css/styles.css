@@ -7357,9 +7357,6 @@ html:not(.dark) #workout-container .exercise-track-circle.complete {
 #workout-container .rest-timer-step.hidden {
     display: none !important;
 }
-#workout-container .rest-timer-face.is-active .rest-timer-step {
-    display: none;
-}
 #workout-container .rest-timer-face:not(.is-active) .rest-timer-face__ms {
     display: none;
 }

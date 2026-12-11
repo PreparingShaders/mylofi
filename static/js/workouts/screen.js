@@ -20,7 +20,6 @@ import {
     LOCK_ICON,
     SET_ADVANCE_DELAY_MS,
     SET_DIM,
-    SET_LOCKED_MESSAGE,
     SET_NUMBER_IDLE,
     SET_SAVED_FLASH_MS,
     TEMP_SET_ID_BASE,
@@ -329,11 +328,8 @@ export const screenMethods = {
             if (input.dataset.field !== 'weight' && input.dataset.field !== 'reps') return;
             const openPicker = (e) => {
                 e?.preventDefault();
-                const toggle = row.querySelector('[data-action="toggle-set"]');
-                if (toggle?.dataset.completed === 'true') {
-                    app?.showToast(SET_LOCKED_MESSAGE, 'info');
-                    return;
-                }
+                // Completed sets stay editable: correcting a weight or rep count
+                // should not force an uncheck/recheck that restarts the rest timer.
                 input.blur();
                 this.openDrumPicker(input, { app });
             };
@@ -426,10 +422,13 @@ export const screenMethods = {
                 button.disabled = true;
                 button.textContent = '...';
                 applyToggleState(isCompleted);
+                const ownsActiveRest = this.activeRestForSetId != null
+                    && String(this.activeRestForSetId) === String(setId)
+                    && this.restTimerStartTime != null;
                 if (isCompleted) {
                     this.flashSetSaved(row);
                     this.scheduleCarouselAdvance(session, row);
-                    if (this.activeRestForSetId) {
+                    if (this.activeRestForSetId && !ownsActiveRest) {
                         this.restSavedBySetId = setId;
                         await this.stopAndSaveRestTimer(session);
                         const savedSet = this.lastSavedRestSetId
@@ -438,7 +437,7 @@ export const screenMethods = {
                             this.applyRestTimeInline(this.lastSavedRestSetId, savedSet.rest_time_seconds);
                         }
                     }
-                    if (session) {
+                    if (session && !ownsActiveRest) {
                         const { exercise: ex, set: sessionSet } = this.findExerciseOfSet(session, setId);
                         // Cardio is a continuous effort, not a set/reps cycle, so
                         // the rest timer never starts on its own between intervals.
@@ -453,9 +452,9 @@ export const screenMethods = {
                     if (session) {
                         this.undoRestTimeSave(session, setId, isLocal, token);
                     }
-                    if (this.activeRestForSetId === setId) {
-                        this.dismissRestTimer();
-                    }
+                    // Keep the countdown running when this very set owns it: the
+                    // user is likely correcting the set and will check it again,
+                    // and the rest should not restart from zero when they do.
                 }
                 const payload = { ...fieldPayload, is_completed: isCompleted };
                 if (isLocal && session) {
@@ -2293,12 +2292,6 @@ ${allCards.join('')}
         const row = button.closest('[data-set-id]');
         const input = row?.querySelector('[data-field="rpe"]');
         if (!input) return;
-
-        const toggle = row.querySelector('[data-action="toggle-set"]');
-        if (toggle?.dataset.completed === 'true') {
-            app?.showToast(SET_LOCKED_MESSAGE, 'info');
-            return;
-        }
 
         this.closeRpePicker();
 

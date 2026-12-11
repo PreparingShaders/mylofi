@@ -41,7 +41,6 @@ export const DRUM_TENTHS = Array.from({ length: DRUM_TENTHS_MAX + 1 }, (_, i) =>
 export const DRUM_WEIGHT_MAX_TENTHS = DRUM_WEIGHT_MAX * 10 + DRUM_TENTHS_MAX;
 export const DRUM_REPS_MAX = 50;
 export const DRUM_PRESETS = [1, 2.5, 5];
-export const SET_LOCKED_MESSAGE = 'Редактирование заблокировано. Снимите отметку о выполнении';
 export const SET_SAVED_FLASH_MS = 1000;
 export const SET_ADVANCE_DELAY_MS = 350;
 export const CAROUSEL_GAP_PX = 16;
