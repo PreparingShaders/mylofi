@@ -1,13 +1,14 @@
 /**
- * Profile page render: loads the user and usage, then assembles the theme
- * switcher, the plan card, the persona card and the anthropometrics block.
+ * Profile page render: loads the user and usage, then assembles the account
+ * card, the plan, the anthropometrics block, the persona card and the settings
+ * card (appearance, password, support) in that order.
  *
  * Methods are mixed into the `Profile` singleton, so `this.app` and the sibling
  * handlers resolve exactly as before.
  */
 import { API } from '../api.js';
-import { Components, escapeHtml } from '../components.js';
-import { renderAnthropometrics, renderPersonaCard, renderPlan, renderThemeSwitcher } from './helpers.js';
+import { Components } from '../components.js';
+import { renderAccountCard, renderAnthropometrics, renderPersonaCard, renderPlan, renderSettingsCard } from './helpers.js';
 
 export const renderMethods = {
     async render(container, app) {
@@ -32,43 +33,29 @@ export const renderMethods = {
         }
 
         container.innerHTML = `
-            <div class="p-4">
-                <div class="flex justify-between items-center mb-6">
-                    <h2 class="text-xl font-bold">Профиль</h2>
-                    <button data-action="logout"
-                            class="text-red-500 text-sm font-medium">
-                        Выйти
-                    </button>
-                </div>
+            <div class="profile-page">
+                <header class="flex items-start justify-between gap-3 mb-4 pt-1">
+                    <div class="min-w-0">
+                        <h2 class="text-xl font-bold tracking-tight">Профиль</h2>
+                        <p class="text-[11px] text-surface-500 dark:text-zinc-400 mt-0.5">Аккаунт, тариф и настройки</p>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        ${user.is_admin ? `
+                        <button type="button" data-action="show-admin" class="profile-top-btn profile-top-btn--accent"
+                                aria-label="Открыть админ-панель" title="Админ-панель">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l7 3v5c0 4.5-2.9 8.6-7 10-4.1-1.4-7-5.5-7-10V6l7-3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4"/></svg>
+                            <span>Админ</span>
+                        </button>
+                        ` : ''}
+                        <button type="button" data-action="logout" class="profile-top-btn profile-top-btn--danger"
+                                aria-label="Выйти из аккаунта">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg>
+                            <span>Выйти</span>
+                        </button>
+                    </div>
+                </header>
 
-                ${renderThemeSwitcher()}
-
-                ${user.is_admin ? `
-                <div class="glass rounded-2xl p-4 mb-4">
-                    <h3 class="font-semibold mb-3">Панель управления</h3>
-                    <button type="button" data-action="show-admin"
-                            class="w-full py-3 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-sm transition-all btn-press">
-                        Админ-панель
-                    </button>
-                </div>
-                ` : ''}
-
-                <div class="glass rounded-2xl p-4 mb-4">
-                    <h3 class="font-semibold mb-3">Данные пользователя</h3>
-                    <p class="text-sm text-surface-600 dark:text-zinc-300 mb-1">
-                        <span class="text-surface-500">Email:</span> ${escapeHtml(user.email)}
-                    </p>
-                    <p class="text-sm text-surface-600 dark:text-zinc-300 mb-1">
-                        <span class="text-surface-500">Имя:</span> ${escapeHtml(user.full_name || '—')}
-                    </p>
-                    <p class="text-sm text-surface-600 dark:text-zinc-300">
-                        <span class="text-surface-500">Роль:</span> ${user.is_admin ? 'admin' : (user.role || 'user')}
-                    </p>
-                    <button type="button" data-action="change-password"
-                            class="w-full mt-3 py-2.5 px-4 rounded-xl glass border border-surface-200/70 dark:border-white/10 text-sm font-medium hover:bg-surface-100 dark:hover:bg-white/5 transition-all text-surface-900 dark:text-white flex items-center justify-center">
-                        Сменить пароль
-                    </button>
-                </div>
+                ${renderAccountCard(user)}
 
                 ${renderPlan(usage)}
 
@@ -76,9 +63,7 @@ export const renderMethods = {
 
                 ${renderPersonaCard(user)}
 
-                <div class="text-xs text-surface-400 text-center">
-                    Зарегистрирован: ${user.created_at ? new Date(user.created_at).toLocaleDateString('ru-RU') : '—'}
-                </div>
+                ${renderSettingsCard()}
             </div>
         `;
 

@@ -3974,6 +3974,345 @@ textarea {
     background: #ef4444;
 }
 
+/* ============ Profile page (glass identity + settings) ============ */
+/* The page reads top to bottom: who you are, what plan you are on, your body
+   targets, the AI voice, and only then the rarely changed settings. Surfaces
+   reuse the app glass but get the same hairline + ambient lift as the workout
+   pages, so the whole tab feels like one instrument panel. */
+.profile-page {
+    --p-line: rgba(24, 24, 27, 0.085);
+    --p-line-soft: rgba(24, 24, 27, 0.055);
+    --p-ink: #18181b;
+    --p-muted: #71717a;
+    --p-accent: #4d7c0f;
+    --p-accent-bright: #84cc16;
+    --p-card-shadow: 0 16px 34px -28px rgba(24, 24, 27, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    padding: 4px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+    background-image:
+        radial-gradient(34rem 20rem at 0% -8%, rgba(132, 204, 22, 0.07), transparent 62%),
+        radial-gradient(30rem 20rem at 104% 4%, rgba(113, 113, 122, 0.06), transparent 60%);
+    background-repeat: no-repeat;
+}
+.dark .profile-page {
+    --p-line: rgba(255, 255, 255, 0.075);
+    --p-line-soft: rgba(255, 255, 255, 0.05);
+    --p-ink: #fafafa;
+    --p-muted: #a1a1aa;
+    --p-accent: #bef264;
+    --p-card-shadow: 0 22px 48px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    background-image:
+        radial-gradient(36rem 22rem at 0% -8%, rgba(132, 204, 22, 0.055), transparent 62%),
+        radial-gradient(32rem 22rem at 104% 4%, rgba(161, 161, 170, 0.06), transparent 60%);
+}
+.profile-page .profile-card {
+    border-color: var(--p-line);
+    box-shadow: var(--p-card-shadow);
+}
+.profile-page .profile-card.tariff-pro-card {
+    border-color: rgba(132, 204, 22, 0.32);
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.12), rgba(132, 204, 22, 0.03));
+}
+.dark .profile-page .profile-card.tariff-pro-card {
+    border-color: rgba(132, 204, 22, 0.28);
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.14), rgba(132, 204, 22, 0.03));
+}
+
+/* Header actions: compact pills instead of a full-width neon block. */
+.profile-top-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid var(--p-line);
+    background: rgba(255, 255, 255, 0.55);
+    color: var(--p-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.profile-top-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+.profile-top-btn:hover {
+    background: rgba(24, 24, 27, 0.06);
+    color: var(--p-ink);
+}
+.dark .profile-top-btn {
+    background: rgba(255, 255, 255, 0.05);
+}
+.dark .profile-top-btn:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--p-ink);
+}
+.profile-top-btn:active {
+    transform: scale(0.97);
+}
+.profile-top-btn--accent {
+    color: var(--p-accent);
+    border-color: rgba(132, 204, 22, 0.32);
+    background: rgba(132, 204, 22, 0.1);
+}
+.dark .profile-top-btn--accent {
+    background: rgba(132, 204, 22, 0.12);
+}
+.profile-top-btn--danger {
+    color: #dc2626;
+    border-color: rgba(220, 38, 38, 0.22);
+    background: rgba(220, 38, 38, 0.06);
+}
+.dark .profile-top-btn--danger {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.24);
+    background: rgba(248, 113, 113, 0.08);
+}
+
+/* Avatar and plan/role badges. */
+.profile-avatar {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 18px;
+    border: 1px solid rgba(132, 204, 22, 0.45);
+    background: linear-gradient(155deg, #d9f99d, #84cc16);
+    color: #1a2e05;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    box-shadow: 0 10px 24px -14px rgba(101, 163, 13, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.profile-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.profile-badge--pro {
+    color: #4d7c0f;
+    background: rgba(132, 204, 22, 0.14);
+    border-color: rgba(132, 204, 22, 0.45);
+}
+.dark .profile-badge--pro {
+    color: #d9f99d;
+    background: rgba(132, 204, 22, 0.16);
+    border-color: rgba(132, 204, 22, 0.5);
+}
+.profile-badge--free {
+    color: #52525b;
+    background: rgba(113, 113, 122, 0.12);
+    border-color: rgba(113, 113, 122, 0.24);
+}
+.dark .profile-badge--free {
+    color: #a1a1aa;
+    background: rgba(161, 161, 170, 0.16);
+    border-color: rgba(161, 161, 170, 0.28);
+}
+.profile-badge--admin {
+    color: #4338ca;
+    background: rgba(99, 102, 241, 0.1);
+    border-color: rgba(99, 102, 241, 0.28);
+}
+.dark .profile-badge--admin {
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.16);
+    border-color: rgba(129, 140, 248, 0.32);
+}
+
+/* Section icon tile used by plan, metrics, persona and settings. */
+.profile-icon {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    border: 1px solid rgba(132, 204, 22, 0.20);
+    background: rgba(132, 204, 22, 0.10);
+    color: var(--p-accent);
+}
+.profile-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.profile-icon--muted {
+    border-color: var(--p-line);
+    background: rgba(113, 113, 122, 0.08);
+    color: var(--p-muted);
+}
+.dark .profile-icon--muted {
+    background: rgba(255, 255, 255, 0.05);
+}
+.profile-icon--pro {
+    border-color: rgba(132, 204, 22, 0.32);
+    background: rgba(132, 204, 22, 0.16);
+    color: var(--p-accent);
+}
+
+/* Anthropometrics: four scannable tiles, then the daily target block. */
+.profile-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.profile-stat {
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--p-line-soft);
+    background: rgba(24, 24, 27, 0.035);
+}
+.dark .profile-stat {
+    background: rgba(255, 255, 255, 0.035);
+}
+.profile-stat__label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--p-muted);
+}
+.profile-stat__value {
+    margin-top: 2px;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--p-ink);
+    font-variant-numeric: tabular-nums;
+}
+.profile-stat__unit {
+    margin-left: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--p-muted);
+}
+.profile-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+.profile-fact {
+    padding: 4px 9px;
+    border-radius: 9999px;
+    border: 1px solid var(--p-line-soft);
+    background: rgba(113, 113, 122, 0.07);
+    color: var(--p-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.dark .profile-fact {
+    background: rgba(255, 255, 255, 0.045);
+}
+.profile-section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--p-muted);
+}
+.profile-targets {
+    margin-top: 10px;
+    padding: 11px 12px 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(132, 204, 22, 0.22);
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.1), rgba(132, 204, 22, 0.02));
+}
+.dark .profile-targets {
+    border-color: rgba(132, 204, 22, 0.2);
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.11), rgba(132, 204, 22, 0.025));
+}
+.profile-targets__value {
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: var(--p-accent);
+    font-variant-numeric: tabular-nums;
+}
+.profile-targets__value span {
+    margin-left: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0;
+}
+.profile-macro-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 9px;
+}
+.profile-macro {
+    padding: 6px 4px;
+    border-radius: 10px;
+    border: 1px solid var(--p-line-soft);
+    background: rgba(255, 255, 255, 0.45);
+    text-align: center;
+}
+.dark .profile-macro {
+    background: rgba(255, 255, 255, 0.04);
+}
+.profile-macro__label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--p-muted);
+}
+.profile-macro__value {
+    margin-top: 1px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--p-ink);
+    font-variant-numeric: tabular-nums;
+}
+.profile-macro__value span {
+    margin-left: 2px;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--p-muted);
+}
+
+/* Settings rows: one tap target per line, hairline separated. */
+.profile-setting-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 0;
+    border: 0;
+    background: transparent;
+    color: var(--p-ink);
+    text-align: left;
+    transition: color 0.16s ease, opacity 0.16s ease;
+}
+.profile-setting-row + .profile-setting-row {
+    border-top: 1px solid var(--p-line-soft);
+}
+.profile-setting-row:hover {
+    color: var(--p-accent);
+}
+.profile-setting-row:active {
+    opacity: 0.7;
+}
+
 /* ============ Drum Picker Bottom Sheet (workout weight/reps) ============ */
 /* Item height and half-viewport padding are mirrored in JS (DRUM_ITEM_HEIGHT),
    so index math and scroll-snap stay in sync. Compact viewports shrink the item
