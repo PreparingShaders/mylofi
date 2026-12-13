@@ -78,6 +78,12 @@ class User(Base):
     target_protein_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_fat_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_carbs_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # True when the user typed the targets themselves instead of letting the
+    # Mifflin-St Jeor formula derive them. The UI uses it to preselect the
+    # manual tab and to mark the card as "their own" norm.
+    targets_manual: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="0"
+    )
 
     # AI nutritionist persona (tone of voice). Plain strings, not an Enum column:
     # adding a persona must not need a migration, and the model already stores

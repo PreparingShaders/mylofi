@@ -2,6 +2,11 @@
  * Anthropometrics modal: opening it, reading the form back, the live target
  * preview and the save.
  *
+ * The sheet has two target modes. «По формуле» mirrors the API's Mifflin-St
+ * Jeor calculation, «Своя норма» stores the user's own KBZhU verbatim. Both
+ * modes write through the same endpoint, so the preview and the save read the
+ * mode from the same place.
+ *
  * Methods are mixed into the `Profile` singleton, so `this._anthroState`,
  * `this.user` and `this.render` resolve exactly as before.
  */
@@ -9,6 +14,13 @@ import { API } from '../api.js';
 import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { renderTargetPreview } from './helpers.js';
+
+const MANUAL_LIMITS = {
+    calories: [500, 10000],
+    protein: [0, 1000],
+    fat: [0, 1000],
+    carbs: [0, 1500],
+};
 
 export const anthroMethods = {
     openAnthropometricsModal() {
@@ -30,6 +42,7 @@ export const anthroMethods = {
         document.body.classList.add('overflow-hidden');
 
         this.bindAnthropometricsModalEvents(modalEl);
+        this.primeManualTargetFields();
         this.updateAnthropometricsPreview();
     },
 
@@ -84,14 +97,19 @@ export const anthroMethods = {
 
         // Gender and goal chips are a single-select group each.
         modalEl.addEventListener('click', (e) => {
-            const chip = e.target.closest('[data-action="set-anthro-gender"], [data-action="set-anthro-goal"]');
-            if (!chip || !modalEl.contains(chip)) return;
-            const group = chip.getAttribute('data-action') === 'set-anthro-gender'
-                ? 'set-anthro-gender'
-                : 'set-anthro-goal';
-            modalEl.querySelectorAll(`[data-action="${group}"]`).forEach((other) => {
-                other.setAttribute('aria-pressed', String(other === chip));
+            const target = e.target.closest('[data-action="set-anthro-gender"], [data-action="set-anthro-goal"], [data-action="set-anthro-mode"]');
+            if (!target || !modalEl.contains(target)) return;
+
+            const action = target.getAttribute('data-action');
+            modalEl.querySelectorAll(`[data-action="${action}"]`).forEach((other) => {
+                other.setAttribute('aria-pressed', String(other === target));
             });
+
+            if (action === 'set-anthro-mode' && target.dataset.mode === 'manual') {
+                // Switching to manual starts from the formula numbers instead
+                // of an empty form, so the user edits rather than retypes.
+                this.primeManualTargetFields();
+            }
             this.updateAnthropometricsPreview();
         });
 
@@ -100,9 +118,14 @@ export const anthroMethods = {
         });
     },
 
+    getAnthropometricsMode(modalEl) {
+        return modalEl.querySelector('[data-action="set-anthro-mode"][aria-pressed="true"]')?.dataset.mode || 'formula';
+    },
+
     readAnthropometricsForm(modalEl) {
         const value = (name) => modalEl.querySelector(`[data-field="${name}"]`)?.value ?? '';
         return {
+            mode: this.getAnthropometricsMode(modalEl),
             gender: modalEl.querySelector('[data-action="set-anthro-gender"][aria-pressed="true"]')?.dataset.value || 'male',
             goal: modalEl.querySelector('[data-action="set-anthro-goal"][aria-pressed="true"]')?.dataset.value || 'maintain',
             age: value('age'),
@@ -110,35 +133,118 @@ export const anthroMethods = {
             weight: value('weight'),
             target_weight: value('target_weight'),
             activity: value('activity'),
+            manual: {
+                calories: value('manual_calories'),
+                protein: value('manual_protein'),
+                fat: value('manual_fat'),
+                carbs: value('manual_carbs'),
+            },
         };
     },
 
-    getAnthropometricsTargets(modalEl) {
-        const form = this.readAnthropometricsForm(modalEl);
-        return {
-            form,
-            targets: Utils.calculateKBZhU({
-                weight: form.weight,
-                height: form.height,
-                age: form.age,
-                gender: form.gender,
-                activity: form.activity,
-                goal: form.goal,
-            }),
+    getFormulaTargets(form) {
+        return Utils.calculateKBZhU({
+            weight: form.weight,
+            height: form.height,
+            age: form.age,
+            gender: form.gender,
+            activity: form.activity,
+            goal: form.goal,
+        });
+    },
+
+    getManualTargets(form) {
+        const parse = (raw) => {
+            if (String(raw).trim() === '') return null;
+            const value = Number(raw);
+            return Number.isFinite(value) ? value : null;
         };
+
+        const calories = parse(form.manual.calories);
+        const protein = parse(form.manual.protein);
+        const fat = parse(form.manual.fat);
+        const carbs = parse(form.manual.carbs);
+        if ([calories, protein, fat, carbs].some((value) => value === null)) return null;
+
+        // Whole calories keep the ring and the card consistent; the macros can
+        // stay fractional because labels print grams with one decimal.
+        const roundedCalories = Math.round(calories);
+        const inRange = (value, [min, max]) => value >= min && value <= max;
+        if (!inRange(roundedCalories, MANUAL_LIMITS.calories)) return null;
+        if (!inRange(protein, MANUAL_LIMITS.protein)) return null;
+        if (!inRange(fat, MANUAL_LIMITS.fat)) return null;
+        if (!inRange(carbs, MANUAL_LIMITS.carbs)) return null;
+
+        return {
+            calories: roundedCalories,
+            protein_g: protein,
+            fat_g: fat,
+            carbs_g: carbs,
+        };
+    },
+
+    primeManualTargetFields() {
+        const state = this._anthroState;
+        if (!state) return;
+
+        const form = this.readAnthropometricsForm(state.modalEl);
+        if (form.mode !== 'manual') return;
+
+        // Only fill blanks: a user who already typed a number keeps it.
+        const formula = this.getFormulaTargets(form);
+        if (!formula) return;
+
+        const pairs = [
+            ['manual_calories', formula.calories],
+            ['manual_protein', formula.protein_g],
+            ['manual_fat', formula.fat_g],
+            ['manual_carbs', formula.carbs_g],
+        ];
+        pairs.forEach(([field, value]) => {
+            const input = state.modalEl.querySelector(`[data-field="${field}"]`);
+            if (input && String(input.value).trim() === '') {
+                input.value = value;
+            }
+        });
     },
 
     updateAnthropometricsPreview() {
         const state = this._anthroState;
         if (!state) return;
 
-        const { targets } = this.getAnthropometricsTargets(state.modalEl);
+        const form = this.readAnthropometricsForm(state.modalEl);
+        const manual = form.mode === 'manual';
+
+        // Toggle with inline display as well as the class: the sheet is built
+        // with Tailwind utilities, and display must not depend on which of
+        // `.flex` / `.hidden` the runtime stylesheet happens to emit last.
+        const formulaFields = state.modalEl.querySelector('#anthro-formula-fields');
+        const manualFields = state.modalEl.querySelector('#anthro-manual-fields');
+        if (formulaFields) {
+            formulaFields.classList.toggle('hidden', manual);
+            formulaFields.style.display = manual ? 'none' : 'flex';
+        }
+        if (manualFields) {
+            manualFields.classList.toggle('hidden', !manual);
+            manualFields.style.display = manual ? 'flex' : 'none';
+        }
+
+        const formulaTargets = this.getFormulaTargets(form);
+        const manualTargets = manual ? this.getManualTargets(form) : null;
+        const targets = manual ? manualTargets : formulaTargets;
+
         const preview = state.modalEl.querySelector('#anthro-preview');
         if (preview) {
-            preview.innerHTML = renderTargetPreview(targets);
+            preview.innerHTML = renderTargetPreview(targets, { manual });
         }
-        // The save button stays disabled until the formula has all four inputs,
-        // so an incomplete form can never reach the API.
+
+        const label = state.modalEl.querySelector('#anthro-submit-label');
+        if (label) {
+            label.textContent = manual ? 'Сохранить норму' : 'Сохранить и пересчитать';
+        }
+
+        // The save button stays disabled until the active mode has enough valid
+        // input, so an incomplete form can never reach the API.
         const submit = state.modalEl.querySelector('#anthro-submit');
         if (submit) {
             submit.disabled = !targets;
@@ -149,29 +255,56 @@ export const anthroMethods = {
         const state = this._anthroState;
         if (!state) return;
 
-        const { form, targets } = this.getAnthropometricsTargets(state.modalEl);
-        if (!targets) {
+        const form = this.readAnthropometricsForm(state.modalEl);
+        const manual = form.mode === 'manual';
+        const formulaTargets = this.getFormulaTargets(form);
+        const manualTargets = manual ? this.getManualTargets(form) : null;
+
+        if (manual && !manualTargets) {
+            this.app.showToast('Укажите калории, белки, жиры и углеводы', 'error');
+            return;
+        }
+        if (!manual && !formulaTargets) {
             this.app.showToast('Заполните пол, возраст, рост и вес', 'error');
             return;
         }
 
-        const targetWeight = parseFloat(form.target_weight);
+        const payload = {
+            activity_level: form.activity || 'moderate',
+            goal: form.goal,
+            manual_targets: manual,
+        };
+
+        if (manual) {
+            payload.target_calories = manualTargets.calories;
+            payload.target_protein_g = manualTargets.protein_g;
+            payload.target_fat_g = manualTargets.fat_g;
+            payload.target_carbs_g = manualTargets.carbs_g;
+        }
+
+        // Body metrics are optional in manual mode: a user who only knows their
+        // targets should not be forced to fill the formula. When the four are
+        // present (pre-filled for returning users) they are saved as usual.
+        if (!manual || formulaTargets) {
+            payload.gender = form.gender;
+            payload.age = parseInt(form.age, 10);
+            payload.height_cm = parseFloat(form.height);
+            payload.weight_kg = parseFloat(form.weight);
+            const targetWeight = parseFloat(form.target_weight);
+            payload.target_weight_kg = Number.isFinite(targetWeight) ? targetWeight : null;
+        }
+
         const submit = state.modalEl.querySelector('#anthro-submit');
         if (submit) submit.disabled = true;
 
         try {
-            await API.patch('/users/me/anthropometrics', {
-                gender: form.gender,
-                age: parseInt(form.age, 10),
-                height_cm: parseFloat(form.height),
-                weight_kg: parseFloat(form.weight),
-                activity_level: form.activity,
-                goal: form.goal,
-                target_weight_kg: Number.isFinite(targetWeight) ? targetWeight : null,
-            }, this.app.state.tokens.access);
+            await API.patch('/users/me/anthropometrics', payload, this.app.state.tokens.access);
 
             this.closeAnthropometricsModal();
-            this.app.showToast('Целевая норма КБЖУ обновлена', 'success');
+            this.app.showToast(
+                manual ? 'Своя норма КБЖУ сохранена' : 'Целевая норма КБЖУ обновлена',
+                'success'
+            );
             await this.render(this.app.elements.pageContent, this.app);
         } catch (error) {
             console.error('[Profile] Save anthropometrics error:', error);

@@ -1,200 +1,115 @@
 /**
- * Admin feedback tab: the list loader, the detail modal and the actions
+ * Admin feedback tab: the list, the detail sheet and the actions
  * (status/category update, reply, grant PRO from a request).
  *
  * Methods are mixed into the `Admin` singleton, so `this.state` and the sibling
- * helpers resolve exactly as before.
+ * loaders resolve exactly as before.
  */
 import { API } from '../api.js';
 import { Components } from '../components.js';
 import { escapeHtml } from '../html.js';
+import { AdminIcons } from './icons.js';
+
+const CATEGORY_LABELS = {
+    pro_request: 'PRO запрос',
+    bug: 'Баг',
+    question: 'Вопрос',
+};
+
+const STATUS_LABELS = {
+    new: 'Новый',
+    resolved: 'Решён',
+};
+
+const categoryLabel = (value) => CATEGORY_LABELS[value] || value;
+const statusLabel = (value) => STATUS_LABELS[value] || value;
+
+const statusBadge = (status) => status === 'resolved'
+    ? `<span class="admin-badge admin-badge--muted">Решён</span>`
+    : `<span class="admin-badge admin-badge--ok">Новый</span>`;
+
+/**
+ * Feedback images are stored as filesystem-ish paths (``./uploads/x.webp``),
+ * while older clients expected an object with `url`/`thumbnail_url`. Normalize
+ * both shapes here so the list, the sheet and the lightbox always receive a
+ * usable URL and never request ``/undefined``.
+ */
+const normalizeImages = (images = []) => (Array.isArray(images) ? images : []).map((image) => {
+    if (image && typeof image === 'object') {
+        const url = image.url || image.thumbnail_url;
+        return { url, thumbnail_url: image.thumbnail_url || url };
+    }
+    if (typeof image !== 'string' || !image.trim()) return null;
+    const raw = image.trim();
+    if (/^https?:\/\//i.test(raw)) return { url: raw, thumbnail_url: raw };
+    const path = raw.replace(/^\.\//, '').replace(/^\/+/, '');
+    const url = `/${path}`;
+    return { url, thumbnail_url: url };
+}).filter(Boolean);
+
+const fullDate = (value) => value ? new Date(value).toLocaleString('ru-RU') : '—';
+
+const emailLabel = (feedback) => feedback.email?.trim() || feedback.user_email?.trim() || 'Email не указан';
+const guestLabel = (feedback) => feedback.email?.trim() ? `Гость · ${feedback.email}` : 'Гость';
+
+const messagePreview = (message, limit = 90) => {
+    const text = String(message || '').replace(/\s+/g, ' ').trim();
+    return text.length > limit ? `${text.slice(0, limit)}…` : text;
+};
 
 export const feedbackMethods = {
     async loadFeedback() {
         const listEl = this.container.querySelector('#admin-feedback-list');
         if (!listEl) return;
-        listEl.innerHTML = Components.loadingSpinner();
+        listEl.innerHTML = '<div class="admin-surface"><div class="admin-empty"><span class="admin-skeleton" style="width:180px;height:12px"></span></div></div>';
 
         try {
             const query = this.buildFeedbackQuery();
             const data = await API.get(`/admin/feedback${query ? `?${query}` : ''}`, this.app.state.tokens.access);
 
             this.syncFilterUI();
-
             this.state.feedback_total = data.total;
             this.state.feedback_total_pages = Math.ceil(data.total / data.page_size) || 1;
 
             if (!data.items || data.items.length === 0) {
-                listEl.innerHTML = `<p class="text-sm text-surface-500 dark:text-surface-400 text-center py-8">Обращений не найдено</p>`;
+                listEl.innerHTML = `
+                    <div class="admin-surface">
+                        <div class="admin-empty">
+                            ${AdminIcons.feedback}
+                            <p>Обращений не найдено</p>
+                            <span>Измените поиск или сбросьте фильтры.</span>
+                        </div>
+                    </div>
+                `;
                 this.renderFeedbackPagination();
                 return;
             }
 
-            const categoryLabels = {
-                pro_request: 'PRO запрос',
-                bug: 'Баг',
-                question: 'Вопрос',
-            };
-            const statusLabels = {
-                new: 'Новый',
-                resolved: 'Решён',
-            };
-            const statusColors = {
-                new: 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400',
-                resolved: 'bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400',
-            };
+            const rows = data.items.map((feedback) => this.renderFeedbackRow(feedback)).join('');
+            const cards = data.items.map((feedback) => this.renderFeedbackCard(feedback)).join('');
 
             listEl.innerHTML = `
-                <div class="glass rounded-2xl overflow-hidden">
-                    <div class="w-full overflow-x-auto scrollbar-thin hidden md:block">
-                        <table class="w-full text-sm">
+                <div class="admin-surface">
+                    <div class="admin-table-wrap hidden md:block">
+                        <table class="admin-table">
                             <thead>
-                                <tr class="border-b border-surface-200 dark:border-white/10">
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">ID</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Email</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Категория</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Статус</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Пользователь</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Скриншоты</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Создано</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Действия</th>
+                                <tr>
+                                    <th>Обращение</th>
+                                    <th>Категория</th>
+                                    <th>Статус</th>
+                                    <th>Пользователь</th>
+                                    <th>Вложения</th>
+                                    <th>Создано</th>
+                                    <th class="text-right">Действия</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                ${data.items.map(f => {
-                                    const images = f.images || [];
-                                    return `
-                                    <tr class="border-b border-surface-100 dark:border-white/5 hover:bg-surface-50 dark:hover:bg-white/5">
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${f.id}</td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300 font-medium">${escapeHtml(f.email)}</td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${categoryLabels[f.category] || f.category}</td>
-                                        <td class="px-4 py-3">
-                                            <span class="px-2 py-1 rounded-lg text-xs font-semibold ${statusColors[f.status] || 'bg-surface-100 text-surface-600'}">
-                                                ${statusLabels[f.status] || f.status}
-                                            </span>
-                                        </td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">
-                                            ${f.user_email ? `${escapeHtml(f.user_email)} (ID: ${f.user_id})` : 'Гость'}
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            ${images.length > 0 ? `
-                                                <button data-action="view-feedback-images" data-images='${escapeHtml(JSON.stringify(images))}'
-                                                        class="text-xs font-medium text-lime-600 dark:text-lime-400 hover:text-lime-700 dark:hover:text-lime-300 transition-colors">
-                                                    Просмотр (${images.length})
-                                                </button>
-                                            ` : '<span class="text-surface-400 dark:text-zinc-500">—</span>'}
-                                        </td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${new Date(f.created_at).toLocaleString('ru-RU')}</td>
-<td class="px-4 py-3">
-                                            <div class="flex items-center gap-1">
-                                                <button data-action="view-feedback" data-feedback-id="${f.id}"
-                                                        class="p-1 rounded-lg text-surface-600 dark:text-zinc-300 hover:text-primary-600 dark:hover:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors"
-                                                        title="查看详情" aria-label="查看详情">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.25 11.25l.04.04M21 12c0 9-9 21-9 21S3 21 3 12a9 9 0 1118 0z"></path>
-                                                    </svg>
-                                                </button>
-                                                ${f.status === 'new' ? `
-                                                    <button data-action="update-feedback-status" data-feedback-id="${f.id}" data-status="resolved"
-                                                            class="p-1 rounded-lg text-surface-600 dark:text-zinc-300 hover:text-lime-600 dark:hover:text-lime-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors"
-                                                            title="Отметить решённым" aria-label="Отметить решённым">
-                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                                    </button>
-                                                ` : `
-                                                    <button data-action="update-feedback-status" data-feedback-id="${f.id}" data-status="new"
-                                                            class="p-1 rounded-lg text-surface-600 dark:text-zinc-300 hover:text-lime-600 dark:hover:text-lime-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors"
-                                                            title="Вернуть в новые" aria-label="Вернуть в новые">
-                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                                    </button>
-                                                `}
-                                                ${f.user_id && f.category === 'pro_request' && f.status !== 'resolved' ? `
-                                                    <button data-action="grant-pro-from-feedback" data-feedback-id="${f.id}" data-user-id="${f.user_id}"
-                                                            class="p-1 rounded-lg text-surface-600 dark:text-zinc-300 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors"
-                                                            title="Выдать PRO" aria-label="Выдать PRO">
-                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
-                                                    </button>
-                                                ` : ''}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    `;
-                                }).join('')}
-                            </tbody>
+                            <tbody>${rows}</tbody>
                         </table>
                     </div>
-
-                    <div class="block md:hidden space-y-2 p-4">
-                        ${data.items.map(f => {
-                            const images = f.images || [];
-                            const categoryLabels = {
-                                pro_request: 'PRO запрос',
-                                bug: 'Баг',
-                                question: 'Вопрос',
-                            };
-                            const statusLabels = {
-                                new: 'Новый',
-                                resolved: 'Решён',
-                            };
-                            const statusColors = {
-                                new: 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400',
-                                resolved: 'bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400',
-                            };
-                            return `
-                            <div class="glass rounded-xl p-3 space-y-2">
-                                <button data-action="view-feedback" data-feedback-id="${f.id}"
-                                        class="w-full text-left p-3 rounded-xl hover:bg-surface-100 dark:hover:bg-white/5 transition-colors group"
-                                        aria-label="Подробнее об обращении #${f.id}">
-                                    <div class="flex items-start gap-3">
-                                        <div class="flex-1 min-w-0">
-                                            <div class="flex items-center gap-2">
-                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${statusColors[f.status] || 'bg-surface-100 text-surface-600'}">
-                                                    ${statusLabels[f.status] || f.status}
-                                                </span>
-                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400">
-                                                    ${categoryLabels[f.category] || f.category}
-                                                </span>
-                                            </div>
-                                            <p class="text-sm font-semibold truncate text-surface-900 dark:text-zinc-100 mt-1">${escapeHtml(f.email)}</p>
-                                            <p class="text-xs text-surface-500 dark:text-surface-400 truncate mt-0.5">${escapeHtml(f.message).slice(0, 80)}${f.message.length > 80 ? '...' : ''}</p>
-                                            <p class="text-xs text-surface-400 dark:text-surface-500 mt-0.5">
-                                                ${f.user_email ? `${escapeHtml(f.user_email)} (ID: ${f.user_id})` : 'Гость'} · ${new Date(f.created_at).toLocaleString('ru-RU')}
-                                            </p>
-                                            ${images.length > 0 ? `
-                                            <p class="text-xs text-lime-600 dark:text-lime-400 mt-1">📎 ${images.length} фото</p>
-                                            ` : ''}
-                                        </div>
-                                        <svg class="w-4 h-4 text-surface-400 dark:text-surface-500 group-hover:text-primary-600 dark:group-hover:text-zinc-200 transition-colors shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                                        </svg>
-                                    </div>
-                                </button>
-                                <div class="flex items-center gap-1.5 pt-1 border-t border-surface-100 dark:border-white/5">
-                                    ${f.status === 'new' ? `
-                                        <button data-action="update-feedback-status" data-feedback-id="${f.id}" data-status="resolved"
-                                                class="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400 hover:bg-lime-200 dark:hover:bg-lime-900/50 transition-colors">
-                                            Решено
-                                        </button>
-                                    ` : `
-                                        <button data-action="update-feedback-status" data-feedback-id="${f.id}" data-status="new"
-                                                class="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-surface-100 text-surface-700 dark:bg-white/5 dark:text-zinc-300 hover:bg-surface-200 transition-colors">
-                                            В новые
-                                        </button>
-                                    `}
-                                    ${f.user_id && f.category === 'pro_request' && f.status !== 'resolved' ? `
-                                        <button data-action="grant-pro-from-feedback" data-feedback-id="${f.id}" data-user-id="${f.user_id}"
-                                                class="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-colors">
-                                            PRO
-                                        </button>
-                                    ` : ''}
-                                </div>
-                            </div>
-                            `;
-                        }).join('')}
-                    </div>
-
-                    <div class="px-4 py-3 border-t border-surface-200 dark:border-white/10 flex items-center justify-between">
-                        <span class="text-xs text-surface-500 dark:text-surface-400">Всего: ${data.total}</span>
-                        <span class="text-xs text-surface-500 dark:text-surface-400">Страница ${data.page} из ${this.state.feedback_total_pages}</span>
+                    <div class="md:hidden admin-mobile-list">${cards}</div>
+                    <div class="admin-list-footer">
+                        <span>Всего: <strong>${data.total}</strong></span>
+                        <span>Страница ${data.page} из ${this.state.feedback_total_pages}</span>
                     </div>
                 </div>
             `;
@@ -207,177 +122,246 @@ export const feedbackMethods = {
         }
     },
 
+    renderFeedbackRow(feedback) {
+        const images = normalizeImages(feedback.images);
+        const user = feedback.user_email
+            ? `${feedback.user_email} (ID: ${feedback.user_id})`
+            : guestLabel(feedback);
+        return `
+            <tr>
+                <td>
+                    <div class="admin-user-cell">
+                        <span class="admin-avatar">${AdminIcons.feedback}</span>
+                        <div class="min-w-0">
+                            <span class="admin-user-cell__name" title="${escapeHtml(feedback.message || '')}">
+                                ${escapeHtml(emailLabel(feedback))}
+                            </span>
+                            <span class="admin-user-cell__email" title="${escapeHtml(feedback.message || '')}">
+                                ${escapeHtml(messagePreview(feedback.message))}
+                            </span>
+                        </div>
+                    </div>
+                </td>
+                <td><span class="admin-badge admin-badge--muted">${escapeHtml(categoryLabel(feedback.category))}</span></td>
+                <td>${statusBadge(feedback.status)}</td>
+                <td class="admin-muted">${escapeHtml(user)}</td>
+                <td>
+                    ${images.length
+                        ? `<span class="admin-badge admin-badge--muted">${AdminIcons.image} ${images.length}</span>`
+                        : '<span class="admin-muted">—</span>'}
+                </td>
+                <td class="admin-muted admin-nowrap">${escapeHtml(fullDate(feedback.created_at))}</td>
+                <td>
+                    <div class="admin-row-actions">
+                        <button type="button" data-action="view-feedback" data-feedback-id="${feedback.id}"
+                                class="admin-row-btn" title="Открыть обращение" aria-label="Открыть обращение ${feedback.id}">
+                            Открыть
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    },
+
+    renderFeedbackCard(feedback) {
+        const images = normalizeImages(feedback.images);
+        const user = feedback.user_email || guestLabel(feedback);
+        return `
+            <div class="admin-mobile-card">
+                <div class="admin-mobile-card__top">
+                    <span class="admin-avatar">${AdminIcons.feedback}</span>
+                    <div class="admin-mobile-card__body min-w-0">
+                        <p class="admin-user-cell__name" title="${escapeHtml(emailLabel(feedback))}">${escapeHtml(emailLabel(feedback))}</p>
+                        <p class="admin-user-cell__email" title="${escapeHtml(feedback.message || '')}">${escapeHtml(messagePreview(feedback.message, 110))}</p>
+                    </div>
+                    <button type="button" data-action="view-feedback" data-feedback-id="${feedback.id}"
+                            class="admin-icon-btn" aria-label="Открыть обращение ${feedback.id}">
+                        ${AdminIcons.chevron}
+                    </button>
+                </div>
+                <div class="admin-mobile-card__badges">
+                    ${statusBadge(feedback.status)}
+                    <span class="admin-badge admin-badge--muted">${escapeHtml(categoryLabel(feedback.category))}</span>
+                    ${images.length ? `<span class="admin-badge admin-badge--muted">${AdminIcons.image} ${images.length}</span>` : ''}
+                </div>
+                <div class="admin-mobile-card__meta">
+                    ${escapeHtml(user)} · ${escapeHtml(fullDate(feedback.created_at))}
+                </div>
+                <div class="admin-mobile-actions">
+                    <button type="button" data-action="update-feedback-status" data-feedback-id="${feedback.id}"
+                            data-status="${feedback.status === 'new' ? 'resolved' : 'new'}"
+                            class="admin-btn ${feedback.status === 'new' ? 'admin-btn--primary' : 'admin-btn--soft'}">
+                        ${feedback.status === 'new' ? 'Решено' : 'В новые'}
+                    </button>
+                    ${feedback.user_id && feedback.category === 'pro_request' && feedback.status !== 'resolved' ? `
+                        <button type="button" data-action="grant-pro-from-feedback" data-feedback-id="${feedback.id}" data-user-id="${feedback.user_id}"
+                                class="admin-btn admin-btn--soft">
+                            Выдать PRO
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    },
+
     openFeedbackDetailModal(feedback) {
         if (this.feedbackModal) {
+            if (this._feedbackModalKeydown) document.removeEventListener('keydown', this._feedbackModalKeydown);
             this.feedbackModal.remove();
+            this.feedbackModal = null;
         }
 
         const host = document.getElementById('modals') || document.body;
+        const admin = this;
+        const images = normalizeImages(feedback.images);
+        const imagesJson = escapeHtml(JSON.stringify(images));
 
         const backdrop = document.createElement('div');
-        backdrop.className = 'fixed inset-0 z-50 bg-black/40 backdrop-blur-sm opacity-0 transition-opacity duration-200 pointer-events-auto';
+        backdrop.className = 'admin-modal-backdrop';
 
         const panel = document.createElement('div');
-        panel.className = 'fixed inset-x-0 bottom-0 z-[60] glass-strong rounded-t-2xl max-h-[85vh] overflow-y-auto transform transition-transform duration-200 translate-y-full pointer-events-auto';
-
-        const categoryLabels = {
-            pro_request: 'PRO запрос',
-            bug: 'Баг',
-            question: 'Вопрос',
-        };
-        const statusLabels = {
-            new: 'Новый',
-            resolved: 'Решён',
-        };
-        const statusColors = {
-            new: 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400',
-            resolved: 'bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400',
-        };
-
-        const images = feedback.images || [];
+        panel.className = 'admin-sheet';
+        panel.tabIndex = -1;
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-labelledby', 'admin-feedback-modal-title');
 
         panel.innerHTML = `
-            <div class="w-12 h-1.5 bg-zinc-700 rounded-full mx-auto my-3"></div>
-
-            <div class="flex items-center justify-between mb-4 px-4">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl flex items-center justify-center bg-lime-500/10 text-lime-600 dark:text-lime-400">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
-                        </svg>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-bold text-surface-900 dark:text-zinc-100">Обращение #${feedback.id}</h3>
-                        <p class="text-sm text-surface-500 dark:text-surface-400">${escapeHtml(feedback.email)}</p>
+            <div class="admin-sheet__head">
+                <div class="flex items-start gap-3 min-w-0">
+                    <span class="admin-avatar admin-avatar--admin" style="width:42px;height:42px;flex-basis:42px">
+                        ${AdminIcons.feedback}
+                    </span>
+                    <div class="min-w-0">
+                        <h2 id="admin-feedback-modal-title" class="admin-sheet__title">Обращение #${feedback.id}</h2>
+                        <p class="admin-sheet__subtitle truncate">${escapeHtml(emailLabel(feedback))}</p>
+                        <div class="admin-mobile-card__badges" style="margin-top:7px">
+                            <span data-status-badge>${statusBadge(feedback.status)}</span>
+                            <span class="admin-badge admin-badge--muted">${escapeHtml(categoryLabel(feedback.category))}</span>
+                        </div>
                     </div>
                 </div>
-                <button data-action="close-feedback-modal" class="min-w-[44px] min-h-[44px] p-2.5 rounded-lg flex items-center justify-center text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                <button type="button" data-action="close-feedback-modal" class="admin-sheet__close" aria-label="Закрыть">
+                    ${AdminIcons.close}
                 </button>
             </div>
 
-            <div class="space-y-4 px-4">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span data-status-badge class="px-2 py-1 rounded-lg text-xs font-semibold ${statusColors[feedback.status] || 'bg-surface-100 text-surface-600'}">
-                        ${statusLabels[feedback.status] || feedback.status}
-                    </span>
-                    <span class="px-2 py-1 rounded-lg text-xs font-semibold bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400">
-                        ${categoryLabels[feedback.category] || feedback.category}
-                    </span>
-                </div>
-
-                <div class="space-y-2 text-sm">
-                    <div class="flex justify-between">
-                        <span class="text-surface-500 dark:text-surface-400">Пользователь</span>
-                        <span class="text-surface-900 dark:text-zinc-100 font-medium">${feedback.user_email ? `${escapeHtml(feedback.user_email)} (ID: ${feedback.user_id})` : 'Гость'}</span>
+            <div class="admin-sheet__body">
+                <section class="admin-sheet-section">
+                    <div class="admin-facts">
+                        <div class="admin-fact">
+                            <span class="admin-fact__label">Пользователь</span>
+                            <span class="admin-fact__value">${feedback.user_email ? `${escapeHtml(feedback.user_email)} (ID: ${feedback.user_id})` : 'Гость'}</span>
+                        </div>
+                        <div class="admin-fact">
+                            <span class="admin-fact__label">Email</span>
+                            <span class="admin-fact__value">${escapeHtml(emailLabel(feedback))}</span>
+                        </div>
+                        <div class="admin-fact">
+                            <span class="admin-fact__label">Создано</span>
+                            <span class="admin-fact__value">${escapeHtml(fullDate(feedback.created_at))}</span>
+                        </div>
                     </div>
-                    <div class="flex justify-between">
-                        <span class="text-surface-500 dark:text-surface-400">Создано</span>
-                        <span class="text-surface-900 dark:text-zinc-100 font-medium">${new Date(feedback.created_at).toLocaleString('ru-RU')}</span>
-                    </div>
-                </div>
+                </section>
 
-                <div class="pt-2 border-t border-surface-200 dark:border-white/10">
-                    <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-2">Сообщение</p>
-                    <p class="text-sm text-surface-700 dark:text-zinc-300 whitespace-pre-wrap">${escapeHtml(feedback.message)}</p>
-                </div>
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Сообщение</h3>
+                    <p class="text-sm whitespace-pre-wrap" style="color:inherit;line-height:1.6">${escapeHtml(feedback.message)}</p>
+                </section>
 
-                ${images.length > 0 ? `
-                <div class="pt-2 border-t border-surface-200 dark:border-white/10">
-                    <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-2">Скриншоты (${images.length})</p>
-                    <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
-                        ${images.map(img => `
-                            <button data-action="view-full-image" data-url="${img.url}"
-                                    class="aspect-square rounded-xl overflow-hidden bg-surface-100 dark:bg-white/5 hover:scale-[1.02] transition-transform cursor-zoom-in"
-                                    aria-label="Открыть изображение">
-                                <img src="${img.thumbnail_url || img.url}" alt="Screenshot" class="w-full h-full object-cover">
+                ${images.length ? `
+                <section class="admin-sheet-section" data-images="${imagesJson}">
+                    <h3 class="admin-sheet-section__title">Скриншоты (${images.length})</h3>
+                    <div class="admin-image-grid">
+                        ${images.map((image) => `
+                            <button type="button" data-action="view-full-image" data-url="${escapeHtml(image.url)}"
+                                    class="admin-image-tile" aria-label="Открыть изображение">
+                                <img src="${escapeHtml(image.thumbnail_url || image.url)}" alt="Скриншот обращения"
+                                     loading="lazy">
                             </button>
                         `).join('')}
                     </div>
-                </div>
+                </section>
                 ` : ''}
 
-                <div class="pt-4 border-t border-surface-200 dark:border-white/10">
-                    <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-3">Действия</p>
-                    <div class="space-y-2">
-                        <button data-action="update-feedback-status" data-feedback-id="${feedback.id}" data-status="resolved"
-                                class="w-full px-3 py-2 rounded-xl text-sm font-semibold transition-all
-                                       ${feedback.status === 'resolved' ? 'bg-surface-100 text-surface-500 dark:bg-white/5 dark:text-zinc-500 cursor-not-allowed opacity-50' : 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400 hover:bg-lime-200 dark:hover:bg-lime-900/50'}"
-                                ${feedback.status === 'resolved' ? 'disabled' : ''}>
-                            Отметить как решённое
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Действия</h3>
+                    <div class="flex flex-col gap-2">
+                        <button type="button" data-action="update-feedback-status" data-feedback-id="${feedback.id}" data-status="resolved"
+                                class="admin-btn admin-btn--primary justify-center" ${feedback.status === 'resolved' ? 'disabled' : ''}>
+                            ${AdminIcons.check} Отметить как решённое
                         </button>
-                        <button data-action="update-feedback-status" data-feedback-id="${feedback.id}" data-status="new"
-                                class="w-full px-3 py-2 rounded-xl text-sm font-semibold transition-all
-                                       ${feedback.status === 'new' ? 'bg-surface-100 text-surface-500 dark:bg-white/5 dark:text-zinc-500 cursor-not-allowed opacity-50' : 'bg-surface-100 text-surface-700 dark:bg-white/5 dark:text-zinc-300 hover:bg-surface-200'}"
-                                ${feedback.status === 'new' ? 'disabled' : ''}>
+                        <button type="button" data-action="update-feedback-status" data-feedback-id="${feedback.id}" data-status="new"
+                                class="admin-btn admin-btn--soft justify-center" ${feedback.status === 'new' ? 'disabled' : ''}>
                             Вернуть в новые
                         </button>
                         ${feedback.user_id && feedback.category === 'pro_request' && feedback.status !== 'resolved' ? `
-                        <button data-action="grant-pro-from-feedback" data-feedback-id="${feedback.id}" data-user-id="${feedback.user_id}"
-                                class="w-full px-3 py-2 rounded-xl text-sm font-semibold bg-primary-600 text-white hover:bg-primary-700 transition-colors flex items-center justify-center gap-2">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
-                            </svg>
-                            Выдать PRO и отметить решённым
-                        </button>
+                            <button type="button" data-action="grant-pro-from-feedback" data-feedback-id="${feedback.id}" data-user-id="${feedback.user_id}"
+                                    class="admin-btn admin-btn--soft justify-center">
+                                ${AdminIcons.shield} Выдать PRO и отметить решённым
+                            </button>
                         ` : ''}
                     </div>
-                </div>
+                </section>
 
-                <div class="pt-4 border-t border-surface-200 dark:border-white/10">
-                    <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-3">Ответ по Email</p>
-                    <div class="space-y-2">
-                        <textarea id="admin-feedback-reply-text" rows="4"
-                                  class="w-full px-3 py-2 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30"
-                                  placeholder="Напишите ответ пользователю..."></textarea>
-                        <button data-action="send-feedback-reply" data-feedback-id="${feedback.id}"
-                                class="w-full px-3 py-2 rounded-xl text-sm font-semibold bg-primary-600 text-white hover:bg-primary-700 transition-colors flex items-center justify-center gap-2">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 12c0 4.713-3.788 8.533-8.533 8.533S5 16.713 5 12 8.788 3.467 13.5 3.467 22 7.287 22 12zM5.51 7.51 12 14l6.49-6.49L18 12.51 12 18.51 6 12.51z"></path>
-                            </svg>
-                            Отправить ответ по Email
-                        </button>
-                    </div>
-                </div>
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Ответ по email</h3>
+                    <textarea id="admin-feedback-reply-text" rows="4" class="admin-textarea"
+                              placeholder="Напишите ответ пользователю…"></textarea>
+                    <button type="button" data-action="send-feedback-reply" data-feedback-id="${feedback.id}"
+                            class="admin-btn admin-btn--primary justify-center mt-2">
+                        ${AdminIcons.feedback} Отправить ответ
+                    </button>
+                </section>
+            </div>
+
+            <div class="admin-sheet__foot">
+                <button type="button" data-action="close-feedback-modal" class="admin-btn admin-btn--ghost flex-1">Закрыть</button>
             </div>
         `;
 
         backdrop.appendChild(panel);
         host.appendChild(backdrop);
         this.feedbackModal = backdrop;
+        this._feedbackModalOpener = document.activeElement;
+
+        panel.querySelectorAll('.admin-image-tile img').forEach((img) => {
+            img.addEventListener('error', () => {
+                img.closest('.admin-image-tile')?.classList.add('is-broken');
+                img.remove();
+            }, { once: true });
+        });
 
         document.body.classList.add('overflow-hidden');
 
-        this._feedbackModalBackdropClick = (e) => {
-            if (e.target === backdrop) {
-                Admin.closeFeedbackModal();
-            }
+        this._feedbackModalBackdropClick = (event) => {
+            if (event.target === backdrop) admin.closeFeedbackModal();
         };
         backdrop.addEventListener('click', this._feedbackModalBackdropClick);
 
-        this._feedbackModalKeydown = (e) => {
-            if (e.key === 'Escape') Admin.closeFeedbackModal();
+        this._feedbackModalKeydown = (event) => {
+            if (event.key === 'Escape') admin.closeFeedbackModal();
         };
         document.addEventListener('keydown', this._feedbackModalKeydown);
 
         setTimeout(() => {
-            backdrop.classList.remove('opacity-0');
-            panel.classList.remove('translate-y-full');
+            backdrop.classList.add('is-open');
+            panel.focus?.();
         }, 10);
     },
 
     closeFeedbackModal() {
         const backdrop = this.feedbackModal;
         if (!backdrop) return;
-        const panel = backdrop.firstElementChild;
-        backdrop.classList.add('opacity-0');
-        if (panel) panel.classList.add('translate-y-full');
+        backdrop.classList.remove('is-open');
         setTimeout(() => {
             if (this.feedbackModal === backdrop) {
                 backdrop.remove();
                 this.feedbackModal = null;
             }
-            document.body.classList.remove('overflow-hidden');
+            if (!this.userModal && !this.imageViewer) {
+                document.body.classList.remove('overflow-hidden');
+            }
             if (this._feedbackModalKeydown) {
                 document.removeEventListener('keydown', this._feedbackModalKeydown);
                 this._feedbackModalKeydown = null;
@@ -386,15 +370,17 @@ export const feedbackMethods = {
                 backdrop.removeEventListener('click', this._feedbackModalBackdropClick);
                 this._feedbackModalBackdropClick = null;
             }
-        }, 200);
+            this._feedbackModalOpener?.focus?.();
+            this._feedbackModalOpener = null;
+        }, 180);
     },
 
-    async updateFeedback(feedbackId, data) {
+    async updateFeedback(feedbackId, data, { closeModal = false } = {}) {
         try {
             await API.patch(`/admin/feedback/${feedbackId}`, data, this.app.state.tokens.access);
             this.app.showToast('Обращение обновлено', 'success');
-            this.closeFeedbackModal();
-            await this.loadFeedback();
+            if (closeModal) this.closeFeedbackModal();
+            await Promise.all([this.loadFeedback(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Feedback update error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
@@ -404,6 +390,11 @@ export const feedbackMethods = {
     },
 
     async sendFeedbackReply(feedbackId, replyText) {
+        const button = this.feedbackModal?.querySelector('[data-action="send-feedback-reply"]');
+        if (button) {
+            button.disabled = true;
+            button.classList.add('opacity-60');
+        }
         try {
             await API.post(`/admin/feedback/${feedbackId}/reply`, { reply_text: replyText }, this.app.state.tokens.access);
             this.app.showToast('Ответ отправлен по email', 'success');
@@ -413,15 +404,19 @@ export const feedbackMethods = {
 
             const badge = this.feedbackModal?.querySelector('[data-status-badge]');
             if (badge) {
-                badge.textContent = 'Решён';
-                badge.className = 'px-2 py-1 rounded-lg text-xs font-semibold bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400';
+                badge.innerHTML = '<span class="admin-badge admin-badge--muted">Решён</span>';
             }
 
-            await this.loadFeedback();
+            await Promise.all([this.loadFeedback(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Feedback reply error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
                 this.app.showToast(error?.data?.detail || error?.message || 'Ошибка отправки ответа', 'error');
+            }
+        } finally {
+            if (button) {
+                button.disabled = false;
+                button.classList.remove('opacity-60');
             }
         }
     },
@@ -439,7 +434,7 @@ export const feedbackMethods = {
             await API.patch(`/admin/feedback/${feedbackId}`, { status: 'resolved', grant_pro: true }, this.app.state.tokens.access);
             this.app.showToast('PRO выдан, обращение отмечено как решённое', 'success');
             this.closeFeedbackModal();
-            await this.loadFeedback();
+            await Promise.all([this.loadFeedback(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Grant PRO from feedback error:', error);
             if (error?.status !== 401 && error?.status !== 403) {

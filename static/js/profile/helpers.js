@@ -544,6 +544,8 @@ export function renderAnthropometrics(user) {
     const activity = user.activity_level || null;
     const goal = user.goal || null;
     const isComplete = !!(gender && user.age && user.height_cm && user.weight_kg);
+    const isManual = !!user.targets_manual;
+    const hasTargets = !!(user.target_calories || user.target_protein_g || user.target_fat_g || user.target_carbs_g);
 
     const stats = isComplete ? `
         <div class="profile-stat-grid">
@@ -557,22 +559,24 @@ export function renderAnthropometrics(user) {
             <span class="profile-fact">${ACTIVITY_LABELS[activity] || '—'} активность</span>
             <span class="profile-fact">${GOAL_LABELS[goal] || '—'}</span>
         </div>
-    ` : `
+    ` : hasTargets ? '' : `
         <div class="flex items-start gap-3">
             <span class="profile-icon profile-icon--muted flex-shrink-0" aria-hidden="true">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 21V3m16 18V3M4 8h4m-4 8h4m8-8h4m-4 8h4M8 12h8"/></svg>
             </span>
             <p class="text-xs leading-relaxed text-surface-500 dark:text-zinc-400">
-                Укажите пол, возраст, рост и вес, чтобы рассчитать норму по формуле Миффлина-Сан Жеора.
+                Укажите пол, возраст, рост и вес — рассчитаем норму по формуле Миффлина-Сан Жеора. Или задайте свои КБЖУ вручную.
             </p>
         </div>
     `;
 
-    const hasTargets = !!(user.target_calories || user.target_protein_g || user.target_fat_g || user.target_carbs_g);
     const targets = `
         <div class="profile-targets">
             <div class="flex items-end justify-between gap-3">
-                <span class="profile-section-label">Норма в день</span>
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="profile-section-label">Норма в день</span>
+                    ${isManual ? '<span class="profile-targets__manual">Своя норма</span>' : ''}
+                </div>
                 <div class="profile-targets__value">
                     ${user.target_calories ? formatNumber(user.target_calories) : '—'}<span>ккал</span>
                 </div>
@@ -592,38 +596,71 @@ export function renderAnthropometrics(user) {
                     <span class="profile-icon" aria-hidden="true">
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12h4l2.5-7L13 19l2.5-7H21"/></svg>
                     </span>
-                    <h3 id="profile-anthro-title" class="font-semibold truncate">Антропометрия и КБЖУ</h3>
+                    <h3 id="profile-anthro-title" class="font-semibold truncate">Антропометрия</h3>
                 </div>
                 <button type="button" data-action="edit-anthropometrics"
                         class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
-                    ${isComplete ? 'Изменить' : 'Заполнить'}
+                    ${isComplete || hasTargets ? 'Изменить' : 'Заполнить'}
                 </button>
             </div>
             ${stats}
-            ${isComplete || hasTargets ? targets : ''}
+            ${hasTargets || isComplete ? targets : ''}
         </section>
     `;
 }
 
-export function renderTargetPreview(targets) {
+export function renderTargetPreview(targets, options = {}) {
+    const manual = !!options.manual;
+
     if (!targets) {
         return `
             <p class="text-xs text-surface-500 dark:text-zinc-400 text-center">
-                Заполните пол, возраст, рост и вес, чтобы увидеть расчёт.
+                ${manual
+                    ? 'Укажите калории, белки, жиры и углеводы, чтобы увидеть свою норму.'
+                    : 'Заполните пол, возраст, рост и вес, чтобы увидеть расчёт.'}
             </p>
         `;
     }
 
     const cell = (label, value, strong) => `
-        <div class="text-center">
-            <div class="text-[11px] uppercase tracking-wider text-surface-500 dark:text-zinc-400 font-semibold">${label}</div>
-            <div class="${strong
-                ? 'text-lg font-bold text-lime-600 dark:text-lime-400'
-                : 'text-sm font-semibold text-surface-800 dark:text-zinc-100'} mt-0.5">${value}</div>
+        <div class="anthro-preview__cell${strong ? ' anthro-preview__cell--accent' : ''}">
+            <div class="anthro-preview__label">${label}</div>
+            <div class="anthro-preview__value">${value}</div>
         </div>
     `;
 
+    if (manual) {
+        const calories = Number(targets.calories) || 0;
+        const protein = Number(targets.protein_g) || 0;
+        const fat = Number(targets.fat_g) || 0;
+        const carbs = Number(targets.carbs_g) || 0;
+        const macroKcal = Math.round(protein * 4 + fat * 9 + carbs * 4);
+        const diff = macroKcal - calories;
+        const mismatch = calories > 0 && Math.abs(diff) > Math.max(30, calories * 0.05);
+
+        return `
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="anthro-preview__title">Ваша норма</span>
+                <span class="anthro-preview__badge">Вручную</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                ${cell('Калории', `${Math.round(calories)} ккал`, true)}
+                ${cell('Белки', `${Math.round(protein)} г`)}
+                ${cell('Жиры', `${Math.round(fat)} г`)}
+                ${cell('Углеводы', `${Math.round(carbs)} г`)}
+            </div>
+            ${mismatch ? `
+                <p class="anthro-preview__hint">
+                    Сумма БЖУ даёт ≈${macroKcal} ккал — на ${Math.abs(diff)} ккал ${diff > 0 ? 'больше' : 'меньше'} указанной цели.
+                </p>
+            ` : ''}
+        `;
+    }
+
     return `
+        <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="anthro-preview__title">Расчёт по формуле</span>
+        </div>
         <div class="grid grid-cols-3 gap-2">
             ${cell('Калории', `${targets.calories} ккал`, true)}
             ${cell('Белки', `${targets.protein_g} г`)}

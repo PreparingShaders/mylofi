@@ -1,9 +1,9 @@
-
 import { API } from './api.js';
 import { shellMethods } from './admin/shell.js';
 import { filterMethods } from './admin/filters.js';
 import { tabMethods } from './admin/tabs.js';
 import { statsMethods } from './admin/stats.js';
+import { analyticsMethods } from './admin/analytics.js';
 import { userMethods } from './admin/users.js';
 import { feedbackMethods } from './admin/feedback.js';
 import { imageMethods } from './admin/images.js';
@@ -13,6 +13,7 @@ const Admin = {
     container: null,
     userModal: null,
     feedbackModal: null,
+    imageViewer: null,
 
     state: {
         activeTab: 'users',
@@ -29,11 +30,14 @@ const Admin = {
         feedback_total: 0,
         feedback_page: 1,
         feedback_total_pages: 1,
+        analyticsDays: 14,
+        analytics: null,
+        stats: null,
     },
 
 };
 
-Object.assign(Admin, shellMethods, filterMethods, tabMethods, statsMethods, userMethods, feedbackMethods, imageMethods);
+Object.assign(Admin, shellMethods, filterMethods, tabMethods, statsMethods, analyticsMethods, userMethods, feedbackMethods, imageMethods);
 
 document.addEventListener('click', async (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action;
@@ -44,6 +48,22 @@ document.addEventListener('click', async (e) => {
         if (tab && tab !== Admin.state.activeTab) {
             Admin.switchTab(tab);
         }
+        return;
+    }
+    if (action === 'admin-back') {
+        Admin.app.showPage('profile');
+        return;
+    }
+    if (action === 'admin-refresh') {
+        Admin.refreshAll();
+        return;
+    }
+    if (action === 'admin-search-clear') {
+        Admin.clearUserSearch();
+        return;
+    }
+    if (action === 'admin-feedback-search-clear') {
+        Admin.clearFeedbackSearch();
         return;
     }
     if (action === 'toggle-active') {
@@ -68,24 +88,20 @@ document.addEventListener('click', async (e) => {
     }
     if (action === 'modal-toggle-active') {
         const btn = e.target.closest('[data-action="modal-toggle-active"]');
-        Admin.closeUserModal();
-        Admin.toggleActive(parseInt(btn.dataset.userId), btn.dataset.active === 'true');
+        Admin.toggleActive(parseInt(btn.dataset.userId), btn.dataset.active === 'true', { closeModal: true });
     }
     if (action === 'modal-toggle-admin') {
         const btn = e.target.closest('[data-action="modal-toggle-admin"]');
-        Admin.closeUserModal();
-        Admin.toggleAdmin(parseInt(btn.dataset.userId), btn.dataset.admin === 'true');
+        Admin.toggleAdmin(parseInt(btn.dataset.userId), btn.dataset.admin === 'true', { closeModal: true });
     }
     if (action === 'modal-reset-quota') {
         const btn = e.target.closest('[data-action="modal-reset-quota"]');
-        Admin.closeUserModal();
-        Admin.resetQuota(parseInt(btn.dataset.userId));
+        Admin.resetQuota(parseInt(btn.dataset.userId), { closeModal: true });
     }
     if (action === 'modal-premium-grant') {
         const btn = e.target.closest('[data-action="modal-premium-grant"]');
         const days = parseInt(btn.dataset.days);
-        Admin.closeUserModal();
-        Admin.updatePremium(parseInt(btn.dataset.userId), `grant_${days}`, days);
+        Admin.updatePremium(parseInt(btn.dataset.userId), `grant_${days}`, days, { closeModal: true });
     }
     if (action === 'modal-premium-grant-custom') {
         const btn = e.target.closest('[data-action="modal-premium-grant-custom"]');
@@ -102,13 +118,11 @@ document.addEventListener('click', async (e) => {
             Admin.app.showToast('Начальная дата не может быть позже конечной', 'error');
             return;
         }
-        Admin.closeUserModal();
-        Admin.updatePremiumCustom(userId, startDate, endDate);
+        Admin.updatePremiumCustom(userId, startDate, endDate, { closeModal: true });
     }
     if (action === 'modal-premium-revoke') {
         const btn = e.target.closest('[data-action="modal-premium-revoke"]');
-        Admin.closeUserModal();
-        Admin.updatePremium(parseInt(btn.dataset.userId), 'revoke');
+        Admin.updatePremium(parseInt(btn.dataset.userId), 'revoke', null, { closeModal: true });
     }
     if (action === 'admin-reset-filters') {
         Admin.resetFilters();
@@ -143,8 +157,8 @@ document.addEventListener('click', async (e) => {
     }
     if (action === 'view-feedback-images') {
         const btn = e.target.closest('[data-action="view-feedback-images"]');
-        const images = JSON.parse(btn.dataset.images);
-        // Open first image in full view
+        const images = JSON.parse(btn.dataset.images || '[]')
+            .map((image) => (typeof image === 'string' ? { url: image } : image));
         if (images.length > 0) {
             Admin.openFullScreenImage(images[0].url, images);
         }
@@ -153,8 +167,17 @@ document.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-action="view-full-image"]');
         const url = btn.dataset.url;
         const imagesAttr = btn.closest('[data-images]')?.dataset.images;
-        const images = imagesAttr ? JSON.parse(imagesAttr) : [{url}];
+        const images = imagesAttr ? JSON.parse(imagesAttr) : [{ url }];
         Admin.openFullScreenImage(url, images);
+    }
+    if (action === 'close-fullscreen-image') {
+        Admin.closeFullScreenImage();
+    }
+    if (action === 'prev-fullscreen-image') {
+        Admin.stepFullScreenImage(-1);
+    }
+    if (action === 'next-fullscreen-image') {
+        Admin.stepFullScreenImage(1);
     }
     if (action === 'close-feedback-modal') {
         Admin.closeFeedbackModal();
@@ -163,7 +186,7 @@ document.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-action="update-feedback-status"]');
         const feedbackId = parseInt(btn.dataset.feedbackId);
         const status = btn.dataset.status;
-        Admin.updateFeedback(feedbackId, { status });
+        Admin.updateFeedback(feedbackId, { status }, { closeModal: Boolean(btn.closest('.admin-sheet')) });
     }
     if (action === 'grant-pro-from-feedback') {
         const btn = e.target.closest('[data-action="grant-pro-from-feedback"]');
@@ -198,6 +221,25 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+let searchTimer = null;
+document.addEventListener('input', (e) => {
+    if (e.target.id === 'admin-search' || e.target.id === 'admin-feedback-search') {
+        Admin.syncSearchClearButtons();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+            if (e.target.id === 'admin-search') {
+                Admin.state.search = e.target.value.trim();
+                Admin.state.page = 1;
+                Admin.loadUsers();
+            } else {
+                Admin.state.feedback_search = e.target.value.trim();
+                Admin.state.feedback_page = 1;
+                Admin.loadFeedback();
+            }
+        }, 350);
+    }
+});
+
 document.addEventListener('change', (e) => {
     const select = e.target.closest('[data-action="admin-filter"]');
     if (select) {
@@ -206,6 +248,10 @@ document.addEventListener('change', (e) => {
     const feedbackSelect = e.target.closest('[data-action="admin-feedback-filter"]');
     if (feedbackSelect) {
         Admin.applyFeedbackFilter(feedbackSelect.dataset.filter, feedbackSelect.value);
+    }
+    const analyticsRange = e.target.closest('[data-action="admin-analytics-range"]');
+    if (analyticsRange) {
+        Admin.setAnalyticsRange(analyticsRange.value);
     }
 });
 

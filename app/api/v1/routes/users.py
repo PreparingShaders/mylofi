@@ -8,6 +8,7 @@ from app.schemas import (
     AiPersona,
     AnthropometricsResponse,
     AnthropometricsUpdate,
+    MacroTargetsResponse,
     UsageResponse,
     UserMe,
     UserUpdate,
@@ -94,40 +95,71 @@ async def update_anthropometrics(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Store the anthropometrics and recalculate the target KBZhU and macros"""
-    activity_level = normalize_activity_level(data.activity_level)
-    goal = normalize_goal(data.goal.value)
+    """Store the anthropometrics and either calculate or accept target KBZhU.
 
-    current_user.gender = data.gender.value
-    current_user.age = data.age
-    current_user.height_cm = data.height_cm
-    current_user.weight_kg = data.weight_kg
-    current_user.activity_level = activity_level
-    current_user.goal = goal
-    current_user.target_weight_kg = data.target_weight_kg
+    Formula mode recalculates the targets with Mifflin-St Jeor, exactly as the
+    live preview does. Manual mode stores the numbers the user typed and never
+    overwrites them with the formula. Body inputs are optional in manual mode:
+    a user who already knows their targets can save them alone.
+    """
+    provided = data.model_fields_set
+
+    if data.gender is not None:
+        current_user.gender = data.gender.value
+    if data.age is not None:
+        current_user.age = data.age
+    if data.height_cm is not None:
+        current_user.height_cm = data.height_cm
+    if data.weight_kg is not None:
+        current_user.weight_kg = data.weight_kg
+    if "target_weight_kg" in provided:
+        current_user.target_weight_kg = data.target_weight_kg
+    if "activity_level" in provided:
+        current_user.activity_level = normalize_activity_level(data.activity_level)
+    if "goal" in provided:
+        current_user.goal = normalize_goal(data.goal.value)
     current_user.updated_at = datetime.now(timezone.utc)
 
-    targets = calculate_macro_targets(
+    formula = calculate_macro_targets(
         weight_kg=current_user.weight_kg,
         height_cm=current_user.height_cm,
         age=current_user.age,
         gender=current_user.gender,
-        activity_level=activity_level,
-        goal=goal,
+        activity_level=current_user.activity_level,
+        goal=current_user.goal,
     )
 
-    # The schema validates the four formula inputs, so a None result would mean
-    # the service contract broke rather than that the client sent bad data.
-    if targets is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Не удалось рассчитать норму калорий: проверьте пол, возраст, рост и вес",
+    if data.manual_targets:
+        # Keep BMR/TDEE as context when the body inputs allow it, but never
+        # touch the four values the user entered.
+        current_user.targets_manual = True
+        current_user.target_calories = data.target_calories
+        current_user.target_protein_g = data.target_protein_g
+        current_user.target_fat_g = data.target_fat_g
+        current_user.target_carbs_g = data.target_carbs_g
+        targets = MacroTargetsResponse(
+            bmr=formula.bmr if formula else None,
+            tdee=formula.tdee if formula else None,
+            calories=data.target_calories,
+            protein_g=data.target_protein_g,
+            fat_g=data.target_fat_g,
+            carbs_g=data.target_carbs_g,
         )
-
-    current_user.target_calories = targets.calories
-    current_user.target_protein_g = targets.protein_g
-    current_user.target_fat_g = targets.fat_g
-    current_user.target_carbs_g = targets.carbs_g
+    else:
+        # The schema validates the four formula inputs, so a None result would
+        # mean the stored profile is incomplete rather than that the client
+        # sent bad data.
+        if formula is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Не удалось рассчитать норму калорий: проверьте пол, возраст, рост и вес",
+            )
+        current_user.targets_manual = False
+        current_user.target_calories = formula.calories
+        current_user.target_protein_g = formula.protein_g
+        current_user.target_fat_g = formula.fat_g
+        current_user.target_carbs_g = formula.carbs_g
+        targets = formula
 
     await db.commit()
     await db.refresh(current_user)
