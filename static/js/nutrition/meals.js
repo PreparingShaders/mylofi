@@ -216,9 +216,9 @@ bindFailedItems() {
     /**
      * Expand or collapse the AI dish description.
      *
-     * The paragraph is clamped to three lines by CSS and `data-expanded` is the
-     * whole state, exactly like the composition list, so expanding does not
-     * rebuild the card or move the carousel.
+     * The paragraph starts folded by CSS and `data-expanded` is the whole state,
+     * exactly like the composition list, so expanding does not rebuild the card
+     * or move the carousel.
      */
     setDescriptionExpanded(text, expanded) {
         if (!text) return;
@@ -233,22 +233,18 @@ bindFailedItems() {
     },
 
     /**
-     * Show the "show all" control only when the clamped paragraph really has
-     * more text than the three visible lines. A short one-sentence description
-     * therefore reads as plain text rather than as a button that does nothing.
+     * Keep the composition disclosure on screen whenever a description exists.
+     *
+     * The body now starts folded, so there is no clamped overflow to measure:
+     * the row is the only control for the text and must stay visible even while
+     * the text itself is collapsed.
      */
     syncDescriptionToggle(text) {
         if (!text) return;
         const section = text.closest('[data-meal-description-section]');
         const toggle = section?.querySelector('[data-description-toggle]');
         if (!toggle) return;
-        if (text.dataset.expanded === 'true') {
-            toggle.hidden = false;
-            return;
-        }
-        // scrollHeight is the unclamped content height; clientHeight is the
-        // three-line box the user currently sees.
-        toggle.hidden = text.scrollHeight <= text.clientHeight + 1;
+        toggle.hidden = false;
     },
 
     /**

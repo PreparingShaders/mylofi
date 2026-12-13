@@ -30,8 +30,14 @@ export class MealCard {
     /**
      * Render a meal card photo tile.
      */
-    render(meal, { showDate = false } = {}) {
+    render(meal, { showDate = false, goalContexts = null } = {}) {
         if (!meal) return '';
+
+        // Present only in the day view: a card is judged by the running day as
+        // it stood after this meal, so the check answers "does this meal keep me
+        // inside my goal", not "is the whole day over". Week/month cards pass
+        // no map, and the goal strip simply does not render there.
+        const goalContext = goalContexts?.get(String(meal.id)) || null;
 
         const { isPending, isFailed, isStuck, isAlert } = this._getStatus(meal);
         const createdAt = meal.created_at ? new Date(meal.created_at).getTime() : (meal.eaten_at ? new Date(meal.eaten_at).getTime() : Date.now());
@@ -101,39 +107,48 @@ export class MealCard {
             </div>
         `;
 
-        // One panel, three labelled blocks. The summary used to live on the photo,
-        // where a two-sentence answer ran into the rings and was clipped by the
-        // hero's fixed aspect ratio. Keeping all of the AI text below the photo
-        // gives every part the full card width, and the description is clamped to
-        // three lines with an explicit "show all" control instead of silently
-        // pushing the advice off the card.
+        // One answer, read top-down: verdict, then the actionable advice as the
+        // only accented strip, then the long composition note folded behind a
+        // single disclosure row. Three equally weighted labelled sections made
+        // the panel tall and gave the reference text the same pull as the
+        // verdict, so the hierarchy now does the separating instead of labels
+        // and hairlines.
         const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
         const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
         const summaryBlock = aiSummary
+            ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>`
+            : '';
+
+        // Goal check and advice share one strip: the strip's colour is the
+        // answer to "am I still within my goal", and the advice underneath is
+        // what to do about it. Keeping them apart was what made the advice feel
+        // detached from the user's target.
+        const goalStatus = Components.mealGoalStatus(meal, goalContext);
+        const adviceTone = goalStatus?.tone || 'neutral';
+        const goalLine = goalStatus
+            ? `<p class="meal-card-verdict__goal"><span class="meal-card-verdict__goal-label">${escapeHtml(goalStatus.label)}</span> ${escapeHtml(goalStatus.detail)}</p>`
+            : '';
+        const adviceBlock = (goalStatus || aiRecommendation)
             ? `
-                <div class="meal-card-insight__section">
-                    <p class="meal-card-section__label">Кратко</p>
-                    <p class="meal-card-insight__summary">${escapeHtml(aiSummary)}</p>
+                <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
+                    ${Components.mealAdviceIcon(adviceTone)}
+                    <div class="meal-card-verdict__advice-body">
+                        ${goalLine}
+                        ${aiRecommendation ? `<p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>` : ''}
+                    </div>
                 </div>
             `
             : '';
+        const nutrientsBlock = Components.mealExtraNutrients(meal, goalContext);
         const descriptionBlock = aiDescription
             ? `
-                <div class="meal-card-insight__section meal-card-description-section" data-meal-description-section>
-                    <p class="meal-card-section__label">Описание</p>
-                    <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
-                    <button type="button" class="meal-card-description__toggle" data-description-toggle aria-expanded="false" hidden>
-                        <span class="meal-card-description__more">Показать полностью</span>
-                        <span class="meal-card-description__less">Свернуть</span>
+                <div class="meal-card-details meal-card-description-section" data-meal-description-section>
+                    <button type="button" class="meal-card-details__toggle" data-description-toggle aria-expanded="false">
+                        <span>Состав и детали</span>
+                        <svg class="meal-card-details__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
-                </div>
-            `
-            : '';
-        const recommendationBlock = aiRecommendation
-            ? `
-                <div class="meal-card-insight__section meal-card-insight__section--advice">
-                    <p class="meal-card-section__label">Совет</p>
-                    <p class="meal-card-ai__text">${escapeHtml(aiRecommendation)}</p>
+                    <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
+                    ${Components.qualityMetrics(meal.quality_reason)}
                 </div>
             `
             : '';
@@ -142,7 +157,7 @@ export class MealCard {
         const legacyBlock = !hasStructuredText && legacyInsight
             ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
             : '';
-        const structuredContent = [summaryBlock, descriptionBlock, recommendationBlock, legacyBlock]
+        const structuredContent = [summaryBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
             .filter(Boolean)
             .join('');
 
@@ -152,17 +167,20 @@ export class MealCard {
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
             : structuredContent || Components.qualityMetrics(meal.quality_reason);
 
-        // The persona chip sits directly above the verdict box and inside the same
-        // wrapper, so the pair keeps one 4px gap whatever the card's own 12px
-        // section rhythm is: a chip separated from its verdict by the section gap
-        // read as an unrelated label.
+        // Persona and score share the header line. The persona used to sit on its
+        // own row above the box, and the box repeated it with a "Разбор блюда"
+        // title, so the first two rows said the same thing twice. The score stays
+        // on the right where it reads as the verdict's grade.
+        const personaChip = Components.personaBadge(meal.ai_persona);
+        const verdictHeading = isPending || isAlert
+            ? `<span class="meal-card-verdict__title">Анализ</span>`
+            : (personaChip || `<span class="meal-card-verdict__title">Разбор блюда</span>`);
         const verdictBlock = verdictContent
             ? `
                 <div class="meal-card-verdict-group">
-                    ${Components.personaBadge(meal.ai_persona)}
                     <div class="meal-card-verdict">
                         <div class="meal-card-verdict__header">
-                            <span class="meal-card-verdict__title">${isPending || isAlert ? 'Анализ' : 'Разбор блюда'}</span>
+                            ${verdictHeading}
                             ${Components.qualityBadge(qualityScore)}
                         </div>
                         <div class="meal-card-verdict__body">
@@ -214,9 +232,9 @@ export class MealCard {
     /**
      * Update a single meal card in place.
      */
-    update(cardElement, meal, { showDate = false } = {}) {
+    update(cardElement, meal, { showDate = false, goalContexts = null } = {}) {
         // For now, re-render the whole card. In the future this could do granular updates.
-        const newHtml = this.render(meal, { showDate });
+        const newHtml = this.render(meal, { showDate, goalContexts });
         const host = document.createElement('div');
         host.innerHTML = newHtml;
         const freshCard = host.firstElementChild;

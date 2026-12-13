@@ -99,6 +99,64 @@ export const renderMethods = {
     },
 
     /**
+     * Daily targets with the same precedence the dashboard uses: the API value
+     * first, then the profile, then the built-in default. Kept in one place so
+     * the meal cards and the day ring can never grade against different norms.
+     */
+    resolveMealTargets(apiTargets = null) {
+        const user = this.app.state.user || {};
+        const pick = (apiValue, userValue, fallback) => {
+            if (Number.isFinite(Number(apiValue)) && Number(apiValue) > 0) return Number(apiValue);
+            if (Number.isFinite(Number(userValue)) && Number(userValue) > 0) return Number(userValue);
+            return fallback;
+        };
+        return {
+            target_calories: pick(apiTargets?.target_calories, user.target_calories, DEFAULT_TARGETS.CALORIES),
+            target_protein: pick(apiTargets?.target_protein, user.target_protein_g, DEFAULT_TARGETS.PROTEIN),
+            target_fat: pick(apiTargets?.target_fat, user.target_fat_g, DEFAULT_TARGETS.FAT),
+            target_carbs: pick(apiTargets?.target_carbs, user.target_carbs_g, DEFAULT_TARGETS.CARBS),
+        };
+    },
+
+    /**
+     * Running day totals at the moment each meal was eaten, keyed by meal id.
+     *
+     * A card must answer "does this meal keep me inside my goal", so the check
+     * uses the totals accumulated through that meal in chronological order. The
+     * final day totals would blame breakfast for dinner. Sugar and sodium are
+     * summed from the meals themselves because the day summary endpoint carries
+     * only the four macros.
+     */
+    buildMealGoalContexts(meals, targets) {
+        const chrono = meals.slice().sort((a, b) => this.mealTimestamp(a) - this.mealTimestamp(b));
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const running = {
+            calories: 0,
+            protein: 0,
+            fat: 0,
+            carbs: 0,
+            sugar: 0,
+            sodium: 0,
+        };
+        const contexts = new Map();
+        for (const meal of chrono) {
+            running.calories += num(meal.calories);
+            running.protein += num(meal.protein_g ?? meal.protein);
+            running.fat += num(meal.fat_g ?? meal.fat);
+            running.carbs += num(meal.carbs_g ?? meal.carbs);
+            running.sugar += num(meal.sugar_g);
+            running.sodium += num(meal.sodium_mg);
+            if (meal.id != null) {
+                contexts.set(String(meal.id), {
+                    targets,
+                    after: { ...running },
+                });
+            }
+        }
+        return contexts;
+    },
+
+    /**
      * Averaged figures for the selected period, or null in the day period where
      * the day payload already carries the totals. The endpoints return per-day
      * averages plus a dense daily series, so the payload is only normalised
@@ -192,18 +250,7 @@ async loadPeriodData() {
             pendingMeals = loaded.pendingMeals;
 
             const user = this.app.state.user || {};
-            const resolveTarget = (apiValue, userValue, fallback) => {
-                if (Number.isFinite(Number(apiValue)) && Number(apiValue) > 0) return Number(apiValue);
-                if (Number.isFinite(Number(userValue)) && Number(userValue) > 0) return Number(userValue);
-                return fallback;
-            };
-
-const targets = {
-                target_calories: resolveTarget(apiTargets?.target_calories, user.target_calories, DEFAULT_TARGETS.CALORIES),
-                target_protein: resolveTarget(apiTargets?.target_protein, user.target_protein_g, DEFAULT_TARGETS.PROTEIN),
-                target_fat: resolveTarget(apiTargets?.target_fat, user.target_fat_g, DEFAULT_TARGETS.FAT),
-                target_carbs: resolveTarget(apiTargets?.target_carbs, user.target_carbs_g, DEFAULT_TARGETS.CARBS),
-            };
+            const targets = this.resolveMealTargets(apiTargets);
 
             // LIFO: the most recent meal is the first tile after the action card.
             const sortedMeals = serverMeals
@@ -229,25 +276,34 @@ const targets = {
             // from different days are indistinguishable in the carousel.
             const showDate = this._state.ui.selectedPeriod !== 'day';
 
-            const cardOptions = { showDate };
-
-            const period = this.periodAverage(periodData);
             // The day ring reads the day totals; wider periods read the per-day
             // average, which keeps them comparable with the same daily targets.
             // A missing period payload therefore falls back to zeros rather than
             // re-labelling the day's totals as a week or a month.
             const isDayPeriod = this._state.ui.selectedPeriod === 'day';
+
+            // Only the day view has a meaningful per-meal goal check: a week or
+            // month card is one meal among many days, so grading it against a
+            // daily target would be wrong.
+            const cardOptions = {
+                showDate,
+                goalContexts: isDayPeriod
+                    ? this.buildMealGoalContexts(sortedMeals, targets)
+                    : null,
+            };
+
+            const period = this.periodAverage(periodData);
             const ringSummary = isDayPeriod ? summary : period.summary;
             const qualityScore = isDayPeriod
                 ? (totalMeals > 0 ? Utils.computeQualityScore(summary) : null)
                 : period.qualityScore;
             const ringTargets = periodData
-                ? {
-                      target_calories: resolveTarget(periodData.target_calories, user.target_calories, targets.target_calories),
-                      target_protein: resolveTarget(periodData.target_protein_g, user.target_protein_g, targets.target_protein),
-                      target_fat: resolveTarget(periodData.target_fat_g, user.target_fat_g, targets.target_fat),
-                      target_carbs: resolveTarget(periodData.target_carbs_g, user.target_carbs_g, targets.target_carbs),
-                  }
+                ? this.resolveMealTargets({
+                      target_calories: periodData.target_calories || apiTargets?.target_calories,
+                      target_protein: periodData.target_protein_g || apiTargets?.target_protein,
+                      target_fat: periodData.target_fat_g || apiTargets?.target_fat,
+                      target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
+                  })
                 : targets;
 
             const dashboard = Components.nutritionDashboardCard({
@@ -491,8 +547,15 @@ const targets = {
         }
 
         const totalMeals = sortedMeals.length + pendingSorted.length;
-        const showDate = this._state.ui.selectedPeriod !== 'day';
-        const cardOptions = { showDate };
+        const isDayPeriod = this._state.ui.selectedPeriod === 'day';
+        const showDate = !isDayPeriod;
+        const targets = this.resolveMealTargets(loaded.targets);
+        const cardOptions = {
+            showDate,
+            goalContexts: isDayPeriod
+                ? this.buildMealGoalContexts(sortedMeals, targets)
+                : null,
+        };
 
         // Build the two non-meal carousel slots (shared with the full render).
         const { synergySlot, actionStackSlot } = this.buildCarouselSlots();

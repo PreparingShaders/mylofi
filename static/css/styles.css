@@ -1224,6 +1224,16 @@ html.dark,
     text-transform: uppercase;
     color: var(--meal-text-muted);
 }
+/* Persona moved from its own row above the panel into the header line: the pill
+   chrome is dropped so it reads as a quiet label next to the score instead of a
+   second badge competing with it. */
+.meal-card-verdict__header .meal-card-persona {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 10px;
+    letter-spacing: 0.02em;
+}
 /* AI score chip in the verdict header: a soft tinted pill from the card tokens,
    because it sits on the card background and not on a photo. */
 .meal-card-quality {
@@ -1238,6 +1248,38 @@ html.dark,
     color: var(--meal-text);
     background: var(--meal-surface-tint);
     border: 1px solid var(--meal-border);
+}
+/* Score bands mirror the advice strip: green is a good choice, amber a
+   warning, red a violation. Unscored meals keep the neutral tokens above. */
+.meal-card-quality--good {
+    color: #4d7c0f;
+    background: rgba(163, 230, 53, 0.18);
+    border-color: rgba(132, 204, 22, 0.35);
+}
+.meal-card-quality--warn {
+    color: #b45309;
+    background: rgba(251, 191, 36, 0.16);
+    border-color: rgba(245, 158, 11, 0.32);
+}
+.meal-card-quality--low {
+    color: #be123c;
+    background: rgba(251, 113, 133, 0.16);
+    border-color: rgba(244, 63, 94, 0.32);
+}
+.dark .meal-card-quality--good {
+    color: #a3e635;
+    background: rgba(163, 230, 53, 0.12);
+    border-color: rgba(163, 230, 53, 0.3);
+}
+.dark .meal-card-quality--warn {
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.12);
+    border-color: rgba(251, 191, 36, 0.3);
+}
+.dark .meal-card-quality--low {
+    color: #fb7185;
+    background: rgba(251, 113, 133, 0.12);
+    border-color: rgba(251, 113, 133, 0.3);
 }
 /* Verdict body: the text takes whatever height it needs and the score pills
    wrap inside the same box. Nothing here scrolls or clamps - the body grows to
@@ -1255,65 +1297,205 @@ html.dark,
 .meal-card-verdict__body .meal-card-metrics {
     flex-wrap: wrap;
 }
-/* Structured AI panel: summary, description and advice are separate labelled
-   blocks, separated by a hairline so the three parts of the answer read as an
-   answer rather than one run-on paragraph. */
-.meal-card-insight__section {
+/* The answer reads top-down instead of as three equal blocks: the verdict comes
+   first at full strength, the advice is the one accented strip (it is what the
+   user actually acts on), and the long composition note is reference material
+   folded behind a single row. Hierarchy, not labels and hairlines, does the
+   separating now, which is what makes the panel shorter and calmer. */
+.meal-card-verdict__lead {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--meal-text);
+    overflow-wrap: break-word;
+}
+.meal-card-verdict__advice {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 7px 9px;
+    border-radius: 0.5rem;
+    background: rgba(132, 204, 22, 0.1);
+    border-left: 2px solid #a3e635;
+}
+.dark .meal-card-verdict__advice {
+    background: rgba(163, 230, 53, 0.08);
+}
+/* The strip takes the goal tone: it is the one place on the card that answers
+   "am I within my target", so the colour has to agree with the sentence. */
+.meal-card-verdict__advice--warn {
+    background: rgba(251, 191, 36, 0.12);
+    border-left-color: #f59e0b;
+}
+.dark .meal-card-verdict__advice--warn {
+    background: rgba(251, 191, 36, 0.09);
+}
+.meal-card-verdict__advice--low {
+    background: rgba(244, 63, 94, 0.1);
+    border-left-color: #f43f5e;
+}
+.dark .meal-card-verdict__advice--low {
+    background: rgba(251, 113, 133, 0.09);
+}
+.meal-card-verdict__advice-icon {
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    margin-top: 1px;
+    color: #65a30d;
+}
+.dark .meal-card-verdict__advice-icon {
+    color: #a3e635;
+}
+.meal-card-verdict__advice--warn .meal-card-verdict__advice-icon {
+    color: #b45309;
+}
+.dark .meal-card-verdict__advice--warn .meal-card-verdict__advice-icon {
+    color: #fbbf24;
+}
+.meal-card-verdict__advice--low .meal-card-verdict__advice-icon {
+    color: #be123c;
+}
+.dark .meal-card-verdict__advice--low .meal-card-verdict__advice-icon {
+    color: #fb7185;
+}
+.meal-card-verdict__advice-body {
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
 }
-.meal-card-insight__section + .meal-card-insight__section {
-    padding-top: 8px;
-    border-top: 1px solid var(--meal-border);
-}
-.meal-card-insight__summary {
-    font-size: 13px;
-    font-weight: 600;
+/* Goal line above the advice: label carries the verdict, detail carries the
+   numbers the AI prose is not allowed to repeat. */
+.meal-card-verdict__goal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px;
+    font-size: 11px;
     line-height: 1.35;
-    color: var(--meal-text);
+    color: var(--meal-text-muted);
     overflow-wrap: break-word;
 }
-/* Description: three lines by default. The card stays compact, and the toggle
-   below is the only way text is ever hidden - a clamped paragraph without one
-   would silently drop the end of the sentence. */
-.meal-card-description {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
+.meal-card-verdict__goal-label {
+    font-weight: 700;
+    color: #4d7c0f;
 }
-.meal-card-description[data-expanded="true"] {
-    display: block;
-    -webkit-line-clamp: unset;
-    line-clamp: unset;
-    overflow: visible;
+.dark .meal-card-verdict__goal-label {
+    color: #a3e635;
 }
-.meal-card-description__toggle {
-    align-self: flex-start;
-    margin-top: 1px;
+.meal-card-verdict__advice--warn .meal-card-verdict__goal-label {
+    color: #b45309;
+}
+.dark .meal-card-verdict__advice--warn .meal-card-verdict__goal-label {
+    color: #fbbf24;
+}
+.meal-card-verdict__advice--low .meal-card-verdict__goal-label {
+    color: #be123c;
+}
+.dark .meal-card-verdict__advice--low .meal-card-verdict__goal-label {
+    color: #fb7185;
+}
+.meal-card-verdict__advice-text {
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--meal-text-soft);
+    overflow-wrap: break-word;
+}
+/* Extra nutrients beyond KBZhU: one wrapping row of quiet pills. The value
+   alone takes the tone when this dish uses a large share of the sugar or sodium
+   ceiling; the fibre value has no ceiling and stays neutral. The cumulative
+   overrun lives in the goal strip above, not in these pills. */
+.meal-card-nutrients {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+}
+.meal-card-nutrient {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: 9999px;
+    background: var(--meal-surface-tint);
+    font-size: 10px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.meal-card-nutrient__label {
+    color: var(--meal-text-muted);
+    font-weight: 600;
+}
+.meal-card-nutrient__value {
+    color: var(--meal-text);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.meal-card-nutrient--warn .meal-card-nutrient__value {
+    color: #b45309;
+}
+.meal-card-nutrient--low .meal-card-nutrient__value {
+    color: #be123c;
+}
+.dark .meal-card-nutrient--warn .meal-card-nutrient__value {
+    color: #fbbf24;
+}
+.dark .meal-card-nutrient--low .meal-card-nutrient__value {
+    color: #fb7185;
+}
+/* Composition disclosure: folded by default because it is the longest and
+   least actionable part of the answer. The row itself is the only control and
+   the chevron carries the open state, so there is no second "show all" link. */
+.meal-card-details {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--meal-border);
+}
+.meal-card-details__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
     padding: 0;
     border: 0;
     background: none;
+    text-align: left;
     font-size: 10px;
     font-weight: 700;
-    line-height: 1.3;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--meal-text-muted);
     cursor: pointer;
+    transition: color 0.15s ease;
 }
-.meal-card-description__toggle:hover {
+.meal-card-details__toggle:hover {
     color: var(--meal-text);
 }
-.meal-card-description__less {
+.meal-card-details__chevron {
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    transition: transform 0.15s ease;
+}
+.meal-card-details__toggle[aria-expanded="true"] .meal-card-details__chevron {
+    transform: rotate(180deg);
+}
+.meal-card-description[data-expanded="false"] {
     display: none;
 }
-.meal-card-description__toggle[aria-expanded="true"] .meal-card-description__more {
-    display: none;
+.meal-card-description[data-expanded="true"] {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    line-height: 1.45;
 }
-.meal-card-description__toggle[aria-expanded="true"] .meal-card-description__less {
-    display: inline;
+.meal-card-details .meal-card-metrics {
+    margin-top: 6px;
 }
 
 /* Shimmer placeholder for a meal that is still being analysed */
