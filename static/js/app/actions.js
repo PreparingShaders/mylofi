@@ -122,6 +122,19 @@ export const actionMethods = {
             case 'save-ai-persona':
                 await Profile.savePersona(this.elements.pageContent);
                 break;
+            case 'set-ai-address':
+            case 'set-ai-length': {
+                const target = event.target.closest('[data-action]');
+                Profile.setManner(
+                    this.elements.pageContent,
+                    action === 'set-ai-address' ? 'address' : 'length',
+                    target?.dataset.value
+                );
+                break;
+            }
+            case 'toggle-ai-humor':
+                Profile.toggleHumor(this.elements.pageContent);
+                break;
             case 'open-feedback-modal': {
                 const category = event.target.closest('[data-action="open-feedback-modal"]')?.dataset.category || 'question';
                 const isGuest = !this.state.tokens?.access;

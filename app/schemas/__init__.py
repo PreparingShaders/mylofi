@@ -81,12 +81,33 @@ class UserGoal(str, Enum):
 
 
 class AiPersona(str, Enum):
-    """Tone of voice the AI nutritionist answers in."""
+    """Tone of voice the AI coach and nutritionist answer in."""
 
     KIND = "kind"
     STRICT = "strict"
     SARCASTIC = "sarcastic"
+    JARVIS = "jarvis"
+    MENTOR = "mentor"
+    MOTIVATOR = "motivator"
+    SCIENTIST = "scientist"
     CUSTOM = "custom"
+
+
+class AiAddressStyle(str, Enum):
+    """How the AI addresses the user, independent of the persona."""
+
+    AUTO = "auto"
+    INFORMAL = "ty"
+    FORMAL = "vy"
+    BY_NAME = "name"
+
+
+class AiResponseLength(str, Enum):
+    """How much room the answer takes inside the length the surface allows."""
+
+    SHORT = "short"
+    NORMAL = "normal"
+    DETAILED = "detailed"
 
 
 # Auth schemas
@@ -182,6 +203,9 @@ class UserUpdate(BaseModel):
     push_subscription: Optional[str] = None
     ai_persona: Optional[AiPersona] = None
     ai_persona_custom_text: Optional[str] = Field(None, max_length=1000)
+    ai_address_style: Optional[AiAddressStyle] = None
+    ai_response_length: Optional[AiResponseLength] = None
+    ai_humor_enabled: Optional[bool] = None
 
 
 class AnthropometricsUpdate(BaseModel):
@@ -254,6 +278,9 @@ class UserResponse(UserBase):
     # still serialise instead of turning /users/me into a 500.
     ai_persona: Optional[str] = None
     ai_persona_custom_text: Optional[str] = None
+    ai_address_style: Optional[str] = None
+    ai_response_length: Optional[str] = None
+    ai_humor_enabled: Optional[bool] = None
     meal_ai_daily_count: int = 0
     last_meal_ai_date: Optional[date] = None
     last_workout_ai_analysis_at: Optional[datetime] = None
@@ -1040,6 +1067,8 @@ __all__ = [
     "Gender",
     "UserGoal",
     "AiPersona",
+    "AiAddressStyle",
+    "AiResponseLength",
     "Token",
     "TokenPayload",
     "UserRegister",

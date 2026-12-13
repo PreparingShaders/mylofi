@@ -106,6 +106,10 @@ def build_synergy_prompt(
         avg_sleep_hours=avg_sleep_hours,
         persona=user.ai_persona,
         persona_custom_text=user.ai_persona_custom_text,
+        address_style=user.ai_address_style,
+        response_length=user.ai_response_length,
+        humor_enabled=user.ai_humor_enabled,
+        user_name=user.full_name,
     )
 
 

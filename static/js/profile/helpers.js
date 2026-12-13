@@ -181,15 +181,153 @@ export const GOAL_LABELS = {
     gain: 'Набрать вес',
 };
 
-/* AI nutritionist personas. The one-line hint is what the user reads before
-   picking, so it describes the voice and not the feature: the prompt itself is
-   built on the server from the same key. */
+/* AI personas. The same key drives both voices - the coach's workout analysis
+   and the nutritionist's verdicts - so the card sets one character for the pair
+   rather than a nutrition-only tone. The hint is what the user scans before
+   picking; the sample is a short line in that voice, shown under the grid so the
+   choice can be heard before it is saved. */
 export const AI_PERSONAS = [
-    { value: 'kind', emoji: '😊', label: 'Добрый', hint: 'Поддерживает, мягко подсказывает' },
-    { value: 'strict', emoji: '🧊', label: 'Строгий', hint: 'Коротко, по делу, без уступок' },
-    { value: 'sarcastic', emoji: '😏', label: 'Саркастичный', hint: 'С юмором, но по делу' },
-    { value: 'custom', emoji: '🎭', label: 'Свой', hint: 'Опишите стиль общения сами' },
+    {
+        value: 'kind',
+        emoji: '😊',
+        label: 'Добрый',
+        hint: 'Поддерживает, мягко подсказывает',
+        sample: 'Белок на месте, это уже половина дела. Добавь к следующему приёму овощи — и день сложится ровнее.',
+    },
+    {
+        value: 'strict',
+        emoji: '🧊',
+        label: 'Строгий',
+        hint: 'Коротко, по делу, без уступок',
+        sample: 'Белка хватает. Овощей нет — добавь салат к следующему приёму, без соусов.',
+    },
+    {
+        value: 'sarcastic',
+        emoji: '😏',
+        label: 'Саркастичный',
+        hint: 'Подшучивает над блюдом, не над вами',
+        sample: 'Белок есть, овощей нет. Салат не кусается — попробуй.',
+    },
+    {
+        value: 'jarvis',
+        emoji: '🤖',
+        label: 'J.A.R.V.I.S.',
+        hint: 'Вежливый дворецкий, отчёт по делу',
+        sample: 'Белок в норме. Клетчатки недостаточно — рекомендую овощи к следующему приёму.',
+    },
+    {
+        value: 'mentor',
+        emoji: '🧭',
+        label: 'Наставник',
+        hint: 'Объясняет причины и принципы',
+        sample: 'Белок в норме. Овощи нужны ради клетчатки: она сглаживает скачок сахара после еды.',
+    },
+    {
+        value: 'motivator',
+        emoji: '🔥',
+        label: 'Мотиватор',
+        hint: 'Заряжает и держит в тонусе',
+        sample: 'Белок закрыт — отлично! Добавь овощи, и сегодняшний день будет сильнее вчерашнего.',
+    },
+    {
+        value: 'scientist',
+        emoji: '🔬',
+        label: 'Аналитик',
+        hint: 'Нейтрально, по механизмам',
+        sample: 'Белка достаточно. Клетчатки мало: это ускоряет рост глюкозы. Добавьте овощи.',
+    },
+    {
+        value: 'custom',
+        emoji: '🎭',
+        label: 'Свой',
+        hint: 'Опишите стиль общения сами',
+        sample: 'ИИ будет говорить так, как вы опишете в поле ниже.',
+    },
 ];
+
+/* The preview line for a persona: its label plus a sample reply. For a custom
+   voice there is nothing to sample - the textarea below is the description - so
+   the strip only explains what will happen. Pure, so the first render and every
+   tap build the exact same text. */
+export function personaPreview(persona) {
+    const meta = AI_PERSONAS.find((option) => option.value === persona) || AI_PERSONAS[0];
+    const isCustom = meta.value === 'custom';
+    return {
+        label: isCustom ? 'Как это работает' : `Пример реплики · ${meta.label}`,
+        text: isCustom ? meta.sample : `«${meta.sample}»`,
+    };
+}
+
+/* Manner filters refine any persona instead of adding another one. Keys are
+   stored on the user and read by every prompt; "auto"/"normal" and the default
+   humour state are what an untouched profile keeps, so existing users see no
+   change until they pick something. */
+export const AI_ADDRESS_STYLES = [
+    { value: 'auto', label: 'Авто', hint: 'Обращение — как у выбранного характера' },
+    { value: 'ty', label: 'На «ты»', hint: 'Просто, без формальностей' },
+    { value: 'vy', label: 'На «вы»', hint: 'Вежливо, на дистанции' },
+    { value: 'name', label: 'По имени', hint: 'ИИ будет называть вас по имени из профиля' },
+];
+
+export const AI_RESPONSE_LENGTHS = [
+    { value: 'short', label: 'Коротко', hint: 'Только суть и одно действие' },
+    { value: 'normal', label: 'Обычно', hint: 'Как в примере реплики' },
+    { value: 'detailed', label: 'Подробно', hint: 'С коротким пояснением причины' },
+];
+
+function mannerOptions(options, current, action) {
+    return options.map(({ value, label }) => {
+        const active = value === current;
+        return `
+            <button type="button" data-action="${action}" data-value="${value}" aria-pressed="${active}"
+                    class="profile-manner-option">${label}</button>
+        `;
+    }).join('');
+}
+
+function mannerHint(options, current) {
+    return options.find((option) => option.value === current)?.hint || '';
+}
+
+function renderPersonaManner(user) {
+    const address = AI_ADDRESS_STYLES.some((o) => o.value === user.ai_address_style)
+        ? user.ai_address_style
+        : 'auto';
+    const length = AI_RESPONSE_LENGTHS.some((o) => o.value === user.ai_response_length)
+        ? user.ai_response_length
+        : 'normal';
+    // NULL means "not set": humour follows the character, and the switch shows on.
+    const humor = user.ai_humor_enabled !== false;
+
+    return `
+        <div class="profile-persona-manner">
+            <div class="profile-manner-group">
+                <span class="profile-section-label">Обращение</span>
+                <div class="profile-manner-track profile-manner-track--grid" role="group" aria-label="Обращение ИИ">
+                    ${mannerOptions(AI_ADDRESS_STYLES, address, 'set-ai-address')}
+                </div>
+                <p id="persona-address-hint" class="profile-manner-hint">${mannerHint(AI_ADDRESS_STYLES, address)}</p>
+            </div>
+            <div class="profile-manner-group">
+                <span class="profile-section-label">Длина ответа</span>
+                <div class="profile-manner-track" role="group" aria-label="Длина ответа ИИ">
+                    ${mannerOptions(AI_RESPONSE_LENGTHS, length, 'set-ai-length')}
+                </div>
+                <p id="persona-length-hint" class="profile-manner-hint">${mannerHint(AI_RESPONSE_LENGTHS, length)}</p>
+            </div>
+            <button type="button" data-action="toggle-ai-humor" role="switch" aria-checked="${humor}"
+                    class="profile-manner-switch-row">
+                <span class="min-w-0">
+                    <span class="profile-manner-switch-row__title">Юмор и ирония</span>
+                    <span class="profile-manner-switch-row__hint">Шутки в ответах. Выключите, если нужны только факты.</span>
+                </span>
+                <span class="profile-manner-switch" aria-hidden="true">
+                    <span class="profile-manner-switch__knob"></span>
+                </span>
+            </button>
+        </div>
+    `;
+}
 
 export const FEEDBACK_CATEGORIES = [
     { value: 'pro_request', label: 'Получить PRO / Запрос на PRO', emoji: '⭐' },
@@ -204,10 +342,6 @@ export const FEEDBACK_CATEGORY_IDLE = 'bg-surface-100/70 dark:bg-white/5 border-
 export const MAX_FEEDBACK_IMAGES = 3;
 export const MAX_FEEDBACK_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
-export const PERSONA_OPTION_BASE = 'flex flex-col items-start gap-0.5 px-2.5 py-2 rounded-xl border text-left transition-all min-w-0';
-export const PERSONA_OPTION_ACTIVE = 'bg-lime-500/10 border-lime-500/50 text-surface-900 dark:text-zinc-100 shadow-[0_0_0_1px_rgba(132,204,22,0.35)]';
-export const PERSONA_OPTION_IDLE = 'bg-surface-100/70 dark:bg-white/5 border-surface-200 dark:border-white/10 text-surface-600 dark:text-zinc-300 hover:border-lime-500/40';
-
 /* Textarea cap, mirrored by max_length on the API and by the prompt builder's
    bound: the field's own maxlength is what stops the counter and the server from
    ever disagreeing about how much wording is allowed. */
@@ -217,15 +351,18 @@ export function renderPersonaCard(user) {
     const current = AI_PERSONAS.some((p) => p.value === user.ai_persona) ? user.ai_persona : 'kind';
     const isCustom = current === 'custom';
     const text = user.ai_persona_custom_text || '';
+    const preview = personaPreview(current);
 
     const options = AI_PERSONAS.map(({ value, emoji, label, hint }) => {
         const active = value === current;
-        const cls = PERSONA_OPTION_BASE + ' ' + (active ? PERSONA_OPTION_ACTIVE : PERSONA_OPTION_IDLE);
         return `
             <button type="button" data-action="set-ai-persona" data-value="${value}" aria-pressed="${active}"
-                    aria-label="${label}: ${hint}" class="${cls}">
-                <span class="text-[13px] font-semibold leading-tight">${emoji} ${label}</span>
-                <span class="text-[10px] leading-tight opacity-70">${hint}</span>
+                    class="profile-persona-option">
+                <span class="profile-persona-option__head">
+                    <span class="profile-persona-option__emoji" aria-hidden="true">${emoji}</span>
+                    <span class="profile-persona-option__label">${escapeHtml(label)}</span>
+                </span>
+                <span class="profile-persona-option__hint">${escapeHtml(hint)}</span>
             </button>
         `;
     }).join('');
@@ -235,32 +372,36 @@ export function renderPersonaCard(user) {
             <div class="flex items-center justify-between gap-3 mb-1">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <span class="profile-icon" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 4v-4z"/></svg>
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
                     </span>
-                    <h3 id="profile-persona-title" class="font-semibold truncate">ИИ-нутрициолог</h3>
+                    <h3 id="profile-persona-title" class="font-semibold truncate">Характер ИИ</h3>
                 </div>
-                <button type="button" data-action="save-ai-persona" class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0">
+                <button type="button" data-action="save-ai-persona"
+                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
                     Сохранить
                 </button>
             </div>
             <p class="text-xs text-surface-500 dark:text-surface-400 mb-3 pl-[42px]">
-                В каком тоне нутрициолог оценивает блюдо. На цифры не влияет.
+                Характер и манера ИИ-тренера и нутрициолога. На расчёты и цифры не влияет.
             </p>
-            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Стиль ИИ-нутрициолога">
+            <div class="profile-persona-grid" role="group" aria-label="Характер ИИ-тренера и нутрициолога">
                 ${options}
             </div>
-            <div id="persona-custom-field" class="mt-3 ${isCustom ? '' : 'hidden'}">
-                <label for="persona-custom-text" class="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-zinc-400 font-semibold mb-1.5">
-                    Как к вам обращаться
-                </label>
+            <div class="profile-persona-preview" aria-live="polite">
+                <div id="persona-preview-label" class="profile-persona-preview__label">${escapeHtml(preview.label)}</div>
+                <p id="persona-preview-text" class="profile-persona-preview__text">${escapeHtml(preview.text)}</p>
+            </div>
+            <div id="persona-custom-field" class="profile-persona-custom ${isCustom ? '' : 'hidden'}">
+                <label for="persona-custom-text" class="profile-section-label block mb-1.5">Свой стиль</label>
                 <textarea id="persona-custom-text" data-field="persona-custom-text" rows="3" maxlength="${PERSONA_TEXT_MAX}"
-                          placeholder="Например: говори как спокойный диетолог, без сленга и восклицательных знаков"
-                          class="w-full px-3 py-2.5 rounded-xl bg-surface-100 dark:bg-white/5 border border-surface-200 dark:border-white/10 text-sm text-surface-900 dark:text-zinc-100 placeholder:text-surface-400 dark:placeholder:text-zinc-500 focus:border-lime-500 focus:outline-none resize-y">${escapeHtml(text)}</textarea>
+                          placeholder="Например: говори спокойно, обращайся по имени, без сленга и восклицательных знаков"
+                          class="profile-persona-textarea">${escapeHtml(text)}</textarea>
                 <div class="flex items-baseline justify-between gap-2 mt-1">
-                    <p id="persona-custom-hint" class="text-[11px] text-surface-500 dark:text-surface-400">Опишите тон, обращение и длину ответа</p>
+                    <p class="text-[11px] text-surface-500 dark:text-surface-400">Опишите тон, обращение и длину ответа</p>
                     <span id="persona-custom-count" class="text-[11px] tabular-nums text-surface-400 dark:text-zinc-500">${text.length}/${PERSONA_TEXT_MAX}</span>
                 </div>
             </div>
+            ${renderPersonaManner(user)}
         </section>
     `;
 }

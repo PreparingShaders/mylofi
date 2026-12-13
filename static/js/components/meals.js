@@ -37,6 +37,10 @@ const AI_PERSONA_META = {
     kind: { label: 'Добрый нутрициолог' },
     strict: { label: 'Строгий тренер' },
     sarcastic: { label: 'Саркастичный нутрициолог' },
+    jarvis: { label: 'J.A.R.V.I.S.' },
+    mentor: { label: 'Наставник' },
+    motivator: { label: 'Мотиватор' },
+    scientist: { label: 'Аналитик' },
     custom: { label: 'Ваш стиль' },
 };
 

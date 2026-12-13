@@ -25,6 +25,11 @@ def _persona_line(
     persona: Optional[str],
     persona_custom_text: Optional[str],
     field: str,
+    *,
+    address_style: Optional[str] = None,
+    response_length: Optional[str] = None,
+    humor_enabled: Optional[bool] = None,
+    user_name: Optional[str] = None,
 ) -> str:
     return build_persona_line(
         COACH_PERSONA_PROMPTS,
@@ -34,6 +39,10 @@ def _persona_line(
             f" Персона влияет только на тон формулировок {field}: длина, отсутствие эмодзи, "
             "формат ответа и все правила оценки выше действуют в полном объёме."
         ),
+        address_style=address_style,
+        response_length=response_length,
+        humor_enabled=humor_enabled,
+        user_name=user_name,
     )
 
 
@@ -47,6 +56,10 @@ def build_workout_preview_prompt(
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
     reduce: bool = False,
+    address_style: Optional[str] = None,
+    response_length: Optional[str] = None,
+    humor_enabled: Optional[bool] = None,
+    user_name: Optional[str] = None,
 ) -> str:
     """Prompt for the plan of the session that is about to start.
 
@@ -116,7 +129,9 @@ def build_workout_preview_prompt(
 8. ПРОГРЕССИВНАЯ ПЕРЕГРУЗКА: НЕ повышай рабочий вес там, где по истории упражнения повторения или тоннаж упали относительно прошлой тренировки. В таком случае верни тот же вес, который был в последней тренировке, и скажи, что сначала нужно вернуть повторения в целевой диапазон. Вес растёт только там, где прошлый результат был выполнен полностью.
 9. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Список упражнений, веса из истории, длина строк, правило прогрессии и формат ответа действуют при любой персона.
 
-{_persona_line(persona, persona_custom_text, "focus, motivation и рекомендаций")}
+{_persona_line(persona, persona_custom_text, "focus, motivation и рекомендаций",
+               address_style=address_style, response_length=response_length,
+               humor_enabled=humor_enabled, user_name=user_name)}
 
 Контекст:
     {goal_line}{name_line}{athlete_line}
@@ -137,6 +152,10 @@ def build_workout_summary_prompt(
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
     rest_stats: Optional[Dict[str, Any]] = None,
+    address_style: Optional[str] = None,
+    response_length: Optional[str] = None,
+    humor_enabled: Optional[bool] = None,
+    user_name: Optional[str] = None,
 ) -> str:
     """Prompt for the verdict on a finished session, in the user's coach voice.
 
@@ -211,7 +230,9 @@ def build_workout_summary_prompt(
 11. ОТДЫХ И ПЛОТНОСТЬ НАГРУЗКИ: в recommendations и в разговоре о темпе тренировки учитывай реальный отдых. Для тяжёлых базовых движений (приседания, становая, жимы) норма 2-3 минута, для изоляционных упражнений и среднего веса - 1-2 минуты, для высокоповторных упражнений на выносливость - 60-90 секунд. Если в прошлой тренировке отдых был короче и Quality (качество) упражнения упала - предложи увеличить отдых, а не сокращать. Плотность - соотношение полезной работы и общего времени: если тренировка растянулась на 2+ часа при нормальном объёме, скажи это прямо и предложи сжать за счёт более коротких пауз.
 12. ДЛИТЕЛЬНОСТЬ ТРЕНИРОВКИ: в ai_summary и recommendations учитывай время из блока Контекст. Целевая продолжительность - 45-75 минут для силовой и на массу, 30-45 минут для выносливости. Если тренировка короче - возможно, не хватило времени на все подходы; если длиннее - паузы были слишком длинными или работа шла с перерывами. Упоминай это конкретно, без общих фраз вроде "всё было в норме".
 
-{_persona_line(persona, persona_custom_text, "ai_summary, recovery_advice и рекомендаций")}
+{_persona_line(persona, persona_custom_text, "ai_summary, recovery_advice и рекомендаций",
+               address_style=address_style, response_length=response_length,
+               humor_enabled=humor_enabled, user_name=user_name)}
 
 Контекст:
 Название тренировки: {flatten(session_name, 80)}. {goal_line}{athlete_line}{totals_line}{notes_line}{rest_stats_line}Работа по мышечным группам (точные цифры из базы, названия не выдумывай):

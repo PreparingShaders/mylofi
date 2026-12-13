@@ -45,7 +45,13 @@ from app.services.ai_vision import (
     run_text_cascade,
     strip_emojis,
 )
-from app.services.nutrition import as_utc, day_bounds_utc, local_day_of, utcnow
+from app.services.nutrition import (
+    as_utc,
+    day_bounds_utc,
+    load_nutrition_trends,
+    local_day_of,
+    utcnow,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +206,11 @@ def build_daily_summary_prompt(
     targets: Optional[Dict[str, Any]] = None,
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
+    address_style: Optional[str] = None,
+    response_length: Optional[str] = None,
+    humor_enabled: Optional[bool] = None,
+    user_name: Optional[str] = None,
+    trends: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Prompt for one day's recap, in the user's own nutritionist voice.
 
@@ -252,6 +263,11 @@ def build_daily_summary_prompt(
         meals_line=meals_line,
         persona=persona,
         persona_custom_text=persona_custom_text,
+        address_style=address_style,
+        response_length=response_length,
+        humor_enabled=humor_enabled,
+        user_name=user_name,
+        trends=trends,
     )
 
 
@@ -301,6 +317,11 @@ async def generate_daily_summary_payload(
     targets: Optional[Dict[str, Any]] = None,
     persona: Optional[str] = None,
     persona_custom_text: Optional[str] = None,
+    address_style: Optional[str] = None,
+    response_length: Optional[str] = None,
+    humor_enabled: Optional[bool] = None,
+    user_name: Optional[str] = None,
+    trends: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Ask the cascade for one day's recap, bounded as a whole."""
     prompt = build_daily_summary_prompt(
@@ -312,6 +333,11 @@ async def generate_daily_summary_payload(
         targets=targets,
         persona=persona,
         persona_custom_text=persona_custom_text,
+        address_style=address_style,
+        response_length=response_length,
+        humor_enabled=humor_enabled,
+        user_name=user_name,
+        trends=trends,
     )
     result = await asyncio.wait_for(
         run_text_cascade(prompt, _validate_daily_summary),
@@ -405,6 +431,9 @@ async def write_daily_summary(
         "target_fat_g": user.target_fat_g,
         "target_carbs_g": user.target_carbs_g,
     }
+    # Prior days are the baseline this day is judged against: the recap can call
+    # an overrun "не первый день" only because the averages are real numbers.
+    trends = await load_nutrition_trends(db, user.id, target_date, tz_offset_minutes)
     payload = await generate_daily_summary_payload(
         target_date=target_date,
         totals=totals,
@@ -414,6 +443,11 @@ async def write_daily_summary(
         targets=targets,
         persona=user.ai_persona,
         persona_custom_text=user.ai_persona_custom_text,
+        address_style=user.ai_address_style,
+        response_length=user.ai_response_length,
+        humor_enabled=user.ai_humor_enabled,
+        user_name=user.full_name,
+        trends=trends,
     )
     user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
     logger.info(

@@ -437,6 +437,112 @@ async def get_user_macro_targets(db: AsyncSession, user_id: int) -> dict:
     }
 
 
+# How far back the nutritionist looks for a baseline: a week is what the text
+# can call "not the first day", a month tells whether the week itself is unusual.
+TREND_WINDOW_DAYS = 30
+
+
+async def load_nutrition_trends(
+    db: AsyncSession,
+    user_id: int,
+    target_date: date,
+    tz_offset_minutes: int = 0,
+    window_days: int = TREND_WINDOW_DAYS,
+) -> dict:
+    """Per-day averages and off-target day counts before `target_date`.
+
+    The windows end yesterday on purpose: the day being judged is not compared
+    with itself, so a recap of today can honestly say "жиров больше, чем обычно
+    за неделю" without today's own overrun inflating the baseline.
+
+    Averages divide by the days that actually carry meals, exactly like the
+    period summary: a week with two logged days should not read as a starving
+    week. `days_with_meals` travels with every average so the prompt can tell a
+    real trend from two random days.
+    """
+    start_date = target_date - timedelta(days=window_days)
+    end_date = target_date - timedelta(days=1)
+    if end_date < start_date:
+        return {}
+
+    start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
+    meals_result = await db.execute(
+        select(
+            Meal.eaten_at,
+            func.coalesce(Meal.calories, 0.0).label("calories"),
+            func.coalesce(Meal.protein_g, 0.0).label("protein_g"),
+            func.coalesce(Meal.fat_g, 0.0).label("fat_g"),
+            func.coalesce(Meal.carbs_g, 0.0).label("carbs_g"),
+        )
+        .where(
+            Meal.user_id == user_id,
+            Meal.eaten_at >= start_dt,
+            Meal.eaten_at <= end_dt,
+            Meal.status == MealStatus.COMPLETED,
+        )
+    )
+
+    daily: dict = {}
+    for entry in meals_result.all():
+        day = local_day_of(entry.eaten_at, tz_offset_minutes)
+        bucket = daily.setdefault(
+            day,
+            {"calories": 0.0, "protein_g": 0.0, "fat_g": 0.0, "carbs_g": 0.0, "meals_count": 0},
+        )
+        bucket["calories"] += float(entry.calories)
+        bucket["protein_g"] += float(entry.protein_g)
+        bucket["fat_g"] += float(entry.fat_g)
+        bucket["carbs_g"] += float(entry.carbs_g)
+        bucket["meals_count"] += 1
+
+    targets = await get_user_macro_targets(db, user_id)
+    windows: dict = {}
+    for days in (7, 30):
+        if days > window_days:
+            continue
+        window_start = target_date - timedelta(days=days)
+        active = [
+            bucket
+            for day, bucket in daily.items()
+            if window_start <= day <= end_date and bucket["meals_count"] > 0
+        ]
+        if not active:
+            continue
+        denominator = len(active)
+        over_fat = sum(
+            1 for bucket in active
+            if targets["target_fat_g"] and bucket["fat_g"] > targets["target_fat_g"]
+        )
+        over_calories = sum(
+            1 for bucket in active
+            if targets["target_calories"] and bucket["calories"] > targets["target_calories"]
+        )
+        over_carbs = sum(
+            1 for bucket in active
+            if targets["target_carbs_g"] and bucket["carbs_g"] > targets["target_carbs_g"]
+        )
+        under_protein = sum(
+            1 for bucket in active
+            if targets["target_protein_g"] and bucket["protein_g"] < targets["target_protein_g"]
+        )
+        windows[days] = {
+            "days": days,
+            "days_with_meals": denominator,
+            "avg_calories": round(sum(b["calories"] for b in active) / denominator),
+            "avg_protein_g": round(sum(b["protein_g"] for b in active) / denominator),
+            "avg_fat_g": round(sum(b["fat_g"] for b in active) / denominator),
+            "avg_carbs_g": round(sum(b["carbs_g"] for b in active) / denominator),
+            "days_over_fat": over_fat,
+            "days_over_calories": over_calories,
+            "days_over_carbs": over_carbs,
+            "days_under_protein": under_protein,
+        }
+
+    if not windows:
+        return {}
+    return {"targets": targets, "windows": windows}
+
+
 async def load_meals_for_range(
     db: AsyncSession,
     user_id: int,
@@ -1052,15 +1158,30 @@ async def process_meal_photo_task(
                 "carbs_g": float(balance_row.carbs_g),
             }
 
+            # A single meal is judged against the goal, today's remainder and the
+            # last weeks: the verdict has to be able to say "жиры выше нормы не
+            # первый день" instead of treating every dish in isolation.
+            trends = await load_nutrition_trends(
+                db, meal.user_id, today, tz_offset_minutes
+            )
+
             user_goal = None
             persona = None
             persona_custom_text = None
+            address_style = None
+            response_length = None
+            humor_enabled = None
+            user_name = None
             user_result = await db.execute(select(User).where(User.id == meal.user_id))
             user = user_result.scalar_one_or_none()
             if user:
                 user_goal = user.goal
                 persona = user.ai_persona
                 persona_custom_text = user.ai_persona_custom_text
+                address_style = user.ai_address_style
+                response_length = user.ai_response_length
+                humor_enabled = user.ai_humor_enabled
+                user_name = user.full_name
 
             # Resolved once here, so the meal carries the persona its verdict was
             # actually written in even if the profile changes later.
@@ -1099,6 +1220,11 @@ async def process_meal_photo_task(
                         persona=persona,
                         persona_custom_text=persona_custom_text,
                         meal_type=meal_type,
+                        address_style=address_style,
+                        response_length=response_length,
+                        humor_enabled=humor_enabled,
+                        user_name=user_name,
+                        trends=trends,
                     ),
                     timeout=AI_TASK_TIMEOUT,
                 )

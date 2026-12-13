@@ -5,7 +5,9 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import User
 from app.schemas import (
+    AiAddressStyle,
     AiPersona,
+    AiResponseLength,
     AnthropometricsResponse,
     AnthropometricsUpdate,
     MacroTargetsResponse,
@@ -66,11 +68,12 @@ async def update_current_user(
     if "push_subscription" in update_data:
         current_user.push_subscription = update_data.pop("push_subscription")
 
-    # The persona is validated as an enum, so it arrives as a member: store the
-    # plain key the column and the prompt builder both work with.
-    persona = update_data.get("ai_persona")
-    if isinstance(persona, AiPersona):
-        update_data["ai_persona"] = persona.value
+    # Persona and manner keys are validated as enums, so they arrive as members:
+    # store the plain values the columns and the prompt builder both work with.
+    for field in ("ai_persona", "ai_address_style", "ai_response_length"):
+        value = update_data.get(field)
+        if isinstance(value, (AiPersona, AiAddressStyle, AiResponseLength)):
+            update_data[field] = value.value
 
     # A persona switch to anything but "custom" retires the custom wording, so
     # switching back does not silently revive an instruction the user left behind.

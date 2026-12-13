@@ -136,14 +136,31 @@ def test_prompt_no_longer_tells_the_model_to_quote_macro_numbers():
     assert "белки 80 г" in prompt
 
 
-def test_sarcastic_persona_is_dry_british_wit_not_an_insult():
+def test_sarcastic_persona_teases_the_dish_not_the_user():
     sarcastic = PERSONA_PROMPTS["sarcastic"]
-    assert "Джарвиса" in sarcastic
-    assert "английским юмором" in sarcastic
-    assert "на блюдо" in sarcastic
+    assert "иронией" in sarcastic
+    assert "блюдом" in sarcastic
     # explicitly not aimed at the user
+    assert "не над человеком" in sarcastic
     assert "насмешек над пользователем" in sarcastic
-    assert "сарказма в его адрес" in sarcastic
+    # J.A.R.V.I.S. is its own voice now, not a label for irony
+    assert "Джарвиса" not in sarcastic
+
+
+def test_jarvis_persona_is_the_formal_assistant():
+    jarvis = PERSONA_PROMPTS["jarvis"]
+    assert "J.A.R.V.I.S." in jarvis
+    assert "на «вы»" in jarvis
+    assert "отчёт" in jarvis
+
+
+def test_every_persona_has_a_voice_on_every_surface():
+    """A key missing from one dictionary would crash that prompt builder."""
+    from app.prompts.text import COACH_PERSONA_PROMPTS, SYNERGY_PERSONA_PROMPTS
+
+    assert set(PERSONA_PROMPTS) == set(SYNERGY_PERSONA_PROMPTS) == set(COACH_PERSONA_PROMPTS)
+    for prompts in (PERSONA_PROMPTS, SYNERGY_PERSONA_PROMPTS, COACH_PERSONA_PROMPTS):
+        assert all(text.strip() for text in prompts.values())
 
 
 def test_persona_unknown_falls_back_but_keeps_the_rules():

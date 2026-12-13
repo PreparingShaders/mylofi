@@ -91,6 +91,13 @@ class User(Base):
     ai_persona: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     ai_persona_custom_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # Manner filters that refine any persona: how the AI addresses the user, how
+    # long the answer runs and whether humour is allowed. NULL means "not set" -
+    # the persona's own wording decides - so existing rows keep their behaviour.
+    ai_address_style: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    ai_response_length: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    ai_humor_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+
     # Push notifications
     push_subscription: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 

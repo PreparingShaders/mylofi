@@ -844,6 +844,10 @@ async def generate_workout_preview_payload(
         performance_lines=performance_lines,
         persona=user.ai_persona,
         persona_custom_text=user.ai_persona_custom_text,
+        address_style=user.ai_address_style,
+        response_length=user.ai_response_length,
+        humor_enabled=user.ai_humor_enabled,
+        user_name=user.full_name,
         reduce=reduce,
     )
     return await asyncio.wait_for(
@@ -1281,6 +1285,10 @@ async def generate_workout_summary_payload(
         athlete_line=_athlete_line(user),
         persona=user.ai_persona,
         persona_custom_text=user.ai_persona_custom_text,
+        address_style=user.ai_address_style,
+        response_length=user.ai_response_length,
+        humor_enabled=user.ai_humor_enabled,
+        user_name=user.full_name,
         rest_stats=rest_stats,
     )
     result = await asyncio.wait_for(

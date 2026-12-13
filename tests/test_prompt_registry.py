@@ -119,6 +119,10 @@ def _cases():
         "dish_persona_custom": lambda: build_dish_prompt(
             persona="custom", persona_custom_text="говори как пират",
         ),
+        "dish_manner": lambda: build_dish_prompt(
+            persona="jarvis", address_style="name", response_length="detailed",
+            humor_enabled=False, user_name="Иван Петров",
+        ),
         "daily_default": lambda: ai_summary.build_daily_summary_prompt(
             target_date=date(2026, 12, 11), totals=TOTALS, meals=[MEAL],
             tz_offset_minutes=180, user_goal=None, targets=None,

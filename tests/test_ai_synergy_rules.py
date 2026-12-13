@@ -49,6 +49,10 @@ def _user(**overrides):
         "target_protein_g": 160.0,
         "ai_persona": "kind",
         "ai_persona_custom_text": None,
+        "ai_address_style": None,
+        "ai_response_length": None,
+        "ai_humor_enabled": None,
+        "full_name": None,
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
