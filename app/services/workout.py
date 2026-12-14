@@ -1150,22 +1150,32 @@ async def build_session_exercises_from_template(
     # A template exercise does not store equipment, but the cardio row needs it
     # to decide between incline and resistance. Snapshot it from the catalog now,
     # so archiving the catalog cannot change how an old template plays back.
-    equipment_by_name: dict[str, Optional[str]] = {}
+    # The catalog type is read too: a template saved before cardio existed keeps
+    # the `weight_reps` column default, and starting it must still produce the
+    # time/distance sets the catalog now describes.
+    catalog_by_name: dict[str, ExerciseCatalog] = {}
     template_names = [ex.name for ex in template.exercises]
     if template_names:
         catalog_result = await db.execute(
-            select(ExerciseCatalog.name, ExerciseCatalog.equipment).where(
+            select(ExerciseCatalog).where(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.name.in_(template_names),
             )
         )
-        equipment_by_name = {
-            row.name: row.equipment for row in catalog_result.all()
+        catalog_by_name = {
+            row.name: row for row in catalog_result.scalars().all()
         }
     for ex in template.exercises:
         past_sets = await get_last_exercise_sets(db, user_id, ex.name) or []
         target_sets = ex.target_sets
+        catalog_ex = catalog_by_name.get(ex.name)
         exercise_type = ex.exercise_type or "weight_reps"
+        # Upgrade the stale column default, but never downgrade a snapshot that
+        # already says this exercise is duration-based.
+        if exercise_type == "weight_reps" and catalog_ex is not None:
+            catalog_type = catalog_ex.exercise_type or "weight_reps"
+            if catalog_type != "weight_reps":
+                exercise_type = catalog_type
         is_cardio = exercise_type in ("duration_only", "duration_distance")
         if is_cardio:
             sets_create: list[WorkoutSetCreate] = [
@@ -1212,7 +1222,7 @@ async def build_session_exercises_from_template(
                 order=ex.order,
                 notes=ex.notes,
                 exercise_type=exercise_type,
-                equipment=equipment_by_name.get(ex.name),
+                equipment=catalog_ex.equipment if catalog_ex is not None else None,
                 sets=sets_create,
             )
         )

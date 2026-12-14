@@ -20,7 +20,6 @@ import {
     LOCK_ICON,
     SET_ADVANCE_DELAY_MS,
     SET_DIM,
-    SET_LOCKED_MESSAGE,
     SET_NUMBER_IDLE,
     SET_SAVED_FLASH_MS,
     TEMP_SET_ID_BASE,
@@ -329,11 +328,8 @@ export const screenMethods = {
             if (input.dataset.field !== 'weight' && input.dataset.field !== 'reps') return;
             const openPicker = (e) => {
                 e?.preventDefault();
-                const toggle = row.querySelector('[data-action="toggle-set"]');
-                if (toggle?.dataset.completed === 'true') {
-                    app?.showToast(SET_LOCKED_MESSAGE, 'info');
-                    return;
-                }
+                // Completed sets stay editable: correcting a weight or rep count
+                // should not force an uncheck/recheck that restarts the rest timer.
                 input.blur();
                 this.openDrumPicker(input, { app });
             };
@@ -426,10 +422,13 @@ export const screenMethods = {
                 button.disabled = true;
                 button.textContent = '...';
                 applyToggleState(isCompleted);
+                const ownsActiveRest = this.activeRestForSetId != null
+                    && String(this.activeRestForSetId) === String(setId)
+                    && this.restTimerStartTime != null;
                 if (isCompleted) {
                     this.flashSetSaved(row);
                     this.scheduleCarouselAdvance(session, row);
-                    if (this.activeRestForSetId) {
+                    if (this.activeRestForSetId && !ownsActiveRest) {
                         this.restSavedBySetId = setId;
                         await this.stopAndSaveRestTimer(session);
                         const savedSet = this.lastSavedRestSetId
@@ -438,7 +437,7 @@ export const screenMethods = {
                             this.applyRestTimeInline(this.lastSavedRestSetId, savedSet.rest_time_seconds);
                         }
                     }
-                    if (session) {
+                    if (session && !ownsActiveRest) {
                         const { exercise: ex, set: sessionSet } = this.findExerciseOfSet(session, setId);
                         // Cardio is a continuous effort, not a set/reps cycle, so
                         // the rest timer never starts on its own between intervals.
@@ -453,9 +452,9 @@ export const screenMethods = {
                     if (session) {
                         this.undoRestTimeSave(session, setId, isLocal, token);
                     }
-                    if (this.activeRestForSetId === setId) {
-                        this.dismissRestTimer();
-                    }
+                    // Keep the countdown running when this very set owns it: the
+                    // user is likely correcting the set and will check it again,
+                    // and the rest should not restart from zero when they do.
                 }
                 const payload = { ...fieldPayload, is_completed: isCompleted };
                 if (isLocal && session) {
@@ -673,17 +672,26 @@ export const screenMethods = {
         `;
     },
 
-    // Cardio row: time and distance replace weight and reps, and the secondary
-    // measurements sit on a second line so the row still fits a phone.
+    // Cardio row: a small header (number, previous result, done) above a tidy
+    // two-column field grid, so time/distance and the optional incline or
+    // resistance stay aligned instead of floating around the tile.
     renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise) {
         const equipment = exercise?.equipment || '';
         const hasDistance = (exercise?.exercise_type || '') === 'duration_distance';
-        const showIncline = equipment === 'treadmill' && (exercise?.exercise_type || '') === 'duration_distance';
+        const showIncline = equipment === 'treadmill' && hasDistance;
         const showResistance = RESISTANCE_EQUIPMENT.has(equipment);
         const dim = set.is_completed ? SET_DIM.join(' ') : '';
         const pace = formatPace(cardioSeconds(set), cardioMeters(set));
+        const fieldCount = 2 + (hasDistance ? 1 : 0)
+            + (showIncline ? 1 : 0) + (showResistance ? 1 : 0); // time + RPE + optional
+        const rpeWide = fieldCount % 2 === 1;
+        const fieldClass = `w-full h-9 text-center text-base font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}`;
+        const labelClass = 'text-[9px] text-surface-500 uppercase font-semibold text-center';
+        const previous = prevText && prevText !== '—'
+            ? `<span class="min-w-0 flex-1 truncate text-[10px] font-medium text-surface-500 dark:text-surface-400" title="Прошлый подход">Пред.: ${prevText}</span>`
+            : '<span class="flex-1"></span>';
         return `
-            <div class="set-row flex flex-col gap-1.5 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
+            <div class="set-row cardio-set flex flex-col gap-1.5 glass p-2 rounded-2xl relative" data-set-id="${set.id}">
                 <div class="flex items-center gap-1.5 w-full">
                     <button type="button"
                             data-action="delete-set"
@@ -694,28 +702,7 @@ export const screenMethods = {
                     </button>
 
                     <span class="font-bold w-6 text-center text-xs ${set.is_completed ? dim : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
-                    <div class="set-prev w-16 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
-                        <span class="text-[10px] font-semibold text-surface-600 dark:text-surface-300 h-8 flex items-center justify-center truncate leading-tight text-center">${prevText}</span>
-                    </div>
-
-                    <div class="flex-1 grid ${hasDistance ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 min-w-0">
-                        <div class="set-field flex flex-col min-w-0">
-                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Время, мин</label>
-                            <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
-                                   value="${minutesValue(set)}"
-                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
-                                   data-field="duration">
-                        </div>
-                        ${hasDistance ? `
-                        <div class="set-field flex flex-col min-w-0">
-                            <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Дистанция, км</label>
-                            <input type="number" min="0" step="0.01" placeholder="—" inputmode="decimal"
-                                   value="${kmValue(set)}"
-                                   class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
-                                   data-field="distance">
-                        </div>` : ''}
-                    </div>
+                    ${previous}
 
                     <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
                             class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
@@ -723,27 +710,43 @@ export const screenMethods = {
                     </button>
                 </div>
 
-                <div class="flex items-center gap-1.5 pl-7 pr-0.5">
+                <div class="grid grid-cols-2 gap-1.5 w-full">
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Время, мин</label>
+                        <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
+                               value="${minutesValue(set)}"
+                               class="${fieldClass}"
+                               data-field="duration">
+                    </div>
+                    ${hasDistance ? `
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Дистанция, км</label>
+                        <input type="number" min="0" step="0.01" placeholder="—" inputmode="decimal"
+                               value="${kmValue(set)}"
+                               class="${fieldClass}"
+                               data-field="distance">
+                    </div>` : ''}
+
                     ${showIncline ? `
-                    <div class="set-field flex flex-col w-20 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Наклон, %</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Наклон, %</label>
                         <input type="number" min="0" max="30" step="0.5" placeholder="—" inputmode="decimal"
                                value="${set.incline_percent != null ? Number(set.incline_percent) : ''}"
-                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="incline">
                     </div>` : ''}
                     ${showResistance ? `
-                    <div class="set-field flex flex-col w-20 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Сопр.</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Сопр.</label>
                         <input type="number" min="0" max="50" step="1" placeholder="—" inputmode="numeric"
                                value="${set.resistance_level != null ? set.resistance_level : ''}"
-                               class="w-full h-8 text-center text-sm font-semibold rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="resistance">
                     </div>` : ''}
 
-                    <div class="set-field set-field--rpe w-16 flex-shrink-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
-                        <div class="set-rpe">
+                    <div class="set-field set-field--rpe flex flex-col gap-1 min-w-0${rpeWide ? ' col-span-2' : ''}">
+                        <label class="${labelClass}">RPE</label>
+                        <div class="set-rpe${rpeWide ? ' mx-auto w-full max-w-[150px]' : ''}">
                             <button type="button" data-action="rpe-picker"
                                     class="set-rpe__btn glass-input${set.is_completed ? ' ' + dim : ''}"
                                     aria-haspopup="listbox" aria-expanded="false"
@@ -754,26 +757,28 @@ export const screenMethods = {
                             <input type="hidden" data-field="rpe" value="${set.rpe != null ? set.rpe : ''}">
                         </div>
                     </div>
+                </div>
 
+                <div class="flex items-center gap-2 w-full">
                     <button type="button" data-action="toggle-cardio-extra"
-                            class="px-2 h-8 rounded-xl glass text-[10px] font-semibold text-surface-500 hover:text-primary-600 transition-colors"
+                            class="px-2 h-7 rounded-xl glass text-[10px] font-semibold text-surface-500 hover:text-primary-600 transition-colors"
                             aria-expanded="false">Доп.</button>
                     <span data-cardio-pace class="ml-auto text-[10px] font-semibold text-surface-500 dark:text-surface-400 truncate">${pace ? `темп ${pace}` : ''}</span>
                 </div>
 
-                <div data-cardio-extra class="hidden grid grid-cols-2 gap-1.5 pl-7 pr-0.5">
-                    <div class="set-field flex flex-col min-w-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Калории</label>
+                <div data-cardio-extra class="hidden grid grid-cols-2 gap-1.5 w-full">
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Калории</label>
                         <input type="number" min="0" max="10000" step="1" placeholder="—" inputmode="numeric"
                                value="${set.calories != null ? set.calories : ''}"
-                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="calories">
                     </div>
-                    <div class="set-field flex flex-col min-w-0">
-                        <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пульс, уд/мин</label>
+                    <div class="set-field flex flex-col gap-1 min-w-0">
+                        <label class="${labelClass}">Пульс, уд/мин</label>
                         <input type="number" min="30" max="250" step="1" placeholder="—" inputmode="numeric"
                                value="${set.avg_heart_rate != null ? set.avg_heart_rate : ''}"
-                               class="w-full h-8 text-center text-sm rounded-xl glass-input focus:border-primary-500 focus:outline-none ${dim}"
+                               class="${fieldClass}"
                                data-field="heart_rate">
                     </div>
                 </div>
@@ -966,16 +971,32 @@ export const screenMethods = {
                     if (template && template.exercises && template.exercises.length > 0) {
                         session.exercises = template.exercises.map((ex, index) => {
                             const targetSets = Math.max(1, ex.target_sets || 1);
+                            const exerciseType = ex.exercise_type || 'weight_reps';
+                            const cardio = exerciseType !== 'weight_reps';
                             return {
                                 id: ex.id || `temp-${index}`,
                                 name: ex.name,
                                 order: ex.order ?? index,
                                 target_sets: ex.target_sets || targetSets,
-                                target_reps: ex.target_reps || 10,
-                                target_weight_kg: ex.target_weight_kg || 0,
-                                rest_seconds: ex.rest_seconds || 90,
+                                target_reps: cardio ? null : (ex.target_reps || 10),
+                                target_weight_kg: cardio ? null : (ex.target_weight_kg || 0),
+                                target_duration_seconds: ex.target_duration_seconds ?? null,
+                                target_distance_m: ex.target_distance_m ?? null,
+                                exercise_type: exerciseType,
+                                equipment: ex.equipment ?? null,
+                                rest_seconds: cardio ? null : (ex.rest_seconds || 90),
                                 notes: ex.notes ?? null,
-                                sets: Array.from({ length: targetSets }, (_, i) => ({
+                                sets: Array.from({ length: targetSets }, (_, i) => (cardio ? {
+                                    id: `temp-set-${index}-${i}`,
+                                    exercise_id: ex.id || `temp-${index}`,
+                                    set_number: i + 1,
+                                    weight_kg: null,
+                                    reps: null,
+                                    duration_seconds: ex.target_duration_seconds ?? null,
+                                    distance_m: ex.target_distance_m ?? null,
+                                    rest_seconds: null,
+                                    is_completed: false,
+                                } : {
                                     id: `temp-set-${index}-${i}`,
                                     exercise_id: ex.id || `temp-${index}`,
                                     set_number: i + 1,
@@ -1003,6 +1024,10 @@ export const screenMethods = {
         if (isFreeFormLocal && !session.exercises) {
             session.exercises = [];
         }
+        // Local workouts saved before the cardio release only carry exercise
+        // names, so recover their type/equipment from the catalog before the
+        // cards decide between weight/reps and time/distance fields.
+        await this.hydrateSessionExerciseMeta(session);
         // The plan belongs to the session it was made for: resuming that one keeps
         // the badges, and starting any other workout drops them.
         if (this.aiPlan && String(this.aiPlan.sessionId) !== String(session.id)) {
@@ -1127,7 +1152,6 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                           const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
                           return this.renderSetRowHtml(set, setIndex, setsArr, prevText, ex);
                       }).join('')}
-                    ${isCardioExercise(ex) ? `<div class="pt-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
                     <div class="flex items-center justify-between gap-2 pt-1.5" data-add-set-buttons>
                         <button type="button" data-action="add-set" data-ex-id="${ex.id}"
                                 class="flex items-center gap-1 text-xs font-semibold text-lime-600 dark:text-lime-400 hover:text-lime-700 dark:hover:text-lime-300 py-1 px-2 rounded-xl glass transition-colors">
@@ -1135,6 +1159,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                         </button>
                     </div>
                  </div>
+                 ${isCardioExercise(ex) ? `<div class="pt-1.5 pl-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
              </div>
          `}).join('');
 
@@ -1267,16 +1292,23 @@ ${allCards.join('')}
         let total = 0;
         let completed = 0;
         let tonnage = 0;
+        let cardioSeconds = 0;
+        let cardioMeters = 0;
         (session.exercises || []).forEach(ex => {
+            const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
             (ex.sets || []).forEach(set => {
                 total += 1;
                 if (set.is_completed) {
                     completed += 1;
                     tonnage += (set.weight_kg || 0) * (set.reps || 0);
                 }
+                if (cardio) {
+                    cardioSeconds += Number(set.duration_seconds) || 0;
+                    cardioMeters += Number(set.distance_m) || 0;
+                }
             });
         });
-        return { total, completed, tonnage };
+        return { total, completed, tonnage, cardioSeconds, cardioMeters };
     },
 
     // Compact tonnage trend for the merged exercise module. The full sparkline
@@ -2260,12 +2292,6 @@ ${allCards.join('')}
         const row = button.closest('[data-set-id]');
         const input = row?.querySelector('[data-field="rpe"]');
         if (!input) return;
-
-        const toggle = row.querySelector('[data-action="toggle-set"]');
-        if (toggle?.dataset.completed === 'true') {
-            app?.showToast(SET_LOCKED_MESSAGE, 'info');
-            return;
-        }
 
         this.closeRpePicker();
 

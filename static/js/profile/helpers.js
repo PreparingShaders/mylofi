@@ -1,12 +1,12 @@
 /**
- * Shared profile constants and pure render helpers: the theme switcher, the
- * usage/quota rows, the plan cards, the persona card, the anthropometrics block
- * and the feedback modal markup.
+ * Shared profile constants and pure render helpers: the account card, the
+ * theme switcher, the settings card, the usage/quota rows, the plan cards, the
+ * persona card, the anthropometrics block and the feedback modal markup.
  *
  * Kept free of `this` so every profile domain module can import what it needs
  * without creating a cycle.
  */
-import { Components, escapeHtml } from '../components.js';
+import { escapeHtml } from '../components.js';
 import { Theme } from '../theme.js';
 
 export const THEME_OPTION_BASE = 'flex items-center justify-center gap-1 px-1 py-2 rounded-lg text-[11px] sm:text-xs font-medium transition-all min-w-0';
@@ -45,12 +45,108 @@ export function renderThemeSwitcher() {
     }).join('');
 
     return `
-        <div class="glass rounded-2xl p-3 mb-4">
-            <h3 class="font-semibold mb-2 px-1">Оформление</h3>
+        <div>
+            <div class="flex items-baseline justify-between gap-3 mb-2">
+                <span class="profile-section-label">Оформление</span>
+                <span class="text-[11px] text-surface-400 dark:text-zinc-500">Тема приложения</span>
+            </div>
             <div class="grid grid-cols-3 gap-1 p-1 text-xs rounded-xl bg-surface-100 dark:bg-zinc-800/60 border border-surface-200 dark:border-white/5">
                 ${options}
             </div>
         </div>
+    `;
+}
+
+/* ---------- Profile identity and settings ---------- */
+
+function profileInitials(name, email) {
+    const source = (name || '').trim();
+    if (source) {
+        const parts = source.split(/\s+/).filter(Boolean);
+        return (parts[0].charAt(0) + (parts[1]?.charAt(0) || '')).toUpperCase();
+    }
+    return (email || '?').trim().charAt(0).toUpperCase();
+}
+
+function formatRegistrationDate(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/**
+ * The account card now opens the page: who is signed in, their plan and role,
+ * and when they joined. It replaces the old plain "Данные пользователя" list.
+ */
+export function renderAccountCard(user) {
+    const name = (user.full_name || '').trim();
+    const displayName = name || 'Без имени';
+    const initials = profileInitials(name, user.email);
+    const registered = formatRegistrationDate(user.created_at);
+    const planBadge = user.is_premium
+        ? '<span class="profile-badge profile-badge--pro">PRO</span>'
+        : '<span class="profile-badge profile-badge--free">Free</span>';
+    const adminBadge = user.is_admin
+        ? '<span class="profile-badge profile-badge--admin">Администратор</span>'
+        : '';
+
+    return `
+        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-label="Аккаунт">
+            <div class="flex items-center gap-3.5">
+                <div class="profile-avatar" aria-hidden="true">${escapeHtml(initials)}</div>
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-base font-semibold leading-tight truncate">${escapeHtml(displayName)}</h3>
+                    <p class="text-[12px] text-surface-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(user.email)}</p>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                        ${planBadge}
+                        ${adminBadge}
+                    </div>
+                </div>
+            </div>
+            ${registered ? `
+            <p class="text-[11px] text-surface-400 dark:text-zinc-500 mt-3 pt-3 border-t border-surface-200/70 dark:border-white/10">
+                В MyLofi с ${registered}
+            </p>
+            ` : ''}
+        </section>
+    `;
+}
+
+/**
+ * Appearance, security and support live together at the bottom of the page:
+ * they are set once and used rarely, so they must not push the useful data out
+ * of the first screen.
+ */
+export function renderSettingsCard() {
+    return `
+        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-settings-title">
+            <div class="flex items-center gap-2.5 mb-3">
+                <span class="profile-icon profile-icon--muted" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                </span>
+                <h3 id="profile-settings-title" class="font-semibold">Настройки</h3>
+            </div>
+
+            ${renderThemeSwitcher()}
+
+            <div class="mt-3 pt-1 border-t border-surface-200/70 dark:border-white/10">
+                <button type="button" data-action="change-password" class="profile-setting-row">
+                    <span class="profile-icon" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                    </span>
+                    <span class="text-sm font-medium flex-1">Сменить пароль</span>
+                    <svg class="w-4 h-4 text-surface-400 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <button type="button" data-action="open-feedback-modal" data-category="question" class="profile-setting-row">
+                    <span class="profile-icon profile-icon--muted" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                    </span>
+                    <span class="text-sm font-medium flex-1">Обратная связь и поддержка</span>
+                    <svg class="w-4 h-4 text-surface-400 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+        </section>
     `;
 }
 
@@ -85,15 +181,153 @@ export const GOAL_LABELS = {
     gain: 'Набрать вес',
 };
 
-/* AI nutritionist personas. The one-line hint is what the user reads before
-   picking, so it describes the voice and not the feature: the prompt itself is
-   built on the server from the same key. */
+/* AI personas. The same key drives both voices - the coach's workout analysis
+   and the nutritionist's verdicts - so the card sets one character for the pair
+   rather than a nutrition-only tone. The hint is what the user scans before
+   picking; the sample is a short line in that voice, shown under the grid so the
+   choice can be heard before it is saved. */
 export const AI_PERSONAS = [
-    { value: 'kind', emoji: '😊', label: 'Добрый', hint: 'Поддерживает, мягко подсказывает' },
-    { value: 'strict', emoji: '🧊', label: 'Строгий', hint: 'Коротко, по делу, без уступок' },
-    { value: 'sarcastic', emoji: '😏', label: 'Саркастичный', hint: 'С юмором, но по делу' },
-    { value: 'custom', emoji: '🎭', label: 'Свой', hint: 'Опишите стиль общения сами' },
+    {
+        value: 'kind',
+        emoji: '😊',
+        label: 'Добрый',
+        hint: 'Поддерживает, мягко подсказывает',
+        sample: 'Белок на месте, это уже половина дела. Добавь к следующему приёму овощи — и день сложится ровнее.',
+    },
+    {
+        value: 'strict',
+        emoji: '🧊',
+        label: 'Строгий',
+        hint: 'Коротко, по делу, без уступок',
+        sample: 'Белка хватает. Овощей нет — добавь салат к следующему приёму, без соусов.',
+    },
+    {
+        value: 'sarcastic',
+        emoji: '😏',
+        label: 'Саркастичный',
+        hint: 'Подшучивает над блюдом, не над вами',
+        sample: 'Белок есть, овощей нет. Салат не кусается — попробуй.',
+    },
+    {
+        value: 'jarvis',
+        emoji: '🤖',
+        label: 'J.A.R.V.I.S.',
+        hint: 'Вежливый дворецкий, отчёт по делу',
+        sample: 'Белок в норме. Клетчатки недостаточно — рекомендую овощи к следующему приёму.',
+    },
+    {
+        value: 'mentor',
+        emoji: '🧭',
+        label: 'Наставник',
+        hint: 'Объясняет причины и принципы',
+        sample: 'Белок в норме. Овощи нужны ради клетчатки: она сглаживает скачок сахара после еды.',
+    },
+    {
+        value: 'motivator',
+        emoji: '🔥',
+        label: 'Мотиватор',
+        hint: 'Заряжает и держит в тонусе',
+        sample: 'Белок закрыт — отлично! Добавь овощи, и сегодняшний день будет сильнее вчерашнего.',
+    },
+    {
+        value: 'scientist',
+        emoji: '🔬',
+        label: 'Аналитик',
+        hint: 'Нейтрально, по механизмам',
+        sample: 'Белка достаточно. Клетчатки мало: это ускоряет рост глюкозы. Добавьте овощи.',
+    },
+    {
+        value: 'custom',
+        emoji: '🎭',
+        label: 'Свой',
+        hint: 'Опишите стиль общения сами',
+        sample: 'ИИ будет говорить так, как вы опишете в поле ниже.',
+    },
 ];
+
+/* The preview line for a persona: its label plus a sample reply. For a custom
+   voice there is nothing to sample - the textarea below is the description - so
+   the strip only explains what will happen. Pure, so the first render and every
+   tap build the exact same text. */
+export function personaPreview(persona) {
+    const meta = AI_PERSONAS.find((option) => option.value === persona) || AI_PERSONAS[0];
+    const isCustom = meta.value === 'custom';
+    return {
+        label: isCustom ? 'Как это работает' : `Пример реплики · ${meta.label}`,
+        text: isCustom ? meta.sample : `«${meta.sample}»`,
+    };
+}
+
+/* Manner filters refine any persona instead of adding another one. Keys are
+   stored on the user and read by every prompt; "auto"/"normal" and the default
+   humour state are what an untouched profile keeps, so existing users see no
+   change until they pick something. */
+export const AI_ADDRESS_STYLES = [
+    { value: 'auto', label: 'Авто', hint: 'Обращение — как у выбранного характера' },
+    { value: 'ty', label: 'На «ты»', hint: 'Просто, без формальностей' },
+    { value: 'vy', label: 'На «вы»', hint: 'Вежливо, на дистанции' },
+    { value: 'name', label: 'По имени', hint: 'ИИ будет называть вас по имени из профиля' },
+];
+
+export const AI_RESPONSE_LENGTHS = [
+    { value: 'short', label: 'Коротко', hint: 'Только суть и одно действие' },
+    { value: 'normal', label: 'Обычно', hint: 'Как в примере реплики' },
+    { value: 'detailed', label: 'Подробно', hint: 'С коротким пояснением причины' },
+];
+
+function mannerOptions(options, current, action) {
+    return options.map(({ value, label }) => {
+        const active = value === current;
+        return `
+            <button type="button" data-action="${action}" data-value="${value}" aria-pressed="${active}"
+                    class="profile-manner-option">${label}</button>
+        `;
+    }).join('');
+}
+
+function mannerHint(options, current) {
+    return options.find((option) => option.value === current)?.hint || '';
+}
+
+function renderPersonaManner(user) {
+    const address = AI_ADDRESS_STYLES.some((o) => o.value === user.ai_address_style)
+        ? user.ai_address_style
+        : 'auto';
+    const length = AI_RESPONSE_LENGTHS.some((o) => o.value === user.ai_response_length)
+        ? user.ai_response_length
+        : 'normal';
+    // NULL means "not set": humour follows the character, and the switch shows on.
+    const humor = user.ai_humor_enabled !== false;
+
+    return `
+        <div class="profile-persona-manner">
+            <div class="profile-manner-group">
+                <span class="profile-section-label">Обращение</span>
+                <div class="profile-manner-track profile-manner-track--grid" role="group" aria-label="Обращение ИИ">
+                    ${mannerOptions(AI_ADDRESS_STYLES, address, 'set-ai-address')}
+                </div>
+                <p id="persona-address-hint" class="profile-manner-hint">${mannerHint(AI_ADDRESS_STYLES, address)}</p>
+            </div>
+            <div class="profile-manner-group">
+                <span class="profile-section-label">Длина ответа</span>
+                <div class="profile-manner-track" role="group" aria-label="Длина ответа ИИ">
+                    ${mannerOptions(AI_RESPONSE_LENGTHS, length, 'set-ai-length')}
+                </div>
+                <p id="persona-length-hint" class="profile-manner-hint">${mannerHint(AI_RESPONSE_LENGTHS, length)}</p>
+            </div>
+            <button type="button" data-action="toggle-ai-humor" role="switch" aria-checked="${humor}"
+                    class="profile-manner-switch-row">
+                <span class="min-w-0">
+                    <span class="profile-manner-switch-row__title">Юмор и ирония</span>
+                    <span class="profile-manner-switch-row__hint">Шутки в ответах. Выключите, если нужны только факты.</span>
+                </span>
+                <span class="profile-manner-switch" aria-hidden="true">
+                    <span class="profile-manner-switch__knob"></span>
+                </span>
+            </button>
+        </div>
+    `;
+}
 
 export const FEEDBACK_CATEGORIES = [
     { value: 'pro_request', label: 'Получить PRO / Запрос на PRO', emoji: '⭐' },
@@ -108,10 +342,6 @@ export const FEEDBACK_CATEGORY_IDLE = 'bg-surface-100/70 dark:bg-white/5 border-
 export const MAX_FEEDBACK_IMAGES = 3;
 export const MAX_FEEDBACK_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
-export const PERSONA_OPTION_BASE = 'flex flex-col items-start gap-0.5 px-2.5 py-2 rounded-xl border text-left transition-all min-w-0';
-export const PERSONA_OPTION_ACTIVE = 'bg-lime-500/10 border-lime-500/50 text-surface-900 dark:text-zinc-100 shadow-[0_0_0_1px_rgba(132,204,22,0.35)]';
-export const PERSONA_OPTION_IDLE = 'bg-surface-100/70 dark:bg-white/5 border-surface-200 dark:border-white/10 text-surface-600 dark:text-zinc-300 hover:border-lime-500/40';
-
 /* Textarea cap, mirrored by max_length on the API and by the prompt builder's
    bound: the field's own maxlength is what stops the counter and the server from
    ever disagreeing about how much wording is allowed. */
@@ -121,46 +351,58 @@ export function renderPersonaCard(user) {
     const current = AI_PERSONAS.some((p) => p.value === user.ai_persona) ? user.ai_persona : 'kind';
     const isCustom = current === 'custom';
     const text = user.ai_persona_custom_text || '';
+    const preview = personaPreview(current);
 
     const options = AI_PERSONAS.map(({ value, emoji, label, hint }) => {
         const active = value === current;
-        const cls = PERSONA_OPTION_BASE + ' ' + (active ? PERSONA_OPTION_ACTIVE : PERSONA_OPTION_IDLE);
         return `
             <button type="button" data-action="set-ai-persona" data-value="${value}" aria-pressed="${active}"
-                    aria-label="${label}: ${hint}" class="${cls}">
-                <span class="text-[13px] font-semibold leading-tight">${emoji} ${label}</span>
-                <span class="text-[10px] leading-tight opacity-70">${hint}</span>
+                    class="profile-persona-option">
+                <span class="profile-persona-option__head">
+                    <span class="profile-persona-option__emoji" aria-hidden="true">${emoji}</span>
+                    <span class="profile-persona-option__label">${escapeHtml(label)}</span>
+                </span>
+                <span class="profile-persona-option__hint">${escapeHtml(hint)}</span>
             </button>
         `;
     }).join('');
 
     return `
-        <div class="glass rounded-2xl p-4 mb-4">
-            <div class="flex items-baseline justify-between gap-3 mb-1">
-                <h3 class="font-semibold">ИИ-нутрициолог</h3>
-                <button type="button" data-action="save-ai-persona" class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0">
+        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-persona-title">
+            <div class="flex items-center justify-between gap-3 mb-1">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="profile-icon" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
+                    </span>
+                    <h3 id="profile-persona-title" class="font-semibold truncate">Характер ИИ</h3>
+                </div>
+                <button type="button" data-action="save-ai-persona"
+                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
                     Сохранить
                 </button>
             </div>
-            <p class="text-xs text-surface-500 dark:text-surface-400 mb-3">
-                В каком тоне нутрициолог оценивает блюдо. На цифры не влияет.
+            <p class="text-xs text-surface-500 dark:text-surface-400 mb-3 pl-[42px]">
+                Характер и манера ИИ-тренера и нутрициолога. На расчёты и цифры не влияет.
             </p>
-            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Стиль ИИ-нутрициолога">
+            <div class="profile-persona-grid" role="group" aria-label="Характер ИИ-тренера и нутрициолога">
                 ${options}
             </div>
-            <div id="persona-custom-field" class="mt-3 ${isCustom ? '' : 'hidden'}">
-                <label for="persona-custom-text" class="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-zinc-400 font-semibold mb-1.5">
-                    Как к вам обращаться
-                </label>
+            <div class="profile-persona-preview" aria-live="polite">
+                <div id="persona-preview-label" class="profile-persona-preview__label">${escapeHtml(preview.label)}</div>
+                <p id="persona-preview-text" class="profile-persona-preview__text">${escapeHtml(preview.text)}</p>
+            </div>
+            <div id="persona-custom-field" class="profile-persona-custom ${isCustom ? '' : 'hidden'}">
+                <label for="persona-custom-text" class="profile-section-label block mb-1.5">Свой стиль</label>
                 <textarea id="persona-custom-text" data-field="persona-custom-text" rows="3" maxlength="${PERSONA_TEXT_MAX}"
-                          placeholder="Например: говори как спокойный диетолог, без сленга и восклицательных знаков"
-                          class="w-full px-3 py-2.5 rounded-xl bg-surface-100 dark:bg-white/5 border border-surface-200 dark:border-white/10 text-sm text-surface-900 dark:text-zinc-100 placeholder:text-surface-400 dark:placeholder:text-zinc-500 focus:border-lime-500 focus:outline-none resize-y">${escapeHtml(text)}</textarea>
+                          placeholder="Например: говори спокойно, обращайся по имени, без сленга и восклицательных знаков"
+                          class="profile-persona-textarea">${escapeHtml(text)}</textarea>
                 <div class="flex items-baseline justify-between gap-2 mt-1">
-                    <p id="persona-custom-hint" class="text-[11px] text-surface-500 dark:text-surface-400">Опишите тон, обращение и длину ответа</p>
+                    <p class="text-[11px] text-surface-500 dark:text-surface-400">Опишите тон, обращение и длину ответа</p>
                     <span id="persona-custom-count" class="text-[11px] tabular-nums text-surface-400 dark:text-zinc-500">${text.length}/${PERSONA_TEXT_MAX}</span>
                 </div>
             </div>
-        </div>
+            ${renderPersonaManner(user)}
+        </section>
     `;
 }
 
@@ -274,8 +516,8 @@ export function renderUsageRow(entry) {
 
     return `
         <div class="mb-3 last:mb-0">
-            <div class="flex items-baseline justify-between gap-3 mb-1.5">
-                <span class="text-sm font-medium text-surface-700 dark:text-zinc-200 truncate">${label}</span>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 mb-1.5">
+                <span class="text-sm font-medium text-surface-700 dark:text-zinc-200 min-w-0">${label}</span>
                 <span class="text-[11px] text-surface-500 dark:text-zinc-400 flex-shrink-0">${meta}</span>
             </div>
             <div class="usage-bar" role="progressbar" aria-label="${label}" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
@@ -288,6 +530,10 @@ export function renderUsageRow(entry) {
 
 export function renderGateRow(entry) {
     const label = USAGE_LABELS[entry.code] || entry.code;
+    const message = entry.message || '';
+    // Some API messages already name the feature ("ИИ-анализ тренировки
+    // доступен"). Repeating the label in front of them read as a stutter.
+    const showLabel = !message.toLowerCase().startsWith(label.toLowerCase());
     const tone = entry.allowed === false
         ? 'text-surface-500 dark:text-zinc-400'
         : 'text-surface-600 dark:text-zinc-300';
@@ -298,8 +544,8 @@ export function renderGateRow(entry) {
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${entry.allowed === false ? 'M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z' : 'M5 13l4 4L19 7'}"/></svg>
             </span>
             <span class="min-w-0">
-                <span class="font-medium text-surface-700 dark:text-zinc-200">${label}.</span>
-                <span class="${tone}">${entry.message}</span>
+                ${showLabel ? `<span class="font-medium text-surface-700 dark:text-zinc-200">${label}. </span>` : ''}
+                <span class="${tone}">${message}</span>
             </span>
         </li>
     `;
@@ -314,25 +560,33 @@ export const PRO_FEATURES = [
 
 export function renderProPlan() {
     const features = PRO_FEATURES.map((feature) => `
-        <li class="flex items-start gap-2 text-sm text-surface-600 dark:text-zinc-300">
+        <li class="flex items-start gap-2 text-[12px] leading-snug text-surface-600 dark:text-zinc-300">
             <span class="text-lime-500 dark:text-lime-400 mt-0.5 flex-shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
             </span>
             <span class="min-w-0">${feature}</span>
         </li>
     `).join('');
 
     return `
-        <div class="glass tariff-pro-card rounded-2xl p-4 mb-4">
-            <div class="flex items-center justify-between gap-3 mb-3">
-                <h3 class="font-semibold">Тариф</h3>
-                <span class="plan-badge plan-badge--pro">PRO Member</span>
+        <section class="glass profile-card tariff-pro-card rounded-2xl p-4 mb-4" aria-labelledby="profile-plan-title">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="profile-icon profile-icon--pro" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.364 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.196-1.538-1.118l1.518-4.674a1 1 0 00-.364-1.118L2.98 10.1c-.783-.57-.38-1.81.588-1.81h4.915a1 1 0 00.95-.69l1.519-4.674z"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 id="profile-plan-title" class="font-semibold leading-tight">Тариф</h3>
+                        <p class="text-[11px] text-lime-700 dark:text-lime-300/80">Все возможности открыты</p>
+                    </div>
+                </div>
+                <span class="plan-badge plan-badge--pro flex-shrink-0">PRO Member</span>
             </div>
-            <p class="text-sm text-surface-600 dark:text-zinc-300 mb-3">
+            <p class="text-xs text-surface-600 dark:text-zinc-300 mt-3 mb-2.5">
                 Все ограничения сняты. Работайте без лимитов и очередей.
             </p>
-            <ul class="flex flex-col gap-2">${features}</ul>
-        </div>
+            <ul class="flex flex-col gap-1.5">${features}</ul>
+        </section>
     `;
 }
 
@@ -348,19 +602,27 @@ export function renderFreePlan(usage) {
         .join('');
 
     return `
-        <div class="glass rounded-2xl p-4 mb-4">
-            <div class="flex items-center justify-between gap-3 mb-3">
-                <h3 class="font-semibold">Тариф</h3>
-                <span class="plan-badge plan-badge--free">Free Plan</span>
+        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-plan-title">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="profile-icon profile-icon--muted" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 3l5.5 5.5a2 2 0 010 2.8l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7.5 7.5h.01"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 id="profile-plan-title" class="font-semibold leading-tight">Тариф</h3>
+                        <p class="text-[11px] text-surface-500 dark:text-zinc-400">Базовые возможности</p>
+                    </div>
+                </div>
+                <span class="plan-badge plan-badge--free flex-shrink-0">Free Plan</span>
             </div>
-            <div class="usage-list">${quotaRows}</div>
+            <div class="usage-list mt-3">${quotaRows}</div>
             ${gateRows ? `<ul class="flex flex-col gap-2 pt-1">${gateRows}</ul>` : ''}
             <button type="button" data-action="open-feedback-modal" data-category="pro_request"
                     class="w-full mt-4 flex items-center justify-center gap-2 py-3 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-sm transition-all btn-press">
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                 <span>Получить PRO / Написать в поддержку</span>
             </button>
-        </div>
+        </section>
     `;
 }
 
@@ -377,13 +639,45 @@ export function anthropometricRow(label, value) {
     `;
 }
 
+function formatNumber(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    const rounded = Math.round(Number(value) * 10) / 10;
+    if (!Number.isFinite(rounded)) return '—';
+    return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
+}
+
+function yearsWord(age) {
+    const n = Math.abs(Number(age)) % 100;
+    const n1 = n % 10;
+    if (n > 10 && n < 20) return 'лет';
+    if (n1 === 1) return 'год';
+    if (n1 >= 2 && n1 <= 4) return 'года';
+    return 'лет';
+}
+
 export function formatMacro(value, unit) {
     if (value === null || value === undefined) return '—';
     // Stored targets are grams with one decimal; drop a trailing ",0" so
     // whole numbers read the same as the live preview in the sheet.
-    const rounded = Math.round(Number(value) * 10) / 10;
-    const text = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
-    return `${text} ${unit}`;
+    return `${formatNumber(value)} ${unit}`;
+}
+
+function anthropometricStat(label, value, unit = '') {
+    return `
+        <div class="profile-stat">
+            <div class="profile-stat__label">${label}</div>
+            <div class="profile-stat__value">${value}${unit ? `<span class="profile-stat__unit">${unit}</span>` : ''}</div>
+        </div>
+    `;
+}
+
+function macroStat(label, value) {
+    return `
+        <div class="profile-macro">
+            <div class="profile-macro__label">${label}</div>
+            <div class="profile-macro__value">${formatNumber(value)}<span>г</span></div>
+        </div>
+    `;
 }
 
 export function renderAnthropometrics(user) {
@@ -391,63 +685,123 @@ export function renderAnthropometrics(user) {
     const activity = user.activity_level || null;
     const goal = user.goal || null;
     const isComplete = !!(gender && user.age && user.height_cm && user.weight_kg);
+    const isManual = !!user.targets_manual;
+    const hasTargets = !!(user.target_calories || user.target_protein_g || user.target_fat_g || user.target_carbs_g);
 
-    const rows = isComplete ? [
-        anthropometricRow('Пол', GENDER_LABELS[gender] || '—'),
-        anthropometricRow('Возраст', `${user.age} лет`),
-        anthropometricRow('Рост', `${user.height_cm} см`),
-        anthropometricRow('Вес', `${user.weight_kg} кг`),
-        anthropometricRow('Целевой вес', user.target_weight_kg ? `${user.target_weight_kg} кг` : '—'),
-        anthropometricRow('Активность', ACTIVITY_LABELS[activity] || '—'),
-        anthropometricRow('Цель', GOAL_LABELS[goal] || '—'),
-    ].join('') : '';
+    const stats = isComplete ? `
+        <div class="profile-stat-grid">
+            ${anthropometricStat('Вес', formatNumber(user.weight_kg), 'кг')}
+            ${anthropometricStat('Целевой вес', user.target_weight_kg ? formatNumber(user.target_weight_kg) : '—', user.target_weight_kg ? 'кг' : '')}
+            ${anthropometricStat('Рост', formatNumber(user.height_cm), 'см')}
+            ${anthropometricStat('Возраст', user.age, yearsWord(user.age))}
+        </div>
+        <div class="profile-facts">
+            <span class="profile-fact">${GENDER_LABELS[gender] || '—'}</span>
+            <span class="profile-fact">${ACTIVITY_LABELS[activity] || '—'} активность</span>
+            <span class="profile-fact">${GOAL_LABELS[goal] || '—'}</span>
+        </div>
+    ` : hasTargets ? '' : `
+        <div class="flex items-start gap-3">
+            <span class="profile-icon profile-icon--muted flex-shrink-0" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 21V3m16 18V3M4 8h4m-4 8h4m8-8h4m-4 8h4M8 12h8"/></svg>
+            </span>
+            <p class="text-xs leading-relaxed text-surface-500 dark:text-zinc-400">
+                Укажите пол, возраст, рост и вес — рассчитаем норму по формуле Миффлина-Сан Жеора. Или задайте свои КБЖУ вручную.
+            </p>
+        </div>
+    `;
 
-    const targets = [
-        anthropometricRow('Калории', user.target_calories ? `${user.target_calories} ккал` : '—'),
-        anthropometricRow('Белки', formatMacro(user.target_protein_g, 'г')),
-        anthropometricRow('Жиры', formatMacro(user.target_fat_g, 'г')),
-        anthropometricRow('Углеводы', formatMacro(user.target_carbs_g, 'г')),
-    ].join('');
-
-    return `
-        <div class="glass rounded-2xl p-4 mb-4">
-            <div class="flex items-center justify-between gap-3 mb-3">
-                <h3 class="font-semibold">Антропометрия и КБЖУ</h3>
-                <button type="button" data-action="edit-anthropometrics"
-                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0">
-                    ${isComplete ? 'Изменить' : 'Заполнить'}
-                </button>
+    const targets = `
+        <div class="profile-targets">
+            <div class="flex items-end justify-between gap-3">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="profile-section-label">Норма в день</span>
+                    ${isManual ? '<span class="profile-targets__manual">Своя норма</span>' : ''}
+                </div>
+                <div class="profile-targets__value">
+                    ${user.target_calories ? formatNumber(user.target_calories) : '—'}<span>ккал</span>
+                </div>
             </div>
-            ${isComplete
-                ? `<div class="divide-y divide-surface-200 dark:divide-white/5">${rows}</div>`
-                : '<p class="text-sm text-surface-500 dark:text-zinc-400 mb-3">Укажите пол, возраст, рост и вес, чтобы рассчитать норму по формуле Миффлина-Сан Жеора.</p>'
-            }
-            <div class="divide-y divide-surface-200 dark:divide-white/5 ${isComplete ? 'mt-3 pt-1 border-t border-surface-200 dark:border-white/10' : ''}">
-                ${targets}
+            <div class="profile-macro-grid">
+                ${macroStat('Белки', user.target_protein_g)}
+                ${macroStat('Жиры', user.target_fat_g)}
+                ${macroStat('Углеводы', user.target_carbs_g)}
             </div>
         </div>
     `;
+
+    return `
+        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-anthro-title">
+            <div class="flex items-center justify-between gap-3 mb-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="profile-icon" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12h4l2.5-7L13 19l2.5-7H21"/></svg>
+                    </span>
+                    <h3 id="profile-anthro-title" class="font-semibold truncate">Антропометрия</h3>
+                </div>
+                <button type="button" data-action="edit-anthropometrics"
+                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
+                    ${isComplete || hasTargets ? 'Изменить' : 'Заполнить'}
+                </button>
+            </div>
+            ${stats}
+            ${hasTargets || isComplete ? targets : ''}
+        </section>
+    `;
 }
 
-export function renderTargetPreview(targets) {
+export function renderTargetPreview(targets, options = {}) {
+    const manual = !!options.manual;
+
     if (!targets) {
         return `
             <p class="text-xs text-surface-500 dark:text-zinc-400 text-center">
-                Заполните пол, возраст, рост и вес, чтобы увидеть расчёт.
+                ${manual
+                    ? 'Укажите калории, белки, жиры и углеводы, чтобы увидеть свою норму.'
+                    : 'Заполните пол, возраст, рост и вес, чтобы увидеть расчёт.'}
             </p>
         `;
     }
 
     const cell = (label, value, strong) => `
-        <div class="text-center">
-            <div class="text-[11px] uppercase tracking-wider text-surface-500 dark:text-zinc-400 font-semibold">${label}</div>
-            <div class="${strong
-                ? 'text-lg font-bold text-lime-600 dark:text-lime-400'
-                : 'text-sm font-semibold text-surface-800 dark:text-zinc-100'} mt-0.5">${value}</div>
+        <div class="anthro-preview__cell${strong ? ' anthro-preview__cell--accent' : ''}">
+            <div class="anthro-preview__label">${label}</div>
+            <div class="anthro-preview__value">${value}</div>
         </div>
     `;
 
+    if (manual) {
+        const calories = Number(targets.calories) || 0;
+        const protein = Number(targets.protein_g) || 0;
+        const fat = Number(targets.fat_g) || 0;
+        const carbs = Number(targets.carbs_g) || 0;
+        const macroKcal = Math.round(protein * 4 + fat * 9 + carbs * 4);
+        const diff = macroKcal - calories;
+        const mismatch = calories > 0 && Math.abs(diff) > Math.max(30, calories * 0.05);
+
+        return `
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="anthro-preview__title">Ваша норма</span>
+                <span class="anthro-preview__badge">Вручную</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                ${cell('Калории', `${Math.round(calories)} ккал`, true)}
+                ${cell('Белки', `${Math.round(protein)} г`)}
+                ${cell('Жиры', `${Math.round(fat)} г`)}
+                ${cell('Углеводы', `${Math.round(carbs)} г`)}
+            </div>
+            ${mismatch ? `
+                <p class="anthro-preview__hint">
+                    Сумма БЖУ даёт ≈${macroKcal} ккал — на ${Math.abs(diff)} ккал ${diff > 0 ? 'больше' : 'меньше'} указанной цели.
+                </p>
+            ` : ''}
+        `;
+    }
+
     return `
+        <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="anthro-preview__title">Расчёт по формуле</span>
+        </div>
         <div class="grid grid-cols-3 gap-2">
             ${cell('Калории', `${targets.calories} ккал`, true)}
             ${cell('Белки', `${targets.protein_g} г`)}

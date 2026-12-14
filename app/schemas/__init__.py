@@ -81,12 +81,33 @@ class UserGoal(str, Enum):
 
 
 class AiPersona(str, Enum):
-    """Tone of voice the AI nutritionist answers in."""
+    """Tone of voice the AI coach and nutritionist answer in."""
 
     KIND = "kind"
     STRICT = "strict"
     SARCASTIC = "sarcastic"
+    JARVIS = "jarvis"
+    MENTOR = "mentor"
+    MOTIVATOR = "motivator"
+    SCIENTIST = "scientist"
     CUSTOM = "custom"
+
+
+class AiAddressStyle(str, Enum):
+    """How the AI addresses the user, independent of the persona."""
+
+    AUTO = "auto"
+    INFORMAL = "ty"
+    FORMAL = "vy"
+    BY_NAME = "name"
+
+
+class AiResponseLength(str, Enum):
+    """How much room the answer takes inside the length the surface allows."""
+
+    SHORT = "short"
+    NORMAL = "normal"
+    DETAILED = "detailed"
 
 
 # Auth schemas
@@ -161,6 +182,8 @@ class UserBase(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
+    # True when the targets were typed by the user instead of calculated.
+    targets_manual: bool = False
 
 
 class UserUpdate(BaseModel):
@@ -180,23 +203,63 @@ class UserUpdate(BaseModel):
     push_subscription: Optional[str] = None
     ai_persona: Optional[AiPersona] = None
     ai_persona_custom_text: Optional[str] = Field(None, max_length=1000)
+    ai_address_style: Optional[AiAddressStyle] = None
+    ai_response_length: Optional[AiResponseLength] = None
+    ai_humor_enabled: Optional[bool] = None
 
 
 class AnthropometricsUpdate(BaseModel):
-    """Full anthropometrics payload; target macros are recalculated from it."""
+    """Anthropometrics payload with two target modes.
 
-    gender: Gender
-    age: int = Field(ge=10, le=100)
-    height_cm: float = Field(ge=100, le=250)
-    weight_kg: float = Field(ge=30, le=300)
+    Formula mode derives the target KBZhU from the body inputs, so gender, age,
+    height and weight are required. Manual mode stores the four targets the user
+    typed verbatim; body inputs stay optional because a user who already knows
+    their numbers should not have to fill the formula fields.
+    """
+
+    gender: Optional[Gender] = None
+    age: Optional[int] = Field(None, ge=10, le=100)
+    height_cm: Optional[float] = Field(None, ge=100, le=250)
+    weight_kg: Optional[float] = Field(None, ge=30, le=300)
     activity_level: str = Field(default="moderate", max_length=50)
     goal: UserGoal = UserGoal.MAINTAIN
     target_weight_kg: Optional[float] = Field(None, ge=30, le=300)
 
+    manual_targets: bool = False
+    target_calories: Optional[int] = Field(None, ge=500, le=10000)
+    target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
+    target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
+    target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+
+    @model_validator(mode="after")
+    def _require_the_right_inputs(self):
+        if self.manual_targets:
+            missing = [
+                name
+                for name in (
+                    "target_calories",
+                    "target_protein_g",
+                    "target_fat_g",
+                    "target_carbs_g",
+                )
+                if getattr(self, name) is None
+            ]
+            if missing:
+                raise ValueError(
+                    "Укажите калории, белки, жиры и углеводы для своей нормы"
+                )
+        elif any(
+            value is None
+            for value in (self.gender, self.age, self.height_cm, self.weight_kg)
+        ):
+            raise ValueError("Заполните пол, возраст, рост и вес")
+        return self
+
 
 class MacroTargetsResponse(BaseModel):
-    bmr: int
-    tdee: int
+    # BMR/TDEE are absent when a manual target was saved without body inputs.
+    bmr: Optional[int] = None
+    tdee: Optional[int] = None
     calories: int
     protein_g: float
     fat_g: float
@@ -215,6 +278,9 @@ class UserResponse(UserBase):
     # still serialise instead of turning /users/me into a 500.
     ai_persona: Optional[str] = None
     ai_persona_custom_text: Optional[str] = None
+    ai_address_style: Optional[str] = None
+    ai_response_length: Optional[str] = None
+    ai_humor_enabled: Optional[bool] = None
     meal_ai_daily_count: int = 0
     last_meal_ai_date: Optional[date] = None
     last_workout_ai_analysis_at: Optional[datetime] = None
@@ -339,13 +405,95 @@ class AdminUserDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AdminDailyPoint(BaseModel):
+    """One day of the admin trend series.
+
+    `engaged_users` is the number of distinct users who either logged a meal or
+    started a workout that day. It is the closest thing to a historical DAU the
+    current schema can produce: `users.last_seen_at` only stores the latest
+    visit, not a per-day log.
+    """
+
+    date: date
+    new_users: int = 0
+    meals: int = 0
+    workouts: int = 0
+    completed_workouts: int = 0
+    ai_failures: int = 0
+    feedback: int = 0
+    engaged_users: int = 0
+
+
+class AdminTopExercise(BaseModel):
+    name: str
+    sessions: int
+
+
+class AdminCountBucket(BaseModel):
+    key: str
+    count: int
+
+
 class AdminStats(BaseModel):
     total_users: int
     active_users: int
+    blocked_users: int = 0
+    new_users_today: int = 0
+    new_users_7d: int = 0
+    new_users_30d: int = 0
+    active_users_today: int = 0
+    active_users_7d: int = 0
+    active_users_30d: int = 0
+    premium_users: int = 0
+    premium_expiring_7d: int = 0
+    premium_conversion: float = 0
     total_workouts: int
-    active_today: int
+    active_today: int = 0
+    completed_workouts: int = 0
+    completed_workouts_today: int = 0
+    completed_workouts_7d: int = 0
+    active_workouts: int = 0
+    workout_completion_rate: float = 0
+    avg_workout_duration_seconds: int = 0
     total_meals: int
+    meals_today: int = 0
+    meals_7d: int = 0
+    failed_meals: int = 0
+    pending_meals: int = 0
     ai_error_rate: float
+    ai_success_rate: float = 0
+    avg_meal_quality: float = 0
+    total_ai_requests: int = 0
+    feedback_total: int = 0
+    feedback_new: int = 0
+    feedback_unresolved: int = 0
+    feedback_pro_requests: int = 0
+    series: List[AdminDailyPoint] = Field(default_factory=list)
+
+
+class AdminAnalytics(BaseModel):
+    """Deeper metrics for the analytics tab.
+
+    Everything here is aggregated from the existing tables; no event log or
+    migration is required. `series` carries the same daily buckets as the
+    dashboard so the two views never disagree about a date.
+    """
+
+    period_days: int
+    generated_at: UtcDateTime
+    series: List[AdminDailyPoint]
+    users_with_meals: int = 0
+    users_with_workouts: int = 0
+    avg_meals_per_user: float = 0
+    avg_workouts_per_user: float = 0
+    avg_workout_duration_seconds: int = 0
+    workout_completion_rate: float = 0
+    ai_success_rate: float = 0
+    avg_meal_quality: float = 0
+    quota_users_at_limit: int = 0
+    top_exercises: List[AdminTopExercise] = Field(default_factory=list)
+    feedback_by_category: List[AdminCountBucket] = Field(default_factory=list)
+    feedback_by_status: List[AdminCountBucket] = Field(default_factory=list)
 
 
 # Feedback schemas
@@ -469,6 +617,10 @@ class MealResponse(MealBase):
     quality_score: Optional[float] = None
     quality_reason: Optional[str] = None
     ai_insight: Optional[str] = None
+    ai_summary: Optional[str] = None
+    ai_description: Optional[str] = None
+    ai_recommendation: Optional[str] = None
+    ai_prompt_version: Optional[str] = None
     ai_persona: Optional[str] = None
     created_at: UtcDateTime
     updated_at: UtcDateTime
@@ -484,6 +636,9 @@ class MealListResponse(BaseModel):
     total_protein_g: float = 0
     total_fat_g: float = 0
     total_carbs_g: float = 0
+    total_fiber_g: float = 0
+    total_sugar_g: float = 0
+    total_sodium_mg: float = 0
 
     # Daily targets from the user profile
     target_calories: Optional[float] = None
@@ -915,6 +1070,8 @@ __all__ = [
     "Gender",
     "UserGoal",
     "AiPersona",
+    "AiAddressStyle",
+    "AiResponseLength",
     "Token",
     "TokenPayload",
     "UserRegister",

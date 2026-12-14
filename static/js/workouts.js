@@ -94,6 +94,11 @@ export const Workouts = {
     // dynamically inserted set rows that are added outside of renderWorkoutScreen.
     completedHistorySessions: [],
 
+    // name (lower-case) → catalog row. Used to repair local workouts saved
+    // before cardio types existed: their exercises only carry a name, so the
+    // type and equipment must be recovered from the catalog before rendering.
+    _exerciseMetaByName: null,
+
     // Timer ID for pollForAiPlan polling, so it can be cancelled on unmount
     _aiPlanPollTimer: null,
 
@@ -133,6 +138,9 @@ export const Workouts = {
             } catch (cacheError) {
                 console.warn('[Workouts] Failed to cache exercise catalog:', cacheError);
             }
+            // The name → type/equipment lookup used by session hydration must
+            // see the fresh catalog, including renamed or retyped rows.
+            this._exerciseMetaByName = this.indexExerciseMeta(exercises);
             return { meta, exercises, fromCache: false };
         } catch (error) {
             console.warn('[Workouts] Exercise catalog fetch failed, trying cache:', error);
@@ -155,13 +163,49 @@ export const Workouts = {
         }
     },
 
+    // Catalog rows keyed by lower-cased name. The live catalog is preferred so
+    // a cached copy from a pre-cardio build (rows without `exercise_type`)
+    // cannot hide the new metrics; the IndexedDB copy is the offline fallback.
+    // Returns an empty map rather than throwing: hydration is a best-effort
+    // repair.
+    async getExerciseMetaByName() {
+        if (this._exerciseMetaByName) return this._exerciseMetaByName;
+
+        try {
+            const result = await this.fetchExerciseCatalog(this.app?.state?.tokens?.access);
+            if (result?.exercises?.length) {
+                this._exerciseMetaByName = this.indexExerciseMeta(result.exercises);
+                return this._exerciseMetaByName;
+            }
+        } catch (error) {
+            console.warn('[Workouts] Failed to load exercise catalog for hydration:', error);
+        }
+
+        let exercises = [];
+        try {
+            exercises = await DB.getExerciseCatalog();
+        } catch (error) {
+            console.warn('[Workouts] Failed to read cached exercise catalog:', error);
+        }
+        this._exerciseMetaByName = this.indexExerciseMeta(exercises || []);
+        return this._exerciseMetaByName;
+    },
+
+    indexExerciseMeta(exercises) {
+        const byName = new Map();
+        for (const exercise of exercises || []) {
+            const key = String(exercise?.name || '').trim().toLowerCase();
+            if (key && !byName.has(key)) byName.set(key, exercise);
+        }
+        return byName;
+    },
+
     getElapsedSeconds(session) {
         if (!session || !session.started_at) return 0;
         const startTime = new Date(session.started_at).getTime();
         if (isNaN(startTime)) return 0;
         return Math.max(0, Math.floor((Date.now() - startTime) / 1000));
     },
-
     formatTimer(seconds) {
         const h = Math.floor(seconds / 3600);
         const m = Math.floor((seconds % 3600) / 60);

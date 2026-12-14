@@ -11,7 +11,7 @@ from typing import Any, Optional, List
 from fastapi import HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select, func, update
+from sqlalchemy import case, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Meal, MealStatus, User
@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
+from app.services.limits import claim_meal_ai_reservation
 
 settings = get_settings()
 
@@ -241,8 +242,13 @@ async def create_meal(
     meal_data: MealCreate,
     photo_path: Optional[str] = None,
     thumbnail_path: Optional[str] = None,
+    ai_quota_reserved: bool = False,
 ) -> Meal:
-    """Create a new meal record"""
+    """Create a new meal record.
+
+    `ai_quota_reserved` is set in the same insert as the meal, so the quota and
+    the row it belongs to can never be committed separately.
+    """
     meal = Meal(
         user_id=user_id,
         eaten_at=meal_data.eaten_at,
@@ -250,6 +256,7 @@ async def create_meal(
         photo_path=photo_path,
         photo_thumbnail_path=thumbnail_path,
         status=MealStatus.PENDING if photo_path else MealStatus.COMPLETED,
+        ai_quota_reserved=ai_quota_reserved,
     )
     db.add(meal)
     await db.commit()
@@ -311,11 +318,39 @@ def delete_photo_files(*paths: Optional[str]) -> None:
             logger.warning("[Nutrition] Could not remove photo file %s", path)
 
 
+async def _release_meal_quota(db: AsyncSession, meal: Meal) -> bool:
+    """Give a still-reserved photo attempt back to the user's daily quota.
+
+    The flag check keeps the helper cheap on the common completed path, while
+    the conditional UPDATE inside ``claim_meal_ai_reservation`` makes the
+    transition safe when a success or a stale sweep is racing us. Only the
+    caller that actually clears the flag decrements the counter.
+    """
+    if not meal.ai_quota_reserved:
+        return False
+    refunded = await claim_meal_ai_reservation(db, meal.id)
+    meal.ai_quota_reserved = False
+    if not refunded:
+        return False
+
+    locked_user = await db.execute(
+        select(User).where(User.id == meal.user_id).with_for_update()
+    )
+    user = locked_user.scalar_one_or_none()
+    if user:
+        user.meal_ai_daily_count = max((user.meal_ai_daily_count or 0) - 1, 0)
+    return True
+
+
 async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
-    """Delete a meal record"""
+    """Delete a meal record, returning a still-reserved analysis to the quota."""
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return False
+
+    # A meal deleted while its analysis is still running must not keep the quota
+    # reservation: the background task will never commit it.
+    await _release_meal_quota(db, meal)
 
     # Commit the row first: removing the files before a failed commit would
     # leave a meal pointing at a photo that no longer exists.
@@ -369,6 +404,10 @@ def meal_to_response(meal: Meal) -> MealResponse:
         quality_score=meal.quality_score,
         quality_reason=meal.quality_reason,
         ai_insight=meal.ai_insight,
+        ai_summary=meal.ai_summary,
+        ai_description=meal.ai_description,
+        ai_recommendation=meal.ai_recommendation,
+        ai_prompt_version=meal.ai_prompt_version,
         ai_persona=meal.ai_persona,
         eaten_at=meal.eaten_at,
         created_at=meal.created_at,
@@ -377,12 +416,20 @@ def meal_to_response(meal: Meal) -> MealResponse:
 
 
 def sum_meal_macros(meals: List[Meal]) -> dict:
-    """Total calories and macros across the given meals."""
+    """Total calories, macros and the reference nutrients across the meals.
+
+    The dashboard footer reads fibre, sugar and sodium from the same payload as
+    the day ring, so the day view and the period views cannot disagree about
+    which nutrients the summary carries.
+    """
     return {
         "total_calories": sum(m.calories or 0 for m in meals),
         "total_protein_g": sum(m.protein_g or 0 for m in meals),
         "total_fat_g": sum(m.fat_g or 0 for m in meals),
         "total_carbs_g": sum(m.carbs_g or 0 for m in meals),
+        "total_fiber_g": sum(m.fiber_g or 0 for m in meals),
+        "total_sugar_g": sum(m.sugar_g or 0 for m in meals),
+        "total_sodium_mg": sum(m.sodium_mg or 0 for m in meals),
     }
 
 
@@ -396,6 +443,112 @@ async def get_user_macro_targets(db: AsyncSession, user_id: int) -> dict:
         "target_fat_g": user.target_fat_g if user else None,
         "target_carbs_g": user.target_carbs_g if user else None,
     }
+
+
+# How far back the nutritionist looks for a baseline: a week is what the text
+# can call "not the first day", a month tells whether the week itself is unusual.
+TREND_WINDOW_DAYS = 30
+
+
+async def load_nutrition_trends(
+    db: AsyncSession,
+    user_id: int,
+    target_date: date,
+    tz_offset_minutes: int = 0,
+    window_days: int = TREND_WINDOW_DAYS,
+) -> dict:
+    """Per-day averages and off-target day counts before `target_date`.
+
+    The windows end yesterday on purpose: the day being judged is not compared
+    with itself, so a recap of today can honestly say "жиров больше, чем обычно
+    за неделю" without today's own overrun inflating the baseline.
+
+    Averages divide by the days that actually carry meals, exactly like the
+    period summary: a week with two logged days should not read as a starving
+    week. `days_with_meals` travels with every average so the prompt can tell a
+    real trend from two random days.
+    """
+    start_date = target_date - timedelta(days=window_days)
+    end_date = target_date - timedelta(days=1)
+    if end_date < start_date:
+        return {}
+
+    start_dt, end_dt = day_bounds_utc(start_date, end_date, tz_offset_minutes)
+    meals_result = await db.execute(
+        select(
+            Meal.eaten_at,
+            func.coalesce(Meal.calories, 0.0).label("calories"),
+            func.coalesce(Meal.protein_g, 0.0).label("protein_g"),
+            func.coalesce(Meal.fat_g, 0.0).label("fat_g"),
+            func.coalesce(Meal.carbs_g, 0.0).label("carbs_g"),
+        )
+        .where(
+            Meal.user_id == user_id,
+            Meal.eaten_at >= start_dt,
+            Meal.eaten_at <= end_dt,
+            Meal.status == MealStatus.COMPLETED,
+        )
+    )
+
+    daily: dict = {}
+    for entry in meals_result.all():
+        day = local_day_of(entry.eaten_at, tz_offset_minutes)
+        bucket = daily.setdefault(
+            day,
+            {"calories": 0.0, "protein_g": 0.0, "fat_g": 0.0, "carbs_g": 0.0, "meals_count": 0},
+        )
+        bucket["calories"] += float(entry.calories)
+        bucket["protein_g"] += float(entry.protein_g)
+        bucket["fat_g"] += float(entry.fat_g)
+        bucket["carbs_g"] += float(entry.carbs_g)
+        bucket["meals_count"] += 1
+
+    targets = await get_user_macro_targets(db, user_id)
+    windows: dict = {}
+    for days in (7, 30):
+        if days > window_days:
+            continue
+        window_start = target_date - timedelta(days=days)
+        active = [
+            bucket
+            for day, bucket in daily.items()
+            if window_start <= day <= end_date and bucket["meals_count"] > 0
+        ]
+        if not active:
+            continue
+        denominator = len(active)
+        over_fat = sum(
+            1 for bucket in active
+            if targets["target_fat_g"] and bucket["fat_g"] > targets["target_fat_g"]
+        )
+        over_calories = sum(
+            1 for bucket in active
+            if targets["target_calories"] and bucket["calories"] > targets["target_calories"]
+        )
+        over_carbs = sum(
+            1 for bucket in active
+            if targets["target_carbs_g"] and bucket["carbs_g"] > targets["target_carbs_g"]
+        )
+        under_protein = sum(
+            1 for bucket in active
+            if targets["target_protein_g"] and bucket["protein_g"] < targets["target_protein_g"]
+        )
+        windows[days] = {
+            "days": days,
+            "days_with_meals": denominator,
+            "avg_calories": round(sum(b["calories"] for b in active) / denominator),
+            "avg_protein_g": round(sum(b["protein_g"] for b in active) / denominator),
+            "avg_fat_g": round(sum(b["fat_g"] for b in active) / denominator),
+            "avg_carbs_g": round(sum(b["carbs_g"] for b in active) / denominator),
+            "days_over_fat": over_fat,
+            "days_over_calories": over_calories,
+            "days_over_carbs": over_carbs,
+            "days_under_protein": under_protein,
+        }
+
+    if not windows:
+        return {}
+    return {"targets": targets, "windows": windows}
 
 
 async def load_meals_for_range(
@@ -485,10 +638,15 @@ async def mark_meal_failed(
     if not meal:
         return None
 
+    # A failed analysis never charges the user: give the reserved attempt back
+    # before writing the failure, so the refund cannot race the status update.
+    await _release_meal_quota(db, meal)
+
     meal.status = MealStatus.FAILED
     meal.error_message = error_message
     if quality_reason is not None:
         meal.quality_reason = quality_reason
+
     meal.updated_at = utcnow()
 
     await db.commit()
@@ -530,6 +688,7 @@ async def retry_meal_analysis(
     db: AsyncSession,
     meal_id: int,
     user_id: int,
+    ai_quota_reserved: bool = False,
 ) -> Optional[Meal]:
     """Reset a FAILED (or genuinely stuck) meal to PENDING for re-analysis.
 
@@ -537,7 +696,8 @@ async def retry_meal_analysis(
     background task has nothing to feed to the vision cascade. ``None`` means
     there is nothing to retry - completed meals and analyses that are still
     running are deliberately left untouched so the endpoint cannot start a
-    duplicate AI call or overwrite a finished result.
+    duplicate AI call or overwrite a finished result. `ai_quota_reserved` marks
+    the new attempt as pending so a failure can refund it.
     """
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
@@ -553,9 +713,16 @@ async def retry_meal_analysis(
         )
         return None
 
+    # A stuck attempt may still be holding its reservation. Return the old one
+    # before the endpoint reserves the new attempt, so a single meal never holds
+    # two daily slots.
+    await _release_meal_quota(db, meal)
+
     meal.status = MealStatus.PENDING
     meal.error_message = None
     meal.quality_reason = None
+    if ai_quota_reserved:
+        meal.ai_quota_reserved = True
     meal.updated_at = utcnow()
 
     await db.commit()
@@ -644,34 +811,65 @@ async def fail_stale_meals(
     """
     cutoff = datetime.now(timezone.utc) - stale_after
 
+    # Read first so the reservation flag is known before it is cleared. The
+    # bulk UPDATE can only return the new value, which would hide which meals
+    # actually held a reserved quota and owe a refund.
     result = await db.execute(
-        update(Meal)
+        select(Meal.id, Meal.user_id, Meal.ai_quota_reserved)
         .where(
             Meal.status.in_((MealStatus.PENDING, MealStatus.PROCESSING)),
             Meal.updated_at < cutoff,
         )
-        .values(
-            status=MealStatus.FAILED,
-            error_message=STUCK_MEAL_ERROR,
-            quality_reason=STUCK_MEAL_REASON,
-            updated_at=datetime.now(timezone.utc),
-        )
-        .returning(Meal.id, Meal.user_id)
-        .execution_options(synchronize_session="fetch")
+        .with_for_update()
     )
     stale = list(result.all())
     if not stale:
         return 0
 
+    stale_ids = [meal_id for meal_id, _, _ in stale]
+    await db.execute(
+        update(Meal)
+        .where(Meal.id.in_(stale_ids))
+        .values(
+            status=MealStatus.FAILED,
+            error_message=STUCK_MEAL_ERROR,
+            quality_reason=STUCK_MEAL_REASON,
+            ai_quota_reserved=False,
+            updated_at=datetime.now(timezone.utc),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+
+    # Refund every reserved analysis the dead worker never finished, in one
+    # counter update per user so the daily cap cannot go below zero.
+    refunds: dict[int, int] = {}
+    for _, owner_id, reserved in stale:
+        if reserved:
+            refunds[owner_id] = refunds.get(owner_id, 0) + 1
+    for owner_id, amount in refunds.items():
+        await db.execute(
+            update(User)
+            .where(User.id == owner_id)
+            .values(
+                meal_ai_daily_count=case(
+                    (
+                        User.meal_ai_daily_count >= amount,
+                        User.meal_ai_daily_count - amount,
+                    ),
+                    else_=0,
+                )
+            )
+        )
+
     await db.commit()
     logger.warning(
         f"[Meal Cleanup] Marked {len(stale)} stuck meal(s) as FAILED "
-        f"(pending/processing older than {stale_after}): {[meal_id for meal_id, _ in stale]}"
+        f"(pending/processing older than {stale_after}): {stale_ids}"
     )
 
     # A client may be waiting on one of these meals right now: tell it the
     # analysis is over instead of letting it poll until its deadline.
-    for meal_id, owner_id in stale:
+    for meal_id, owner_id, _ in stale:
         await notify_meal_analysis_update(
             db,
             meal_id,
@@ -697,6 +895,9 @@ async def get_daily_nutrition_summary(
             func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
             func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
             func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
+            func.coalesce(func.sum(Meal.fiber_g), 0).label("fiber_g"),
+            func.coalesce(func.sum(Meal.sugar_g), 0).label("sugar_g"),
+            func.coalesce(func.sum(Meal.sodium_mg), 0).label("sodium_mg"),
         )
         .where(
             Meal.user_id == user_id,
@@ -712,6 +913,9 @@ async def get_daily_nutrition_summary(
         "protein_g": float(row.protein_g),
         "fat_g": float(row.fat_g),
         "carbs_g": float(row.carbs_g),
+        "fiber_g": float(row.fiber_g),
+        "sugar_g": float(row.sugar_g),
+        "sodium_mg": float(row.sodium_mg),
     }
 
 
@@ -773,6 +977,9 @@ def build_daily_buckets(start_date: date, end_date: date) -> List[dict]:
                 "protein_g": 0.0,
                 "fat_g": 0.0,
                 "carbs_g": 0.0,
+                "fiber_g": 0.0,
+                "sugar_g": 0.0,
+                "sodium_mg": 0.0,
                 "meals_count": 0,
             }
         )
@@ -813,6 +1020,9 @@ async def get_period_nutrition_summary(
             func.coalesce(Meal.protein_g, 0.0).label("protein_g"),
             func.coalesce(Meal.fat_g, 0.0).label("fat_g"),
             func.coalesce(Meal.carbs_g, 0.0).label("carbs_g"),
+            func.coalesce(Meal.fiber_g, 0.0).label("fiber_g"),
+            func.coalesce(Meal.sugar_g, 0.0).label("sugar_g"),
+            func.coalesce(Meal.sodium_mg, 0.0).label("sodium_mg"),
         )
         .where(
             Meal.user_id == user_id,
@@ -826,6 +1036,9 @@ async def get_period_nutrition_summary(
     total_protein = 0.0
     total_fat = 0.0
     total_carbs = 0.0
+    total_fiber = 0.0
+    total_sugar = 0.0
+    total_sodium = 0.0
 
     buckets = build_daily_buckets(start_date, end_date)
     bucket_index = {bucket["key"]: bucket for bucket in buckets}
@@ -834,6 +1047,9 @@ async def get_period_nutrition_summary(
         total_protein += float(entry.protein_g)
         total_fat += float(entry.fat_g)
         total_carbs += float(entry.carbs_g)
+        total_fiber += float(entry.fiber_g)
+        total_sugar += float(entry.sugar_g)
+        total_sodium += float(entry.sodium_mg)
         # The stored stamp is UTC; the bucket keys are the user's calendar days.
         bucket = bucket_index.get(local_day_of(entry.eaten_at, tz_offset_minutes).strftime("%Y-%m-%d"))
         if bucket is None:
@@ -842,6 +1058,9 @@ async def get_period_nutrition_summary(
         bucket["protein_g"] += float(entry.protein_g)
         bucket["fat_g"] += float(entry.fat_g)
         bucket["carbs_g"] += float(entry.carbs_g)
+        bucket["fiber_g"] += float(entry.fiber_g)
+        bucket["sugar_g"] += float(entry.sugar_g)
+        bucket["sodium_mg"] += float(entry.sodium_mg)
         bucket["meals_count"] += 1
 
     for bucket in buckets:
@@ -849,6 +1068,9 @@ async def get_period_nutrition_summary(
         bucket["protein_g"] = round(bucket["protein_g"], 1)
         bucket["fat_g"] = round(bucket["fat_g"], 1)
         bucket["carbs_g"] = round(bucket["carbs_g"], 1)
+        bucket["fiber_g"] = round(bucket["fiber_g"], 1)
+        bucket["sugar_g"] = round(bucket["sugar_g"], 1)
+        bucket["sodium_mg"] = round(bucket["sodium_mg"], 1)
 
     user_targets = await get_user_macro_targets(db, user_id)
 
@@ -869,10 +1091,16 @@ async def get_period_nutrition_summary(
         "total_protein_g": total_protein,
         "total_fat_g": total_fat,
         "total_carbs_g": total_carbs,
+        "total_fiber_g": total_fiber,
+        "total_sugar_g": total_sugar,
+        "total_sodium_mg": total_sodium,
         "avg_calories": total_calories / avg_days,
         "avg_protein_g": total_protein / avg_days,
         "avg_fat_g": total_fat / avg_days,
         "avg_carbs_g": total_carbs / avg_days,
+        "avg_fiber_g": total_fiber / avg_days,
+        "avg_sugar_g": total_sugar / avg_days,
+        "avg_sodium_mg": total_sodium / avg_days,
         **user_targets,
         "granularity": "day",
         "series": buckets,
@@ -968,15 +1196,30 @@ async def process_meal_photo_task(
                 "carbs_g": float(balance_row.carbs_g),
             }
 
+            # A single meal is judged against the goal, today's remainder and the
+            # last weeks: the verdict has to be able to say "жиры выше нормы не
+            # первый день" instead of treating every dish in isolation.
+            trends = await load_nutrition_trends(
+                db, meal.user_id, today, tz_offset_minutes
+            )
+
             user_goal = None
             persona = None
             persona_custom_text = None
+            address_style = None
+            response_length = None
+            humor_enabled = None
+            user_name = None
             user_result = await db.execute(select(User).where(User.id == meal.user_id))
             user = user_result.scalar_one_or_none()
             if user:
                 user_goal = user.goal
                 persona = user.ai_persona
                 persona_custom_text = user.ai_persona_custom_text
+                address_style = user.ai_address_style
+                response_length = user.ai_response_length
+                humor_enabled = user.ai_humor_enabled
+                user_name = user.full_name
 
             # Resolved once here, so the meal carries the persona its verdict was
             # actually written in even if the profile changes later.
@@ -1015,6 +1258,11 @@ async def process_meal_photo_task(
                         persona=persona,
                         persona_custom_text=persona_custom_text,
                         meal_type=meal_type,
+                        address_style=address_style,
+                        response_length=response_length,
+                        humor_enabled=humor_enabled,
+                        user_name=user_name,
+                        trends=trends,
                     ),
                     timeout=AI_TASK_TIMEOUT,
                 )
@@ -1023,6 +1271,20 @@ async def process_meal_photo_task(
                     f"AI analysis exceeded {AI_TASK_TIMEOUT:.0f}s and was cancelled"
                 ) from None
             logger.info(f"[AI Task] ai_vision returned a result for meal {meal_id}")
+
+            # Claim the reservation before storing anything. A stale sweep or a
+            # deletion may have released it while the model was busy; then this
+            # result is no longer the one of record and must not overwrite the
+            # row that already moved on.
+            if meal.ai_quota_reserved:
+                claimed = await claim_meal_ai_reservation(db, meal.id)
+                if not claimed:
+                    logger.warning(
+                        f"[AI Task] Meal {meal_id} reservation was already "
+                        "released, discarding the late result"
+                    )
+                    return
+                meal.ai_quota_reserved = False
 
             # Update meal with results
             meal.calories = float(analysis["calories"])
@@ -1037,10 +1299,34 @@ async def process_meal_photo_task(
             meal.quality_score = float(analysis["quality_score"])
             meal.quality_reason = json.dumps(analysis.get("quality_metrics", []), ensure_ascii=False)
             meal.ai_insight = analysis.get("ai_verdict")
+            meal.ai_details_json = json.dumps(
+                {
+                    "summary": analysis.get("dish_summary"),
+                    "description": analysis.get("dish_description"),
+                    "recommendation": analysis.get("recommendation"),
+                    "prompt_version": analysis.get("prompt_version"),
+                },
+                ensure_ascii=False,
+            )
             meal.ai_persona = persona
             meal.status = MealStatus.COMPLETED
             meal.error_message = None
             meal.updated_at = utcnow()
+
+            # The analysis succeeded, so the reserved attempt becomes a spent
+            # one and the generation is counted exactly once. Lock the user row
+            # so a concurrent upload or retry serialises its counter update.
+            quota_result = await db.execute(
+                select(User)
+                .where(User.id == meal.user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            quota_user = quota_result.scalar_one_or_none()
+            if quota_user:
+                quota_user.total_ai_requests = (
+                    quota_user.total_ai_requests or 0
+                ) + 1
 
             await db.commit()
             elapsed = time.perf_counter() - started_at

@@ -1,6 +1,6 @@
 /**
- * Admin users tab: the list loader, the user detail modal and the per-user
- * actions (block/unblock, admin flag, quota reset, PRO grant/extend).
+ * Admin users tab: the list, the user detail sheet and the per-user actions
+ * (block/unblock, admin flag, quota reset, PRO grant/extend).
  *
  * Methods are mixed into the `Admin` singleton, so `this.state` and the sibling
  * helpers resolve exactly as before.
@@ -8,132 +8,98 @@
 import { API } from '../api.js';
 import { Components } from '../components.js';
 import { escapeHtml } from '../html.js';
+import { AdminIcons } from './icons.js';
+
+const fullDate = (value) => value ? new Date(value).toLocaleString('ru-RU') : '—';
+const shortDate = (value) => value ? new Date(value).toLocaleDateString('ru-RU') : '—';
+
+const roleLabel = (user) => {
+    if (user.is_admin) return 'Администратор';
+    return 'Пользователь';
+};
+
+const initials = (name, email) => {
+    const source = (name || '').trim();
+    if (source) {
+        const parts = source.split(/\s+/);
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    return (email || '?').slice(0, 2).toUpperCase();
+};
+
+const displayName = (user) => user.full_name?.trim() || user.email;
+const secondaryLine = (user) => user.full_name?.trim() ? user.email : `ID ${user.id}`;
+
+const statusBadge = (user, { short = false } = {}) => user.is_active
+    ? `<span class="admin-badge admin-badge--ok">${short ? 'Активен' : 'Активен'}</span>`
+    : `<span class="admin-badge admin-badge--danger">${short ? 'Блок' : 'Заблокирован'}</span>`;
+
+const userBadges = (user) => `
+    ${statusBadge(user)}
+    ${user.is_admin ? `<span class="admin-badge admin-badge--admin">Админ</span>` : ''}
+    ${user.is_premium ? `<span class="admin-badge admin-badge--warning">PRO</span>` : ''}
+`;
+
+const premiumLabel = (user) => {
+    if (!user.is_premium) return 'Нет';
+    if (!user.premium_expires_at) return 'Бессрочно';
+    return `до ${shortDate(user.premium_expires_at)}`;
+};
 
 export const userMethods = {
     async loadUsers() {
         const listEl = this.container.querySelector('#admin-users');
         if (!listEl) return;
-        listEl.innerHTML = Components.loadingSpinner();
+        listEl.innerHTML = '<div class="admin-surface"><div class="admin-empty"><span class="admin-skeleton" style="width:160px;height:12px"></span></div></div>';
 
         try {
             const query = this.buildUsersQuery();
             const data = await API.get(`/admin/users${query ? `?${query}` : ''}`, this.app.state.tokens.access);
 
             this.syncFilterUI();
-
             this.state.total = data.total;
             this.state.total_pages = Math.ceil(data.total / data.page_size) || 1;
 
             if (!data.items || data.items.length === 0) {
-                listEl.innerHTML = `<p class="text-sm text-surface-500 dark:text-surface-400 text-center py-8">Пользователи не найдены</p>`;
+                listEl.innerHTML = `
+                    <div class="admin-surface">
+                        <div class="admin-empty">
+                            ${AdminIcons.users}
+                            <p>Пользователи не найдены</p>
+                            <span>Измените поиск или сбросьте фильтры.</span>
+                        </div>
+                    </div>
+                `;
                 this.renderPagination();
                 return;
             }
 
-            const isCurrentUser = (id) => this.app.state.user && id === this.app.state.user.id;
-
-            const getInitials = (name) => {
-                if (!name) return '?';
-                const parts = name.trim().split(/\s+/);
-                if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-                return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-            };
-
-            const avatarColorClass = (user) => user.is_admin
-                ? 'bg-lime-500/10 text-lime-600 dark:text-lime-400'
-                : 'bg-primary-600/10 text-primary-600 dark:text-zinc-200';
+            const rows = data.items.map((user) => this.renderUserRow(user)).join('');
+            const cards = data.items.map((user) => this.renderUserCard(user)).join('');
 
             listEl.innerHTML = `
-                <div class="glass rounded-2xl overflow-hidden">
-                    <div class="w-full overflow-x-auto scrollbar-thin hidden md:block">
-                        <table class="w-full text-sm">
+                <div class="admin-surface">
+                    <div class="admin-table-wrap hidden md:block">
+                        <table class="admin-table">
                             <thead>
-                                <tr class="border-b border-surface-200 dark:border-white/10">
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">ID</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Email</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Имя</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Активен</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Админ</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Квота</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Создано</th>
-                                    <th class="text-left px-4 py-3 text-xs font-semibold text-surface-500 dark:text-surface-400">Действия</th>
+                                <tr>
+                                    <th>Пользователь</th>
+                                    <th>Роль</th>
+                                    <th>Статус</th>
+                                    <th>PRO</th>
+                                    <th>Активность</th>
+                                    <th>Создан</th>
+                                    <th class="text-right">Действия</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                ${data.items.map(u => {
-                                    const self = isCurrentUser(u.id);
-                                    return `
-                                    <tr class="border-b border-surface-100 dark:border-white/5 hover:bg-surface-50 dark:hover:bg-white/5">
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${u.id}</td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300 font-medium">${escapeHtml(u.email)}</td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${escapeHtml(u.full_name || '—')}</td>
-                                        <td class="px-4 py-3">
-                                            ${self
-                                                ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold ${u.is_active ? 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">${u.is_active ? 'Активен' : 'Заблокирован'}</span>`
-                                                : `<button data-action="toggle-active" data-user-id="${u.id}" data-active="${u.is_active}" class="px-2 py-1 rounded-lg text-xs font-semibold transition-all ${u.is_active ? 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">${u.is_active ? 'Активен' : 'Заблокирован'}</button>`
-                                            }
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            ${self
-                                                ? `<span class="px-2 py-1 rounded-lg text-xs font-semibold ${u.is_admin ? 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400' : 'bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400'}">${u.is_admin ? 'Админ' : 'Пользователь'}</span>`
-                                                : `<button data-action="toggle-admin" data-user-id="${u.id}" data-admin="${u.is_admin}" class="px-2 py-1 rounded-lg text-xs font-semibold transition-all ${u.is_admin ? 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400' : 'bg-surface-100 text-surface-600 dark:bg-white/5 dark:text-zinc-400'}">${u.is_admin ? 'Админ' : 'Пользователь'}</button>`
-                                            }
-                                        </td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${u.meal_ai_daily_count}</td>
-                                        <td class="px-4 py-3 text-surface-700 dark:text-zinc-300">${u.created_workouts_count}</td>
-                                        <td class="px-4 py-3">
-                                            <div class="flex items-center gap-1">
-                                                <button data-action="view-user" data-user-id="${u.id}"
-                                                        class="p-1 rounded-lg text-surface-600 dark:text-zinc-300 hover:text-primary-600 dark:hover:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors"
-                                                        title="Подробнее" aria-label="Подробнее">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.25 11.25l.04.04M21 12c0 9-9 21-9 21S3 21 3 12a9 9 0 1118 0z"></path>
-                                                    </svg>
-                                                </button>
-                                                ${self ? '' : `<button data-action="reset-quota" data-user-id="${u.id}" class="text-xs font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 transition-colors">Сбросить квоту</button>`}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    `;
-                                }).join('')}
-                            </tbody>
+                            <tbody>${rows}</tbody>
                         </table>
                     </div>
-
-                    <div class="block md:hidden space-y-2 p-4">
-                        ${data.items.map(u => {
-                            const self = isCurrentUser(u.id);
-                            const initials = getInitials(u.full_name);
-                            const colorClass = avatarColorClass(u);
-                            return `
-                            <button data-action="view-user" data-user-id="${u.id}"
-                                    class="w-full text-left p-3 rounded-xl hover:bg-surface-100 dark:hover:bg-white/5 transition-colors group"
-                                    aria-label="Подробнее о ${escapeHtml(u.full_name || u.email)}">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-10 h-10 rounded-xl flex items-center justify-center ${colorClass} shrink-0">
-                                        <span class="text-sm font-semibold">${initials}</span>
-                                    </div>
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-sm font-semibold truncate text-surface-900 dark:text-zinc-100">${escapeHtml(u.full_name || u.email)}</p>
-                                        <p class="text-xs text-surface-500 dark:text-surface-400 truncate">${escapeHtml(u.email)}</p>
-                                    </div>
-                                    <div class="flex items-center gap-2 shrink-0">
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${u.is_active ? 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">
-                                            ${u.is_active ? 'Активен' : 'Блок'}
-                                        </span>
-                                        <svg class="w-4 h-4 text-surface-400 dark:text-surface-500 group-hover:text-primary-600 dark:group-hover:text-zinc-200 transition-colors shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                                        </svg>
-                                    </div>
-                                </div>
-                            </button>
-                            `;
-                        }).join('')}
-                    </div>
-
-                    <div class="px-4 py-3 border-t border-surface-200 dark:border-white/10 flex items-center justify-between">
-                        <span class="text-xs text-surface-500 dark:text-surface-400">Всего: ${data.total}</span>
-                        <span class="text-xs text-surface-500 dark:text-surface-400">Страница ${data.page} из ${this.state.total_pages}</span>
+                    <div class="md:hidden admin-mobile-list">${cards}</div>
+                    <div class="admin-list-footer">
+                        <span>Всего: <strong>${data.total}</strong></span>
+                        <span>Страница ${data.page} из ${this.state.total_pages}</span>
                     </div>
                 </div>
             `;
@@ -144,6 +110,67 @@ export const userMethods = {
             listEl.innerHTML = Components.errorState('Ошибка загрузки пользователей');
             this.renderPagination();
         }
+    },
+
+    renderUserRow(user) {
+        const name = displayName(user);
+        const secondary = secondaryLine(user);
+        return `
+            <tr>
+                <td>
+                    <div class="admin-user-cell">
+                        <span class="admin-avatar ${user.is_admin ? 'admin-avatar--admin' : ''}">${escapeHtml(initials(user.full_name, user.email))}</span>
+                        <div class="min-w-0">
+                            <span class="admin-user-cell__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+                            <span class="admin-user-cell__email" title="${escapeHtml(secondary)}">${escapeHtml(secondary)}</span>
+                        </div>
+                    </div>
+                </td>
+                <td>
+                    <span class="admin-badge ${user.is_admin ? 'admin-badge--admin' : 'admin-badge--muted'}">${roleLabel(user)}</span>
+                </td>
+                <td>${statusBadge(user)}</td>
+                <td>
+                    ${user.is_premium
+                        ? `<span class="admin-badge admin-badge--warning" title="${escapeHtml(fullDate(user.premium_expires_at))}">${escapeHtml(premiumLabel(user))}</span>`
+                        : '<span class="admin-muted">—</span>'}
+                </td>
+                <td class="admin-muted admin-nowrap" title="${escapeHtml(fullDate(user.last_seen_at))}">${escapeHtml(shortDate(user.last_seen_at))}</td>
+                <td class="admin-muted admin-nowrap">${escapeHtml(shortDate(user.created_at))}</td>
+                <td>
+                    <div class="admin-row-actions">
+                        <button type="button" data-action="view-user" data-user-id="${user.id}"
+                                class="admin-row-btn" title="Открыть карточку" aria-label="Открыть карточку ${escapeHtml(name)}">
+                            Открыть
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    },
+
+    renderUserCard(user) {
+        const name = displayName(user);
+        const secondary = secondaryLine(user);
+        return `
+            <div class="admin-mobile-card">
+                <div class="admin-mobile-card__top">
+                    <span class="admin-avatar ${user.is_admin ? 'admin-avatar--admin' : ''}">${escapeHtml(initials(user.full_name, user.email))}</span>
+                    <div class="admin-mobile-card__body min-w-0">
+                        <p class="admin-user-cell__name" title="${escapeHtml(name)}">${escapeHtml(name)}</p>
+                        <p class="admin-user-cell__email" title="${escapeHtml(secondary)}">${escapeHtml(secondary)}</p>
+                    </div>
+                    <button type="button" data-action="view-user" data-user-id="${user.id}"
+                            class="admin-icon-btn" aria-label="Открыть карточку ${escapeHtml(name)}">
+                        ${AdminIcons.chevron}
+                    </button>
+                </div>
+                <div class="admin-mobile-card__badges">${userBadges(user)}</div>
+                <div class="admin-mobile-card__meta">
+                    ${user.created_workouts_count} тренировок · ${user.total_meals_count} приёмов пищи · был(а) ${escapeHtml(shortDate(user.last_seen_at))}
+                </div>
+            </div>
+        `;
     },
 
     async viewUser(userId) {
@@ -158,216 +185,164 @@ export const userMethods = {
 
     showUserModal(user) {
         if (this.userModal) {
+            if (this._userModalKeydown) document.removeEventListener('keydown', this._userModalKeydown);
             this.userModal.remove();
+            this.userModal = null;
         }
 
         const isCurrentUser = this.app.state.user && user.id === this.app.state.user.id;
         const host = document.getElementById('modals') || document.body;
+        const admin = this;
 
         const backdrop = document.createElement('div');
-        backdrop.className = 'fixed inset-0 z-50 bg-black/40 backdrop-blur-sm opacity-0 transition-opacity duration-200 pointer-events-auto';
+        backdrop.className = 'admin-modal-backdrop';
 
         const panel = document.createElement('div');
-        panel.className = 'fixed inset-x-0 bottom-0 z-[60] glass-strong rounded-t-2xl max-h-[85vh] overflow-y-auto transform transition-transform duration-200 translate-y-full pointer-events-auto';
+        panel.className = 'admin-sheet';
+        panel.tabIndex = -1;
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-labelledby', 'admin-user-modal-title');
 
-        const avatarColor = user.is_admin
-            ? 'bg-lime-500/10 text-lime-400'
-            : 'bg-primary-600/10 text-primary-600 dark:text-zinc-200';
-
-        const fmtDate = (v) => v ? new Date(v).toLocaleDateString('ru-RU') : null;
         const defaultStart = new Date().toISOString().split('T')[0];
         const defaultEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
         panel.innerHTML = `
-            <div class="w-12 h-1.5 bg-zinc-700 rounded-full mx-auto my-3"></div>
-
-            <div class="flex items-center justify-between mb-4 px-4">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl flex items-center justify-center ${avatarColor}">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-                        </svg>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-bold text-surface-900 dark:text-zinc-100">${escapeHtml(user.full_name || user.email)}</h3>
-                        <p class="text-sm text-surface-500 dark:text-surface-400">${escapeHtml(user.email)}</p>
+            <div class="admin-sheet__head">
+                <div class="flex items-start gap-3 min-w-0">
+                    <span class="admin-avatar admin-avatar--admin" style="width:42px;height:42px;flex-basis:42px">
+                        ${AdminIcons.users}
+                    </span>
+                    <div class="min-w-0">
+                        <h2 id="admin-user-modal-title" class="admin-sheet__title truncate">${escapeHtml(displayName(user))}</h2>
+                        <p class="admin-sheet__subtitle truncate">${escapeHtml(user.full_name?.trim() ? user.email : `ID ${user.id}`)}</p>
+                        <div class="admin-mobile-card__badges" style="margin-top:7px">${userBadges(user)}</div>
                     </div>
                 </div>
-                <button data-action="close-user-modal" class="min-w-[44px] min-h-[44px] p-2.5 rounded-lg flex items-center justify-center text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                <button type="button" data-action="close-user-modal" class="admin-sheet__close" aria-label="Закрыть">
+                    ${AdminIcons.close}
                 </button>
             </div>
 
-            <div class="space-y-3 text-sm px-4">
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">ID</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.id}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Роль</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${escapeHtml(user.role)}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Статус</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.is_active ? 'Активен' : 'Заблокирован'}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Премиум</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.is_premium
-                        ? (user.premium_expires_at
-                            ? `Активен (до ${fmtDate(user.premium_expires_at)})`
-                            : 'Бессрочно')
-                        : 'Нет'}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Квота ИИ (сегодня)</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.meal_ai_daily_count}</span>
-                </div>
-                ${user.last_meal_ai_date ? `
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Последний AI приём</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${fmtDate(user.last_meal_ai_date)}</span>
-                </div>` : ''}
-                ${user.last_workout_ai_analysis_at ? `
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Последний AI тренировка</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${fmtDate(user.last_workout_ai_analysis_at)}</span>
-                </div>` : ''}
-                ${user.last_nutrition_ai_analysis_at ? `
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Последний AI питание</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${fmtDate(user.last_nutrition_ai_analysis_at)}</span>
-                </div>` : ''}
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Создано тренировок</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.created_workouts_count}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Последняя активность</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.last_seen_at ? new Date(user.last_seen_at).toLocaleString('ru-RU') : '—'}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Приёмов пищи всего</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.total_meals_count || 0}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Завершено тренировок</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.completed_workouts_count || 0}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">AI запросов всего</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${user.total_ai_requests || 0}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Создан</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${new Date(user.created_at).toLocaleString('ru-RU')}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-surface-500 dark:text-surface-400">Обновлён</span>
-                    <span class="text-surface-900 dark:text-zinc-100 font-medium">${new Date(user.updated_at).toLocaleString('ru-RU')}</span>
-                </div>
-            </div>
+            <div class="admin-sheet__body">
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Аккаунт</h3>
+                    <div class="admin-facts">
+                        <div class="admin-fact"><span class="admin-fact__label">ID</span><span class="admin-fact__value">${user.id}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Роль</span><span class="admin-fact__value">${roleLabel(user)}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Статус</span><span class="admin-fact__value">${user.is_active ? 'Активен' : 'Заблокирован'}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">PRO</span><span class="admin-fact__value">${escapeHtml(premiumLabel(user))}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Квота ИИ сегодня</span><span class="admin-fact__value">${user.meal_ai_daily_count}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Последняя активность</span><span class="admin-fact__value">${escapeHtml(fullDate(user.last_seen_at))}</span></div>
+                    </div>
+                </section>
 
-            ${!isCurrentUser ? `
-            <div class="flex flex-col gap-2 mt-6 pt-4 border-t border-surface-200 dark:border-white/10 px-4 pb-16">
-                <button data-action="modal-toggle-active" data-user-id="${user.id}" data-active="${user.is_active}"
-                        class="w-full px-3 py-2 rounded-xl text-sm font-semibold transition-all
-                               ${user.is_active
-                                   ? 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-100'
-                                   : 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400 hover:bg-lime-200'}">
-                    ${user.is_active ? 'Деактивировать' : 'Активировать'}
-                </button>
-                <button data-action="modal-toggle-admin" data-user-id="${user.id}" data-admin="${user.is_admin}"
-                        class="w-full px-3 py-2 rounded-xl text-sm font-semibold transition-all
-                               ${user.is_admin
-                                   ? 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-100'
-                                   : 'bg-primary-600 text-white hover:bg-primary-700'}">
-                    ${user.is_admin ? 'Убрать админа' : 'Назначить админом'}
-                </button>
-                <button data-action="modal-reset-quota" data-user-id="${user.id}"
-                        class="w-full px-3 py-2 rounded-xl text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors">
-                    Сбросить квоту
-                </button>
-                <div class="pt-2">
-                    <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-2">Подписка PRO</p>
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Использование</h3>
+                    <div class="admin-facts">
+                        <div class="admin-fact"><span class="admin-fact__label">Приёмов пищи</span><span class="admin-fact__value">${user.total_meals_count || 0}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Завершено тренировок</span><span class="admin-fact__value">${user.completed_workouts_count || 0}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Создано тренировок</span><span class="admin-fact__value">${user.created_workouts_count || 0}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">AI-запросов всего</span><span class="admin-fact__value">${user.total_ai_requests || 0}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-приём</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_meal_ai_date))}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-разбор тренировки</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_workout_ai_analysis_at))}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-разбор питания</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_nutrition_ai_analysis_at))}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Создан</span><span class="admin-fact__value">${escapeHtml(fullDate(user.created_at))}</span></div>
+                        <div class="admin-fact"><span class="admin-fact__label">Обновлён</span><span class="admin-fact__value">${escapeHtml(fullDate(user.updated_at))}</span></div>
+                    </div>
+                </section>
+
+                ${!isCurrentUser ? `
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Доступ</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" data-action="modal-toggle-active" data-user-id="${user.id}" data-active="${user.is_active}"
+                                class="admin-btn ${user.is_active ? 'admin-btn--danger' : 'admin-btn--primary'} justify-center">
+                            ${user.is_active ? 'Заблокировать' : 'Активировать'}
+                        </button>
+                        <button type="button" data-action="modal-toggle-admin" data-user-id="${user.id}" data-admin="${user.is_admin}"
+                                class="admin-btn ${user.is_admin ? 'admin-btn--danger' : 'admin-btn--soft'} justify-center">
+                            ${user.is_admin ? 'Снять админа' : 'Назначить админом'}
+                        </button>
+                    </div>
+                    <button type="button" data-action="modal-reset-quota" data-user-id="${user.id}"
+                            class="admin-btn admin-btn--soft justify-center mt-2">
+                        Сбросить ИИ-квоту
+                    </button>
+                </section>
+
+                <section class="admin-sheet-section">
+                    <h3 class="admin-sheet-section__title">Подписка PRO</h3>
                     <div class="grid grid-cols-3 gap-2">
-                        <button data-action="modal-premium-grant" data-user-id="${user.id}" data-days="7"
-                                class="px-2 py-2 rounded-xl text-xs font-semibold bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400 hover:bg-lime-200 dark:hover:bg-lime-900/50 transition-colors">
-                            Выдать на 7 дней
-                        </button>
-                        <button data-action="modal-premium-grant" data-user-id="${user.id}" data-days="30"
-                                class="px-2 py-2 rounded-xl text-xs font-semibold bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400 hover:bg-lime-200 dark:hover:bg-lime-900/50 transition-colors">
-                            Выдать на 30 дней
-                        </button>
-                        <button data-action="modal-premium-revoke" data-user-id="${user.id}"
-                                class="px-2 py-2 rounded-xl text-xs font-semibold bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors">
-                            Отозвать премиум
-                        </button>
+                        <button type="button" data-action="modal-premium-grant" data-user-id="${user.id}" data-days="7"
+                                class="admin-btn admin-btn--primary justify-center">+7 дней</button>
+                        <button type="button" data-action="modal-premium-grant" data-user-id="${user.id}" data-days="30"
+                                class="admin-btn admin-btn--primary justify-center">+30 дней</button>
+                        <button type="button" data-action="modal-premium-revoke" data-user-id="${user.id}"
+                                class="admin-btn admin-btn--danger justify-center" ${user.is_premium ? '' : 'disabled'}>Отозвать</button>
                     </div>
-                    <div class="mt-4 pt-3 border-t border-surface-200/20 dark:border-white/10 space-y-2.5">
-                        <p class="text-xs font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider">Кастомный период PRO</p>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2 items-end">
-                            <div class="md:col-span-2">
-                                <label class="block text-xs text-surface-400 dark:text-surface-500 mb-1">Дата начала</label>
-                                <input type="date" id="custom-premium-start" value="${defaultStart}"
-                                       class="bg-surface-800 text-surface-100 border border-surface-700/80 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500/80 [color-scheme:dark]">
-                            </div>
-                            <div class="md:col-span-2">
-                                <label class="block text-xs text-surface-400 dark:text-surface-500 mb-1">Дата окончания</label>
-                                <input type="date" id="custom-premium-end" value="${defaultEnd}"
-                                       class="bg-surface-800 text-surface-100 border border-surface-700/80 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500/80 [color-scheme:dark]">
-                            </div>
-                            <div class="sm:col-span-2 md:col-span-1">
-                                <button data-action="modal-premium-grant-custom" data-user-id="${user.id}"
-                                        class="w-full h-[34px] px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600/90 hover:bg-amber-600 text-white transition-colors">
-                                    Применить
-                                </button>
-                            </div>
+                    <div class="admin-field-grid mt-3">
+                        <div class="admin-field">
+                            <label for="custom-premium-start">Дата начала</label>
+                            <input type="date" id="custom-premium-start" value="${defaultStart}" class="admin-input">
+                        </div>
+                        <div class="admin-field">
+                            <label for="custom-premium-end">Дата окончания</label>
+                            <input type="date" id="custom-premium-end" value="${defaultEnd}" class="admin-input">
+                        </div>
+                        <div class="admin-field admin-field--wide">
+                            <button type="button" data-action="modal-premium-grant-custom" data-user-id="${user.id}"
+                                    class="admin-btn admin-btn--soft justify-center">Выдать на выбранный период</button>
                         </div>
                     </div>
-                </div>
-            </div>` : ''}
+                </section>
+                ` : `
+                <section class="admin-sheet-section">
+                    <p class="admin-muted text-xs">Это ваш аккаунт. Управление доступом и подпиской для него недоступно.</p>
+                </section>
+                `}
+            </div>
+
+            <div class="admin-sheet__foot">
+                <button type="button" data-action="close-user-modal" class="admin-btn admin-btn--ghost flex-1">Закрыть</button>
+            </div>
         `;
 
         backdrop.appendChild(panel);
         host.appendChild(backdrop);
         this.userModal = backdrop;
+        this._userModalOpener = document.activeElement;
 
-        // Lock background scroll
         document.body.classList.add('overflow-hidden');
 
-        // Backdrop click to close (click outside panel)
-        this._userModalBackdropClick = (e) => {
-            if (e.target === backdrop) {
-                Admin.closeUserModal();
-            }
+        this._userModalBackdropClick = (event) => {
+            if (event.target === backdrop) admin.closeUserModal();
         };
         backdrop.addEventListener('click', this._userModalBackdropClick);
 
-        this._userModalKeydown = (e) => {
-            if (e.key === 'Escape') Admin.closeUserModal();
+        this._userModalKeydown = (event) => {
+            if (event.key === 'Escape') admin.closeUserModal();
         };
         document.addEventListener('keydown', this._userModalKeydown);
 
         setTimeout(() => {
-            backdrop.classList.remove('opacity-0');
-            panel.classList.remove('translate-y-full');
+            backdrop.classList.add('is-open');
+            panel.focus?.();
         }, 10);
     },
 
     closeUserModal() {
         const backdrop = this.userModal;
         if (!backdrop) return;
-        const panel = backdrop.firstElementChild;
-        backdrop.classList.add('opacity-0');
-        if (panel) panel.classList.add('translate-y-full');
+        backdrop.classList.remove('is-open');
         setTimeout(() => {
             if (this.userModal === backdrop) {
                 backdrop.remove();
                 this.userModal = null;
             }
-            // Restore background scroll
-            document.body.classList.remove('overflow-hidden');
+            if (!this.feedbackModal && !this.imageViewer) {
+                document.body.classList.remove('overflow-hidden');
+            }
             if (this._userModalKeydown) {
                 document.removeEventListener('keydown', this._userModalKeydown);
                 this._userModalKeydown = null;
@@ -376,14 +351,28 @@ export const userMethods = {
                 backdrop.removeEventListener('click', this._userModalBackdropClick);
                 this._userModalBackdropClick = null;
             }
-        }, 200);
+            this._userModalOpener?.focus?.();
+            this._userModalOpener = null;
+        }, 180);
     },
 
-    async toggleActive(userId, isActive) {
+    async toggleActive(userId, isActive, { closeModal = false } = {}) {
+        const confirmed = await Components.confirmModal({
+            title: isActive ? 'Заблокировать пользователя?' : 'Активировать пользователя?',
+            message: isActive
+                ? 'Пользователь потеряет доступ к приложению до повторной активации.'
+                : 'Пользователь снова сможет входить в приложение.',
+            confirmText: isActive ? 'Заблокировать' : 'Активировать',
+            confirmClass: isActive ? 'bg-red-600 hover:bg-red-700 text-white shadow-md' : 'bg-lime-600 hover:bg-lime-700 text-white shadow-md',
+            cancelText: 'Отмена'
+        });
+        if (!confirmed) return;
+
         try {
             await API.patch(`/admin/users/${userId}/status`, { is_active: !isActive }, this.app.state.tokens.access);
-            this.app.showToast('Статус пользователя обновлён', 'success');
-            await this.loadUsers();
+            this.app.showToast(isActive ? 'Пользователь заблокирован' : 'Пользователь активирован', 'success');
+            if (closeModal) this.closeUserModal();
+            await Promise.all([this.loadUsers(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Toggle active error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
@@ -392,11 +381,23 @@ export const userMethods = {
         }
     },
 
-    async toggleAdmin(userId, isAdmin) {
+    async toggleAdmin(userId, isAdmin, { closeModal = false } = {}) {
+        const confirmed = await Components.confirmModal({
+            title: isAdmin ? 'Снять права администратора?' : 'Назначить администратором?',
+            message: isAdmin
+                ? 'Пользователь потеряет доступ к административной панели.'
+                : 'Пользователь получит полный доступ к административной панели.',
+            confirmText: isAdmin ? 'Снять права' : 'Назначить',
+            confirmClass: isAdmin ? 'bg-red-600 hover:bg-red-700 text-white shadow-md' : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md',
+            cancelText: 'Отмена'
+        });
+        if (!confirmed) return;
+
         try {
             await API.patch(`/admin/users/${userId}/status`, { is_admin: !isAdmin }, this.app.state.tokens.access);
-            this.app.showToast('Статус администратора обновлён', 'success');
-            await this.loadUsers();
+            this.app.showToast(isAdmin ? 'Права администратора сняты' : 'Пользователь назначен администратором', 'success');
+            if (closeModal) this.closeUserModal();
+            await Promise.all([this.loadUsers(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Toggle admin error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
@@ -405,19 +406,21 @@ export const userMethods = {
         }
     },
 
-    async resetQuota(userId) {
-        if (!await Components.confirmModal({
+    async resetQuota(userId, { closeModal = false } = {}) {
+        const confirmed = await Components.confirmModal({
             title: 'Сбросить ИИ-квоту?',
-            message: 'Сбросить счётчики AI для этого пользователя?',
+            message: 'Счётчики AI для этого пользователя будут обнулены.',
             confirmText: 'Сбросить',
             confirmClass: 'bg-red-600 hover:bg-red-700 text-white shadow-md',
             cancelText: 'Отмена'
-        })) return;
+        });
+        if (!confirmed) return;
 
         try {
             await API.post(`/admin/users/${userId}/reset-ai-quota`, null, this.app.state.tokens.access);
             this.app.showToast('Квота ИИ сброшена', 'success');
-            await this.loadUsers();
+            if (closeModal) this.closeUserModal();
+            await Promise.all([this.loadUsers(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Reset quota error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
@@ -426,12 +429,28 @@ export const userMethods = {
         }
     },
 
-    async updatePremium(userId, action, days) {
-        const labels = { grant_7: 'Премиум выдан на 7 дней', grant_30: 'Премиум выдан на 30 дней', revoke: 'Премиум отозван' };
+    async updatePremium(userId, action, days, { closeModal = false } = {}) {
+        if (action === 'revoke') {
+            const confirmed = await Components.confirmModal({
+                title: 'Отозвать PRO?',
+                message: 'Пользователь сразу вернётся к ограничениям Free.',
+                confirmText: 'Отозвать',
+                confirmClass: 'bg-red-600 hover:bg-red-700 text-white shadow-md',
+                cancelText: 'Отмена'
+            });
+            if (!confirmed) return;
+        }
+
+        const labels = {
+            grant_7: 'PRO выдан на 7 дней',
+            grant_30: 'PRO выдан на 30 дней',
+            revoke: 'PRO отозван',
+        };
         try {
             await API.patch(`/admin/users/${userId}/premium`, { action, days: days ?? null }, this.app.state.tokens.access);
             this.app.showToast(labels[action] || 'Подписка обновлена', 'success');
-            await this.loadUsers();
+            if (closeModal) this.closeUserModal();
+            await Promise.all([this.loadUsers(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Premium update error:', error);
             if (error?.status !== 401 && error?.status !== 403) {
@@ -440,11 +459,12 @@ export const userMethods = {
         }
     },
 
-    async updatePremiumCustom(userId, startDate, endDate) {
+    async updatePremiumCustom(userId, startDate, endDate, { closeModal = false } = {}) {
         try {
             await API.patch(`/admin/users/${userId}/premium`, { action: 'grant_custom', start_date: startDate, end_date: endDate }, this.app.state.tokens.access);
-            this.app.showToast(`Премиум выдан до ${endDate}`, 'success');
-            await this.loadUsers();
+            this.app.showToast(`PRO выдан до ${endDate}`, 'success');
+            if (closeModal) this.closeUserModal();
+            await Promise.all([this.loadUsers(), this.loadStats()]);
         } catch (error) {
             console.error('[Admin] Premium custom update error:', error);
             if (error?.status !== 401 && error?.status !== 403) {

@@ -121,6 +121,10 @@ def _user(**overrides):
         "goal": "gain",
         "ai_persona": "kind",
         "ai_persona_custom_text": None,
+        "ai_address_style": None,
+        "ai_response_length": None,
+        "ai_humor_enabled": None,
+        "full_name": None,
         "is_premium": False,
         "last_workout_ai_analysis_at": None,
     }
@@ -263,7 +267,10 @@ def _preview_prompt(persona="kind", exercises=None):
 
 # --- the prompts state the contract --------------------------------------------
 
-@pytest.mark.parametrize("persona", ["kind", "strict", "sarcastic", "custom"])
+@pytest.mark.parametrize(
+    "persona",
+    ["kind", "strict", "sarcastic", "jarvis", "mentor", "motivator", "scientist", "custom"],
+)
 def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     prompt = _summary_prompt(persona)
 

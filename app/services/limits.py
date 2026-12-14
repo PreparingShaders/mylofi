@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import User, WorkoutTemplate
+from app.models import Meal, User, WorkoutTemplate
 from app.core.timeutils import as_date as _as_date, as_utc_optional as _as_utc, utcnow as _utcnow
 
 FREE_MEAL_AI_DAILY_LIMIT = 5
@@ -120,11 +120,74 @@ def can_use_meal_ai(user: User, today: Optional[date] = None) -> LimitDecision:
     )
 
 
-def consume_meal_ai(user: User, today: Optional[date] = None) -> None:
-    """Record one meal photo analysis against the daily quota."""
+def reserve_meal_ai(user: User, today: Optional[date] = None) -> None:
+    """Take one photo analysis from the daily quota without charging it yet.
+
+    The analysis may still fail, so this only reserves the attempt on the user
+    counter. ``total_ai_requests`` deliberately stays untouched: it counts
+    successful generations only, and moves in :func:`commit_meal_ai`.
+    """
     reset_daily_meal_counter(user, today)
     user.meal_ai_daily_count = (user.meal_ai_daily_count or 0) + 1
+
+
+def commit_meal_ai(user: User, meal: Meal) -> bool:
+    """Finalise a reserved analysis: keep the quota and count the generation.
+
+    Returns False when the meal was not reserved, which makes the call safe to
+    repeat and safe for rows created before the reservation column existed. The
+    caller owns the transaction, so the meal flag and the user counter commit
+    together.
+    """
+    if not bool(getattr(meal, "ai_quota_reserved", False)):
+        return False
+    meal.ai_quota_reserved = False
     user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
+    return True
+
+
+def release_meal_ai(user: User, meal: Meal) -> bool:
+    """Give a reserved analysis back after a failure, deletion or cleanup.
+
+    Only a still-reserved meal is refunded, so a second call cannot decrement
+    the counter twice. The counter never goes below zero: a desynchronised row
+    is repaired rather than allowed to block the user.
+    """
+    if not bool(getattr(meal, "ai_quota_reserved", False)):
+        return False
+    meal.ai_quota_reserved = False
+    user.meal_ai_daily_count = max((user.meal_ai_daily_count or 0) - 1, 0)
+    return True
+
+
+async def claim_meal_ai_reservation(db: AsyncSession, meal_id: int) -> bool:
+    """Atomically take a reservation from reserved to spent.
+
+    Success, terminal failure, deletion and stale cleanup all compete for the
+    same meal row. The conditional UPDATE makes exactly one of them the winner:
+    the caller that flips the flag from true to false owns the counter change
+    (``+1`` to ``total_ai_requests`` on success, ``-1`` to
+    ``meal_ai_daily_count`` on a refund). Everyone else gets ``False`` and must
+    leave the counters alone, so a double refund is impossible even when the
+    paths run concurrently.
+    """
+    result = await db.execute(
+        update(Meal)
+        .where(Meal.id == meal_id, Meal.ai_quota_reserved.is_(True))
+        .values(ai_quota_reserved=False)
+        .execution_options(synchronize_session="fetch")
+    )
+    return bool(result.rowcount)
+
+
+def consume_meal_ai(user: User, today: Optional[date] = None) -> None:
+    """Deprecated alias for :func:`reserve_meal_ai`.
+
+    Kept for callers outside this repository. The old version also incremented
+    ``total_ai_requests`` before the model answered, which charged failed
+    analyses; the successful generation now does that via ``commit_meal_ai``.
+    """
+    reserve_meal_ai(user, today)
 
 
 def consume_nutrition_ai(user: User, now: Optional[datetime] = None) -> None:
@@ -299,6 +362,10 @@ __all__ = [
     "reset_daily_meal_counter",
     "can_use_meal_ai",
     "consume_meal_ai",
+    "reserve_meal_ai",
+    "commit_meal_ai",
+    "release_meal_ai",
+    "claim_meal_ai_reservation",
     "consume_nutrition_ai",
     "can_run_workout_ai",
     "can_run_nutrition_ai",

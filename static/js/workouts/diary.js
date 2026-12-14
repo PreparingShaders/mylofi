@@ -12,6 +12,20 @@ import { Utils } from '../utils.js';
 
 const DAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
+// A cardio-only session has zero tonnage, so the diary cards would otherwise
+// read "0 кг". Show the time and distance the workout carries instead.
+const formatCardioLoad = (metrics) => {
+    if (!metrics?.cardioSeconds && !metrics?.cardioMeters) return '';
+    const parts = [];
+    if (metrics.cardioSeconds > 0) {
+        parts.push(Utils.formatDurationHuman(metrics.cardioSeconds));
+    }
+    if (metrics.cardioMeters > 0) {
+        parts.push(`${Number((metrics.cardioMeters / 1000).toFixed(2))} км`);
+    }
+    return parts.join(' · ');
+};
+
 export const diaryMethods = {
     async renderDiary(container, app) {
         this.app = app;
@@ -159,6 +173,10 @@ export const diaryMethods = {
         const metrics = this.getWorkoutMetrics(session);
         const percent = metrics.total > 0 ? Math.round((metrics.completed / metrics.total) * 100) : 0;
         const sessionId = session.isLocal ? session.key : session.id;
+        const cardioLoad = formatCardioLoad(metrics);
+        const loadLabel = metrics.tonnage > 0 || !cardioLoad
+            ? Utils.formatTonnage(metrics.tonnage)
+            : cardioLoad;
         const pending = session.isLocal
             ? '<span class="diary-badge">Ожидает синхронизации</span>'
             : '';
@@ -175,7 +193,7 @@ export const diaryMethods = {
                 <div class="mt-3">
                     <div class="flex items-center justify-between gap-2 text-xs font-semibold text-surface-600 dark:text-surface-300">
                         <span>${metrics.completed} из ${metrics.total} подходов</span>
-                        <span>${Utils.formatTonnage(metrics.tonnage)}</span>
+                        <span>${loadLabel}</span>
                     </div>
                     <div class="mt-1 h-2 w-full overflow-hidden rounded-full bg-surface-200 dark:bg-white/10">
                         <div class="h-full rounded-full bg-lime-500 transition-all duration-300" style="width: ${percent}%"></div>
@@ -345,12 +363,16 @@ export const diaryMethods = {
                     ${recent.map((session, index) => {
                         const metrics = this.getWorkoutMetrics(session);
                         const stamp = session.completed_at || session.started_at;
+                        const cardioLoad = formatCardioLoad(metrics);
+                        const loadLabel = metrics.tonnage > 0 || !cardioLoad
+                            ? Utils.formatTonnage(metrics.tonnage)
+                            : cardioLoad;
                         return `
                             <div class="diary-recent-row ${index > 0 ? 'border-t border-surface-200/70 dark:border-white/10' : ''}">
                                 <button type="button" class="min-w-0 flex-1 px-3 py-3 text-left" data-diary-session-open data-session-id="${session.id}">
                                     <div class="flex items-baseline justify-between gap-3">
                                         <p class="truncate text-sm font-semibold">${this.escapeHtml(session.name || 'Тренировка')}</p>
-                                        <span class="flex-shrink-0 text-xs font-semibold tabular-nums text-surface-600 dark:text-surface-300">${Utils.formatTonnage(metrics.tonnage)}</span>
+                                        <span class="flex-shrink-0 text-xs font-semibold tabular-nums text-surface-600 dark:text-surface-300">${loadLabel}</span>
                                     </div>
                                     <p class="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">
                                         ${Utils.formatRelativeDate(stamp)} · ${Utils.formatDurationHuman(session.duration_seconds || 0)} · ${metrics.completed} ${Utils.pluralize(metrics.completed, 'подход', 'подхода', 'подходов')}

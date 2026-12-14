@@ -30,8 +30,14 @@ export class MealCard {
     /**
      * Render a meal card photo tile.
      */
-    render(meal, { showDate = false } = {}) {
+    render(meal, { showDate = false, goalContexts = null } = {}) {
         if (!meal) return '';
+
+        // Present only in the day view: a card is judged by the running day as
+        // it stood after this meal, so the check answers "does this meal keep me
+        // inside my goal", not "is the whole day over". Week/month cards pass
+        // no map, and the goal strip simply does not render there.
+        const goalContext = goalContexts?.get(String(meal.id)) || null;
 
         const { isPending, isFailed, isStuck, isAlert } = this._getStatus(meal);
         const createdAt = meal.created_at ? new Date(meal.created_at).getTime() : (meal.eaten_at ? new Date(meal.eaten_at).getTime() : Date.now());
@@ -64,6 +70,12 @@ export class MealCard {
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
 
+        // New analyses carry three separate text blocks. Older rows only have
+        // the combined ai_insight, which falls back to one paragraph below.
+        const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
+        const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
+        const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
+
         const heroBackground = safeSrc
             ? `style="background-image: url('${safeSrc}');"`
             : 'class="meal-card-hero__fallback"';
@@ -84,9 +96,7 @@ export class MealCard {
                     <span class="meal-card-hero__status-label">${isStuck ? 'Анализ застрел' : 'Ошибка анализа'}</span>
                 </div>
             `
-            : `
-                <h3 class="meal-card-hero__name">${escName}</h3>
-            `;
+            : `<h3 class="meal-card-hero__name">${escName}</h3>`;
 
         // Compact KBZhU ring with the B/J/U labels placed around it. It is a
         // non-shrinking flex sibling of the name in the hero's bottom row, so it
@@ -97,26 +107,86 @@ export class MealCard {
             </div>
         `;
 
-        const insight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        // One answer, read top-down: verdict, then the actionable advice as the
+        // only accented strip, then the long composition note folded behind a
+        // single disclosure row. Three equally weighted labelled sections made
+        // the panel tall and gave the reference text the same pull as the
+        // verdict, so the hierarchy now does the separating instead of labels
+        // and hairlines.
+        const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
+        const summaryBlock = aiSummary
+            ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>`
+            : '';
+
+        // Status, action and reference data are three different jobs, so they
+        // get three rows: a scannable goal line, one advice box, and one muted
+        // data line. Inside a single box the status competed with the advice and
+        // the box grew into a small wall of similar-weight text.
+        const goalStatus = Components.mealGoalStatus(meal, goalContext);
+        const goalBlock = Components.mealGoalRow(goalStatus);
+        const adviceTone = goalStatus?.tone || 'neutral';
+        const adviceBlock = aiRecommendation
+            ? `
+                <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
+                    ${Components.mealAdviceIcon('neutral')}
+                    <p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>
+                </div>
+            `
+            : '';
+        const nutrientsBlock = Components.mealExtraNutrients(meal, goalContext);
+        // The sub-scores are AI quality grades out of ten, not grams. The label
+        // above them says so, so "Обработка 4/10" no longer reads as a quantity.
+        const metricsHtml = Components.qualityMetrics(meal.quality_reason);
+        const metricsBlock = metricsHtml
+            ? `
+                <div class="meal-card-details__scores">
+                    <p class="meal-card-details__scores-label">Оценки по критериям · 0–10</p>
+                    ${metricsHtml}
+                </div>
+            `
+            : '';
+        const descriptionBlock = aiDescription
+            ? `
+                <div class="meal-card-details meal-card-description-section" data-meal-description-section>
+                    <button type="button" class="meal-card-details__toggle" data-description-toggle aria-expanded="false">
+                        <span>Состав и детали</span>
+                        <svg class="meal-card-details__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
+                    ${metricsBlock}
+                </div>
+            `
+            : '';
+        // Old rows only have the combined ai_insight. It is a verdict, not a
+        // separate description or advice, so it prints as one paragraph.
+        const legacyBlock = !hasStructuredText && legacyInsight
+            ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
+            : '';
+        const structuredContent = [summaryBlock, goalBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+            .filter(Boolean)
+            .join('');
+
         const verdictContent = isPending
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : insight
-            ? `<p class="meal-card-ai__text">${escapeHtml(insight)}</p>`
-            : Components.qualityMetrics(meal.quality_reason);
+            : structuredContent || metricsHtml;
 
-        // The persona chip sits directly above the verdict box and inside the same
-        // wrapper, so the pair keeps one 4px gap whatever the card's own 12px
-        // section rhythm is: a chip separated from its verdict by the section gap
-        // read as an unrelated label.
+        // Persona and score share the header line. The persona used to sit on its
+        // own row above the box, and the box repeated it with a "Разбор блюда"
+        // title, so the first two rows said the same thing twice. The score stays
+        // on the right where it reads as the verdict's grade.
+        const personaChip = Components.personaBadge(meal.ai_persona);
+        const verdictHeading = isPending || isAlert
+            ? `<span class="meal-card-verdict__title">Анализ</span>`
+            : (personaChip || `<span class="meal-card-verdict__title">Разбор блюда</span>`);
         const verdictBlock = verdictContent
             ? `
                 <div class="meal-card-verdict-group">
-                    ${Components.personaBadge(meal.ai_persona)}
                     <div class="meal-card-verdict">
                         <div class="meal-card-verdict__header">
-                            <span class="meal-card-verdict__title">Совет</span>
+                            ${verdictHeading}
                             ${Components.qualityBadge(qualityScore)}
                         </div>
                         <div class="meal-card-verdict__body">
@@ -168,9 +238,9 @@ export class MealCard {
     /**
      * Update a single meal card in place.
      */
-    update(cardElement, meal, { showDate = false } = {}) {
+    update(cardElement, meal, { showDate = false, goalContexts = null } = {}) {
         // For now, re-render the whole card. In the future this could do granular updates.
-        const newHtml = this.render(meal, { showDate });
+        const newHtml = this.render(meal, { showDate, goalContexts });
         const host = document.createElement('div');
         host.innerHTML = newHtml;
         const freshCard = host.firstElementChild;

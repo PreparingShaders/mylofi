@@ -214,6 +214,40 @@ bindFailedItems() {
     },
 
     /**
+     * Expand or collapse the AI dish description.
+     *
+     * The paragraph starts folded by CSS and `data-expanded` is the whole state,
+     * exactly like the composition list, so expanding does not rebuild the card
+     * or move the carousel.
+     */
+    setDescriptionExpanded(text, expanded) {
+        if (!text) return;
+        text.dataset.expanded = String(expanded);
+        const section = text.closest('[data-meal-description-section]');
+        const toggle = section?.querySelector('[data-description-toggle]');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', String(expanded));
+            toggle.hidden = false;
+        }
+        if (!expanded) this.syncDescriptionToggle(text);
+    },
+
+    /**
+     * Keep the composition disclosure on screen whenever a description exists.
+     *
+     * The body now starts folded, so there is no clamped overflow to measure:
+     * the row is the only control for the text and must stay visible even while
+     * the text itself is collapsed.
+     */
+    syncDescriptionToggle(text) {
+        if (!text) return;
+        const section = text.closest('[data-meal-description-section]');
+        const toggle = section?.querySelector('[data-description-toggle]');
+        if (!toggle) return;
+        toggle.hidden = false;
+    },
+
+    /**
      * Edit/delete handlers for every card action button. The meal card is one
      * monolithic block, so both handlers keep the default action intact and
      * only stop the click from bubbling any further.
@@ -245,6 +279,36 @@ bindFailedItems() {
                     const id = String(mealId);
                     if (expanded) this._state.flags.expandedCompositions.add(id);
                     else this._state.flags.expandedCompositions.delete(id);
+                }
+            };
+        });
+
+        // Same restore rule for an open AI description: a background poll
+        // rebuilds the card and must not collapse what the user is reading.
+        container.querySelectorAll('[data-meal-description]').forEach((text) => {
+            const mealId = text.closest('[data-meal-id]')?.dataset.mealId;
+            if (mealId && this._state.flags.expandedDescriptions.has(String(mealId))) {
+                this.setDescriptionExpanded(text, true);
+            } else {
+                this.syncDescriptionToggle(text);
+            }
+        });
+
+        container.querySelectorAll('[data-description-toggle]').forEach((btn) => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const section = btn.closest('[data-meal-description-section]');
+                const text = section?.querySelector('[data-meal-description]');
+                if (!text) return;
+                const expanded = text.dataset.expanded !== 'true';
+                this.setDescriptionExpanded(text, expanded);
+
+                const mealId = text.closest('[data-meal-id]')?.dataset.mealId;
+                if (mealId) {
+                    const id = String(mealId);
+                    if (expanded) this._state.flags.expandedDescriptions.add(id);
+                    else this._state.flags.expandedDescriptions.delete(id);
                 }
             };
         });

@@ -5,6 +5,7 @@
  * Methods are mixed into the `Admin` singleton, so `this.state` and the sibling
  * loaders resolve exactly as before.
  */
+import { AdminIcons } from './icons.js';
 
 export const shellMethods = {
     async render(container, app) {
@@ -19,105 +20,162 @@ export const shellMethods = {
         this.state.feedback_category = null;
         this.state.page = 1;
         this.state.feedback_page = 1;
+        this.state.analyticsDays = 14;
+        this.state.analytics = null;
+        this.state.stats = null;
 
         container.innerHTML = this.renderShell();
-        await this.loadStats();
-        await this.loadTabData();
+        await Promise.all([this.loadStats(), this.loadTabData()]);
     },
 
     renderShell() {
         return `
-            <div class="admin-panel space-y-6">
-                <div id="admin-stats" class="space-y-4"></div>
-
-                <!-- Tab Navigation -->
-                <div class="flex gap-2 border-b border-surface-200 dark:border-white/10 pb-2">
-                    <button data-action="admin-tab" data-tab="users"
-                            class="admin-tab-btn px-4 py-2.5 text-sm font-medium rounded-t-xl transition-all
-                                   border-b-2 -mb-px">
-                        Пользователи
-                    </button>
-                    <button data-action="admin-tab" data-tab="feedback"
-                            class="admin-tab-btn px-4 py-2.5 text-sm font-medium rounded-t-xl transition-all
-                                   border-b-2 -mb-px">
-                        Обратная связь
-                    </button>
-                </div>
-
-                <!-- Users Tab Content -->
-                <div id="admin-users-tab" class="space-y-4">
-                    <div class="flex flex-col sm:flex-row gap-2">
-                        <div class="relative flex-1">
-                            <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 dark:text-surface-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                            </svg>
-                            <input type="text" id="admin-search" data-action="admin-search"
-                                   placeholder="Поиск по email или имени..."
-                                   class="w-full pl-10 pr-4 py-2.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+            <div class="admin-page">
+                <header class="admin-header">
+                    <div class="admin-header__identity">
+                        <button type="button" data-action="admin-back" class="admin-back-btn"
+                                aria-label="Вернуться в профиль" title="Вернуться в профиль">
+                            ${AdminIcons.back}
+                        </button>
+                        <div class="min-w-0">
+                            <p class="admin-eyebrow">Управление</p>
+                            <h1 class="admin-title">Админ-панель</h1>
+                            <p class="admin-subtitle">Пользователи, подписки и поддержка</p>
                         </div>
-                        <div class="flex gap-2">
+                    </div>
+                    <div class="admin-header__actions">
+                        <span id="admin-updated" class="admin-updated"></span>
+                        <button type="button" data-action="admin-refresh" class="admin-btn admin-btn--ghost"
+                                aria-label="Обновить данные" title="Обновить данные">
+                            ${AdminIcons.refresh}
+                            <span>Обновить</span>
+                        </button>
+                    </div>
+                </header>
+
+                <div id="admin-stats"></div>
+
+                <nav class="admin-tabs" role="tablist" aria-label="Разделы админ-панели">
+                    <button type="button" data-action="admin-tab" data-tab="users"
+                            id="admin-users-tab-label" class="admin-tab" role="tab" aria-selected="true">
+                        Пользователи
+                        <span id="admin-users-count" class="admin-tab__count hidden"></span>
+                    </button>
+                    <button type="button" data-action="admin-tab" data-tab="feedback"
+                            id="admin-feedback-tab-label" class="admin-tab" role="tab" aria-selected="false">
+                        Обратная связь
+                        <span id="admin-feedback-count" class="admin-tab__count hidden"></span>
+                    </button>
+                    <button type="button" data-action="admin-tab" data-tab="analytics"
+                            id="admin-analytics-tab-label" class="admin-tab" role="tab" aria-selected="false">
+                        Аналитика
+                        ${AdminIcons.chart}
+                    </button>
+                </nav>
+
+                <section id="admin-users-tab" class="admin-panel" role="tabpanel" aria-labelledby="admin-users-tab-label">
+                    <div class="admin-toolbar">
+                        <div class="admin-search">
+                            ${AdminIcons.search}
+                            <input type="search" id="admin-search" data-action="admin-search"
+                                   placeholder="Поиск по email или имени…" autocomplete="off"
+                                   aria-label="Поиск пользователей">
+                            <button type="button" data-action="admin-search-clear" class="admin-search__clear hidden"
+                                    aria-label="Очистить поиск">
+                                ${AdminIcons.close}
+                            </button>
+                        </div>
+                        <div class="admin-filter-grid">
                             <select id="admin-filter-active" data-action="admin-filter" data-filter="is_active"
-                                    class="px-3 py-2 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+                                    class="admin-select" aria-label="Фильтр по статусу">
                                 <option value="">Все статусы</option>
                                 <option value="true">Активные</option>
                                 <option value="false">Заблокированные</option>
                             </select>
                             <select id="admin-filter-admin" data-action="admin-filter" data-filter="is_admin"
-                                    class="px-3 py-2 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+                                    class="admin-select" aria-label="Фильтр по роли">
                                 <option value="">Все роли</option>
                                 <option value="true">Админы</option>
                                 <option value="false">Пользователи</option>
                             </select>
-                            <button data-action="admin-reset-filters"
-                                    class="px-3 py-2 rounded-xl glass text-xs font-semibold text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors">
+                            <button type="button" data-action="admin-reset-filters" class="admin-filter-reset">
                                 Сбросить
                             </button>
                         </div>
                     </div>
 
-                    <div id="admin-users" class="min-h-[120px]"></div>
+                    <div id="admin-users"></div>
+                    <div id="admin-pagination" class="admin-pagination"></div>
+                </section>
 
-                    <div id="admin-pagination" class="flex justify-center"></div>
-                </div>
-
-                <!-- Feedback Tab Content -->
-                <div id="admin-feedback-tab" class="space-y-4 hidden">
-                    <div class="flex flex-col sm:flex-row gap-2">
-                        <div class="relative flex-1">
-                            <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 dark:text-surface-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                            </svg>
-                            <input type="text" id="admin-feedback-search" data-action="admin-feedback-search"
-                                   placeholder="Поиск по email или сообщению..."
-                                   class="w-full pl-10 pr-4 py-2.5 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 placeholder-surface-400 dark:placeholder-surface-500 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+                <section id="admin-feedback-tab" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-feedback-tab-label">
+                    <div class="admin-toolbar">
+                        <div class="admin-search">
+                            ${AdminIcons.search}
+                            <input type="search" id="admin-feedback-search" data-action="admin-feedback-search"
+                                   placeholder="Поиск по email или сообщению…" autocomplete="off"
+                                   aria-label="Поиск обращений">
+                            <button type="button" data-action="admin-feedback-search-clear" class="admin-search__clear hidden"
+                                    aria-label="Очистить поиск">
+                                ${AdminIcons.close}
+                            </button>
                         </div>
-                        <div class="flex gap-2">
+                        <div class="admin-filter-grid">
                             <select id="admin-feedback-filter-status" data-action="admin-feedback-filter" data-filter="status"
-                                    class="px-3 py-2 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+                                    class="admin-select" aria-label="Фильтр по статусу обращения">
                                 <option value="">Все статусы</option>
                                 <option value="new">Новые</option>
                                 <option value="resolved">Решённые</option>
                             </select>
                             <select id="admin-feedback-filter-category" data-action="admin-feedback-filter" data-filter="category"
-                                    class="px-3 py-2 rounded-xl glass-input text-sm text-surface-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30">
+                                    class="admin-select" aria-label="Фильтр по категории обращения">
                                 <option value="">Все категории</option>
                                 <option value="pro_request">PRO запрос</option>
                                 <option value="bug">Баг</option>
                                 <option value="question">Вопрос</option>
                             </select>
-                            <button data-action="admin-feedback-reset-filters"
-                                    class="px-3 py-2 rounded-xl glass text-xs font-semibold text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-white/5 transition-colors">
+                            <button type="button" data-action="admin-feedback-reset-filters" class="admin-filter-reset">
                                 Сбросить
                             </button>
                         </div>
                     </div>
 
-                    <div id="admin-feedback-list" class="min-h-[120px]"></div>
+                    <div id="admin-feedback-list"></div>
+                    <div id="admin-feedback-pagination" class="admin-pagination"></div>
+                </section>
 
-                    <div id="admin-feedback-pagination" class="flex justify-center"></div>
-                </div>
+                <section id="admin-analytics-tab" class="admin-panel hidden" role="tabpanel" aria-labelledby="admin-analytics-tab-label">
+                    <div id="admin-analytics"></div>
+                </section>
             </div>
         `;
+    },
+
+    setUpdatedLabel() {
+        const el = this.container?.querySelector('#admin-updated');
+        if (!el) return;
+        const now = new Date();
+        el.textContent = `Обновлено ${now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+    },
+
+    async refreshAll() {
+        await Promise.all([this.loadStats(), this.loadTabData()]);
+        this.setUpdatedLabel();
+    },
+
+    updateTabCounts(stats = this.state.stats) {
+        if (!stats || !this.container) return;
+        const usersCount = this.container.querySelector('#admin-users-count');
+        const feedbackCount = this.container.querySelector('#admin-feedback-count');
+        if (usersCount) {
+            usersCount.textContent = String(stats.total_users ?? 0);
+            usersCount.classList.toggle('hidden', !stats.total_users);
+        }
+        if (feedbackCount) {
+            feedbackCount.textContent = String(stats.feedback_unresolved ?? 0);
+            feedbackCount.classList.toggle('hidden', !stats.feedback_unresolved);
+            feedbackCount.classList.toggle('admin-tab__count--alert', Boolean(stats.feedback_unresolved));
+        }
     },
 
     renderPagination() {
@@ -132,29 +190,15 @@ export const shellMethods = {
         const hasNext = currentPage < totalPages;
 
         el.innerHTML = `
-            <div class="flex items-center gap-2">
-                <button data-action="admin-prev-page"
-                        class="px-3 py-1.5 rounded-xl text-sm font-semibold flex items-center gap-1 transition-all
-                               ${hasPrev
-                                   ? 'glass text-surface-900 dark:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/10'
-                                   : 'text-surface-400 dark:text-zinc-500 cursor-not-allowed opacity-50'}
-                               " ${!hasPrev ? 'disabled' : ''}>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-                    </svg>
-                </button>
-                <span class="text-xs text-surface-500 dark:text-surface-400">Стр. ${currentPage} / ${totalPages}</span>
-                <button data-action="admin-next-page"
-                        class="px-3 py-1.5 rounded-xl text-sm font-semibold flex items-center gap-1 transition-all
-                               ${hasNext
-                                   ? 'glass text-surface-900 dark:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/10'
-                                   : 'text-surface-400 dark:text-zinc-500 cursor-not-allowed opacity-50'}
-                               " ${!hasNext ? 'disabled' : ''}>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                    </svg>
-                </button>
-            </div>
+            <button type="button" data-action="admin-prev-page" class="admin-btn admin-btn--ghost"
+                    aria-label="Предыдущая страница" ${hasPrev ? '' : 'disabled'}>
+                ${AdminIcons.back}
+            </button>
+            <span class="admin-pagination__page">Стр. ${currentPage} из ${totalPages}</span>
+            <button type="button" data-action="admin-next-page" class="admin-btn admin-btn--ghost"
+                    aria-label="Следующая страница" ${hasNext ? '' : 'disabled'}>
+                ${AdminIcons.chevron}
+            </button>
         `;
     },
 
@@ -170,29 +214,15 @@ export const shellMethods = {
         const hasNext = currentPage < totalPages;
 
         el.innerHTML = `
-            <div class="flex items-center gap-2">
-                <button data-action="admin-feedback-prev-page"
-                        class="px-3 py-1.5 rounded-xl text-sm font-semibold flex items-center gap-1 transition-all
-                               ${hasPrev
-                                   ? 'glass text-surface-900 dark:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/10'
-                                   : 'text-surface-400 dark:text-zinc-500 cursor-not-allowed opacity-50'}
-                               " ${!hasPrev ? 'disabled' : ''}>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-                    </svg>
-                </button>
-                <span class="text-xs text-surface-500 dark:text-surface-400">Стр. ${currentPage} / ${totalPages}</span>
-                <button data-action="admin-feedback-next-page"
-                        class="px-3 py-1.5 rounded-xl text-sm font-semibold flex items-center gap-1 transition-all
-                               ${hasNext
-                                   ? 'glass text-surface-900 dark:text-zinc-100 hover:bg-surface-100 dark:hover:bg-white/10'
-                                   : 'text-surface-400 dark:text-zinc-500 cursor-not-allowed opacity-50'}
-                               " ${!hasNext ? 'disabled' : ''}>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                    </svg>
-                </button>
-            </div>
+            <button type="button" data-action="admin-feedback-prev-page" class="admin-btn admin-btn--ghost"
+                    aria-label="Предыдущая страница" ${hasPrev ? '' : 'disabled'}>
+                ${AdminIcons.back}
+            </button>
+            <span class="admin-pagination__page">Стр. ${currentPage} из ${totalPages}</span>
+            <button type="button" data-action="admin-feedback-next-page" class="admin-btn admin-btn--ghost"
+                    aria-label="Следующая страница" ${hasNext ? '' : 'disabled'}>
+                ${AdminIcons.chevron}
+            </button>
         `;
     },
 };

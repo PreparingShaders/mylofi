@@ -10,8 +10,8 @@ export const filterMethods = {
     buildUsersQuery() {
         const params = new URLSearchParams();
         if (this.state.search) params.set('search', this.state.search);
-        if (this.state.is_active !== null) params.set('is_active', this.state.is_active);
-        if (this.state.is_admin !== null) params.set('is_admin', this.state.is_admin);
+        if (this.state.is_active !== null) params.set('is_active', String(this.state.is_active));
+        if (this.state.is_admin !== null) params.set('is_admin', String(this.state.is_admin));
         params.set('page', String(this.state.page));
         params.set('page_size', String(this.state.page_size));
         return params.toString();
@@ -35,13 +35,25 @@ export const filterMethods = {
         if (adminFilter) adminFilter.value = this.state.is_admin !== null ? String(this.state.is_admin) : '';
         if (searchInput) searchInput.value = this.state.search;
 
-        // Feedback tab filters
         const feedbackStatusFilter = this.container.querySelector('#admin-feedback-filter-status');
         const feedbackCategoryFilter = this.container.querySelector('#admin-feedback-filter-category');
         const feedbackSearchInput = this.container.querySelector('#admin-feedback-search');
         if (feedbackStatusFilter) feedbackStatusFilter.value = this.state.feedback_status || '';
         if (feedbackCategoryFilter) feedbackCategoryFilter.value = this.state.feedback_category || '';
         if (feedbackSearchInput) feedbackSearchInput.value = this.state.feedback_search || '';
+
+        this.syncSearchClearButtons();
+    },
+
+    syncSearchClearButtons() {
+        const usersInput = this.container.querySelector('#admin-search');
+        const feedbackInput = this.container.querySelector('#admin-feedback-search');
+        const usersClear = this.container.querySelector('[data-action="admin-search-clear"]');
+        const feedbackClear = this.container.querySelector('[data-action="admin-feedback-search-clear"]');
+        const usersValue = usersInput ? usersInput.value : this.state.search;
+        const feedbackValue = feedbackInput ? feedbackInput.value : this.state.feedback_search;
+        if (usersClear) usersClear.classList.toggle('hidden', !usersValue);
+        if (feedbackClear) feedbackClear.classList.toggle('hidden', !feedbackValue);
     },
 
     async applySearch() {
@@ -91,6 +103,20 @@ export const filterMethods = {
         this.state.feedback_search = '';
         this.state.feedback_status = null;
         this.state.feedback_category = null;
+        this.state.feedback_page = 1;
+        this.syncFilterUI();
+        this.loadFeedback();
+    },
+
+    clearUserSearch() {
+        this.state.search = '';
+        this.state.page = 1;
+        this.syncFilterUI();
+        this.loadUsers();
+    },
+
+    clearFeedbackSearch() {
+        this.state.feedback_search = '';
         this.state.feedback_page = 1;
         this.syncFilterUI();
         this.loadFeedback();

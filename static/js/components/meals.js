@@ -37,6 +37,10 @@ const AI_PERSONA_META = {
     kind: { label: 'Добрый нутрициолог' },
     strict: { label: 'Строгий тренер' },
     sarcastic: { label: 'Саркастичный нутрициолог' },
+    jarvis: { label: 'J.A.R.V.I.S.' },
+    mentor: { label: 'Наставник' },
+    motivator: { label: 'Мотиватор' },
+    scientist: { label: 'Аналитик' },
     custom: { label: 'Ваш стиль' },
 };
 
@@ -73,11 +77,182 @@ export const mealComponents = {
      */
     qualityBadge(score) {
         const value = Utils.qualityScoreFromAI(score);
-        const baseClasses = "meal-card-quality ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium";
+        // The grade carries the same three-state language as the advice strip:
+        // green reads as a good choice, amber as a warning, red as a violation.
+        // The thresholds are deliberately coarse - a score is a signal, not a
+        // measurement - and an unscored meal stays neutral instead of borrowing
+        // a colour it has not earned.
+        const tone = value === null ? 'none' : (value >= 8 ? 'good' : (value >= 6 ? 'warn' : 'low'));
+        const baseClasses = `meal-card-quality meal-card-quality--${tone} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums font-medium`;
         if (value === null) {
-            return `<span class="meal-card-quality ${baseClasses}" aria-label="ИИ-качество не рассчитано">✦ ИИ —<span class="opacity-60">/10</span></span>`;
+            return `<span class="${baseClasses}" aria-label="ИИ-качество не рассчитано">✦ ИИ —<span class="opacity-60">/10</span></span>`;
         }
-        return `<span class="meal-card-quality ${baseClasses}" aria-label="ИИ-качество ${value} из 10">✦ ИИ ${value}<span class="opacity-60">/10</span></span>`;
+        return `<span class="${baseClasses}" aria-label="ИИ-качество ${value} из 10">✦ ИИ ${value}<span class="opacity-60">/10</span></span>`;
+    },
+
+    /**
+     * Deterministic goal check for one meal.
+     *
+     * The AI prose is not allowed to repeat macro digits, so the card itself
+     * states the one thing the user actually asks: does this meal keep the day
+     * inside the targets, come close to a limit, or push it over? The check is
+     * run against the running day totals at the moment the meal was eaten, not
+     * the final day totals, so a late dinner cannot be blamed on breakfast.
+     *
+     * Returns `{ tone, label, detail }` or null when there is no daily target
+     * (or no context, e.g. the week/month view where per-day goals do not
+     * apply). Sugar and sodium use the common public-health ceilings because
+     * the profile stores only the four macro targets: free sugars at 10% of
+     * the energy target, sodium at 2300 mg/day.
+     */
+    /**
+     * Daily reference limits for the three nutrients beyond KBZhU.
+     *
+     * The profile stores only the four macro targets, so these ceilings are
+     * derived once and shared by the meal card and the dashboard: fibre from
+     * the common 14 g per 1000 kcal guideline, free sugars from 10% of the
+     * energy target, sodium from the 2300 mg public-health ceiling. Keeping
+     * the derivation here means the two surfaces cannot grade the same day
+     * against different numbers.
+     */
+    extraNutrientTargets(targets = {}) {
+        const calories = Number(targets.target_calories) || 0;
+        return {
+            fiber: calories > 0 ? Math.round((calories / 1000) * 14) : 0,
+            sugar: calories > 0 ? Math.round((calories * 0.1) / 4) : 0,
+            sodium: 2300,
+        };
+    },
+
+    mealGoalStatus(meal, context) {
+        if (!meal || !context) return null;
+        const targets = context.targets || {};
+        const after = context.after || {};
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const fmt = (value) => String(Math.round(num(value)));
+
+        const targetCalories = num(targets.target_calories);
+        const targetProtein = num(targets.target_protein);
+        const targetFat = num(targets.target_fat);
+        const targetCarbs = num(targets.target_carbs);
+        if (!targetCalories && !targetProtein && !targetFat && !targetCarbs) return null;
+
+        const checks = [];
+        const addCheck = (label, limit, unit, value) => {
+            if (!limit || !Number.isFinite(value)) return;
+            checks.push({ label, limit, unit, value, ratio: value / limit });
+        };
+        const extraLimits = this.extraNutrientTargets(targets);
+        addCheck('Калории', targetCalories, 'ккал', num(after.calories));
+        addCheck('Жиры', targetFat, 'г', num(after.fat));
+        addCheck('Углеводы', targetCarbs, 'г', num(after.carbs));
+        if (extraLimits.sugar) {
+            addCheck('Сахар', extraLimits.sugar, 'г', num(after.sugar));
+        }
+        addCheck('Натрий', extraLimits.sodium, 'мг', num(after.sodium));
+
+        const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
+        const over = worst(checks.filter((c) => c.ratio > 1));
+        if (over) {
+            const surplus = fmt(over.value - over.limit);
+            return {
+                tone: 'low',
+                label: 'Выше нормы',
+                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${surplus} ${over.unit})`,
+            };
+        }
+
+        const near = worst(checks.filter((c) => c.ratio >= 0.85));
+        if (near) {
+            return {
+                tone: 'warn',
+                label: 'Почти лимит',
+                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit}`,
+            };
+        }
+
+        const remaining = [];
+        if (targetCalories) remaining.push(`${fmt(Math.max(0, targetCalories - num(after.calories)))} ккал`);
+        if (targetProtein) remaining.push(`${fmt(Math.max(0, targetProtein - num(after.protein)))} г белка`);
+        return {
+            tone: 'good',
+            label: 'В рамках цели',
+            detail: remaining.length ? `осталось ${remaining.join(' · ')}` : 'дневные лимиты не превышены',
+        };
+    },
+
+    /**
+     * Icon for the goal/advice strip. The tone decides the glyph, so the strip
+     * reads as good / warning / violation before the text is parsed.
+     */
+    mealAdviceIcon(tone) {
+        const paths = {
+            good: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+            warn: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+            low: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+            neutral: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/>',
+        };
+        return `<svg class="meal-card-verdict__advice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[tone] || paths.neutral}</svg>`;
+    },
+
+    /**
+     * One-line goal status above the advice: a coloured label plus the running
+     * remainder or the overrun. Kept out of the advice box so the box stays a
+     * single actionable sentence and the status reads as a scannable data row.
+     */
+    mealGoalRow(status) {
+        if (!status) return '';
+        return `
+            <div class="meal-card-goal meal-card-goal--${status.tone}">
+                ${this.mealAdviceIcon(status.tone)}
+                <span class="meal-card-goal__label">${escapeHtml(status.label)}</span>
+                <span class="meal-card-goal__detail">${escapeHtml(status.detail)}</span>
+            </div>
+        `;
+    },
+
+    /**
+     * Compact row of the nutrients beyond KBZhU that the analysis actually
+     * stores: fibre, sugar and sodium. Values are omitted when the analysis has
+     * none, so an older meal does not print a row of zeroes. Sugar and sodium
+     * take their tone from this dish's own share of the daily ceiling, not from
+     * the day total: a 9 g sugar pill must not turn red because a dessert
+     * earlier in the day used up the budget, while a single very sweet or very
+     * salty dish is still worth flagging on its own.
+     */
+    mealExtraNutrients(meal, context) {
+        if (!meal) return '';
+        const limits = this.extraNutrientTargets(context?.targets || {});
+        const sugarLimit = limits.sugar;
+        const sodiumLimit = limits.sodium;
+        const toneFor = (value, limit) => {
+            if (!limit || !Number.isFinite(value)) return '';
+            const ratio = value / limit;
+            return ratio >= 0.5 ? 'low' : (ratio >= 0.35 ? 'warn' : '');
+        };
+        const item = (label, value, unit, tone) => `
+            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}">
+                <span class="meal-card-nutrient__label">${escapeHtml(label)}</span>
+                <span class="meal-card-nutrient__value">${Math.round(value)} ${escapeHtml(unit)}</span>
+            </span>
+        `;
+
+        const items = [];
+        const fiber = Number(meal.fiber_g);
+        if (Number.isFinite(fiber) && fiber > 0) items.push(item('Клетчатка', fiber, 'г', ''));
+        const sugar = Number(meal.sugar_g);
+        if (Number.isFinite(sugar) && sugar > 0) {
+            items.push(item('Сахар', sugar, 'г', toneFor(sugar, sugarLimit)));
+        }
+        const sodium = Number(meal.sodium_mg);
+        if (Number.isFinite(sodium) && sodium > 0) {
+            items.push(item('Натрий', sodium, 'мг', toneFor(sodium, sodiumLimit)));
+        }
+        if (!items.length) return '';
+        // A plain separated line, not pills: these are reference numbers, and
+        // pill chrome made them compete with the advice and the score badges.
+        const separator = '<span class="meal-card-nutrients__sep" aria-hidden="true">·</span>';
+        return `<div class="meal-card-nutrients">${items.join(separator)}</div>`;
     },
 
     /**
@@ -103,10 +278,11 @@ export const mealComponents = {
                 ${shown.map(m => {
                     const score = Math.max(0, Math.min(maxScore, Number(m.score) || 0));
                     const tone = score / maxScore >= 0.8 ? 'good' : (score / maxScore >= 0.6 ? 'mid' : 'low');
+                    const scoreLabel = Number.isInteger(score) ? String(score) : score.toFixed(1);
                     return `
-                        <span class="meal-card-metric meal-card-metric--${tone}" title="${escapeHtml(m.label || '')}">
+                        <span class="meal-card-metric meal-card-metric--${tone}" title="${escapeHtml(m.label || 'Метрика')}: ${scoreLabel} из 10">
                             <span class="meal-card-metric__name">${escapeHtml(m.label || 'Метрика')}</span>
-                            <span class="meal-card-metric__score">${score.toFixed(1)}</span>
+                            <span class="meal-card-metric__score">${scoreLabel}<span class="meal-card-metric__out">/10</span></span>
                         </span>
                     `;
                 }).join('')}
@@ -817,7 +993,9 @@ export const mealComponents = {
       * sit in front of it read as a stray `#` at 10px, and the spelled-out label
       * made the header read like a sentence and pushed the time out of view.
       */
-    mealCardPhoto(meal, { showDate = false } = {}) {
+    mealCardPhoto(meal, { showDate = false, goalContexts = null } = {}) {
+        // Day view only: the running totals at the moment this meal was eaten.
+        const goalContext = goalContexts?.get(String(meal.id)) || null;
         const serverStatus = meal.status;
         const isPending = serverStatus === 'pending' || serverStatus === 'processing' || meal.sync_status === DB.SYNC_STATUS.PENDING;
         const isFailed = serverStatus === 'failed' || meal.sync_status === DB.SYNC_STATUS.FAILED;
@@ -857,6 +1035,12 @@ export const mealComponents = {
         const safeSrc = photoSrc ? String(photoSrc).replace(/'/g, '%27').replace(/"/g, '%22') : null;
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
+
+        // New analyses carry three separate text blocks. Older rows only have
+        // the combined ai_insight, which falls back to one paragraph below.
+        const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
+        const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
+        const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
 
         const breakdown = isPending ? null : this.mealBreakdown(meal);
 
@@ -914,26 +1098,80 @@ export const mealComponents = {
             `
             : '';
 
-        const insight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        // One answer, read top-down: verdict, then the actionable advice as the
+        // only accented strip, then the long composition note folded behind a
+        // single disclosure row. Equally weighted labelled sections made the
+        // panel tall and gave the reference text the same pull as the verdict.
+        const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
+        const summaryBlock = aiSummary
+            ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>`
+            : '';
+
+        // Status, action and reference data are three different jobs, so they
+        // get three rows: a scannable goal line, one advice box, and one muted
+        // data line. Inside a single box the status competed with the advice.
+        const goalStatus = this.mealGoalStatus(meal, goalContext);
+        const goalBlock = this.mealGoalRow(goalStatus);
+        const adviceTone = goalStatus?.tone || 'neutral';
+        const adviceBlock = aiRecommendation
+            ? `
+                <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
+                    ${this.mealAdviceIcon('neutral')}
+                    <p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>
+                </div>
+            `
+            : '';
+        const nutrientsBlock = this.mealExtraNutrients(meal, goalContext);
+        // The sub-scores are AI quality grades out of ten, not grams. The label
+        // above them says so, so "Обработка 4/10" no longer reads as a quantity.
+        const metricsHtml = this.qualityMetrics(meal.quality_reason);
+        const metricsBlock = metricsHtml
+            ? `
+                <div class="meal-card-details__scores">
+                    <p class="meal-card-details__scores-label">Оценки по критериям · 0–10</p>
+                    ${metricsHtml}
+                </div>
+            `
+            : '';
+        const descriptionBlock = aiDescription
+            ? `
+                <div class="meal-card-details meal-card-description-section" data-meal-description-section>
+                    <button type="button" class="meal-card-details__toggle" data-description-toggle aria-expanded="false">
+                        <span>Состав и детали</span>
+                        <svg class="meal-card-details__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
+                    ${metricsBlock}
+                </div>
+            `
+            : '';
+        const legacyBlock = !hasStructuredText && legacyInsight
+            ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
+            : '';
+        const structuredContent = [summaryBlock, goalBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+            .filter(Boolean)
+            .join('');
+
         const verdictContent = isPending
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : insight
-                ? `<p class="meal-card-ai__text">${escapeHtml(insight)}</p>`
-                : this.qualityMetrics(meal.quality_reason);
+            : structuredContent || metricsHtml;
 
-        // The persona chip sits directly above the verdict box and inside the same
-        // wrapper, so the pair keeps one 4px gap whatever the card's own 12px
-        // section rhythm is: a chip separated from its verdict by the section gap
-        // read as an unrelated label.
+        // Persona and score share the header line. The persona used to sit on its
+        // own row above the box, and the box repeated it with a "Разбор блюда"
+        // title, so the first two rows said the same thing twice.
+        const personaChip = this.personaBadge(meal.ai_persona);
+        const verdictHeading = isPending || isAlert
+            ? `<span class="meal-card-verdict__title">Анализ</span>`
+            : (personaChip || `<span class="meal-card-verdict__title">Разбор блюда</span>`);
         const verdictBlock = verdictContent
             ? `
                 <div class="meal-card-verdict-group">
-                    ${this.personaBadge(meal.ai_persona)}
                     <div class="meal-card-verdict">
                         <div class="meal-card-verdict__header">
-                            <span class="meal-card-verdict__title">Вердикт нутрициолога</span>
+                            ${verdictHeading}
                             ${this.qualityBadge(qualityScore)}
                         </div>
                         <div class="meal-card-verdict__body">

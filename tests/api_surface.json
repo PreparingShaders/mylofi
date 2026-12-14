@@ -3,6 +3,9 @@
     "/": {
       "get": "serve_index__get"
     },
+    "/api/v1/admin/analytics": {
+      "get": "get_admin_analytics_api_v1_admin_analytics_get"
+    },
     "/api/v1/admin/feedback": {
       "get": "list_feedback_api_v1_admin_feedback_get"
     },
@@ -117,6 +120,9 @@
     "/api/v1/users/me/usage": {
       "get": "get_usage_info_api_v1_users_me_usage_get"
     },
+    "/api/v1/workouts/exercise-progress": {
+      "get": "get_exercise_progress_endpoint_api_v1_workouts_exercise_progress_get"
+    },
     "/api/v1/workouts/exercises": {
       "get": "list_exercises_api_v1_workouts_exercises_get",
       "post": "create_exercise_endpoint_api_v1_workouts_exercises_post"
@@ -136,9 +142,6 @@
     },
     "/api/v1/workouts/history/{session_id}": {
       "get": "get_workout_history_detail_endpoint_api_v1_workouts_history__session_id__get"
-    },
-    "/api/v1/workouts/exercise-progress": {
-      "get": "get_exercise_progress_endpoint_api_v1_workouts_exercise_progress_get"
     },
     "/api/v1/workouts/sessions": {
       "post": "create_workout_session_endpoint_api_v1_workouts_sessions_post"
@@ -215,6 +218,9 @@
     "AIWorkoutSummaryRequest",
     "AIWorkoutSummaryResponse",
     "AddExerciseToSessionRequest",
+    "AdminAnalytics",
+    "AdminCountBucket",
+    "AdminDailyPoint",
     "AdminFeedbackItem",
     "AdminFeedbackListResponse",
     "AdminFeedbackReply",
@@ -223,10 +229,13 @@
     "AdminQuotaResetResponse",
     "AdminStats",
     "AdminStatusUpdate",
+    "AdminTopExercise",
     "AdminUserDetail",
     "AdminUserItem",
     "AdminUserListResponse",
+    "AiAddressStyle",
     "AiPersona",
+    "AiResponseLength",
     "AnthropometricsResponse",
     "AnthropometricsUpdate",
     "Body_create_feedback_api_v1_feedback_post",

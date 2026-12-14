@@ -1,19 +1,32 @@
 import json
 import logging
+from collections import defaultdict
 from datetime import date, datetime, timedelta, time, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, and_
 from sqlalchemy import Date
 
 from app.db.session import get_db
-from app.models import Feedback, FeedbackStatus, Meal, User, WorkoutSession, WorkoutSessionStatus
+from app.models import (
+    Feedback,
+    FeedbackStatus,
+    Meal,
+    User,
+    WorkoutSession,
+    WorkoutSessionExercise,
+    WorkoutSessionStatus,
+)
 from app.schemas import (
+    AdminAnalytics,
+    AdminCountBucket,
+    AdminDailyPoint,
     AdminFeedbackItem,
     AdminFeedbackListResponse,
     AdminFeedbackReply,
     AdminFeedbackUpdate,
+    AdminTopExercise,
     AdminUserItem,
     AdminUserDetail,
     AdminUserListResponse,
@@ -393,50 +406,494 @@ async def reset_ai_quota(
     )
 
 
+def _utc_day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=timezone.utc)
+
+
+async def _count(db: AsyncSession, stmt) -> int:
+    return int((await db.execute(stmt)).scalar() or 0)
+
+
+async def _daily_series(
+    db: AsyncSession,
+    start_day: date,
+    end_day: date,
+) -> list[AdminDailyPoint]:
+    """Build a zero-filled daily series for the admin charts.
+
+    Every query groups by a UTC date and the result is merged into the prepared
+    calendar. That keeps a quiet day visible as a zero instead of disappearing
+    from the chart, which is exactly what an operator needs to notice.
+    """
+    days = [start_day + timedelta(days=offset) for offset in range((end_day - start_day).days + 1)]
+    points = {day: AdminDailyPoint(date=day) for day in days}
+    start_dt = _utc_day_start(start_day)
+    end_dt = _utc_day_start(end_day + timedelta(days=1))
+
+    def assign(column, field: str, extra_filter=None):
+        return column, field, extra_filter
+
+    user_day = func.cast(User.created_at, Date)
+    meal_day = func.cast(Meal.eaten_at, Date)
+    workout_day = func.cast(WorkoutSession.started_at, Date)
+    completed_day = func.cast(WorkoutSession.completed_at, Date)
+    failure_day = func.cast(Meal.updated_at, Date)
+    feedback_day = func.cast(Feedback.created_at, Date)
+
+    queries = [
+        (
+            select(user_day, func.count(User.id))
+            .where(User.created_at >= start_dt, User.created_at < end_dt)
+            .group_by(user_day),
+            "new_users",
+        ),
+        (
+            select(meal_day, func.count(Meal.id))
+            .where(Meal.eaten_at >= start_dt, Meal.eaten_at < end_dt)
+            .group_by(meal_day),
+            "meals",
+        ),
+        (
+            select(workout_day, func.count(WorkoutSession.id))
+            .where(WorkoutSession.started_at >= start_dt, WorkoutSession.started_at < end_dt)
+            .group_by(workout_day),
+            "workouts",
+        ),
+        (
+            select(completed_day, func.count(WorkoutSession.id))
+            .where(
+                WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+                WorkoutSession.completed_at >= start_dt,
+                WorkoutSession.completed_at < end_dt,
+            )
+            .group_by(completed_day),
+            "completed_workouts",
+        ),
+        (
+            select(failure_day, func.count(Meal.id))
+            .where(
+                Meal.status == "failed",
+                Meal.updated_at >= start_dt,
+                Meal.updated_at < end_dt,
+            )
+            .group_by(failure_day),
+            "ai_failures",
+        ),
+        (
+            select(feedback_day, func.count(Feedback.id))
+            .where(Feedback.created_at >= start_dt, Feedback.created_at < end_dt)
+            .group_by(feedback_day),
+            "feedback",
+        ),
+    ]
+
+    for stmt, field in queries:
+        for row_day, count in (await db.execute(stmt)).all():
+            point = points.get(row_day)
+            if point is not None:
+                setattr(point, field, int(count or 0))
+
+    # A historical DAU cannot be reconstructed from users.last_seen_at, which
+    # only keeps the latest visit. "Engaged" is therefore the number of distinct
+    # users who logged a meal or started a workout that day.
+    engaged: dict[date, set[int]] = defaultdict(set)
+    for row_day, user_id in (
+        await db.execute(
+            select(meal_day, Meal.user_id)
+            .where(Meal.eaten_at >= start_dt, Meal.eaten_at < end_dt)
+            .distinct()
+        )
+    ).all():
+        if row_day in points:
+            engaged[row_day].add(user_id)
+    for row_day, user_id in (
+        await db.execute(
+            select(workout_day, WorkoutSession.user_id)
+            .where(WorkoutSession.started_at >= start_dt, WorkoutSession.started_at < end_dt)
+            .distinct()
+        )
+    ).all():
+        if row_day in points:
+            engaged[row_day].add(user_id)
+    for day, users in engaged.items():
+        points[day].engaged_users = len(users)
+
+    return [points[day] for day in days]
+
+
 @router.get("/stats", response_model=AdminStats)
 async def get_admin_stats(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_admin_user),
 ):
-    """System overview metrics."""
-    total_users_result = await db.execute(select(func.count()).select_from(User))
-    total_users = int(total_users_result.scalar() or 0)
-
-    active_users_result = await db.execute(
-        select(func.count()).select_from(User).where(User.is_active.is_(True))
+    """Dashboard KPIs plus a 14-day activity series."""
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    week_start_day = today - timedelta(days=6)
+    month_start_day = today - timedelta(days=29)
+    today_start = _utc_day_start(today)
+    week_start = _utc_day_start(week_start_day)
+    month_start = _utc_day_start(month_start_day)
+    premium_expiry_filter = or_(
+        User.premium_expires_at.is_(None),
+        User.premium_expires_at > now,
     )
-    active_users = int(active_users_result.scalar() or 0)
+    premium_active_filter = and_(User.is_premium.is_(True), premium_expiry_filter)
 
-    total_workouts_result = await db.execute(
-        select(func.count()).select_from(WorkoutSession)
+    total_users = await _count(db, select(func.count()).select_from(User))
+    active_users = await _count(
+        db, select(func.count()).select_from(User).where(User.is_active.is_(True))
     )
-    total_workouts = int(total_workouts_result.scalar() or 0)
+    blocked_users = total_users - active_users
 
-    today = date.today()
-    active_today_result = await db.execute(
+    new_users_today = await _count(
+        db, select(func.count()).select_from(User).where(User.created_at >= today_start)
+    )
+    new_users_7d = await _count(
+        db, select(func.count()).select_from(User).where(User.created_at >= week_start)
+    )
+    new_users_30d = await _count(
+        db, select(func.count()).select_from(User).where(User.created_at >= month_start)
+    )
+
+    active_users_today = await _count(
+        db, select(func.count()).select_from(User).where(User.last_seen_at >= today_start)
+    )
+    active_users_7d = await _count(
+        db, select(func.count()).select_from(User).where(User.last_seen_at >= week_start)
+    )
+    active_users_30d = await _count(
+        db, select(func.count()).select_from(User).where(User.last_seen_at >= month_start)
+    )
+
+    premium_users = await _count(
+        db, select(func.count()).select_from(User).where(premium_active_filter)
+    )
+    premium_expiring_7d = await _count(
+        db,
+        select(func.count())
+        .select_from(User)
+        .where(
+            premium_active_filter,
+            User.premium_expires_at.is_not(None),
+            User.premium_expires_at <= now + timedelta(days=7),
+        ),
+    )
+    premium_conversion = round(premium_users / total_users * 100, 1) if total_users else 0.0
+
+    total_workouts = await _count(db, select(func.count()).select_from(WorkoutSession))
+    active_today = await _count(
+        db,
         select(func.count())
         .select_from(WorkoutSession)
-        .where(func.cast(WorkoutSession.started_at, Date) == today)
+        .where(WorkoutSession.started_at >= today_start),
     )
-    active_today = int(active_today_result.scalar() or 0)
-
-    total_meals_result = await db.execute(select(func.count()).select_from(Meal))
-    total_meals = int(total_meals_result.scalar() or 0)
-
-    failed_meals_result = await db.execute(
-        select(func.count()).select_from(Meal).where(Meal.status == "failed")
+    completed_workouts = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(WorkoutSession.status == WorkoutSessionStatus.COMPLETED),
     )
-    failed_meals = int(failed_meals_result.scalar() or 0)
+    cancelled_workouts = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(WorkoutSession.status == WorkoutSessionStatus.CANCELLED),
+    )
+    completed_workouts_today = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.completed_at >= today_start,
+        ),
+    )
+    completed_workouts_7d = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.completed_at >= week_start,
+        ),
+    )
+    active_workouts = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(WorkoutSession.status == WorkoutSessionStatus.ACTIVE),
+    )
+    finished_workouts = completed_workouts + cancelled_workouts
+    workout_completion_rate = (
+        round(completed_workouts / finished_workouts * 100, 1) if finished_workouts else 0.0
+    )
+    avg_workout_duration_raw = (
+        await db.execute(
+            select(func.avg(WorkoutSession.duration_seconds)).where(
+                WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+                WorkoutSession.duration_seconds.is_not(None),
+            )
+        )
+    ).scalar()
+    avg_workout_duration_seconds = int(avg_workout_duration_raw or 0)
 
-    ai_error_rate = total_meals > 0 and (failed_meals / total_meals * 100) or 0.0
+    total_meals = await _count(db, select(func.count()).select_from(Meal))
+    meals_today = await _count(
+        db, select(func.count()).select_from(Meal).where(Meal.eaten_at >= today_start)
+    )
+    meals_7d = await _count(
+        db, select(func.count()).select_from(Meal).where(Meal.eaten_at >= week_start)
+    )
+    failed_meals = await _count(
+        db, select(func.count()).select_from(Meal).where(Meal.status == "failed")
+    )
+    pending_meals = await _count(
+        db,
+        select(func.count())
+        .select_from(Meal)
+        .where(Meal.status.in_(("pending", "processing"))),
+    )
+    completed_meals = await _count(
+        db, select(func.count()).select_from(Meal).where(Meal.status == "completed")
+    )
+    analyzed_meals = completed_meals + failed_meals
+    ai_error_rate = round(failed_meals / analyzed_meals * 100, 2) if analyzed_meals else 0.0
+    ai_success_rate = round(completed_meals / analyzed_meals * 100, 2) if analyzed_meals else 0.0
+    avg_meal_quality_raw = (
+        await db.execute(
+            select(func.avg(Meal.quality_score)).where(
+                Meal.status == "completed",
+                Meal.quality_score.is_not(None),
+            )
+        )
+    ).scalar()
+    avg_meal_quality = round(float(avg_meal_quality_raw or 0), 1)
+    total_ai_requests = await _count(
+        db, select(func.coalesce(func.sum(User.total_ai_requests), 0)).select_from(User)
+    )
+
+    feedback_total = await _count(db, select(func.count()).select_from(Feedback))
+    feedback_new = await _count(
+        db,
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.status == FeedbackStatus.NEW.value),
+    )
+    feedback_unresolved = await _count(
+        db,
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.status != FeedbackStatus.RESOLVED.value),
+    )
+    feedback_pro_requests = await _count(
+        db,
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.category == "pro_request"),
+    )
+
+    series = await _daily_series(db, today - timedelta(days=13), today)
 
     return AdminStats(
         total_users=total_users,
         active_users=active_users,
+        blocked_users=blocked_users,
+        new_users_today=new_users_today,
+        new_users_7d=new_users_7d,
+        new_users_30d=new_users_30d,
+        active_users_today=active_users_today,
+        active_users_7d=active_users_7d,
+        active_users_30d=active_users_30d,
+        premium_users=premium_users,
+        premium_expiring_7d=premium_expiring_7d,
+        premium_conversion=premium_conversion,
         total_workouts=total_workouts,
         active_today=active_today,
+        completed_workouts=completed_workouts,
+        completed_workouts_today=completed_workouts_today,
+        completed_workouts_7d=completed_workouts_7d,
+        active_workouts=active_workouts,
+        workout_completion_rate=workout_completion_rate,
+        avg_workout_duration_seconds=avg_workout_duration_seconds,
         total_meals=total_meals,
-        ai_error_rate=round(ai_error_rate, 2),
+        meals_today=meals_today,
+        meals_7d=meals_7d,
+        failed_meals=failed_meals,
+        pending_meals=pending_meals,
+        ai_error_rate=ai_error_rate,
+        ai_success_rate=ai_success_rate,
+        avg_meal_quality=avg_meal_quality,
+        total_ai_requests=total_ai_requests,
+        feedback_total=feedback_total,
+        feedback_new=feedback_new,
+        feedback_unresolved=feedback_unresolved,
+        feedback_pro_requests=feedback_pro_requests,
+        series=series,
+    )
+
+
+@router.get("/analytics", response_model=AdminAnalytics)
+async def get_admin_analytics(
+    days: int = Query(14, ge=7, le=90),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Deeper engagement, AI-health and support metrics for the Analytics tab."""
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    start_day = today - timedelta(days=days - 1)
+    start = _utc_day_start(start_day)
+
+    series = await _daily_series(db, start_day, today)
+
+    users_with_meals = await _count(
+        db,
+        select(func.count(func.distinct(Meal.user_id))).where(Meal.eaten_at >= start),
+    )
+    users_with_workouts = await _count(
+        db,
+        select(func.count(func.distinct(WorkoutSession.user_id))).where(
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.completed_at >= start,
+        ),
+    )
+    period_meals = await _count(
+        db, select(func.count()).select_from(Meal).where(Meal.eaten_at >= start)
+    )
+    period_workouts = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSession.completed_at >= start,
+        ),
+    )
+    avg_meals_per_user = round(period_meals / users_with_meals, 1) if users_with_meals else 0.0
+    avg_workouts_per_user = (
+        round(period_workouts / users_with_workouts, 1) if users_with_workouts else 0.0
+    )
+
+    cancelled = await _count(
+        db,
+        select(func.count())
+        .select_from(WorkoutSession)
+        .where(
+            WorkoutSession.status == WorkoutSessionStatus.CANCELLED,
+            WorkoutSession.started_at >= start,
+        ),
+    )
+    finished = period_workouts + cancelled
+    completion_rate = round(period_workouts / finished * 100, 1) if finished else 0.0
+    avg_duration_raw = (
+        await db.execute(
+            select(func.avg(WorkoutSession.duration_seconds)).where(
+                WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+                WorkoutSession.completed_at >= start,
+                WorkoutSession.duration_seconds.is_not(None),
+            )
+        )
+    ).scalar()
+    avg_duration = int(avg_duration_raw or 0)
+
+    completed_meals = await _count(
+        db,
+        select(func.count())
+        .select_from(Meal)
+        .where(Meal.eaten_at >= start, Meal.status == "completed"),
+    )
+    failed_meals = await _count(
+        db,
+        select(func.count())
+        .select_from(Meal)
+        .where(Meal.eaten_at >= start, Meal.status == "failed"),
+    )
+    analyzed = completed_meals + failed_meals
+    ai_success_rate = round(completed_meals / analyzed * 100, 1) if analyzed else 0.0
+    avg_quality_raw = (
+        await db.execute(
+            select(func.avg(Meal.quality_score)).where(
+                Meal.eaten_at >= start,
+                Meal.status == "completed",
+                Meal.quality_score.is_not(None),
+            )
+        )
+    ).scalar()
+    avg_quality = round(float(avg_quality_raw or 0), 1)
+
+    quota_users_at_limit = await _count(
+        db,
+        select(func.count())
+        .select_from(User)
+        .where(
+            User.is_premium.is_(False),
+            User.last_meal_ai_date == today,
+            User.meal_ai_daily_count >= 5,
+        ),
+    )
+
+    top_rows = (
+        await db.execute(
+            select(
+                WorkoutSessionExercise.name,
+                func.count(func.distinct(WorkoutSessionExercise.session_id)).label("sessions"),
+            )
+            .join(
+                WorkoutSession,
+                WorkoutSession.id == WorkoutSessionExercise.session_id,
+            )
+            .where(
+                WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+                WorkoutSession.completed_at >= start,
+            )
+            .group_by(WorkoutSessionExercise.name)
+            .order_by(func.count(func.distinct(WorkoutSessionExercise.session_id)).desc())
+            .limit(8)
+        )
+    ).all()
+    top_exercises = [
+        AdminTopExercise(name=str(name), sessions=int(sessions or 0))
+        for name, sessions in top_rows
+    ]
+
+    category_rows = (
+        await db.execute(
+            select(Feedback.category, func.count(Feedback.id))
+            .where(Feedback.created_at >= start)
+            .group_by(Feedback.category)
+        )
+    ).all()
+    status_rows = (
+        await db.execute(
+            select(Feedback.status, func.count(Feedback.id))
+            .where(Feedback.created_at >= start)
+            .group_by(Feedback.status)
+        )
+    ).all()
+
+    return AdminAnalytics(
+        period_days=days,
+        generated_at=now,
+        series=series,
+        users_with_meals=users_with_meals,
+        users_with_workouts=users_with_workouts,
+        avg_meals_per_user=avg_meals_per_user,
+        avg_workouts_per_user=avg_workouts_per_user,
+        avg_workout_duration_seconds=avg_duration,
+        workout_completion_rate=completion_rate,
+        ai_success_rate=ai_success_rate,
+        avg_meal_quality=avg_quality,
+        quota_users_at_limit=quota_users_at_limit,
+        top_exercises=top_exercises,
+        feedback_by_category=[
+            AdminCountBucket(key=str(key), count=int(count or 0))
+            for key, count in category_rows
+        ],
+        feedback_by_status=[
+            AdminCountBucket(key=str(key), count=int(count or 0))
+            for key, count in status_rows
+        ],
     )
 
 

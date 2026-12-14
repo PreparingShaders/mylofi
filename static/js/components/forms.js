@@ -308,9 +308,10 @@ export const formComponents = {
     },
 
     /**
-     * Anthropometrics & target KBZhU bottom sheet. Pre-filled from the user
-     * record; the caller recalculates the preview on every change.
-     * Returns HTML string for the modal content.
+     * Anthropometrics & target KBZhU bottom sheet. Two modes share one sheet:
+     * «По формуле» derives the targets from the body inputs, «Своя норма» lets
+     * the user type them directly (with a plain-language disclaimer that the
+     * numbers are theirs, not ours). Returns HTML string for the modal content.
      */
     anthropometricsModal(user = {}) {
         const genders = [
@@ -333,6 +334,7 @@ export const formComponents = {
         const currentGender = genders.some((g) => g.value === user.gender) ? user.gender : 'male';
         const currentActivity = activities.some((a) => a.value === user.activity_level) ? user.activity_level : 'moderate';
         const currentGoal = goals.some((g) => g.value === user.goal) ? user.goal : 'maintain';
+        const currentMode = user.targets_manual ? 'manual' : 'formula';
 
         const genderChips = genders.map(({ value, label }) => `
             <button type="button" data-action="set-anthro-gender" data-value="${value}" aria-pressed="${value === currentGender}"
@@ -352,8 +354,42 @@ export const formComponents = {
             <option value="${value}" ${value === currentActivity ? 'selected' : ''}>${label}</option>
         `).join('');
 
+        const modeButtons = [
+            { value: 'formula', label: 'По формуле', hint: 'Миффлин-Сан Жеор' },
+            { value: 'manual', label: 'Своя норма', hint: 'Ввести КБЖУ самому' },
+        ].map(({ value, label, hint }) => `
+            <button type="button" data-action="set-anthro-mode" data-mode="${value}" aria-pressed="${value === currentMode}"
+                    class="anthro-mode-btn">
+                <span class="anthro-mode-btn__label">${label}</span>
+                <span class="anthro-mode-btn__hint">${hint}</span>
+            </button>
+        `).join('');
+
         const fieldClass = 'w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm focus:border-lime-500 focus:outline-none';
         const labelClass = 'block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5';
+
+        // The manual inputs are pre-filled from the stored targets. The saved
+        // numeric fields are target_calories / target_protein_g / … so map the
+        // data-field key onto the user record with that suffix.
+        const stored = (key) => {
+            const byKey = {
+                manual_calories: user.target_calories,
+                manual_protein: user.target_protein_g,
+                manual_fat: user.target_fat_g,
+                manual_carbs: user.target_carbs_g,
+            };
+            return escapeHtml(byKey[key] ?? '');
+        };
+        const manualInput = (id, key, label, unit, placeholder, { min = 0, max = 1000, step = 1 } = {}) => `
+            <div>
+                <label for="${id}" class="${labelClass}">${label}</label>
+                <div class="anthro-unit">
+                    <input type="number" inputmode="decimal" id="${id}" data-field="${key}" min="${min}" max="${max}" step="${step}"
+                           placeholder="${placeholder}" value="${stored(key)}" class="${fieldClass}">
+                    <span class="anthro-unit__suffix">${unit}</span>
+                </div>
+            </div>
+        `;
 
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
@@ -365,58 +401,93 @@ export const formComponents = {
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">АНТРОПОМЕТРИКА</div>
-                                <h3 id="anthro-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Целевая норма КБЖУ</h3>
+                                <h3 id="anthro-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100">Целевая норма КБЖУ</h3>
                             </div>
                             <button type="button" data-action="close-anthropometrics-modal" aria-label="Закрыть" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
 
-                        <div>
-                            <div class="${labelClass}">Пол</div>
-                            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Пол">
-                                ${genderChips}
-                            </div>
+                        <div class="anthro-mode" role="group" aria-label="Способ расчёта нормы">
+                            ${modeButtons}
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2.5">
-                            <div>
-                                <label for="anthro-age" class="${labelClass}">Возраст</label>
-                                <input type="number" inputmode="numeric" id="anthro-age" data-field="age" min="10" max="100" placeholder="30"
-                                       value="${escapeHtml(user.age ?? '')}" class="${fieldClass}">
-                            </div>
-                            <div>
-                                <label for="anthro-height" class="${labelClass}">Рост, см</label>
-                                <input type="number" inputmode="decimal" id="anthro-height" data-field="height" min="100" max="250" step="0.5" placeholder="175"
-                                       value="${escapeHtml(user.height_cm ?? '')}" class="${fieldClass}">
-                            </div>
+                        <div id="anthro-formula-fields" class="flex flex-col gap-3">
+                            <section class="anthro-group">
+                                <div class="anthro-group__head">
+                                    <span class="anthro-group__label">Параметры тела</span>
+                                </div>
+                                <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Пол">
+                                    ${genderChips}
+                                </div>
+                                <div class="grid grid-cols-2 gap-2.5 mt-2.5">
+                                    <div>
+                                        <label for="anthro-age" class="${labelClass}">Возраст</label>
+                                        <input type="number" inputmode="numeric" id="anthro-age" data-field="age" min="10" max="100" placeholder="30"
+                                               value="${escapeHtml(user.age ?? '')}" class="${fieldClass}">
+                                    </div>
+                                    <div>
+                                        <label for="anthro-height" class="${labelClass}">Рост, см</label>
+                                        <input type="number" inputmode="decimal" id="anthro-height" data-field="height" min="100" max="250" step="0.5" placeholder="175"
+                                               value="${escapeHtml(user.height_cm ?? '')}" class="${fieldClass}">
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2.5 mt-2.5">
+                                    <div>
+                                        <label for="anthro-weight" class="${labelClass}">Вес, кг</label>
+                                        <input type="number" inputmode="decimal" id="anthro-weight" data-field="weight" min="30" max="300" step="0.1" placeholder="70"
+                                               value="${escapeHtml(user.weight_kg ?? '')}" class="${fieldClass}">
+                                    </div>
+                                    <div>
+                                        <label for="anthro-target-weight" class="${labelClass}">Целевой вес, кг</label>
+                                        <input type="number" inputmode="decimal" id="anthro-target-weight" data-field="target_weight" min="30" max="300" step="0.1" placeholder="необязательно"
+                                               value="${escapeHtml(user.target_weight_kg ?? '')}" class="${fieldClass}">
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="anthro-group">
+                                <div class="anthro-group__head">
+                                    <span class="anthro-group__label">Активность и цель</span>
+                                </div>
+                                <div>
+                                    <label for="anthro-activity" class="${labelClass}">Активность</label>
+                                    <select id="anthro-activity" data-field="activity" class="${fieldClass}">
+                                        ${activityOptions}
+                                    </select>
+                                </div>
+                                <div class="mt-2.5">
+                                    <div class="${labelClass}">Цель</div>
+                                    <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Цель">
+                                        ${goalChips}
+                                    </div>
+                                </div>
+                            </section>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2.5">
-                            <div>
-                                <label for="anthro-weight" class="${labelClass}">Вес, кг</label>
-                                <input type="number" inputmode="decimal" id="anthro-weight" data-field="weight" min="30" max="300" step="0.1" placeholder="70"
-                                       value="${escapeHtml(user.weight_kg ?? '')}" class="${fieldClass}">
+                        <div id="anthro-manual-fields" class="hidden flex flex-col gap-3">
+                            <div class="anthro-notice" role="note">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v4m0 4h.01M10.3 3.9L2.7 17a2 2 0 001.7 3h15.2a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+                                <div>
+                                    <div class="font-semibold">Норму задаёте вы</div>
+                                    <div class="mt-0.5">Приложение не рассчитывает и не проверяет эти значения и не отвечает за результат. Это ваш выбор — при сомнениях сверьтесь с врачом или нутрициологом.</div>
+                                </div>
                             </div>
-                            <div>
-                                <label for="anthro-target-weight" class="${labelClass}">Целевой вес, кг <span class="opacity-60 normal-case tracking-normal">(необязательно)</span></label>
-                                <input type="number" inputmode="decimal" id="anthro-target-weight" data-field="target_weight" min="30" max="300" step="0.1" placeholder="—"
-                                       value="${escapeHtml(user.target_weight_kg ?? '')}" class="${fieldClass}">
-                            </div>
-                        </div>
 
-                        <div>
-                            <label for="anthro-activity" class="${labelClass}">Активность</label>
-                            <select id="anthro-activity" data-field="activity" class="${fieldClass}">
-                                ${activityOptions}
-                            </select>
-                        </div>
-
-                        <div>
-                            <div class="${labelClass}">Цель</div>
-                            <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Цель">
-                                ${goalChips}
-                            </div>
+                            <section class="anthro-group">
+                                <div class="anthro-group__head">
+                                    <span class="anthro-group__label">Своя норма в день</span>
+                                </div>
+                                ${manualInput('anthro-target-calories', 'manual_calories', 'Калории', 'ккал', '2400', { min: 500, max: 10000, step: 10 })}
+                                <div class="grid grid-cols-3 gap-2 mt-2.5">
+                                    ${manualInput('anthro-target-protein', 'manual_protein', 'Белки', 'г', '150', { step: 0.1 })}
+                                    ${manualInput('anthro-target-fat', 'manual_fat', 'Жиры', 'г', '80', { step: 0.1 })}
+                                    ${manualInput('anthro-target-carbs', 'manual_carbs', 'Углеводы', 'г', '250', { step: 0.1 })}
+                                </div>
+                            </section>
+                            <p class="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                                Подсказка: 1 г белка и углеводов — около 4 ккал, 1 г жира — 9 ккал. Сумма БЖУ может отличаться от указанных калорий.
+                            </p>
                         </div>
 
                         <div id="anthro-preview" class="anthro-preview rounded-xl p-3"></div>
@@ -424,7 +495,7 @@ export const formComponents = {
                         <button type="button" id="anthro-submit" data-action="save-anthropometrics"
                                 class="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-base shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none" disabled>
                             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                            <span>Сохранить и пересчитать</span>
+                            <span id="anthro-submit-label">Сохранить и пересчитать</span>
                         </button>
                     </div>
                 </div>

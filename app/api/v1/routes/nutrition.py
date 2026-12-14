@@ -17,8 +17,8 @@ from app.services.ai_summary import get_or_create_daily_summary
 from app.api.v1.limit_errors import raise_limit
 from app.services.limits import (
     can_use_meal_ai,
-    consume_meal_ai,
     lock_user_for_quota,
+    reserve_meal_ai,
 )
 from app.services.nutrition import (
     create_meal,
@@ -163,10 +163,18 @@ async def upload_meal_photo(
         raise_limit(locked_decision)
 
     # The counter and the meal are written by the same commit inside
-    # create_meal, so a failure cannot charge a quota without a meal.
-    consume_meal_ai(locked_user or current_user)
+    # create_meal, so a failure cannot charge a quota without a meal. The
+    # reservation is refunded if the background analysis fails.
+    reserve_meal_ai(locked_user or current_user)
     meal_data = MealCreate(eaten_at=parsed_eaten_at, notes=notes)
-    meal = await create_meal(db, current_user.id, meal_data, photo_path, thumbnail_path)
+    meal = await create_meal(
+        db,
+        current_user.id,
+        meal_data,
+        photo_path,
+        thumbnail_path,
+        ai_quota_reserved=True,
+    )
 
     # Trigger async vision API processing
     background_tasks.add_task(process_meal_photo_task, meal.id, tz_offset_minutes, meal_type)
@@ -427,8 +435,10 @@ async def retry_meal_analysis_endpoint(
         await db.rollback()
         raise_limit(meal_ai_limit)
 
-    consume_meal_ai(locked_user or current_user)
-    meal = await retry_meal_analysis(db, meal_id, current_user.id)
+    reserve_meal_ai(locked_user or current_user)
+    meal = await retry_meal_analysis(
+        db, meal_id, current_user.id, ai_quota_reserved=True
+    )
     if not meal:
         # The retry refused (missing photo), so the quota increment above must
         # not survive.

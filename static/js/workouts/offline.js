@@ -172,6 +172,48 @@ export const offlineMethods = {
         };
     },
 
+    // Repairs a workout from a catalog row. A session created before cardio
+    // types shipped (or by an older build that added a catalog exercise without
+    // its metadata) only knows the exercise name, so the stored `weight_reps`
+    // default hid the time/distance fields. The catalog is the source of truth
+    // for names; a stored cardio snapshot is never downgraded back to weight ×
+    // reps. Local sessions are persisted after the repair, server sessions are
+    // only corrected for the current render (the backend migration owns them).
+    async hydrateSessionExerciseMeta(session) {
+        const byName = await this.getExerciseMetaByName();
+        if (!byName || byName.size === 0) return false;
+
+        let changed = false;
+        for (const exercise of session?.exercises || []) {
+            const key = String(exercise?.name || '').trim().toLowerCase();
+            const meta = byName.get(key);
+            if (!meta) continue;
+
+            const storedType = exercise.exercise_type || 'weight_reps';
+            const catalogType = meta.exercise_type || 'weight_reps';
+            if (storedType === 'weight_reps' && catalogType !== 'weight_reps') {
+                exercise.exercise_type = catalogType;
+                for (const set of exercise.sets || []) {
+                    set.weight_kg = null;
+                    set.reps = null;
+                    set.rest_seconds = null;
+                }
+                changed = true;
+            }
+
+            if (!exercise.equipment && meta.equipment) {
+                exercise.equipment = meta.equipment;
+                changed = true;
+            }
+        }
+
+        if (changed && this.isLocalSession(session)) {
+            this.persistLocalSession(session);
+            this.autoSaveSession(session);
+        }
+        return changed;
+    },
+
     recordLocalSetPatch(sessionKey, setId, patch) {
         const session = this.getLocalSession();
         if (!session || session.key !== sessionKey) return;
