@@ -26,6 +26,7 @@ from app.services.ai_summary import (  # noqa: E402
     build_daily_summary_prompt,
     get_or_create_daily_summary,
     load_day_totals,
+    store_daily_summary,
 )
 from app.services.ai_vision import EMOJI_PATTERN, PERSONA_PROMPTS, count_sentences  # noqa: E402
 from app.services.nutrition import local_day_of, utcnow  # noqa: E402
@@ -306,6 +307,46 @@ async def test_a_day_without_figures_reads_as_zero():
     assert totals["calories"] == 0.0
     assert totals["protein_g"] == 0.0
     assert totals["fat_g"] == 0.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored_persona", "expected_persona"),
+    [("sarcastic", "sarcastic"), ("retired", "kind")],
+)
+async def test_stored_recap_keeps_the_persona_it_was_written_in(
+    stored_persona, expected_persona
+):
+    """The writer resolves the persona key, falling back for an unusable one.
+
+    Regression: this line once called a helper that was never imported, so every
+    background recap failed with a NameError after the model had already answered
+    and the day was left without its stored summary.
+    """
+
+    class _StoreSession(_StubSession):
+        def __init__(self):
+            super().__init__(_FakeResult(scalar=None))
+            self.added = []
+
+        def add(self, obj):
+            self.added.append(obj)
+
+        async def commit(self):
+            pass
+
+        async def refresh(self, obj):
+            pass
+
+    db = _StoreSession()
+    user = SimpleNamespace(id=7, ai_persona=stored_persona)
+    payload = {"summary_text": GOOD_SUMMARY, "overall_score": 7.5}
+
+    summary = await store_daily_summary(db, user, DAY, payload)
+
+    assert summary.ai_persona == expected_persona
+    assert summary.summary_text == GOOD_SUMMARY
+    assert db.added == [summary]
 
 
 @pytest.mark.asyncio

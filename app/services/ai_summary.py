@@ -42,6 +42,7 @@ from app.services.ai_vision import (
     count_sentences,
     format_amount,
     normalise_score,
+    normalize_persona,
     run_text_cascade,
     strip_emojis,
 )
