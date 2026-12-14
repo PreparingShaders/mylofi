@@ -317,6 +317,53 @@ export const chartComponents = {
     },
 
     /**
+     * One quiet footer line under the dashboard ring: fibre, sugar and sodium
+     * against their daily reference limits. The ring stays a four-figure macro
+     * summary; these three are reference data, so they get text, not more arcs
+     * or tiles. The limits come from `extraNutrientTargets`, the same helper the
+     * meal card uses, so the card and the dashboard cannot disagree.
+     */
+    nutritionExtraMetrics(summary = {}, targets = {}) {
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const limits = this.extraNutrientTargets(targets);
+        const fiber = num(summary.fiber);
+        const sugar = num(summary.sugar);
+        const sodium = num(summary.sodium);
+        if (!fiber && !sugar && !sodium) return '';
+
+        const fmt = (value) => Math.round(value).toLocaleString('ru-RU');
+        const toneFor = (value, limit) => {
+            if (!limit) return '';
+            const ratio = value / limit;
+            return ratio > 1 ? 'low' : (ratio >= 0.85 ? 'warn' : '');
+        };
+        const item = (label, value, limit, unit, tone = '') => {
+            // Current and target share one token, like the ring labels ("52/149 г"),
+            // so the line stays on one row on a 340px card.
+            const target = limit > 0
+                ? `<span class="nutrition-extras__target">/${fmt(limit)} ${escapeHtml(unit)}</span>`
+                : `<span class="nutrition-extras__target">${escapeHtml(unit)}</span>`;
+            return `
+                <span class="nutrition-extras__item">
+                    <span class="nutrition-extras__label">${escapeHtml(label)}</span>
+                    <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
+                </span>
+            `;
+        };
+
+        const parts = [];
+        if (fiber > 0) {
+            const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
+            parts.push(item('Клетчатка', fiber, limits.fiber, 'г', fiberTone));
+        }
+        if (sugar > 0) parts.push(item('Сахар', sugar, limits.sugar, 'г', toneFor(sugar, limits.sugar)));
+        if (sodium > 0) parts.push(item('Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
+        if (!parts.length) return '';
+
+        return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, сахар и натрий">${parts.join('')}</div>`;
+    },
+
+    /**
      * Sparkline for exercise progress (tonnage or e1RM).
      * Accepts either an array of numbers or an array of objects { value, timestamp, session_id }.
      * Shows first/last dates, period, and delta from previous point.

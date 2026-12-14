@@ -12,12 +12,29 @@ import pytest
 
 from app.models import Meal, MealStatus
 from app.prompts.nutrition import build_daily_summary_prompt, build_dish_prompt
-from app.services.nutrition import load_nutrition_trends
+from app.services.nutrition import (
+    get_daily_nutrition_summary,
+    get_meals_for_date,
+    get_period_nutrition_summary,
+    load_nutrition_trends,
+)
 
 TARGET_DATE = date(2026, 12, 13)
 
 
-def _meal(user_id, day, *, calories, protein_g, fat_g, carbs_g, status=MealStatus.COMPLETED):
+def _meal(
+    user_id,
+    day,
+    *,
+    calories,
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g=0,
+    sugar_g=0,
+    sodium_mg=0,
+    status=MealStatus.COMPLETED,
+):
     return Meal(
         user_id=user_id,
         dish_name="Тест",
@@ -25,6 +42,9 @@ def _meal(user_id, day, *, calories, protein_g, fat_g, carbs_g, status=MealStatu
         protein_g=protein_g,
         fat_g=fat_g,
         carbs_g=carbs_g,
+        fiber_g=fiber_g,
+        sugar_g=sugar_g,
+        sodium_mg=sodium_mg,
         eaten_at=datetime(day.year, day.month, day.day, 12, 0, tzinfo=timezone.utc),
         status=status,
     )
@@ -181,3 +201,105 @@ def test_daily_summary_prompt_renders_the_trend_and_rule():
     assert "Средние за предыдущие 30 дней" in prompt
     assert "жиры выше нормы не первый день" in prompt
     assert '"пойдёт", если хотя бы один макрос выше нормы' in prompt
+
+
+# --- the dashboard footer reads the same sums --------------------------------
+
+@pytest.mark.asyncio
+async def test_daily_summary_carries_fibre_sugar_and_sodium(db_session, normal_user):
+    db_session.add(
+        _meal(
+            normal_user.id,
+            TARGET_DATE,
+            calories=500,
+            protein_g=20,
+            fat_g=30,
+            carbs_g=40,
+            fiber_g=6,
+            sugar_g=12,
+            sodium_mg=800,
+        )
+    )
+    await db_session.flush()
+
+    summary = await get_daily_nutrition_summary(db_session, normal_user.id, TARGET_DATE, 0)
+
+    assert summary["fiber_g"] == 6
+    assert summary["sugar_g"] == 12
+    assert summary["sodium_mg"] == 800
+
+
+@pytest.mark.asyncio
+async def test_day_log_payload_carries_fibre_sugar_and_sodium(db_session, normal_user):
+    """The day view reads /nutrition/logs, which returns MealListResponse.
+
+    Regression: the extras were added only to /nutrition/summary, so the day
+    dashboard footer was empty while the 7-day view, which uses the period
+    summary, already showed the figures.
+    """
+    db_session.add(
+        _meal(
+            normal_user.id,
+            TARGET_DATE,
+            calories=500,
+            protein_g=20,
+            fat_g=30,
+            carbs_g=40,
+            fiber_g=6,
+            sugar_g=12,
+            sodium_mg=800,
+        )
+    )
+    await db_session.flush()
+
+    payload = await get_meals_for_date(db_session, normal_user.id, TARGET_DATE, 0)
+
+    assert payload.total_fiber_g == 6
+    assert payload.total_sugar_g == 12
+    assert payload.total_sodium_mg == 800
+
+
+@pytest.mark.asyncio
+async def test_period_summary_averages_fibre_sugar_and_sodium(db_session, normal_user):
+    db_session.add_all(
+        [
+            _meal(
+                normal_user.id,
+                date(2026, 12, 12),
+                calories=1000,
+                protein_g=50,
+                fat_g=40,
+                carbs_g=100,
+                fiber_g=10,
+                sugar_g=5,
+                sodium_mg=500,
+            ),
+            _meal(
+                normal_user.id,
+                date(2026, 12, 11),
+                calories=1000,
+                protein_g=50,
+                fat_g=40,
+                carbs_g=100,
+                fiber_g=20,
+                sugar_g=15,
+                sodium_mg=1500,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    summary = await get_period_nutrition_summary(
+        db_session, normal_user.id, TARGET_DATE, "week", tz_offset_minutes=0
+    )
+
+    assert summary["total_fiber_g"] == 30
+    assert summary["total_sugar_g"] == 20
+    assert summary["total_sodium_mg"] == 2000
+    assert summary["avg_fiber_g"] == 15
+    assert summary["avg_sugar_g"] == 10
+    assert summary["avg_sodium_mg"] == 1000
+
+    by_day = {bucket["key"]: bucket for bucket in summary["series"]}
+    assert by_day["2026-12-12"]["fiber_g"] == 10
+    assert by_day["2026-12-11"]["sodium_mg"] == 1500

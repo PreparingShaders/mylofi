@@ -105,6 +105,25 @@ export const mealComponents = {
      * the profile stores only the four macro targets: free sugars at 10% of
      * the energy target, sodium at 2300 mg/day.
      */
+    /**
+     * Daily reference limits for the three nutrients beyond KBZhU.
+     *
+     * The profile stores only the four macro targets, so these ceilings are
+     * derived once and shared by the meal card and the dashboard: fibre from
+     * the common 14 g per 1000 kcal guideline, free sugars from 10% of the
+     * energy target, sodium from the 2300 mg public-health ceiling. Keeping
+     * the derivation here means the two surfaces cannot grade the same day
+     * against different numbers.
+     */
+    extraNutrientTargets(targets = {}) {
+        const calories = Number(targets.target_calories) || 0;
+        return {
+            fiber: calories > 0 ? Math.round((calories / 1000) * 14) : 0,
+            sugar: calories > 0 ? Math.round((calories * 0.1) / 4) : 0,
+            sodium: 2300,
+        };
+    },
+
     mealGoalStatus(meal, context) {
         if (!meal || !context) return null;
         const targets = context.targets || {};
@@ -123,14 +142,14 @@ export const mealComponents = {
             if (!limit || !Number.isFinite(value)) return;
             checks.push({ label, limit, unit, value, ratio: value / limit });
         };
+        const extraLimits = this.extraNutrientTargets(targets);
         addCheck('Калории', targetCalories, 'ккал', num(after.calories));
         addCheck('Жиры', targetFat, 'г', num(after.fat));
         addCheck('Углеводы', targetCarbs, 'г', num(after.carbs));
-        if (targetCalories) {
-            // 10% of the energy target from free sugars, 4 kcal per gram.
-            addCheck('Сахар', Math.round((targetCalories * 0.1) / 4), 'г', num(after.sugar));
+        if (extraLimits.sugar) {
+            addCheck('Сахар', extraLimits.sugar, 'г', num(after.sugar));
         }
-        addCheck('Натрий', 2300, 'мг', num(after.sodium));
+        addCheck('Натрий', extraLimits.sodium, 'мг', num(after.sodium));
 
         const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
         const over = worst(checks.filter((c) => c.ratio > 1));
@@ -177,6 +196,22 @@ export const mealComponents = {
     },
 
     /**
+     * One-line goal status above the advice: a coloured label plus the running
+     * remainder or the overrun. Kept out of the advice box so the box stays a
+     * single actionable sentence and the status reads as a scannable data row.
+     */
+    mealGoalRow(status) {
+        if (!status) return '';
+        return `
+            <div class="meal-card-goal meal-card-goal--${status.tone}">
+                ${this.mealAdviceIcon(status.tone)}
+                <span class="meal-card-goal__label">${escapeHtml(status.label)}</span>
+                <span class="meal-card-goal__detail">${escapeHtml(status.detail)}</span>
+            </div>
+        `;
+    },
+
+    /**
      * Compact row of the nutrients beyond KBZhU that the analysis actually
      * stores: fibre, sugar and sodium. Values are omitted when the analysis has
      * none, so an older meal does not print a row of zeroes. Sugar and sodium
@@ -187,9 +222,9 @@ export const mealComponents = {
      */
     mealExtraNutrients(meal, context) {
         if (!meal) return '';
-        const targetCalories = Number(context?.targets?.target_calories) || 0;
-        const sugarLimit = targetCalories ? Math.round((targetCalories * 0.1) / 4) : 0;
-        const sodiumLimit = 2300;
+        const limits = this.extraNutrientTargets(context?.targets || {});
+        const sugarLimit = limits.sugar;
+        const sodiumLimit = limits.sodium;
         const toneFor = (value, limit) => {
             if (!limit || !Number.isFinite(value)) return '';
             const ratio = value / limit;
@@ -214,7 +249,10 @@ export const mealComponents = {
             items.push(item('Натрий', sodium, 'мг', toneFor(sodium, sodiumLimit)));
         }
         if (!items.length) return '';
-        return `<div class="meal-card-nutrients">${items.join('')}</div>`;
+        // A plain separated line, not pills: these are reference numbers, and
+        // pill chrome made them compete with the advice and the score badges.
+        const separator = '<span class="meal-card-nutrients__sep" aria-hidden="true">·</span>';
+        return `<div class="meal-card-nutrients">${items.join(separator)}</div>`;
     },
 
     /**
@@ -240,10 +278,11 @@ export const mealComponents = {
                 ${shown.map(m => {
                     const score = Math.max(0, Math.min(maxScore, Number(m.score) || 0));
                     const tone = score / maxScore >= 0.8 ? 'good' : (score / maxScore >= 0.6 ? 'mid' : 'low');
+                    const scoreLabel = Number.isInteger(score) ? String(score) : score.toFixed(1);
                     return `
-                        <span class="meal-card-metric meal-card-metric--${tone}" title="${escapeHtml(m.label || '')}">
+                        <span class="meal-card-metric meal-card-metric--${tone}" title="${escapeHtml(m.label || 'Метрика')}: ${scoreLabel} из 10">
                             <span class="meal-card-metric__name">${escapeHtml(m.label || 'Метрика')}</span>
-                            <span class="meal-card-metric__score">${score.toFixed(1)}</span>
+                            <span class="meal-card-metric__score">${scoreLabel}<span class="meal-card-metric__out">/10</span></span>
                         </span>
                     `;
                 }).join('')}
@@ -1069,25 +1108,32 @@ export const mealComponents = {
             ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>`
             : '';
 
-        // Goal check and advice share one strip: the colour answers "am I still
-        // inside my goal", the text underneath says what to do about it.
+        // Status, action and reference data are three different jobs, so they
+        // get three rows: a scannable goal line, one advice box, and one muted
+        // data line. Inside a single box the status competed with the advice.
         const goalStatus = this.mealGoalStatus(meal, goalContext);
+        const goalBlock = this.mealGoalRow(goalStatus);
         const adviceTone = goalStatus?.tone || 'neutral';
-        const goalLine = goalStatus
-            ? `<p class="meal-card-verdict__goal"><span class="meal-card-verdict__goal-label">${escapeHtml(goalStatus.label)}</span> ${escapeHtml(goalStatus.detail)}</p>`
-            : '';
-        const adviceBlock = (goalStatus || aiRecommendation)
+        const adviceBlock = aiRecommendation
             ? `
                 <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
-                    ${this.mealAdviceIcon(adviceTone)}
-                    <div class="meal-card-verdict__advice-body">
-                        ${goalLine}
-                        ${aiRecommendation ? `<p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>` : ''}
-                    </div>
+                    ${this.mealAdviceIcon('neutral')}
+                    <p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>
                 </div>
             `
             : '';
         const nutrientsBlock = this.mealExtraNutrients(meal, goalContext);
+        // The sub-scores are AI quality grades out of ten, not grams. The label
+        // above them says so, so "Обработка 4/10" no longer reads as a quantity.
+        const metricsHtml = this.qualityMetrics(meal.quality_reason);
+        const metricsBlock = metricsHtml
+            ? `
+                <div class="meal-card-details__scores">
+                    <p class="meal-card-details__scores-label">Оценки по критериям · 0–10</p>
+                    ${metricsHtml}
+                </div>
+            `
+            : '';
         const descriptionBlock = aiDescription
             ? `
                 <div class="meal-card-details meal-card-description-section" data-meal-description-section>
@@ -1096,14 +1142,14 @@ export const mealComponents = {
                         <svg class="meal-card-details__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
-                    ${this.qualityMetrics(meal.quality_reason)}
+                    ${metricsBlock}
                 </div>
             `
             : '';
         const legacyBlock = !hasStructuredText && legacyInsight
             ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
             : '';
-        const structuredContent = [summaryBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+        const structuredContent = [summaryBlock, goalBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
             .filter(Boolean)
             .join('');
 
@@ -1111,7 +1157,7 @@ export const mealComponents = {
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : structuredContent || this.qualityMetrics(meal.quality_reason);
+            : structuredContent || metricsHtml;
 
         // Persona and score share the header line. The persona used to sit on its
         // own row above the box, and the box repeated it with a "Разбор блюда"

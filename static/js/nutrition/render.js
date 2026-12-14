@@ -43,8 +43,11 @@ export const renderMethods = {
                   protein: data.total_protein_g || 0,
                   fat: data.total_fat_g || 0,
                   carbs: data.total_carbs_g || 0,
+                  fiber: data.total_fiber_g ?? data.fiber_g ?? 0,
+                  sugar: data.total_sugar_g ?? data.sugar_g ?? 0,
+                  sodium: data.total_sodium_mg ?? data.sodium_mg ?? 0,
               }
-            : { calories: 0, protein: 0, fat: 0, carbs: 0 };
+            : { calories: 0, protein: 0, fat: 0, carbs: 0, fiber: 0, sugar: 0, sodium: 0 };
 
         const targets = data
             ? {
@@ -185,6 +188,9 @@ async loadPeriodData() {
                     protein: Number(data.avg_protein_g) || Number(data.total_protein_g) || 0,
                     fat: Number(data.avg_fat_g) || Number(data.total_fat_g) || 0,
                     carbs: Number(data.avg_carbs_g) || Number(data.total_carbs_g) || 0,
+                    fiber: Number(data.avg_fiber_g) || Number(data.total_fiber_g) || 0,
+                    sugar: Number(data.avg_sugar_g) || Number(data.total_sugar_g) || 0,
+                    sodium: Number(data.avg_sodium_mg) || Number(data.total_sodium_mg) || 0,
                     target_calories: data.target_calories ?? null,
                     target_protein_g: data.target_protein_g ?? null,
                     target_fat_g: data.target_fat_g ?? null,

@@ -476,6 +476,68 @@ html.dark,
     color: #6B7280;
     white-space: nowrap;
 }
+/* Reference nutrients under the ring: three small columns, not a second set of
+   tiles. The ring keeps the four headline figures; this answers "what about
+   fibre, sugar and salt" without adding another visual layer. A grid is used
+   instead of one inline sentence because the three values do not fit one row on
+   a 330px card without a dangling separator. */
+.nutrition-extras {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 7px;
+    border-top: 1px solid var(--nut-border);
+    text-align: center;
+}
+.nutrition-extras__item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 0;
+}
+.nutrition-extras__label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--nut-summary-muted);
+}
+.nutrition-extras__value {
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--nut-summary-text);
+}
+.nutrition-extras__target {
+    font-size: 9px;
+    font-weight: 600;
+    opacity: 0.65;
+}
+.nutrition-extras__value--good {
+    color: #4d7c0f;
+}
+.nutrition-extras__value--warn {
+    color: #b45309;
+}
+.nutrition-extras__value--low {
+    color: #be123c;
+}
+.dark .nutrition-extras__value--good {
+    color: #a3e635;
+}
+.dark .nutrition-extras__value--warn {
+    color: #fbbf24;
+}
+.dark .nutrition-extras__value--low {
+    color: #fb7185;
+}
 /* Floating badge on top of a photo: blurred glass pill that stays readable
    on both very dark and very light food photography. */
 .glass-badge {
@@ -979,6 +1041,11 @@ html.dark,
     font-family: 'Inter', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
 }
+.meal-card-metric__out {
+    margin-left: 1px;
+    font-size: 8px;
+    opacity: 0.6;
+}
 /* Metric pills. The accents are the same three bands in both themes, but the
    shade has to move with the theme: the dark-theme tints (a pale lime on a 12%
    wash) sit on a white card at roughly 1.9:1, so the light theme steps the text
@@ -1359,41 +1426,55 @@ html.dark,
 .dark .meal-card-verdict__advice--low .meal-card-verdict__advice-icon {
     color: #fb7185;
 }
-.meal-card-verdict__advice-body {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-}
-/* Goal line above the advice: label carries the verdict, detail carries the
-   numbers the AI prose is not allowed to repeat. */
-.meal-card-verdict__goal {
+/* Goal status row above the advice: label carries the verdict, detail carries
+   the numbers the AI prose is not allowed to repeat. It is deliberately not a
+   box: the advice below already has the tinted background, and two boxes in a
+   row read as two competing messages. */
+.meal-card-goal {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
     font-size: 11px;
     line-height: 1.35;
-    color: var(--meal-text-muted);
-    overflow-wrap: break-word;
 }
-.meal-card-verdict__goal-label {
+.meal-card-goal__label {
     font-weight: 700;
     color: #4d7c0f;
 }
-.dark .meal-card-verdict__goal-label {
+.dark .meal-card-goal__label {
     color: #a3e635;
 }
-.meal-card-verdict__advice--warn .meal-card-verdict__goal-label {
+.meal-card-goal__detail {
+    color: var(--meal-text-muted);
+    overflow-wrap: break-word;
+}
+.meal-card-goal .meal-card-verdict__advice-icon {
+    margin-top: 0;
+}
+.meal-card-goal--warn .meal-card-goal__label {
     color: #b45309;
 }
-.dark .meal-card-verdict__advice--warn .meal-card-verdict__goal-label {
+.dark .meal-card-goal--warn .meal-card-goal__label {
     color: #fbbf24;
 }
-.meal-card-verdict__advice--low .meal-card-verdict__goal-label {
+.meal-card-goal--warn .meal-card-verdict__advice-icon {
+    color: #b45309;
+}
+.dark .meal-card-goal--warn .meal-card-verdict__advice-icon {
+    color: #fbbf24;
+}
+.meal-card-goal--low .meal-card-goal__label {
     color: #be123c;
 }
-.dark .meal-card-verdict__advice--low .meal-card-verdict__goal-label {
+.dark .meal-card-goal--low .meal-card-goal__label {
+    color: #fb7185;
+}
+.meal-card-goal--low .meal-card-verdict__advice-icon {
+    color: #be123c;
+}
+.dark .meal-card-goal--low .meal-card-verdict__advice-icon {
     color: #fb7185;
 }
 .meal-card-verdict__advice-text {
@@ -1403,26 +1484,26 @@ html.dark,
     color: var(--meal-text-soft);
     overflow-wrap: break-word;
 }
-/* Extra nutrients beyond KBZhU: one wrapping row of quiet pills. The value
-   alone takes the tone when this dish uses a large share of the sugar or sodium
-   ceiling; the fibre value has no ceiling and stays neutral. The cumulative
-   overrun lives in the goal strip above, not in these pills. */
+/* Extra nutrients beyond KBZhU: one wrapped line of reference figures, not
+   chips. The value alone takes the tone when this dish uses a large share of
+   the sugar or sodium ceiling; fibre has no ceiling and stays neutral. */
 .meal-card-nutrients {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    align-items: baseline;
+    gap: 4px 6px;
     min-width: 0;
+    font-size: 10.5px;
+    line-height: 1.4;
 }
 .meal-card-nutrient {
     display: inline-flex;
     align-items: baseline;
-    gap: 4px;
-    padding: 1px 7px;
-    border-radius: 9999px;
-    background: var(--meal-surface-tint);
-    font-size: 10px;
-    line-height: 1.5;
+    gap: 3px;
     white-space: nowrap;
+}
+.meal-card-nutrients__sep {
+    color: var(--meal-text-faint);
 }
 .meal-card-nutrient__label {
     color: var(--meal-text-muted);
@@ -1494,8 +1575,23 @@ html.dark,
     font-size: 12px;
     line-height: 1.45;
 }
-.meal-card-details .meal-card-metrics {
+/* Criterion scores inside the disclosure. The heading names the scale, because
+   "Обработка 4" alone reads like a quantity while it is a 0–10 quality grade. */
+.meal-card-details__scores {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     margin-top: 6px;
+}
+.meal-card-details__scores-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--meal-text-muted);
+}
+.meal-card-details__scores .meal-card-metrics {
+    margin-top: 0;
 }
 
 /* Shimmer placeholder for a meal that is still being analysed */

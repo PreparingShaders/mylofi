@@ -416,12 +416,20 @@ def meal_to_response(meal: Meal) -> MealResponse:
 
 
 def sum_meal_macros(meals: List[Meal]) -> dict:
-    """Total calories and macros across the given meals."""
+    """Total calories, macros and the reference nutrients across the meals.
+
+    The dashboard footer reads fibre, sugar and sodium from the same payload as
+    the day ring, so the day view and the period views cannot disagree about
+    which nutrients the summary carries.
+    """
     return {
         "total_calories": sum(m.calories or 0 for m in meals),
         "total_protein_g": sum(m.protein_g or 0 for m in meals),
         "total_fat_g": sum(m.fat_g or 0 for m in meals),
         "total_carbs_g": sum(m.carbs_g or 0 for m in meals),
+        "total_fiber_g": sum(m.fiber_g or 0 for m in meals),
+        "total_sugar_g": sum(m.sugar_g or 0 for m in meals),
+        "total_sodium_mg": sum(m.sodium_mg or 0 for m in meals),
     }
 
 
@@ -887,6 +895,9 @@ async def get_daily_nutrition_summary(
             func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
             func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
             func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
+            func.coalesce(func.sum(Meal.fiber_g), 0).label("fiber_g"),
+            func.coalesce(func.sum(Meal.sugar_g), 0).label("sugar_g"),
+            func.coalesce(func.sum(Meal.sodium_mg), 0).label("sodium_mg"),
         )
         .where(
             Meal.user_id == user_id,
@@ -902,6 +913,9 @@ async def get_daily_nutrition_summary(
         "protein_g": float(row.protein_g),
         "fat_g": float(row.fat_g),
         "carbs_g": float(row.carbs_g),
+        "fiber_g": float(row.fiber_g),
+        "sugar_g": float(row.sugar_g),
+        "sodium_mg": float(row.sodium_mg),
     }
 
 
@@ -963,6 +977,9 @@ def build_daily_buckets(start_date: date, end_date: date) -> List[dict]:
                 "protein_g": 0.0,
                 "fat_g": 0.0,
                 "carbs_g": 0.0,
+                "fiber_g": 0.0,
+                "sugar_g": 0.0,
+                "sodium_mg": 0.0,
                 "meals_count": 0,
             }
         )
@@ -1003,6 +1020,9 @@ async def get_period_nutrition_summary(
             func.coalesce(Meal.protein_g, 0.0).label("protein_g"),
             func.coalesce(Meal.fat_g, 0.0).label("fat_g"),
             func.coalesce(Meal.carbs_g, 0.0).label("carbs_g"),
+            func.coalesce(Meal.fiber_g, 0.0).label("fiber_g"),
+            func.coalesce(Meal.sugar_g, 0.0).label("sugar_g"),
+            func.coalesce(Meal.sodium_mg, 0.0).label("sodium_mg"),
         )
         .where(
             Meal.user_id == user_id,
@@ -1016,6 +1036,9 @@ async def get_period_nutrition_summary(
     total_protein = 0.0
     total_fat = 0.0
     total_carbs = 0.0
+    total_fiber = 0.0
+    total_sugar = 0.0
+    total_sodium = 0.0
 
     buckets = build_daily_buckets(start_date, end_date)
     bucket_index = {bucket["key"]: bucket for bucket in buckets}
@@ -1024,6 +1047,9 @@ async def get_period_nutrition_summary(
         total_protein += float(entry.protein_g)
         total_fat += float(entry.fat_g)
         total_carbs += float(entry.carbs_g)
+        total_fiber += float(entry.fiber_g)
+        total_sugar += float(entry.sugar_g)
+        total_sodium += float(entry.sodium_mg)
         # The stored stamp is UTC; the bucket keys are the user's calendar days.
         bucket = bucket_index.get(local_day_of(entry.eaten_at, tz_offset_minutes).strftime("%Y-%m-%d"))
         if bucket is None:
@@ -1032,6 +1058,9 @@ async def get_period_nutrition_summary(
         bucket["protein_g"] += float(entry.protein_g)
         bucket["fat_g"] += float(entry.fat_g)
         bucket["carbs_g"] += float(entry.carbs_g)
+        bucket["fiber_g"] += float(entry.fiber_g)
+        bucket["sugar_g"] += float(entry.sugar_g)
+        bucket["sodium_mg"] += float(entry.sodium_mg)
         bucket["meals_count"] += 1
 
     for bucket in buckets:
@@ -1039,6 +1068,9 @@ async def get_period_nutrition_summary(
         bucket["protein_g"] = round(bucket["protein_g"], 1)
         bucket["fat_g"] = round(bucket["fat_g"], 1)
         bucket["carbs_g"] = round(bucket["carbs_g"], 1)
+        bucket["fiber_g"] = round(bucket["fiber_g"], 1)
+        bucket["sugar_g"] = round(bucket["sugar_g"], 1)
+        bucket["sodium_mg"] = round(bucket["sodium_mg"], 1)
 
     user_targets = await get_user_macro_targets(db, user_id)
 
@@ -1059,10 +1091,16 @@ async def get_period_nutrition_summary(
         "total_protein_g": total_protein,
         "total_fat_g": total_fat,
         "total_carbs_g": total_carbs,
+        "total_fiber_g": total_fiber,
+        "total_sugar_g": total_sugar,
+        "total_sodium_mg": total_sodium,
         "avg_calories": total_calories / avg_days,
         "avg_protein_g": total_protein / avg_days,
         "avg_fat_g": total_fat / avg_days,
         "avg_carbs_g": total_carbs / avg_days,
+        "avg_fiber_g": total_fiber / avg_days,
+        "avg_sugar_g": total_sugar / avg_days,
+        "avg_sodium_mg": total_sodium / avg_days,
         **user_targets,
         "granularity": "day",
         "series": buckets,

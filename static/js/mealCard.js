@@ -119,27 +119,33 @@ export class MealCard {
             ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>`
             : '';
 
-        // Goal check and advice share one strip: the strip's colour is the
-        // answer to "am I still within my goal", and the advice underneath is
-        // what to do about it. Keeping them apart was what made the advice feel
-        // detached from the user's target.
+        // Status, action and reference data are three different jobs, so they
+        // get three rows: a scannable goal line, one advice box, and one muted
+        // data line. Inside a single box the status competed with the advice and
+        // the box grew into a small wall of similar-weight text.
         const goalStatus = Components.mealGoalStatus(meal, goalContext);
+        const goalBlock = Components.mealGoalRow(goalStatus);
         const adviceTone = goalStatus?.tone || 'neutral';
-        const goalLine = goalStatus
-            ? `<p class="meal-card-verdict__goal"><span class="meal-card-verdict__goal-label">${escapeHtml(goalStatus.label)}</span> ${escapeHtml(goalStatus.detail)}</p>`
-            : '';
-        const adviceBlock = (goalStatus || aiRecommendation)
+        const adviceBlock = aiRecommendation
             ? `
                 <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
-                    ${Components.mealAdviceIcon(adviceTone)}
-                    <div class="meal-card-verdict__advice-body">
-                        ${goalLine}
-                        ${aiRecommendation ? `<p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>` : ''}
-                    </div>
+                    ${Components.mealAdviceIcon('neutral')}
+                    <p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>
                 </div>
             `
             : '';
         const nutrientsBlock = Components.mealExtraNutrients(meal, goalContext);
+        // The sub-scores are AI quality grades out of ten, not grams. The label
+        // above them says so, so "Обработка 4/10" no longer reads as a quantity.
+        const metricsHtml = Components.qualityMetrics(meal.quality_reason);
+        const metricsBlock = metricsHtml
+            ? `
+                <div class="meal-card-details__scores">
+                    <p class="meal-card-details__scores-label">Оценки по критериям · 0–10</p>
+                    ${metricsHtml}
+                </div>
+            `
+            : '';
         const descriptionBlock = aiDescription
             ? `
                 <div class="meal-card-details meal-card-description-section" data-meal-description-section>
@@ -148,7 +154,7 @@ export class MealCard {
                         <svg class="meal-card-details__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <p class="meal-card-ai__text meal-card-description" data-meal-description data-expanded="false">${escapeHtml(aiDescription)}</p>
-                    ${Components.qualityMetrics(meal.quality_reason)}
+                    ${metricsBlock}
                 </div>
             `
             : '';
@@ -157,7 +163,7 @@ export class MealCard {
         const legacyBlock = !hasStructuredText && legacyInsight
             ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
             : '';
-        const structuredContent = [summaryBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+        const structuredContent = [summaryBlock, goalBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
             .filter(Boolean)
             .join('');
 
@@ -165,7 +171,7 @@ export class MealCard {
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : structuredContent || Components.qualityMetrics(meal.quality_reason);
+            : structuredContent || metricsHtml;
 
         // Persona and score share the header line. The persona used to sit on its
         // own row above the box, and the box repeated it with a "Разбор блюда"

@@ -636,6 +636,9 @@ class MealListResponse(BaseModel):
     total_protein_g: float = 0
     total_fat_g: float = 0
     total_carbs_g: float = 0
+    total_fiber_g: float = 0
+    total_sugar_g: float = 0
+    total_sodium_mg: float = 0
 
     # Daily targets from the user profile
     target_calories: Optional[float] = None

@@ -193,7 +193,11 @@ export const dateMethods = {
      */
     periodAverage(periodData) {
         if (!periodData) {
-            return { summary: { calories: 0, protein: 0, fat: 0, carbs: 0 }, qualityScore: null, hasData: false };
+            return {
+                summary: { calories: 0, protein: 0, fat: 0, carbs: 0, fiber: 0, sugar: 0, sodium: 0 },
+                qualityScore: null,
+                hasData: false,
+            };
         }
 
         const series = Array.isArray(periodData.series) ? periodData.series : [];
@@ -213,6 +217,9 @@ export const dateMethods = {
                 protein: Number(periodData.protein) || 0,
                 fat: Number(periodData.fat) || 0,
                 carbs: Number(periodData.carbs) || 0,
+                fiber: Number(periodData.fiber) || 0,
+                sugar: Number(periodData.sugar) || 0,
+                sodium: Number(periodData.sodium) || 0,
             },
             qualityScore: scores.length
                 ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)
@@ -366,6 +373,7 @@ bindDateNav() {
                 ${range ? `<div class="nutrition-ring__caption-range">${range}</div>` : ''}
                 ${coverage ? `<div class="nutrition-ring__caption-coverage">${coverage}</div>` : ''}
             </div>
+            ${Components.nutritionExtraMetrics(summary, targets)}
         `;
     },
 };
