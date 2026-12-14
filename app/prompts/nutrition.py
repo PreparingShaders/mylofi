@@ -77,23 +77,61 @@ def build_dish_prompt(
     t_pro = targets.get("target_protein_g") if targets else None
     t_fat = targets.get("target_fat_g") if targets else None
     t_carb = targets.get("target_carbs_g") if targets else None
+    t_fib = targets.get("target_fiber_g") if targets else None
+    t_sug = targets.get("target_sugar_g") if targets else None
+    t_sod = targets.get("target_sodium_mg") if targets else None
 
     b_cal = current_balance.get("calories") if current_balance else None
     b_pro = current_balance.get("protein_g") if current_balance else None
     b_fat = current_balance.get("fat_g") if current_balance else None
     b_carb = current_balance.get("carbs_g") if current_balance else None
+    b_fib = current_balance.get("fiber_g") if current_balance else None
+    b_sug = current_balance.get("sugar_g") if current_balance else None
+    b_sod = current_balance.get("sodium_mg") if current_balance else None
+
+    targets_text = (
+        f"{format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
+        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г"
+    )
+    reference_targets = []
+    if t_fib is not None:
+        reference_targets.append(f"клетчатка {format_amount(t_fib)} г")
+    if t_sug is not None:
+        reference_targets.append(f"свободный сахар {format_amount(t_sug)} г")
+    if t_sod is not None:
+        reference_targets.append(f"натрий {format_amount(t_sod)} мг")
+    if reference_targets:
+        targets_text += ", " + ", ".join(reference_targets)
 
     target_line = (
-        f"Цель пользователя: {goal_text}. "
-        f"Дневные нормы: {format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
-        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г. "
-        if t_cal or t_pro or t_fat or t_carb
+        f"Цель пользователя: {goal_text}. Дневные нормы: {targets_text}. "
+        if any(
+            value is not None
+            for value in (t_cal, t_pro, t_fat, t_carb, t_fib, t_sug, t_sod)
+        )
         else "Дневные нормы пользователя не заданы (знак '?' означает, что нормы нет): оценивай блюдо без сравнения с нормами. "
     )
+
+    balance_text = (
+        f"{format_amount(b_cal)} ккал, белки {format_amount(b_pro)} г, "
+        f"жиры {format_amount(b_fat)} г, углеводы {format_amount(b_carb)} г"
+    )
+    reference_balance = []
+    if b_fib is not None:
+        reference_balance.append(f"клетчатка {format_amount(b_fib)} г")
+    if b_sug is not None:
+        reference_balance.append(f"свободный сахар {format_amount(b_sug)} г")
+    if b_sod is not None:
+        reference_balance.append(f"натрий {format_amount(b_sod)} мг")
+    if reference_balance:
+        balance_text += ", " + ", ".join(reference_balance)
+
     balance_line = (
-        f"Уже потреблено сегодня до этого приёма пищи: {format_amount(b_cal)} ккал, белки {format_amount(b_pro)} г, "
-        f"жиры {format_amount(b_fat)} г, углеводы {format_amount(b_carb)} г. "
-        if b_cal is not None or b_pro is not None or b_fat is not None or b_carb is not None
+        f"Уже потреблено сегодня до этого приёма пищи: {balance_text}. "
+        if any(
+            value is not None
+            for value in (b_cal, b_pro, b_fat, b_carb, b_fib, b_sug, b_sod)
+        )
         else ""
     )
 
@@ -183,6 +221,8 @@ def build_dish_prompt(
 14. ЦЕЛЬ И ОСТАТОК ДНЯ: оценивай блюдо в связке с целью пользователя и уже съеденным сегодня. Сложи уже съеденное с этим блюдом по твоей оценке и проверь каждый показатель: калории, белки, жиры, углеводы, сахар, натрий. Если после приёма норма превышена хотя бы по одному из них - это главная мысль ответа, а не второстепенная: назови показатель словом и что сделать в оставшуюся часть дня. При цели "дефицит калорий (похудение)" выход за норму калорий или жиров прямо называй шагом против цели; при "профицит калорий (набор массы)" так же прямо называй недобор калорий и белка. Доброжелательность, мотивация и юмор не отменяют эту сверку: "всё хорошо" и "пойдёт" при превышении запрещены.
 15. СИСТЕМНОСТЬ: если в контексте есть средние за прошлые дни, сравни с ними сегодняшний показатель. Когда сегодня хуже среднего, а среднее уже выше нормы - скажи, что превышение повторяется, а не случилось впервые. Если дней с приёмами меньше трёх, выводов о системе не делай.
 16. НЕТ НОРМЫ: если дневная норма не задана ('?'), не выдумывай её и не ругай за несуществующее превышение - оценивай состав блюда и цель, а один из советов посвяти тому, чтобы заполнить норму.
+
+САХАР: в поле sugar_g считай только свободные (добавленные) сахара - сахар, мёд, сиропы, фруктовые соки и нектары, сладости, сахар в соусах, маринадах и хлебе. Не включай сахар из целых фруктов, ягод, овощей и лактозу из молока. Норма 10% энергии относится именно к свободным сахарам, поэтому общий сахар из натуральных продуктов не должен выглядеть как превышение.
 
 {persona_line}
 

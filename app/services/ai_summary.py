@@ -54,6 +54,7 @@ from app.services.nutrition import (
     local_day_of,
     utcnow,
 )
+from app.services.nutrition_targets import calculate_reference_nutrient_targets
 
 logger = logging.getLogger(__name__)
 
@@ -239,11 +240,30 @@ def build_daily_summary_prompt(
     t_pro = targets.get("target_protein_g") if targets else None
     t_fat = targets.get("target_fat_g") if targets else None
     t_carb = targets.get("target_carbs_g") if targets else None
+    t_fib = targets.get("target_fiber_g") if targets else None
+    t_sug = targets.get("target_sugar_g") if targets else None
+    t_sod = targets.get("target_sodium_mg") if targets else None
+
+    targets_text = (
+        f"{format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
+        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г"
+    )
+    reference_targets = []
+    if t_fib is not None:
+        reference_targets.append(f"клетчатка {format_amount(t_fib)} г")
+    if t_sug is not None:
+        reference_targets.append(f"свободный сахар {format_amount(t_sug)} г")
+    if t_sod is not None:
+        reference_targets.append(f"натрий {format_amount(t_sod)} мг")
+    if reference_targets:
+        targets_text += ", " + ", ".join(reference_targets)
 
     targets_line = (
-        f"Дневные нормы пользователя: {format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
-        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г. "
-        if any(value is not None for value in (t_cal, t_pro, t_fat, t_carb))
+        f"Дневные нормы пользователя: {targets_text}. "
+        if any(
+            value is not None
+            for value in (t_cal, t_pro, t_fat, t_carb, t_fib, t_sug, t_sod)
+        )
         else "Дневные нормы пользователя не заданы (знак '?' означает, что нормы нет): оценивай день без сравнения с нормами. "
     )
 
@@ -251,7 +271,7 @@ def build_daily_summary_prompt(
         f"Итого за {day_label(target_date)} ({totals['meals_count']} приёмов пищи), посчитано точно по базе: "
         f"{format_amount(totals['calories'])} ккал, белки {format_amount(totals['protein_g'])} г, "
         f"жиры {format_amount(totals['fat_g'])} г, углеводы {format_amount(totals['carbs_g'])} г, "
-        f"клетчатка {format_amount(totals['fiber_g'])} г, сахар {format_amount(totals['sugar_g'])} г, "
+        f"клетчатка {format_amount(totals['fiber_g'])} г, свободный сахар {format_amount(totals['sugar_g'])} г, "
         f"натрий {format_amount(totals['sodium_mg'])} мг. "
     )
 
@@ -495,11 +515,15 @@ async def write_daily_summary(
     # from SQL: the recap never gets to invent a calorie.
     totals = await load_day_totals(db, user.id, target_date, tz_offset_minutes)
 
+    reference = calculate_reference_nutrient_targets(user.target_calories)
     targets = {
         "target_calories": user.target_calories,
         "target_protein_g": user.target_protein_g,
         "target_fat_g": user.target_fat_g,
         "target_carbs_g": user.target_carbs_g,
+        "target_fiber_g": reference.fiber_g,
+        "target_sugar_g": reference.sugar_g,
+        "target_sodium_mg": reference.sodium_mg,
     }
     # Prior days are the baseline this day is judged against: the recap can call
     # an overrun "не первый день" only because the averages are real numbers.

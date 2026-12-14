@@ -317,11 +317,11 @@ export const chartComponents = {
     },
 
     /**
-     * One quiet footer line under the dashboard ring: fibre, sugar and sodium
-     * against their daily reference limits. The ring stays a four-figure macro
-     * summary; these three are reference data, so they get text, not more arcs
-     * or tiles. The limits come from `extraNutrientTargets`, the same helper the
-     * meal card uses, so the card and the dashboard cannot disagree.
+     * One quiet footer line under the dashboard ring: fibre, free sugars and
+     * sodium against their daily reference limits. The ring stays a four-figure
+     * macro summary; these three are reference data, so they get text, not more
+     * arcs or tiles. The limits come from `extraNutrientTargets`, the same
+     * helper the meal card uses, so the card and the dashboard cannot disagree.
      */
     nutritionExtraMetrics(summary = {}, targets = {}) {
         const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -337,14 +337,14 @@ export const chartComponents = {
             const ratio = value / limit;
             return ratio > 1 ? 'low' : (ratio >= 0.85 ? 'warn' : '');
         };
-        const item = (label, value, limit, unit, tone = '') => {
+        const item = (label, value, limit, unit, tone = '', title = '') => {
             // Current and target share one token, like the ring labels ("52/149 г"),
             // so the line stays on one row on a 340px card.
             const target = limit > 0
                 ? `<span class="nutrition-extras__target">/${fmt(limit)} ${escapeHtml(unit)}</span>`
                 : `<span class="nutrition-extras__target">${escapeHtml(unit)}</span>`;
             return `
-                <span class="nutrition-extras__item">
+                <span class="nutrition-extras__item"${title ? ` title="${escapeHtml(title)}"` : ''}>
                     <span class="nutrition-extras__label">${escapeHtml(label)}</span>
                     <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
                 </span>
@@ -356,11 +356,20 @@ export const chartComponents = {
             const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
             parts.push(item('Клетчатка', fiber, limits.fiber, 'г', fiberTone));
         }
-        if (sugar > 0) parts.push(item('Сахар', sugar, limits.sugar, 'г', toneFor(sugar, limits.sugar)));
+        if (sugar > 0) {
+            parts.push(item(
+                'Сахар',
+                sugar,
+                limits.sugar,
+                'г',
+                toneFor(sugar, limits.sugar),
+                'Свободный (добавленный) сахар',
+            ));
+        }
         if (sodium > 0) parts.push(item('Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
         if (!parts.length) return '';
 
-        return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, сахар и натрий">${parts.join('')}</div>`;
+        return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, добавленный сахар и натрий">${parts.join('')}</div>`;
     },
 
     /**

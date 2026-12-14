@@ -21,6 +21,7 @@ from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
 from app.services.limits import claim_meal_ai_reservation
+from app.services.nutrition_targets import calculate_reference_nutrient_targets
 
 settings = get_settings()
 
@@ -434,14 +435,25 @@ def sum_meal_macros(meals: List[Meal]) -> dict:
 
 
 async def get_user_macro_targets(db: AsyncSession, user_id: int) -> dict:
-    """Daily KBZhU targets from the user profile."""
+    """Daily KBZhU and reference-nutrient targets from the user profile.
+
+    Fibre and free sugars are derived from the calorie target here rather than
+    in the browser, so the day view, the period view and the AI prompt grade the
+    same day against the same limits. Sodium stays a population ceiling.
+    """
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalar_one_or_none()
+    reference = calculate_reference_nutrient_targets(
+        user.target_calories if user else None
+    )
     return {
         "target_calories": user.target_calories if user else None,
         "target_protein_g": user.target_protein_g if user else None,
         "target_fat_g": user.target_fat_g if user else None,
         "target_carbs_g": user.target_carbs_g if user else None,
+        "target_fiber_g": reference.fiber_g,
+        "target_sugar_g": reference.sugar_g,
+        "target_sodium_mg": reference.sodium_mg,
     }
 
 
@@ -1179,6 +1191,9 @@ async def process_meal_photo_task(
                     func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
                     func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
                     func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
+                    func.coalesce(func.sum(Meal.fiber_g), 0).label("fiber_g"),
+                    func.coalesce(func.sum(Meal.sugar_g), 0).label("sugar_g"),
+                    func.coalesce(func.sum(Meal.sodium_mg), 0).label("sodium_mg"),
                 )
                 .where(
                     Meal.user_id == meal.user_id,
@@ -1194,6 +1209,9 @@ async def process_meal_photo_task(
                 "protein_g": float(balance_row.protein_g),
                 "fat_g": float(balance_row.fat_g),
                 "carbs_g": float(balance_row.carbs_g),
+                "fiber_g": float(balance_row.fiber_g),
+                "sugar_g": float(balance_row.sugar_g),
+                "sodium_mg": float(balance_row.sodium_mg),
             }
 
             # A single meal is judged against the goal, today's remainder and the

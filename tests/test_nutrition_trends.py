@@ -260,6 +260,32 @@ async def test_day_log_payload_carries_fibre_sugar_and_sodium(db_session, normal
 
 
 @pytest.mark.asyncio
+async def test_day_log_payload_carries_reference_targets(db_session, normal_user):
+    """The footer grades against server-derived limits, not a browser default."""
+    normal_user.target_calories = 2200
+    normal_user.target_protein_g = 120
+    normal_user.target_fat_g = 80
+    normal_user.target_carbs_g = 200
+    db_session.add(
+        _meal(
+            normal_user.id,
+            TARGET_DATE,
+            calories=500,
+            protein_g=20,
+            fat_g=30,
+            carbs_g=40,
+        )
+    )
+    await db_session.flush()
+
+    payload = await get_meals_for_date(db_session, normal_user.id, TARGET_DATE, 0)
+
+    assert payload.target_fiber_g == 31
+    assert payload.target_sugar_g == 55
+    assert payload.target_sodium_mg == 2000
+
+
+@pytest.mark.asyncio
 async def test_period_summary_averages_fibre_sugar_and_sodium(db_session, normal_user):
     db_session.add_all(
         [
@@ -299,6 +325,11 @@ async def test_period_summary_averages_fibre_sugar_and_sodium(db_session, normal
     assert summary["avg_fiber_g"] == 15
     assert summary["avg_sugar_g"] == 10
     assert summary["avg_sodium_mg"] == 1000
+    # No calorie target on this profile: fibre and sugar stay unset so the
+    # browser can use its legacy fallback, while sodium always has its ceiling.
+    assert summary["target_fiber_g"] is None
+    assert summary["target_sugar_g"] is None
+    assert summary["target_sodium_mg"] == 2000
 
     by_day = {bucket["key"]: bucket for bucket in summary["series"]}
     assert by_day["2026-12-12"]["fiber_g"] == 10

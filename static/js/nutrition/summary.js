@@ -115,6 +115,13 @@ export const summaryMethods = {
 
         const token = this.app.state.tokens.access;
         const dateISO = this.recapDate();
+        // A watcher belongs to the day it was started for. Once the user moves
+        // to another day, its late answer must not be rendered under the new
+        // date - it is kept in that day's snapshot instead.
+        if (this._dailySummaryWatch && this._dailySummaryWatch.date !== dateISO) {
+            this._dailySummaryWatch.cleanup();
+            this._dailySummaryWatch = null;
+        }
         const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         try {
@@ -172,10 +179,20 @@ export const summaryMethods = {
                 API.invalidateReadCache('/nutrition/daily-summary');
                 const data = await API.get(this.withTimezone(endpoint), token);
                 const payload = (data && typeof data === 'object') ? data : null;
-                this._state.cache.dailySummary = payload;
-                if (payload && payload.reason !== 'generating') {
-                    this.renderDailySummaryCard(payload);
+                if (!payload || payload.reason === 'generating') return;
+
+                // The user may have walked to another day while the recap was
+                // being written. The answer stays useful (it is saved for its own
+                // day) but it must not be pasted over the card of the day on
+                // screen.
+                if (this.recapDate() !== dateISO) {
+                    this.saveDailySummarySnapshot(dateISO, payload);
+                    return;
                 }
+
+                this._state.cache.dailySummary = payload;
+                this.saveDailySummarySnapshot(dateISO, payload);
+                this.renderDailySummaryCard(payload);
             } catch (error) {
                 console.warn('[Nutrition] Daily summary refresh failed:', error?.message);
             }
@@ -245,12 +262,18 @@ export const summaryMethods = {
         this.setDailySummaryBusy(section, true);
 
 const token = this.app.state.tokens.access;
-        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(this.recapDate())}&force=true`;
+        const recapDate = this.recapDate();
+        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(recapDate)}&force=true`;
         try {
             // Invalidate cache BEFORE re-fetching so no stale data can be served during the race window
             API.invalidateReadCache('/nutrition/daily-summary');
             const data = await API.get(this.withTimezone(endpoint), token);
             const payload = (data && typeof data === 'object') ? data : null;
+            if (payload?.available === true) {
+                // Filed under the day the request was made for, not the day the
+                // user may have switched to while the model was writing.
+                this.saveDailySummarySnapshot(recapDate, payload);
+            }
             this._state.cache.dailySummary = payload;
             if (payload) {
                 this.renderDailySummaryCard(payload);
@@ -277,6 +300,11 @@ const token = this.app.state.tokens.access;
      * without disturbing the carousel or the date the user picked).
      */
     renderDailySummaryCard(payload) {
+        if (!payload) return;
+        // The answer names the day it belongs to. A late one for another day is
+        // dropped here rather than printed under the date on screen.
+        if (typeof payload.date === 'string' && payload.date !== this.recapDate()) return;
+
         const container = this.app.elements.pageContent;
         const section = container.querySelector('.daily-summary');
         if (!section) return;
@@ -291,24 +319,63 @@ const token = this.app.state.tokens.access;
     },
 
     /**
+     * Reload the recap after a card that could not load (offline, a limiter,
+     * an upstream error). Unlike the generate trigger this never starts a
+     * generation - it just re-reads the day, so the hourly AI budget is not
+     * touched. The card stays on screen the whole time; a second failure
+     * leaves the same "could not load" state with its button.
+     */
+    async retryDailySummary() {
+        const container = this.app.elements.pageContent;
+        const section = container.querySelector('.daily-summary');
+        if (!section || this._state.flags.dailySummaryLoading) return;
+
+        this._state.flags.dailySummaryLoading = true;
+        this.setDailySummaryBusy(section, true);
+        try {
+            API.invalidateReadCache('/nutrition/daily-summary');
+            const payload = await this.loadDailySummary();
+            if (payload) this.renderDailySummaryCard(payload);
+        } finally {
+            this._state.flags.dailySummaryLoading = false;
+            const current = container.querySelector('.daily-summary');
+            if (current) this.setDailySummaryBusy(current, false);
+        }
+    },
+
+    /**
      * Busy state for the card's own triggers: the generate button grows
      * a spinner and its label, the refresh glyph starts spinning. Both
      * are disabled for the duration of the request.
      */
     setDailySummaryBusy(section, busy) {
-        const generate = section.querySelector('[data-action="generate-daily-summary"]');
-        if (generate) {
-            generate.disabled = busy;
+        // The generate and reload buttons share one look, so they share one
+        // swap: keep the idle markup the first time it is hidden and put it
+        // back when the request settles.
+        const swapLabel = (button, busyHtml) => {
+            if (!button) return;
+            button.disabled = busy;
             if (busy) {
-                generate.dataset.idleHtml = generate.innerHTML;
-                generate.innerHTML = `
-                    <svg class="animate-spin daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                    <span>Формируем итог...</span>`;
-            } else if (generate.dataset.idleHtml) {
-                generate.innerHTML = generate.dataset.idleHtml;
-                delete generate.dataset.idleHtml;
+                button.dataset.idleHtml = button.innerHTML;
+                button.innerHTML = busyHtml;
+            } else if (button.dataset.idleHtml) {
+                button.innerHTML = button.dataset.idleHtml;
+                delete button.dataset.idleHtml;
             }
-        }
+        };
+        const spinner = `
+                    <svg class="animate-spin daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
+
+        swapLabel(
+            section.querySelector('[data-action="generate-daily-summary"]'),
+            `${spinner}
+                    <span>Формируем итог...</span>`,
+        );
+        swapLabel(
+            section.querySelector('[data-action="load-daily-summary"]'),
+            `${spinner}
+                    <span>Загружаем...</span>`,
+        );
 
         const refresh = section.querySelector('[data-action="regenerate-daily-summary"]');
         if (refresh) {
@@ -317,11 +384,14 @@ const token = this.app.state.tokens.access;
         }
     },
 
-    /** Both recap triggers on the card ask for the same regeneration. */
+    /** Every recap trigger on the card: generate, regenerate, reload. */
     bindDailySummary() {
         const container = this.app.elements.pageContent;
         container.querySelectorAll('[data-action="generate-daily-summary"]').forEach((btn) => {
             btn.onclick = () => this.generateDailySummary(false);
+        });
+        container.querySelectorAll('[data-action="load-daily-summary"]').forEach((btn) => {
+            btn.onclick = () => this.retryDailySummary();
         });
         container.querySelectorAll('[data-action="regenerate-daily-summary"]').forEach((btn) => {
             btn.onclick = () => {

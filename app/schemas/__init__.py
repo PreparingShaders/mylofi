@@ -645,6 +645,12 @@ class MealListResponse(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
+    # Reference limits beyond KBZhU. Fibre and free sugars are derived from the
+    # calorie target and stay None when the profile has none; sodium always has
+    # the public-health default.
+    target_fiber_g: Optional[float] = None
+    target_sugar_g: Optional[float] = None
+    target_sodium_mg: Optional[float] = None
 
 
 class PhotoUploadResponse(BaseModel):

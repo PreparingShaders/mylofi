@@ -199,6 +199,10 @@ class Meal(Base):
     fat_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     carbs_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     fiber_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Free/added sugars only, because the WHO 10%-of-energy reference is defined
+    # for them; natural sugars from whole fruit and milk are excluded by the dish
+    # prompt. Rows written before that definition contain the old total-sugar
+    # estimate and are not comparable with newer ones.
     sugar_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     sodium_mg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 

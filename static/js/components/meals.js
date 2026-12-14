@@ -101,26 +101,31 @@ export const mealComponents = {
      *
      * Returns `{ tone, label, detail }` or null when there is no daily target
      * (or no context, e.g. the week/month view where per-day goals do not
-     * apply). Sugar and sodium use the common public-health ceilings because
-     * the profile stores only the four macro targets: free sugars at 10% of
-     * the energy target, sodium at 2300 mg/day.
+     * apply). The reference ceilings arrive from the API with the profile
+     * targets: free sugars at 10% of energy, sodium at the public-health
+     * ceiling, fibre from the 14 g per 1000 kcal guideline.
      */
     /**
      * Daily reference limits for the three nutrients beyond KBZhU.
      *
-     * The profile stores only the four macro targets, so these ceilings are
-     * derived once and shared by the meal card and the dashboard: fibre from
-     * the common 14 g per 1000 kcal guideline, free sugars from 10% of the
-     * energy target, sodium from the 2300 mg public-health ceiling. Keeping
-     * the derivation here means the two surfaces cannot grade the same day
-     * against different numbers.
+     * The API derives these from the user's calorie target and returns them
+     * next to the four macros. The formula below is only a fallback for an old
+     * payload or an offline cache, so both the meal card and the dashboard use
+     * the same numbers whenever the server answered.
      */
     extraNutrientTargets(targets = {}) {
         const calories = Number(targets.target_calories) || 0;
+        const positive = (value) => {
+            const number = Number(value);
+            return Number.isFinite(number) && number > 0 ? number : null;
+        };
+        const apiFiber = positive(targets.target_fiber_g ?? targets.target_fiber);
+        const apiSugar = positive(targets.target_sugar_g ?? targets.target_sugar);
+        const apiSodium = positive(targets.target_sodium_mg ?? targets.target_sodium);
         return {
-            fiber: calories > 0 ? Math.round((calories / 1000) * 14) : 0,
-            sugar: calories > 0 ? Math.round((calories * 0.1) / 4) : 0,
-            sodium: 2300,
+            fiber: apiFiber ?? (calories > 0 ? Math.round((calories / 1000) * 14) : 0),
+            sugar: apiSugar ?? (calories > 0 ? Math.round((calories * 0.1) / 4) : 0),
+            sodium: apiSodium ?? 2000,
         };
     },
 
@@ -213,12 +218,12 @@ export const mealComponents = {
 
     /**
      * Compact row of the nutrients beyond KBZhU that the analysis actually
-     * stores: fibre, sugar and sodium. Values are omitted when the analysis has
-     * none, so an older meal does not print a row of zeroes. Sugar and sodium
-     * take their tone from this dish's own share of the daily ceiling, not from
-     * the day total: a 9 g sugar pill must not turn red because a dessert
-     * earlier in the day used up the budget, while a single very sweet or very
-     * salty dish is still worth flagging on its own.
+     * stores: fibre, free sugars and sodium. Values are omitted when the
+     * analysis has none, so an older meal does not print a row of zeroes. Sugar
+     * and sodium take their tone from this dish's own share of the daily
+     * ceiling, not from the day total: a 9 g sugar pill must not turn red
+     * because a dessert earlier in the day used up the budget, while a single
+     * very sweet or very salty dish is still worth flagging on its own.
      */
     mealExtraNutrients(meal, context) {
         if (!meal) return '';
@@ -230,8 +235,8 @@ export const mealComponents = {
             const ratio = value / limit;
             return ratio >= 0.5 ? 'low' : (ratio >= 0.35 ? 'warn' : '');
         };
-        const item = (label, value, unit, tone) => `
-            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}">
+        const item = (label, value, unit, tone, title = '') => `
+            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}"${title ? ` title="${escapeHtml(title)}"` : ''}>
                 <span class="meal-card-nutrient__label">${escapeHtml(label)}</span>
                 <span class="meal-card-nutrient__value">${Math.round(value)} ${escapeHtml(unit)}</span>
             </span>
@@ -242,7 +247,13 @@ export const mealComponents = {
         if (Number.isFinite(fiber) && fiber > 0) items.push(item('Клетчатка', fiber, 'г', ''));
         const sugar = Number(meal.sugar_g);
         if (Number.isFinite(sugar) && sugar > 0) {
-            items.push(item('Сахар', sugar, 'г', toneFor(sugar, sugarLimit)));
+            items.push(item(
+                'Сахар',
+                sugar,
+                'г',
+                toneFor(sugar, sugarLimit),
+                'Свободный (добавленный) сахар',
+            ));
         }
         const sodium = Number(meal.sodium_mg);
         if (Number.isFinite(sodium) && sodium > 0) {
@@ -467,8 +478,13 @@ export const mealComponents = {
      * with exact figures) one tap away instead of printing it as a wall of
      * text. A recap written before the sections existed has nothing else to
      * show, so it keeps the prose layout.
+     *
+     * `retry` turns the empty state into "could not load" with a reload
+     * trigger. It is used when the payload never arrived at all, which is a
+     * different situation from a day that has no recap to show: the card must
+     * stay on screen either way.
      */
-    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', targets = null } = {}) {
+    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', targets = null, retry = false } = {}) {
         const available = payload?.available === true;
         const text = typeof payload.summary_text === 'string' ? payload.summary_text.trim() : '';
         const score = Number(payload.overall_score);
@@ -531,16 +547,24 @@ export const mealComponents = {
             const reason = typeof payload.reason === 'string' && payload.reason.trim()
                 ? payload.reason.trim()
                 : 'Нет данных за день';
+            // The empty state carries at most one trigger: generate the recap of
+            // a finished day, or (when the payload never arrived) reload it.
+            const action = allowGenerate
+                ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
+                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
+                              <span>${escapeHtml(generateLabel)}</span>
+                          </button>`
+                : retry
+                    ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
+                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-2.64-6.36M21 3v6h-6"/></svg>
+                              <span>Повторить</span>
+                          </button>`
+                    : '';
             return `
                 <section class="daily-summary daily-summary--empty glass rounded-3xl" aria-label="Итог дня">
                     ${head}
                     <p class="daily-summary__empty">${escapeHtml(reason)}</p>
-                    ${allowGenerate
-                        ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
-                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
-                              <span>${escapeHtml(generateLabel)}</span>
-                          </button>`
-                        : ''}
+                    ${action}
                 </section>
             `;
         }

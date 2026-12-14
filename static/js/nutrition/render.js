@@ -55,8 +55,19 @@ export const renderMethods = {
                   target_protein: data.target_protein_g ?? null,
                   target_fat: data.target_fat_g ?? null,
                   target_carbs: data.target_carbs_g ?? null,
+                  target_fiber_g: data.target_fiber_g ?? null,
+                  target_sugar_g: data.target_sugar_g ?? null,
+                  target_sodium_mg: data.target_sodium_mg ?? null,
               }
-            : { target_calories: null, target_protein: null, target_fat: null, target_carbs: null };
+            : {
+                  target_calories: null,
+                  target_protein: null,
+                  target_fat: null,
+                  target_carbs: null,
+                  target_fiber_g: null,
+                  target_sugar_g: null,
+                  target_sodium_mg: null,
+              };
 
         let pendingMeals = [];
         let failedItems = [];
@@ -113,11 +124,23 @@ export const renderMethods = {
             if (Number.isFinite(Number(userValue)) && Number(userValue) > 0) return Number(userValue);
             return fallback;
         };
+        // Reference limits are optional: when the API omits them (old payload,
+        // offline cache) `extraNutrientTargets` derives them from the calorie
+        // target with the legacy formula instead of inventing a value here.
+        const pickReference = (...values) => {
+            for (const value of values) {
+                if (Number.isFinite(Number(value)) && Number(value) > 0) return Number(value);
+            }
+            return null;
+        };
         return {
             target_calories: pick(apiTargets?.target_calories, user.target_calories, DEFAULT_TARGETS.CALORIES),
             target_protein: pick(apiTargets?.target_protein, user.target_protein_g, DEFAULT_TARGETS.PROTEIN),
             target_fat: pick(apiTargets?.target_fat, user.target_fat_g, DEFAULT_TARGETS.FAT),
             target_carbs: pick(apiTargets?.target_carbs, user.target_carbs_g, DEFAULT_TARGETS.CARBS),
+            target_fiber_g: pickReference(apiTargets?.target_fiber_g, user.target_fiber_g),
+            target_sugar_g: pickReference(apiTargets?.target_sugar_g, user.target_sugar_g),
+            target_sodium_mg: pickReference(apiTargets?.target_sodium_mg, user.target_sodium_mg),
         };
     },
 
@@ -195,6 +218,9 @@ async loadPeriodData() {
                     target_protein_g: data.target_protein_g ?? null,
                     target_fat_g: data.target_fat_g ?? null,
                     target_carbs_g: data.target_carbs_g ?? null,
+                    target_fiber_g: data.target_fiber_g ?? null,
+                    target_sugar_g: data.target_sugar_g ?? null,
+                    target_sodium_mg: data.target_sodium_mg ?? null,
                     start_date: data.start_date ?? start,
                     end_date: data.end_date ?? end,
                     days: data.days ?? null,
@@ -438,14 +464,34 @@ async loadPeriodData() {
      *   card, always present (the recap half is empty outside the day view).
      * Reads the recap from the cache, which `loadDailySummary()` populates in
      * both the full-render and poll paths before this is called.
+     *
+     * The recap slot is never left empty in the day view. A payload that failed
+     * to arrive (offline, a limiter, a 5xx) or that belongs to the day the user
+     * has already left renders as a small card that says so and offers one
+     * retry, because a card that silently disappears looks like a broken page -
+     * it cannot be told apart from "this day has no recap".
      */
     buildCarouselSlots() {
         const user = this.app.state.user || {};
         const isDay = this._state.ui.selectedPeriod === 'day';
         const dailySummary = this._state.cache.dailySummary;
-        const dailySummaryHtml = (isDay && dailySummary)
-            ? Components.dailySummaryCard(dailySummary, this.recapCardOptions())
-            : '';
+        // A poll can fire while a date step is still in flight, and the cache
+        // would still hold the previous day's verdict. Showing it under the new
+        // date is worse than showing the placeholder, so a payload that names
+        // another day is not used at all.
+        const summaryDate = typeof dailySummary?.date === 'string' ? dailySummary.date : null;
+        const usableSummary = dailySummary && (!summaryDate || summaryDate === this.recapDate())
+            ? dailySummary
+            : null;
+
+        const dailySummaryHtml = !isDay
+            ? ''
+            : (usableSummary
+                ? Components.dailySummaryCard(usableSummary, this.recapCardOptions())
+                : Components.dailySummaryCard(
+                    { available: false, reason: 'Итог дня не загрузился' },
+                    { ...this.recapCardOptions(), allowGenerate: false, retry: true },
+                ));
 
         const synergySlot = isDay
             ? `<div class="ai-synergy-stack-slot snap-center shrink-0">
@@ -492,6 +538,9 @@ async loadPeriodData() {
                   target_protein: periodData.target_protein_g || apiTargets?.target_protein,
                   target_fat: periodData.target_fat_g || apiTargets?.target_fat,
                   target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
+                  target_fiber_g: periodData.target_fiber_g ?? apiTargets?.target_fiber_g,
+                  target_sugar_g: periodData.target_sugar_g ?? apiTargets?.target_sugar_g,
+                  target_sodium_mg: periodData.target_sodium_mg ?? apiTargets?.target_sodium_mg,
               })
             : targets;
 
