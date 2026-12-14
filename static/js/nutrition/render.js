@@ -298,24 +298,12 @@ async loadPeriodData() {
                     : null,
             };
 
-            const period = this.periodAverage(periodData);
-            const ringSummary = isDayPeriod ? summary : period.summary;
-            const qualityScore = isDayPeriod
-                ? (totalMeals > 0 ? Utils.computeQualityScore(summary) : null)
-                : period.qualityScore;
-            const ringTargets = periodData
-                ? this.resolveMealTargets({
-                      target_calories: periodData.target_calories || apiTargets?.target_calories,
-                      target_protein: periodData.target_protein_g || apiTargets?.target_protein,
-                      target_fat: periodData.target_fat_g || apiTargets?.target_fat,
-                      target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
-                  })
-                : targets;
-
-            const dashboard = Components.nutritionDashboardCard({
-                title: 'Питание',
-                tabs: this.renderPeriodTabs(),
-                body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
+            const dashboard = this.buildDashboardCard({
+                summary,
+                apiTargets,
+                targets,
+                periodData,
+                totalMeals,
             });
 
             // On a user-triggered render (page switch, date step) in the day
@@ -483,6 +471,38 @@ async loadPeriodData() {
     },
 
     /**
+     * Dashboard tile («Питание»): the ring plus the extra metrics for the
+     * selected period.
+     *
+     * Shared by the full page render and the in-place poll update, so the tile
+     * can never keep figures older than the meal carousel next to it: adding,
+     * editing or deleting a meal changes the day totals, and the ring has to
+     * follow without a page reload.
+     */
+    buildDashboardCard({ summary, apiTargets, targets, periodData, totalMeals }) {
+        const isDayPeriod = this._state.ui.selectedPeriod === 'day';
+        const period = this.periodAverage(periodData);
+        const ringSummary = isDayPeriod ? summary : period.summary;
+        const qualityScore = isDayPeriod
+            ? (totalMeals > 0 ? Utils.computeQualityScore(summary) : null)
+            : period.qualityScore;
+        const ringTargets = periodData
+            ? this.resolveMealTargets({
+                  target_calories: periodData.target_calories || apiTargets?.target_calories,
+                  target_protein: periodData.target_protein_g || apiTargets?.target_protein,
+                  target_fat: periodData.target_fat_g || apiTargets?.target_fat,
+                  target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
+              })
+            : targets;
+
+        return Components.nutritionDashboardCard({
+            title: 'Питание',
+            tabs: this.renderPeriodTabs(),
+            body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
+        });
+    },
+
+    /**
      * Render just the carousel HTML for targeted updates.
      *
      * Slot order: Zone 1 (AI Synergy, day view only) -> Zone 2 (add-meal
@@ -530,10 +550,19 @@ async loadPeriodData() {
         // Save current scroll position
         const carousel = container.querySelector('#meal-carousel');
         const previousCarouselLeft = carousel?.scrollLeft ?? 0;
+        // The recap card lives inside the action stack, so an in-place rebuild
+        // would also close its "Подробный разбор" disclosure while the user is
+        // reading. The open state is carried over like the meal descriptions are.
+        const recapDetailsOpen = container.querySelector('.daily-summary__details')?.open === true;
 
-        // Fetch only the data needed for the carousel
-        const loaded = await this.loadData();
-        const { serverMeals, pendingMeals, failedItems } = loaded;
+        // Fetch the data the visible widgets need. The period average rides
+        // along with the meals so the dashboard tile cannot fall behind the
+        // carousel it stands next to (the day view skips that request).
+        const [loaded, periodData] = await Promise.all([
+            this.loadData(),
+            this.loadPeriodData(),
+        ]);
+        const { serverMeals, pendingMeals, failedItems, summary } = loaded;
 
         const sortedMeals = serverMeals
             .slice()
@@ -573,6 +602,29 @@ async loadPeriodData() {
         const carouselContainer = container.querySelector('#meal-carousel');
         if (carouselContainer) {
             carouselContainer.outerHTML = carouselHtml;
+        }
+
+        if (recapDetailsOpen) {
+            const freshDetails = container.querySelector('.daily-summary__details');
+            if (freshDetails) freshDetails.open = true;
+        }
+
+        // Refresh the «Питание» dashboard tile in place. It reads the same day
+        // totals as the meal cards, so a meal that just finished analysing must
+        // move the ring too instead of waiting for a page reload.
+        const dashboardHtml = this.buildDashboardCard({
+            summary,
+            apiTargets: loaded.targets,
+            targets,
+            periodData,
+            totalMeals,
+        });
+        const currentDashboard = container.querySelector('.nutrition-dashboard');
+        if (currentDashboard) {
+            const host = document.createElement('div');
+            host.innerHTML = dashboardHtml;
+            const fresh = host.firstElementChild;
+            if (fresh) currentDashboard.replaceWith(fresh);
         }
 
         // Sync the meal-nav indicator bar (it is a sibling of the carousel,
@@ -663,6 +715,7 @@ async loadPeriodData() {
         this.bindAddMealModal();
         this.bindDailySummary();
         this.bindAiSynergyWidget();
+        this.bindPeriodTabs();
 
         // Restore scroll position
         this.settleCarouselScroll(previousCarouselLeft);

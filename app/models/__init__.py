@@ -299,6 +299,10 @@ class DailySummary(Base):
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     summary_text: Mapped[str] = mapped_column(Text, nullable=False)
     overall_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Structured verdict sections (strengths / attention / risks / next_step) as
+    # JSON, so the card can render tone-coded lists instead of one wall of prose.
+    # Nullable because rows written before the sections existed only have text.
+    details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Persona the recap was written in. Copied from the profile at generation
     # time, for the same reason meals carry theirs: switching persona must not
     # relabel text that was written in another voice.

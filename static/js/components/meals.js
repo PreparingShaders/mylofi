@@ -410,6 +410,37 @@ export const mealComponents = {
     },
 
     /**
+     * The recap prose with its figures marked up.
+     *
+     * The paragraph is the only part of the card that carries numbers (the
+     * tone-coded sections are deliberately digit-free), so the digits wear the
+     * same accent as the AI score instead of disappearing into a grey block.
+     * Escaping happens per fragment, around the highlighted spans, so a quote
+     * or an apostrophe can never be turned into an entity mid-highlight.
+     */
+    dailySummaryProse(text) {
+        const raw = String(text ?? '');
+        if (!raw) return '';
+
+        // A figure plus its optional unit: thousands may be grouped with a
+        // space, decimals may use a comma or a dot, and a single-letter unit
+        // must not swallow the first letter of the next word.
+        const pattern = /(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(\s?(?:ккал|мг|кг|мл|г)(?![а-яё])|\s?%)?/gi;
+        const parts = [];
+        let cursor = 0;
+
+        for (const match of raw.matchAll(pattern)) {
+            const index = match.index ?? 0;
+            if (index > cursor) parts.push(escapeHtml(raw.slice(cursor, index)));
+            parts.push(`<span class="daily-summary__num">${escapeHtml(match[0])}</span>`);
+            cursor = index + match[0].length;
+        }
+
+        parts.push(escapeHtml(raw.slice(cursor)));
+        return parts.join('');
+    },
+
+    /**
      * Daily AI recap of one day, as a card under the dashboard.
      *
      * The card has two states and no third: the recap, or the reason there is
@@ -431,9 +462,13 @@ export const mealComponents = {
      * `generateLabel` for the trigger, so the button reads "Сформировать итог за
      * вчера" when that is the day it writes.
      *
-     * The verdict prose is always shown in full - the tile does not collapse.
+     * A recap written with the structured sections leads with the day's goal
+     * status and three tone-coded lists, and keeps the prose (the only place
+     * with exact figures) one tap away instead of printing it as a wall of
+     * text. A recap written before the sections existed has nothing else to
+     * show, so it keeps the prose layout.
      */
-    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня' } = {}) {
+    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', targets = null } = {}) {
         const available = payload?.available === true;
         const text = typeof payload.summary_text === 'string' ? payload.summary_text.trim() : '';
         const score = Number(payload.overall_score);
@@ -442,6 +477,37 @@ export const mealComponents = {
         // figure with one decimal, so the card matches it rather than inventing a
         // second precision.
         const scoreText = hasScore ? score.toFixed(1) : null;
+
+        // Tone-coded sections the model writes next to the prose. Every one is
+        // optional: a recap stored before the sections existed keeps the prose
+        // layout instead of rendering empty headings.
+        const phrases = (value) => (Array.isArray(value) ? value : [])
+            .filter((item) => typeof item === 'string' && item.trim())
+            .map((item) => item.trim());
+        const strengths = phrases(payload.strengths);
+        const attention = phrases(payload.attention);
+        const risks = phrases(payload.risks);
+        const nextStep = typeof payload.next_step === 'string' ? payload.next_step.trim() : '';
+
+        const goalStatus = available ? this.dailySummaryGoal(payload.totals, targets) : null;
+        const sections = available
+            ? [
+                  this.dailySummarySection('Что получилось', strengths, 'success'),
+                  this.dailySummarySection('На что обратить внимание', attention, 'warning'),
+                  this.dailySummarySection('Что мешает цели', risks, 'risk'),
+              ].filter(Boolean).join('')
+            : '';
+        const nextStepBlock = available && nextStep
+            ? `
+                <div class="daily-summary__next daily-summary__next--${goalStatus?.tone || 'neutral'}">
+                    ${this.mealAdviceIcon('neutral')}
+                    <div class="daily-summary__next-body">
+                        <span class="daily-summary__next-label">План на завтра</span>
+                        <p class="daily-summary__next-text">${escapeHtml(nextStep)}</p>
+                    </div>
+                </div>
+            `
+            : '';
 
         const head = `
             <div class="daily-summary__head flex items-center justify-between gap-2 min-w-0">
@@ -479,12 +545,88 @@ export const mealComponents = {
             `;
         }
 
+        // The prose still carries every figure, but it no longer greets the user:
+        // when there are structured sections to read, the paragraph folds behind
+        // one disclosure row - the same move the meal card makes with its
+        // composition note. A recap written before the sections existed has
+        // nothing else to show, so its prose stays open.
+        const hasStructure = Boolean(sections);
+        const proseBlock = hasStructure
+            ? `
+                <details class="daily-summary__details">
+                    <summary class="daily-summary__details-toggle">
+                        <span>Подробный разбор с цифрами</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </summary>
+                    <p class="daily-summary__text">${this.dailySummaryProse(text)}</p>
+                </details>
+            `
+            : `<p class="daily-summary__text">${this.dailySummaryProse(text)}</p>`;
+
         return `
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">
                 ${head}
                 <div class="daily-summary__content">
-                    <p class="daily-summary__text">${escapeHtml(text)}</p>
+                    ${goalStatus ? this.dailySummaryGoalRow(goalStatus) : ''}
+                    ${sections ? `<div class="daily-summary__sections">${sections}</div>` : ''}
+                    ${nextStepBlock}
+                    ${proseBlock}
                 </div>
+            </section>
+        `;
+    },
+
+    /**
+     * Day-level goal status for the recap: the same check the meal cards use,
+     * fed with the day's totals instead of the running sum through one dish.
+     * `mealGoalStatus` already treats protein as a plus rather than a limit and
+     * derives the fibre/sugar/sodium ceilings, so the recap and the meals can
+     * never grade the same day differently. Returns null when the profile has no
+     * targets, in which case the card simply omits the row.
+     */
+    dailySummaryGoal(totals, targets) {
+        if (!totals || !targets) return null;
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const after = {
+            calories: num(totals.calories),
+            protein: num(totals.protein_g),
+            fat: num(totals.fat_g),
+            carbs: num(totals.carbs_g),
+            sugar: num(totals.sugar_g),
+            sodium: num(totals.sodium_mg),
+        };
+        return this.mealGoalStatus(after, { targets, after });
+    },
+
+    /** One-line goal status on the recap, visually identical to the meal card's. */
+    dailySummaryGoalRow(status) {
+        if (!status) return '';
+        return `
+            <div class="daily-summary__goal daily-summary__goal--${status.tone}">
+                ${this.mealAdviceIcon(status.tone)}
+                <span class="daily-summary__goal-label">${escapeHtml(status.label)}</span>
+                <span class="daily-summary__goal-detail">${escapeHtml(status.detail)}</span>
+            </div>
+        `;
+    },
+
+    /**
+     * One tone-coded section of the recap: a quiet uppercase heading and short
+     * one-line findings. The dot, not the heading colour alone, carries the tone
+     * so the list stays scannable at a glance.
+     */
+    dailySummarySection(title, items, tone) {
+        if (!Array.isArray(items) || items.length === 0) return '';
+        return `
+            <section class="daily-summary__section daily-summary__section--${tone}">
+                <p class="daily-summary__section-title">${escapeHtml(title)}</p>
+                <ul class="daily-summary__list">
+                    ${items.map((item) => `
+                        <li class="daily-summary__item">
+                            <span class="daily-summary__dot" aria-hidden="true"></span>
+                            <span class="daily-summary__item-text">${escapeHtml(item)}</span>
+                        </li>`).join('')}
+                </ul>
             </section>
         `;
     },

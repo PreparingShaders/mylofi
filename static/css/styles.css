@@ -2788,12 +2788,285 @@ textarea {
     line-height: 1.45;
     color: var(--nut-summary-text);
 }
+/* The prose is the only place in the recap that carries figures, so the digits
+   wear the same purple as the AI score instead of sinking into the grey block.
+   A value and its unit stay on one line so the narrow tile cannot break
+   "1850 ккал" between the number and what it measures. */
+.daily-summary__num {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--nut-score-text);
+    white-space: nowrap;
+}
 /* The prose wrapper. The clamp and its animation are gone - the verdict
    is always shown in full. */
 .daily-summary__content {
     display: flex;
     flex-direction: column;
+    gap: 7px;
     min-width: 0;
+}
+/* The prose is reference material once the card has structured sections, so it
+   sits behind one quiet row instead of filling the first screen. The marker is
+   hidden and replaced by a chevron that only rotates when the row is open. */
+.daily-summary__details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.daily-summary__details-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--nut-border);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+    cursor: pointer;
+    list-style: none;
+}
+.daily-summary__details-toggle::-webkit-details-marker {
+    display: none;
+}
+.daily-summary__details-toggle svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    transition: transform 0.18s ease;
+}
+.daily-summary__details[open] .daily-summary__details-toggle svg {
+    transform: rotate(180deg);
+}
+
+/* ============ Daily recap: structured verdict ============ */
+/* The recap reads like the meal card: the day's goal status first, then three
+   tone-coded lists (what worked / what to watch / what fights the goal), one
+   action for tomorrow, and finally the prose with the exact figures, folded
+   behind a disclosure row so the card opens as a verdict instead of a wall of
+   text. The goal row and the advice strip deliberately mirror .meal-card-goal
+   and .meal-card-verdict__advice so the two AI surfaces scan the same way; they
+   carry their own classes because the meal tokens are scoped to .meal-card. */
+.daily-summary__goal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.35;
+}
+.daily-summary__goal .meal-card-verdict__advice-icon {
+    width: 13px;
+    height: 13px;
+    margin-top: 0;
+    flex-shrink: 0;
+    color: #65a30d;
+}
+.dark .daily-summary__goal .meal-card-verdict__advice-icon {
+    color: #a3e635;
+}
+.daily-summary__goal-label {
+    font-weight: 700;
+    color: #4d7c0f;
+}
+.dark .daily-summary__goal-label {
+    color: #a3e635;
+}
+.daily-summary__goal-detail {
+    color: var(--nut-summary-muted);
+    overflow-wrap: break-word;
+}
+.daily-summary__goal--warn .daily-summary__goal-label {
+    color: #b45309;
+}
+.dark .daily-summary__goal--warn .daily-summary__goal-label {
+    color: #fbbf24;
+}
+.daily-summary__goal--warn .meal-card-verdict__advice-icon {
+    color: #b45309;
+}
+.dark .daily-summary__goal--warn .meal-card-verdict__advice-icon {
+    color: #fbbf24;
+}
+.daily-summary__goal--low .daily-summary__goal-label {
+    color: #be123c;
+}
+.dark .daily-summary__goal--low .daily-summary__goal-label {
+    color: #fb7185;
+}
+.daily-summary__goal--low .meal-card-verdict__advice-icon {
+    color: #be123c;
+}
+.dark .daily-summary__goal--low .meal-card-verdict__advice-icon {
+    color: #fb7185;
+}
+
+.daily-summary__sections {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 2px;
+}
+.daily-summary__section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.daily-summary__section-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--nut-summary-muted);
+}
+.daily-summary__section--success .daily-summary__section-title {
+    color: #4d7c0f;
+}
+.dark .daily-summary__section--success .daily-summary__section-title {
+    color: #a3e635;
+}
+.daily-summary__section--warning .daily-summary__section-title {
+    color: #b45309;
+}
+.dark .daily-summary__section--warning .daily-summary__section-title {
+    color: #fbbf24;
+}
+.daily-summary__section--risk .daily-summary__section-title {
+    color: #be123c;
+}
+.dark .daily-summary__section--risk .daily-summary__section-title {
+    color: #fb7185;
+}
+.daily-summary__list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.daily-summary__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--nut-summary-text);
+}
+.daily-summary__item-text {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+.daily-summary__dot {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    margin-top: 5px;
+    border-radius: 9999px;
+    background: #65a30d;
+}
+.dark .daily-summary__dot {
+    background: #a3e635;
+}
+.daily-summary__section--warning .daily-summary__dot {
+    background: #b45309;
+}
+.dark .daily-summary__section--warning .daily-summary__dot {
+    background: #fbbf24;
+}
+.daily-summary__section--risk .daily-summary__dot {
+    background: #be123c;
+}
+.dark .daily-summary__section--risk .daily-summary__dot {
+    background: #fb7185;
+}
+
+/* The one action for tomorrow: the same tinted strip as the meal advice, with
+   its tone following the day's goal status. */
+.daily-summary__next {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 7px 9px;
+    border-radius: 0.5rem;
+    background: rgba(132, 204, 22, 0.1);
+    border-left: 2px solid #a3e635;
+}
+.dark .daily-summary__next {
+    background: rgba(163, 230, 53, 0.08);
+}
+.daily-summary__next--warn {
+    background: rgba(251, 191, 36, 0.12);
+    border-left-color: #f59e0b;
+}
+.dark .daily-summary__next--warn {
+    background: rgba(251, 191, 36, 0.09);
+}
+.daily-summary__next--low {
+    background: rgba(244, 63, 94, 0.1);
+    border-left-color: #f43f5e;
+}
+.dark .daily-summary__next--low {
+    background: rgba(251, 113, 133, 0.09);
+}
+.daily-summary__next .meal-card-verdict__advice-icon {
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    flex-shrink: 0;
+    color: #65a30d;
+}
+.dark .daily-summary__next .meal-card-verdict__advice-icon {
+    color: #a3e635;
+}
+.daily-summary__next--warn .meal-card-verdict__advice-icon {
+    color: #b45309;
+}
+.dark .daily-summary__next--warn .meal-card-verdict__advice-icon {
+    color: #fbbf24;
+}
+.daily-summary__next--low .meal-card-verdict__advice-icon {
+    color: #be123c;
+}
+.dark .daily-summary__next--low .meal-card-verdict__advice-icon {
+    color: #fb7185;
+}
+.daily-summary__next-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.daily-summary__next-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #4d7c0f;
+}
+.dark .daily-summary__next-label {
+    color: #d9f99d;
+}
+.daily-summary__next--warn .daily-summary__next-label {
+    color: #b45309;
+}
+.dark .daily-summary__next--warn .daily-summary__next-label {
+    color: #fbbf24;
+}
+.daily-summary__next--low .daily-summary__next-label {
+    color: #be123c;
+}
+.dark .daily-summary__next--low .daily-summary__next-label {
+    color: #fb7185;
+}
+.daily-summary__next-text {
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--nut-summary-text);
+    overflow-wrap: break-word;
 }
 /* Empty state: same card, one quiet line. It keeps the slot so the meal carousel
    below does not jump once a recap arrives. */

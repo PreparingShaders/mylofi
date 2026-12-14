@@ -46,6 +46,9 @@ export const summaryMethods = {
                 : this.formatDayMonthISO(date),
             allowGenerate: Boolean(date) && date < this.todayISO(),
             generateLabel: isYesterday ? 'Сформировать итог за вчера' : 'Сформировать итог дня',
+            // The recap's goal row must grade the day against the same targets the
+            // ring and the meal cards use.
+            targets: this.resolveMealTargets(),
         };
     },
 
@@ -198,6 +201,21 @@ export const summaryMethods = {
     },
 
     /**
+     * Does a stored recap carry the structured sections? Rows written before
+     * they existed only have prose, and the refresh button is the one chance to
+     * upgrade such a card in place instead of waiting for a new day.
+     */
+    hasStructuredSections(payload) {
+        const hasList = (value) => Array.isArray(value)
+            && value.some((item) => typeof item === 'string' && item.trim());
+        if (!payload) return false;
+        return hasList(payload.strengths)
+            || hasList(payload.attention)
+            || hasList(payload.risks)
+            || (typeof payload.next_step === 'string' && payload.next_step.trim() !== '');
+    },
+
+    /**
      * Manual recap trigger, bound to both actions on the daily-summary
      * card: "Сформировать итог..." on a finished day without a recap, and
      * the refresh glyph on a stored one. Both ask the endpoint with
@@ -214,7 +232,11 @@ export const summaryMethods = {
         const section = container.querySelector('.daily-summary');
         if (!section) return;
 
-        if (isRegeneration && this._state.cache.dailySummary && this._state.cache.dailySummary.available === true) {
+        const cached = this._state.cache.dailySummary;
+        // A stored recap is protected from repeat recalculations - except when
+        // it predates the structured sections, where one forced pass upgrades
+        // the old prose-only card to the current layout.
+        if (isRegeneration && cached && cached.available === true && this.hasStructuredSections(cached)) {
             this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
             return;
         }
@@ -303,7 +325,10 @@ const token = this.app.state.tokens.access;
         });
         container.querySelectorAll('[data-action="regenerate-daily-summary"]').forEach((btn) => {
             btn.onclick = () => {
-                if (this._state.cache.dailySummary && this._state.cache.dailySummary.available === true) {
+                const cached = this._state.cache.dailySummary;
+                // Old prose-only recaps are allowed one forced pass; a recap that
+                // already has the structured sections stays locked until tomorrow.
+                if (cached && cached.available === true && this.hasStructuredSections(cached)) {
                     this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
                     return;
                 }

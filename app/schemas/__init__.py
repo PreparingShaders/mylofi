@@ -686,6 +686,13 @@ class DailySummaryResponse(BaseModel):
     summary_text: Optional[str] = None
     overall_score: Optional[float] = None
     ai_persona: Optional[str] = None
+    # Structured verdict sections the card renders as tone-coded lists. Empty on
+    # recaps written before the sections existed, which the card treats as "prose
+    # only" instead of showing empty headings.
+    strengths: List[str] = Field(default_factory=list)
+    attention: List[str] = Field(default_factory=list)
+    risks: List[str] = Field(default_factory=list)
+    next_step: Optional[str] = None
     totals: Optional[DailySummaryTotals] = None
     available: bool = False
     generated: bool = False
