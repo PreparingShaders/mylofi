@@ -1,20 +1,375 @@
 /**
- * AI Synergy widget and report modal: loading the saved report, the period
- * model (14/30/custom), the in-place widget rebuild, the filter block and the
- * full-screen report modal.
+ * AI Synergy widget, readiness gate, weight tile and report modal.
  *
  * Methods are mixed into the `Nutrition` singleton, so `this._state`,
  * `this.todayISO` and the sibling renderers resolve exactly as before.
  */
 import { API } from '../api.js';
 import { Components } from '../components.js';
+import { clientTimezone } from '../utils.js';
+
+const REASON_LABELS = {
+    no_weight: 'Укажи стартовый вес',
+    interval_elapsed: 'Вес сегодня',
+    only_weight_missing: 'Для отчёта не хватает только веса',
+};
 
 export const synergyMethods = {
-    /**
-     * Fetch the latest saved synergy report so state survives page reloads.
-     * Called on init and on every day-view render. Never throws:
-     * the nutrition page must render even when the report cannot be fetched.
-     */
+    aiSynergyTimezone() {
+        const { offsetMinutes } = clientTimezone();
+        return offsetMinutes;
+    },
+
+    /** GET /ai/synergy/readiness for the currently selected period. */
+    aiSynergyReadinessEndpoint(period = this._state.aiSynergy.period) {
+        let endpoint;
+        if (period === 'custom') {
+            const { start, end } = this._state.aiSynergy.customRange;
+            if (!start || !end) return null;
+            endpoint = `/ai/synergy/readiness?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
+        } else {
+            endpoint = `/ai/synergy/readiness?period_days=${encodeURIComponent(period)}`;
+        }
+        return this.withTimezone(endpoint);
+    },
+
+    async loadAiSynergyReadiness({ skipRender = false } = {}) {
+        const user = this.app?.state?.user || {};
+        if (this._state.ui.selectedPeriod !== 'day' || !user.is_premium) {
+            this._state.aiSynergy.readiness = null;
+            this._state.aiSynergy.readinessLoading = false;
+            this.syncWeightTile(null);
+            return null;
+        }
+        const endpoint = this.aiSynergyReadinessEndpoint();
+        if (!endpoint) return null;
+        const token = this.app?.state?.tokens?.access;
+        if (!token) return null;
+
+        this._state.aiSynergy.readinessLoading = true;
+        try {
+            const readiness = await API.getFresh(endpoint, token);
+            this._state.aiSynergy.readiness = readiness;
+            this.syncWeightTile(readiness?.weight_tile || null);
+            this._state.aiSynergy.readinessLoading = false;
+            if (!skipRender) {
+                this.renderWeightTile();
+                this.renderAiSynergyWidget();
+            }
+            return readiness;
+        } catch (error) {
+            // Keep the previous readiness: a network blip must not erase the
+            // progress the user was just looking at.
+            this._state.aiSynergy.readinessLoading = false;
+            console.warn('[Nutrition] Synergy readiness unavailable:', error?.message);
+            if (!skipRender) this.renderWeightTile();
+            return this._state.aiSynergy.readiness;
+        }
+    },
+
+    syncWeightTile(tile) {
+        const state = this._state.weightTile;
+        if (!state) return;
+        state.due = !!tile?.due;
+        state.reason = tile?.reason || null;
+        state.lastWeight = tile?.last_weight_kg ?? null;
+        state.lastMeasuredOn = tile?.last_measured_on || null;
+        state.snoozedUntil = tile?.snoozed_until || null;
+        if (!state.due) {
+            state.draftWeight = null;
+            state.direction = null;
+            state.exactEdited = false;
+        } else if (state.draftWeight == null) {
+            state.draftWeight = state.lastWeight;
+            state.direction = null;
+            state.exactEdited = false;
+        }
+    },
+
+    weightTileHtml() {
+        const tile = this._state.weightTile;
+        if (!tile?.due) return '';
+        const reason = REASON_LABELS[tile.reason] || 'Вес сегодня';
+        return Components.weightTile({
+            due: true,
+            reason,
+            reasonCode: tile.reason,
+            lastWeight: tile.lastWeight,
+            lastMeasuredOn: tile.lastMeasuredOn,
+            snoozedUntil: tile.snoozedUntil,
+            draftWeight: tile.draftWeight,
+            direction: tile.direction,
+        });
+    },
+
+    renderWeightTile() {
+        const slot = this.app?.elements?.pageContent?.querySelector('[data-weight-tile-slot]');
+        if (!slot) return;
+        slot.innerHTML = this.weightTileHtml();
+    },
+
+    /** Keep the widget body/CTA aligned with the readiness response. */
+    renderAiSynergyWidget() {
+        const container = this.app?.elements?.pageContent;
+        const existing = container?.querySelector('.ai-synergy-widget');
+        if (!existing) return;
+
+        const user = this.app.state.user || {};
+        const html = Components.aiSynergyWidget({
+            isPremium: !!user.is_premium,
+            isRunning: this._state.aiSynergy.running,
+            hasResult: !!this._state.aiSynergy.result,
+            result: this._state.aiSynergy.result,
+            readiness: this._state.aiSynergy.readiness,
+            readinessLoading: this._state.aiSynergy.readinessLoading,
+            period: this._state.aiSynergy.period,
+        });
+
+        const host = document.createElement('div');
+        host.innerHTML = html.trim();
+        const fresh = host.firstElementChild;
+        if (fresh) {
+            existing.replaceWith(fresh);
+            this.bindAiSynergyWidget();
+        }
+    },
+
+    openAiSynergyChecklist() {
+        if (!this._state.aiSynergy.readiness) return;
+        this.closeAiSynergyChecklistSheet();
+        const host = document.createElement('div');
+        host.innerHTML = Components.aiSynergyReadinessSheet(
+            this._state.aiSynergy.readiness,
+            {
+                period: this._state.aiSynergy.period,
+                customStart: this._state.aiSynergy.customRange.start,
+                customEnd: this._state.aiSynergy.customRange.end,
+                todayISO: this.todayISO(),
+            },
+        ).trim();
+        const modalEl = host.firstElementChild;
+        if (!modalEl) return;
+        document.body.appendChild(modalEl);
+        this._readinessSheetEl = modalEl;
+        document.body.classList.add('overflow-hidden');
+        const filters = modalEl.querySelector('[data-ai-synergy-filters]');
+        if (filters) this.bindAiSynergyFilters(filters);
+        const onKeydown = (e) => {
+            if (e.key === 'Escape') this.closeAiSynergyChecklistSheet();
+        };
+        document.addEventListener('keydown', onKeydown);
+        modalEl._onKeydown = onKeydown;
+    },
+
+    closeAiSynergyChecklistSheet() {
+        const modalEl = this._readinessSheetEl;
+        if (!modalEl) return;
+        if (modalEl._onKeydown) document.removeEventListener('keydown', modalEl._onKeydown);
+        document.body.classList.remove('overflow-hidden');
+        modalEl.remove();
+        this._readinessSheetEl = null;
+    },
+
+    openSynergyWeightSheet() {
+        this.closeSynergyWeightSheet();
+        const tile = this._state.weightTile;
+        const host = document.createElement('div');
+        host.innerHTML = Components.synergyWeightSheet({
+            value: tile?.draftWeight ?? tile?.lastWeight ?? '',
+            measuredOn: this.todayISO(),
+        }).trim();
+        const modalEl = host.firstElementChild;
+        if (!modalEl) return;
+        document.body.appendChild(modalEl);
+        this._weightSheetEl = modalEl;
+        document.body.classList.add('overflow-hidden');
+        const onKeydown = (e) => {
+            if (e.key === 'Escape') this.closeSynergyWeightSheet();
+        };
+        document.addEventListener('keydown', onKeydown);
+        modalEl._onKeydown = onKeydown;
+    },
+
+    closeSynergyWeightSheet() {
+        const modalEl = this._weightSheetEl;
+        if (!modalEl) return;
+        if (modalEl._onKeydown) document.removeEventListener('keydown', modalEl._onKeydown);
+        document.body.classList.remove('overflow-hidden');
+        modalEl.remove();
+        this._weightSheetEl = null;
+    },
+
+    stepWeight(delta) {
+        const tile = this._state.weightTile;
+        if (!tile) return;
+        const step = Number(delta) || 0.1;
+        let current = Number(tile.draftWeight);
+        if (!Number.isFinite(current) || current <= 0) {
+            current = tile.lastWeight != null ? Number(tile.lastWeight) : 30;
+        }
+        current = Math.round((current + step) * 10) / 10;
+        current = Math.max(30, Math.min(300, current));
+        tile.draftWeight = current;
+        tile.direction = null;
+        tile.exactEdited = true;
+        this.renderWeightTile();
+    },
+
+    setWeightDirection(direction) {
+        const tile = this._state.weightTile;
+        if (!tile) return;
+        tile.direction = tile.direction === direction ? null : direction;
+        if (tile.direction) tile.exactEdited = false;
+        this.renderWeightTile();
+    },
+
+    async saveSynergyWeight() {
+        const tile = this._state.weightTile;
+        if (!tile) return;
+        const payload = {
+            measured_on: this.todayISO(),
+        };
+        const offset = this.aiSynergyTimezone();
+        if (offset != null) payload.tz_offset = offset;
+
+        if (tile.direction) {
+            payload.direction = tile.direction;
+        } else {
+            const weight = Number(tile.draftWeight);
+            if (!Number.isFinite(weight) || weight < 30 || weight > 300) {
+                this.app.showToast('Вес должен быть в диапазоне 30–300 кг', 'error');
+                this.openSynergyWeightSheet();
+                return;
+            }
+            payload.weight_kg = Math.round(weight * 10) / 10;
+        }
+
+        try {
+            const saved = await API.post('/users/me/weight', payload, this.app.state.tokens.access);
+            if (saved?.weight_kg != null && this.app.state.user) {
+                this.app.state.user.weight_kg = saved.weight_kg;
+            }
+            this.app.showToast('Вес сохранён', 'success');
+            tile.due = false;
+            this.renderWeightTile();
+            await this.loadAiSynergyReadiness();
+        } catch (error) {
+            this.app.showToast(
+                error?.data?.detail || error?.message || 'Не удалось сохранить вес',
+                'error',
+            );
+        }
+    },
+
+    async saveSynergyWeightSheet() {
+        const modalEl = this._weightSheetEl;
+        if (!modalEl) return;
+        const weight = Number(modalEl.querySelector('[data-synergy-weight-input]')?.value);
+        const measuredOn = modalEl.querySelector('[data-synergy-weight-date]')?.value || this.todayISO();
+        if (!Number.isFinite(weight) || weight < 30 || weight > 300) {
+            this.app.showToast('Вес должен быть в диапазоне 30–300 кг', 'error');
+            return;
+        }
+        const payload = {
+            weight_kg: Math.round(weight * 10) / 10,
+            measured_on: measuredOn,
+        };
+        const offset = this.aiSynergyTimezone();
+        if (offset != null) payload.tz_offset = offset;
+        try {
+            const saved = await API.post('/users/me/weight', payload, this.app.state.tokens.access);
+            if (saved?.weight_kg != null && this.app.state.user) {
+                this.app.state.user.weight_kg = saved.weight_kg;
+            }
+            this.closeSynergyWeightSheet();
+            this.app.showToast('Вес сохранён', 'success');
+            if (this._state.weightTile) this._state.weightTile.due = false;
+            this.renderWeightTile();
+            await this.loadAiSynergyReadiness();
+        } catch (error) {
+            this.app.showToast(
+                error?.data?.detail || error?.message || 'Не удалось сохранить вес',
+                'error',
+            );
+        }
+    },
+
+    async snoozeWeightTile(note) {
+        const tile = this._state.weightTile;
+        if (!tile) return;
+        const payload = { kind: 'weight_snooze', note };
+        const offset = this.aiSynergyTimezone();
+        if (offset != null) payload.tz_offset = offset;
+        try {
+            const response = await API.post(
+                '/ai/synergy/checkin',
+                payload,
+                this.app.state.tokens.access,
+            );
+            tile.due = false;
+            tile.snoozedUntil = response?.snoozed_until || null;
+            this.renderWeightTile();
+        } catch (error) {
+            this.app.showToast(
+                error?.data?.detail || error?.message || 'Не удалось отложить',
+                'error',
+            );
+        }
+    },
+
+    async saveSynergyCheckin(kind, extra = {}) {
+        const payload = { kind, ...extra };
+        if (!payload.start_date && !payload.end_date) {
+            const requestData = this.getAiSynergyRequestData();
+            if (requestData) Object.assign(payload, requestData);
+        }
+        const offset = this.aiSynergyTimezone();
+        if (offset != null) payload.tz_offset = offset;
+        try {
+            const response = await API.post(
+                '/ai/synergy/checkin',
+                payload,
+                this.app.state.tokens.access,
+            );
+            this.app.showToast('Отмечено', 'success');
+            await this.loadAiSynergyReadiness();
+            if (this._readinessSheetEl) {
+                this.closeAiSynergyChecklistSheet();
+                this.openAiSynergyChecklist();
+            }
+            return response;
+        } catch (error) {
+            this.app.showToast(
+                error?.data?.detail || error?.message || 'Не удалось сохранить отметку',
+                'error',
+            );
+            return null;
+        }
+    },
+
+    async saveSynergyPause() {
+        const sheet = this._readinessSheetEl || document;
+        const kind = sheet.querySelector('[data-pause-kind][aria-pressed="true"]')?.dataset.pauseKind || 'pause';
+        const start = sheet.querySelector('[data-pause-start]')?.value || this.todayISO();
+        const indefinite = !!sheet.querySelector('[data-pause-indefinite]')?.checked;
+        const end = indefinite ? null : (sheet.querySelector('[data-pause-end]')?.value || null);
+        const extra = { start_date: start };
+        if (end) extra.end_date = end;
+        return this.saveSynergyCheckin(kind, extra);
+    },
+
+    async openPastAiSynergyReport() {
+        const result = await this.fetchSavedAiSynergyReport();
+        if (!result) {
+            this.app.showToast('Прошлый отчёт не найден', 'info');
+            return;
+        }
+        this._state.aiSynergy.result = result;
+        this.closeAiSynergyChecklistSheet();
+        this.openAiSynergyModal(result);
+    },
+
+    /** Fetch the latest saved synergy report so state survives page reloads. */
     async loadAiSynergyReport() {
         if (this._state.ui.selectedPeriod !== 'day') return null;
         const user = this.app.state.user || {};
@@ -39,29 +394,33 @@ export const synergyMethods = {
         if (!data || !data.available || !data.verdict) return null;
         return {
             success: true,
+            status: data.status || 'ready',
+            readiness: data.readiness,
+            confidence: data.confidence,
             analyzed_at: data.analyzed_at,
             period_days: data.period_days,
             period_type: data.period_type,
             start_date: data.start_date || null,
             end_date: data.end_date || null,
             metrics_snapshot: data.metrics_snapshot || {},
+            data_quality: data.data_quality || {},
+            weight: data.weight || null,
             verdict: data.verdict,
         };
     },
 
-    /** Saved-report endpoint for one period, mirroring the server's bucket key. */
+    /** Saved-report endpoint for one period, mirroring the server bucket key. */
     aiSynergyReportEndpoint(period = this._state.aiSynergy.period) {
-        let endpoint = `/ai/synergy?period_type=${encodeURIComponent(this.getAiSynergyPeriodType(period))}`;
-        // A custom window is keyed by its exact dates on the server, so the
-        // lookup must carry them too - otherwise every range resolves to the
-        // newest custom report.
+        let endpoint = period === 'custom'
+            ? '/ai/synergy?period_type=custom'
+            : `/ai/synergy?period_days=${encodeURIComponent(period)}`;
         if (period === 'custom') {
             const { start, end } = this._state.aiSynergy.customRange;
             if (start && end) {
                 endpoint += `&start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
             }
         }
-        return endpoint;
+        return this.withTimezone(endpoint);
     },
 
     /** Fetch the saved report for a period (defaults to the selected one). */
@@ -75,9 +434,6 @@ export const synergyMethods = {
                 this.saveAiSynergySnapshot(period, result);
                 return result;
             }
-            // An explicit "not generated" answer is authoritative online; only
-            // while offline is the last known verdict a better answer than an
-            // empty widget.
             const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
             return offline ? this.loadAiSynergySnapshot(period) : null;
         } catch (error) {
@@ -92,12 +448,11 @@ export const synergyMethods = {
     /** Per-user/per-period snapshot of the last report that had a verdict. */
     aiSynergySnapshotKey(period = this._state.aiSynergy.period) {
         const userId = this.app.state.user?.id ?? 'anon';
-        const type = this.getAiSynergyPeriodType(period);
         if (period === 'custom') {
             const { start, end } = this._state.aiSynergy.customRange;
             return `synergy_snapshot:${userId}:custom:${start || ''}:${end || ''}`;
         }
-        return `synergy_snapshot:${userId}:${type}`;
+        return `synergy_snapshot:${userId}:${period}`;
     },
 
     saveAiSynergySnapshot(period, result) {
@@ -137,45 +492,13 @@ export const synergyMethods = {
     },
 
     /**
-     * Rebuilds the AI Synergy widget in place from the module's current
-     * state, then re-binds its controls. The widget is small and rebuilt
-     * only on real state changes (period pick, analysis start/finish),
-     * never on the meal poll loop, so the in-place swap keeps the rest of
-     * the page (carousel + daily summary) untouched.
-     */
-    renderAiSynergyWidget() {
-        const container = this.app.elements.pageContent;
-        const existing = container.querySelector('.ai-synergy-widget');
-        if (!existing) return;
-
-        const html = Components.aiSynergyWidget({
-            isPremium: !!this.app.state.user?.is_premium,
-            isRunning: this._state.aiSynergy.running,
-            hasResult: !!this._state.aiSynergy.result,
-            result: this._state.aiSynergy.result,
-        });
-
-        const host = document.createElement('div');
-        host.innerHTML = html.trim();
-        const fresh = host.firstElementChild;
-        if (fresh) {
-            existing.replaceWith(fresh);
-            this.bindAiSynergyWidget();
-        }
-    },
-
-    /**
      * Request payload describing the selected period: either a day count
-     * (14 / 30) or an explicit date range for a custom window. Matches the
-     * AISynergyRequest schema, so the backend can aggregate exactly what the
-     * user picked.
+     * (7 / 14 / 30) or explicit dates for a custom window.
      */
     getAiSynergyRequestData() {
         if (this._state.aiSynergy.period === 'custom') {
             const start = this._state.aiSynergy.customRange.start;
             const end = this._state.aiSynergy.customRange.end;
-            // The date inputs enforce bounds; guard against an empty field
-            // slipping through so the server never sees a half-range.
             if (start && end) return { start_date: start, end_date: end };
             if (start) return { start_date: start, end_date: start };
             if (end) return { start_date: end, end_date: end };
@@ -185,47 +508,46 @@ export const synergyMethods = {
     },
 
     /**
-     * Resolve the period_type label the backend stores reports under, mirroring
-     * `_resolve_period_type` in ai_synergy_service.py so the saved-report GET
-     * returns the row for the period the widget is actually showing.
+     * Legacy helper: reports now live under period_days, but this keeps any
+     * older caller from deriving a colliding week/month bucket.
      */
     getAiSynergyPeriodType(period = this._state.aiSynergy.period) {
-        if (period === 'custom') {
-            // Any explicit range is stored under its own "custom" bucket and
-            // keyed by the exact dates, so it never collides with the 30-day
-            // preset.
-            return 'custom';
-        }
+        if (period === 'custom') return 'custom';
         const periodDays = Number(period);
         return periodDays >= 30 ? 'month' : 'week';
     },
 
-    /** Period chip handler: update the model and refresh the open filter block.
-     *  When the report modal is open, its body is reloaded for the selected
-     *  period so the shown verdict and cooldown always belong to that bucket. */
+    /** Period chip handler: update the model and refresh everything that follows. */
     selectAiSynergyPeriod(period) {
         if (this._state.aiSynergy.running) return;
         if (period === 'custom' && this._state.aiSynergy.period !== 'custom') {
             this._state.aiSynergy.customRange = { start: this.todayISO(), end: this.todayISO() };
         }
         this._state.aiSynergy.period = period;
+        // Do not show progress or a report that belongs to another window
+        // while the new readiness/report requests are in flight.
+        this._state.aiSynergy.result = null;
+        this._state.aiSynergy.readiness = null;
+        this._state.aiSynergy.readinessLoading = true;
+        this.syncWeightTile(null);
         this.rerenderAiSynergyFilters();
+        this.renderAiSynergyWidget();
+        this.renderWeightTile();
+        const sheetWasOpen = !!this._readinessSheetEl;
+        this.loadAiSynergyReadiness().then(() => {
+            if (sheetWasOpen && this._readinessSheetEl) {
+                this.closeAiSynergyChecklistSheet();
+                this.openAiSynergyChecklist();
+            }
+        });
+        this.loadAiSynergyReport().then(() => this.renderAiSynergyWidget());
         if (this._state.modals.aiSynergyModal) {
             this.refreshOpenAiSynergyReport().catch((error) =>
                 console.warn('[Nutrition] Synergy period refresh failed:', error?.message));
         }
     },
 
-    /**
-     * Re-load the report shown in the open modal for the newly selected period.
-     *
-     * The report modal keeps the last rendered verdict in its DOM, so switching
-     * 14 → 30 used to leave the 14-day body (and its 7-day cooldown) in place:
-     * with a fresh 14-day report the "Пересчитать" button stayed disabled and
-     * the 30-day report could never be generated. Reloading the bucket for the
-     * selected period fixes both halves - an existing report is shown, and a
-     * missing one becomes an empty state with an enabled "Запустить анализ".
-     */
+    /** Re-load the report shown in the open modal for the newly selected period. */
     async refreshOpenAiSynergyReport() {
         const period = this._state.aiSynergy.period;
         let result = null;
@@ -234,8 +556,6 @@ export const synergyMethods = {
         } catch (error) {
             console.warn('[Nutrition] Saved synergy report unavailable:', error?.message);
         }
-        // The modal may have been closed, or the period changed again, while
-        // the request was in flight.
         if (!this._state.modals.aiSynergyModal || this._state.aiSynergy.period !== period) return;
 
         this._state.aiSynergy.result = result;
@@ -243,9 +563,7 @@ export const synergyMethods = {
         this.openAiSynergyModal(result);
     },
 
-    /** Re-renders the single open filter block (report modal or launch sheet)
-     *  from the current model, so switching to/from custom shows or hides the
-     *  date inputs without touching the report body underneath. */
+    /** Re-renders the single open filter block from the current model. */
     rerenderAiSynergyFilters() {
         const existing = document.querySelector('[data-ai-synergy-filters]');
         if (!existing) return;
@@ -255,7 +573,7 @@ export const synergyMethods = {
             customStart: this._state.aiSynergy.customRange.start,
             customEnd: this._state.aiSynergy.customRange.end,
             todayISO: this.todayISO(),
-            note: 'Отчет за выбранный период обновляется раз в 7 дней',
+            note: 'Отчёт за выбранный период обновляется раз в 7 дней',
         }).trim();
         const fresh = host.firstElementChild;
         if (!fresh) return;
@@ -263,9 +581,7 @@ export const synergyMethods = {
         this.bindAiSynergyFilters(fresh);
     },
 
-    /** Binds the period chips and custom date inputs within *root* (the open
-     *  filter block). Chips and inputs are re-created on every filter render,
-     *  so they are (re)bound each time. */
+    /** Binds the period chips and custom date inputs within *root*. */
     bindAiSynergyFilters(root) {
         const scope = root || document;
         scope.querySelectorAll('[data-action="ai-synergy-period"]').forEach((btn) => {
@@ -273,12 +589,9 @@ export const synergyMethods = {
         });
         scope.querySelectorAll('[data-ai-synergy-date]').forEach((input) => {
             input.addEventListener('input', () => this.syncAiSynergyCustomRange());
-            // `change` fires once the native picker commits. Re-query the saved
-            // report for the new window only after that commit: rebuilding the
-            // modal on every `input` would tear the open picker out from under
-            // the user.
             input.addEventListener('change', () => {
                 this.syncAiSynergyCustomRange();
+                this.loadAiSynergyReadiness();
                 if (this._state.modals.aiSynergyModal) {
                     this.refreshOpenAiSynergyReport().catch((error) =>
                         console.warn('[Nutrition] Synergy range refresh failed:', error?.message));
@@ -297,7 +610,6 @@ export const synergyMethods = {
         const end = endInput?.value ?? '';
         this._state.aiSynergy.customRange = { start, end };
 
-        // Client-side validation: show error if custom range exceeds 90 days
         const errorEl = scope.querySelector('[data-ai-synergy-range-error]');
         if (start && end) {
             const startDate = new Date(start + 'T00:00:00Z');
@@ -325,12 +637,12 @@ export const synergyMethods = {
         this._state.aiSynergy.result = payload;
         this.saveAiSynergySnapshot(this._state.aiSynergy.period, payload);
         this._state.aiSynergy.running = false;
+        this.loadAiSynergyReadiness();
         this.renderAiSynergyWidget();
     },
 
     /** Open the full-screen AI Synergy modal for a report (defaults to the saved one). */
     openAiSynergyModal(result = this._state.aiSynergy.result) {
-        // Close any existing modal first
         this.closeAiSynergyModal();
 
         const user = this.app.state.user || {};
@@ -343,6 +655,7 @@ export const synergyMethods = {
             customStart: this._state.aiSynergy.customRange.start,
             customEnd: this._state.aiSynergy.customRange.end,
             todayISO: this.todayISO(),
+            readiness: this._state.aiSynergy.readiness,
         });
         const host = document.createElement('div');
         host.innerHTML = html.trim();
@@ -351,21 +664,17 @@ export const synergyMethods = {
 
         this._state.modals.aiSynergyModal = modalEl;
 
-        // Bind the time-range filter block inside the modal.
         const filters = modalEl.querySelector('[data-ai-synergy-filters]');
         if (filters) this.bindAiSynergyFilters(filters);
 
-        // Prevent background scroll while modal is open
         document.body.classList.add('overflow-hidden');
 
-        // Focus trap: close on backdrop click or Escape
         const onKeydown = (e) => {
             if (e.key === 'Escape') this.closeAiSynergyModal();
         };
         document.addEventListener('keydown', onKeydown);
         modalEl._onKeydown = onKeydown;
 
-        // Backdrop click handler
         modalEl.addEventListener('click', (e) => {
             if (e.target === modalEl || e.target.classList.contains('ai-synergy-modal__backdrop')) {
                 this.closeAiSynergyModal();
@@ -387,11 +696,7 @@ export const synergyMethods = {
         this._state.modals.aiSynergyModal = null;
     },
 
-    /** Re-binds the widget's controls after an in-place re-render.
-     *  The tile is now just header + body + one action button; the period chips
-     *  and date inputs live in the report modal / launch sheet and are bound by
-     *  bindAiSynergyFilters. The action buttons (launch / open modal) are routed
-     *  through the document-level data-action listener, so nothing is bound here. */
+    /** The widget action buttons are routed through the document-level listener. */
     bindAiSynergyWidget() {
         // Intentionally empty: see the note above.
     },

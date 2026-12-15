@@ -13,7 +13,7 @@ from app.schemas import (
     MealUpdate,
     PhotoUploadResponse,
 )
-from app.services.ai_summary import get_or_create_daily_summary
+from app.services.ai_summary import get_daily_summary, get_or_create_daily_summary
 from app.api.v1.limit_errors import raise_limit
 from app.services.limits import (
     can_use_meal_ai,
@@ -250,15 +250,23 @@ async def get_nutrition_daily_summary(
     renders, never with an error. `force=true` re-reads a finished day and
     rewrites its stored recap in place (the manual trigger on the card); a
     forced run that fails keeps the last known recap.
+
+    Reading a recap that is already stored spends no AI, so it does not spend
+    the shared hourly AI budget either: browsing the day history used to trip
+    the limiter after twenty taps, and the card vanished even though its answer
+    was on disk. The limiter now guards only requests that can actually start a
+    generation - a forced run, or a finished day with no stored recap yet.
     """
-    _enforce_rate_limit(
-        f"ai:user:{current_user.id}",
-        AI_USER_LIMIT,
-        AI_WINDOW_SECONDS,
-        "Слишком много запросов ИИ-итога. Попробуйте позже.",
-    )
     offset = normalize_tz_offset(tz_offset)
     target_date = _parse_target_date(date, offset)
+    stored = await get_daily_summary(db, current_user.id, target_date)
+    if force or stored is None:
+        _enforce_rate_limit(
+            f"ai:user:{current_user.id}",
+            AI_USER_LIMIT,
+            AI_WINDOW_SECONDS,
+            "Слишком много запросов ИИ-итога. Попробуйте позже.",
+        )
     payload = await get_or_create_daily_summary(
         db, current_user, target_date, offset, force=force
     )

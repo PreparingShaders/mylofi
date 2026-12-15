@@ -8,6 +8,7 @@ day's figures are the other half: they are summed by SQL and handed over as they
 are, so the recap can only talk about them.
 """
 
+import json
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.services.ai_summary import (  # noqa: E402
     MAX_MEALS_IN_PROMPT,
+    MAX_STRUCTURED_ITEM_CHARS,
     REASON_DAY_NOT_FINISHED,
     SUMMARY_MAX_SENTENCES,
     SUMMARY_MIN_SENTENCES,
@@ -135,11 +137,12 @@ class _StubSession:
         pass
 
 
-def _stored_recap():
+def _stored_recap(details_json=None):
     return SimpleNamespace(
         summary_text=GOOD_SUMMARY,
         overall_score=7.5,
         ai_persona="kind",
+        details_json=details_json,
     )
 
 
@@ -271,6 +274,66 @@ def test_empty_prose_is_not_a_recap():
         _validate_daily_summary({"summary_text": "   ", "overall_score": 7.0})
 
 
+# --- structured verdict sections ----------------------------------------------
+
+def test_validate_sanitizes_structured_sections():
+    result = _validate_daily_summary(
+        {
+            "summary_text": GOOD_SUMMARY,
+            "overall_score": 7.5,
+            "strengths": ["  🥩 Белка хватило ", "", "Овощи были на месте"],
+            # A bare string is accepted like a one-item array.
+            "attention": "Соли многовато",
+            # `{text, tone}` is the shape other AI surfaces use; the recap only
+            # needs the text, and the duplicate plus the third risk are dropped.
+            "risks": [
+                {"text": "Жиры выше нормы"},
+                "Жиры выше нормы",
+                "Сахар высокий",
+                "Третий риск",
+            ],
+            "next_step": "  Добавь овощи в обед 😊 ",
+        }
+    )
+
+    assert result["strengths"] == ["Белка хватило", "Овощи были на месте"]
+    assert result["attention"] == ["Соли многовато"]
+    assert result["risks"] == ["Жиры выше нормы", "Сахар высокий"]
+    assert result["next_step"] == "Добавь овощи в обед"
+
+
+def test_validate_defaults_missing_sections_to_empty():
+    result = _validate_daily_summary({"summary_text": GOOD_SUMMARY, "overall_score": 7.5})
+
+    assert result["strengths"] == []
+    assert result["attention"] == []
+    assert result["risks"] == []
+    assert result["next_step"] is None
+
+
+def test_validate_caps_a_runaway_section_item():
+    result = _validate_daily_summary(
+        {
+            "summary_text": GOOD_SUMMARY,
+            "overall_score": 7.5,
+            "strengths": ["очень длинная мысль " * 40],
+        }
+    )
+
+    assert len(result["strengths"][0]) <= MAX_STRUCTURED_ITEM_CHARS
+
+
+def test_prompt_asks_for_the_structured_sections():
+    prompt = _prompt("kind")
+
+    assert '"strengths"' in prompt
+    assert '"attention"' in prompt
+    assert '"risks"' in prompt
+    assert '"next_step"' in prompt
+    assert "СТРУКТУРА ОЦЕНКИ" in prompt
+    assert "БЕЗ ЦИФР" in prompt
+
+
 # --- day bookkeeping -----------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -365,6 +428,87 @@ async def test_response_carries_the_exact_day_totals():
     # prompt was given, so the two can never disagree.
     assert payload["totals"]["calories"] == 2410.0
     assert payload["totals"]["protein_g"] == 164.0
+
+
+@pytest.mark.asyncio
+async def test_response_carries_the_structured_sections():
+    details = json.dumps(
+        {
+            "strengths": ["Белка хватило", "Овощи были на месте"],
+            "attention": ["Соли многовато"],
+            "risks": ["Жиры выше нормы"],
+            "next_step": "Добавь овощи в обед",
+        },
+        ensure_ascii=False,
+    )
+    session = _StubSession(
+        _FakeResult(scalar=_stored_recap(details_json=details)),
+        _FakeResult(row=_row(meals_count=2, calories=1800.0)),
+    )
+
+    payload = await get_or_create_daily_summary(session, SimpleNamespace(id=7), DAY)
+
+    assert payload["strengths"] == ["Белка хватило", "Овощи были на месте"]
+    assert payload["attention"] == ["Соли многовато"]
+    assert payload["risks"] == ["Жиры выше нормы"]
+    assert payload["next_step"] == "Добавь овощи в обед"
+
+
+@pytest.mark.asyncio
+async def test_malformed_stored_details_fall_back_to_prose():
+    session = _StubSession(
+        _FakeResult(scalar=_stored_recap(details_json="{not json")),
+        _FakeResult(row=_row(meals_count=1, calories=530.0)),
+    )
+
+    payload = await get_or_create_daily_summary(session, SimpleNamespace(id=7), DAY)
+
+    assert payload["available"] is True
+    assert payload["summary_text"] == GOOD_SUMMARY
+    assert payload["strengths"] == []
+    assert payload["attention"] == []
+    assert payload["risks"] == []
+    assert payload["next_step"] is None
+
+
+@pytest.mark.asyncio
+async def test_store_persists_the_structured_sections():
+    class _StoreSession(_StubSession):
+        def __init__(self):
+            super().__init__(_FakeResult(scalar=None))
+            self.added = []
+
+        def add(self, obj):
+            self.added.append(obj)
+
+        async def commit(self):
+            pass
+
+        async def refresh(self, obj):
+            pass
+
+    db = _StoreSession()
+    user = SimpleNamespace(id=7, ai_persona="kind")
+
+    summary = await store_daily_summary(
+        db,
+        user,
+        DAY,
+        {
+            "summary_text": GOOD_SUMMARY,
+            "overall_score": 7.5,
+            "strengths": ["Белка хватило"],
+            "attention": ["Соли многовато"],
+            "risks": [],
+            "next_step": "Добавь овощи в обед",
+        },
+    )
+
+    stored = json.loads(summary.details_json)
+    assert stored["strengths"] == ["Белка хватило"]
+    assert stored["attention"] == ["Соли многовато"]
+    assert stored["risks"] == []
+    assert stored["next_step"] == "Добавь овощи в обед"
 
 
 @pytest.mark.asyncio

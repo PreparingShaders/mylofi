@@ -55,8 +55,19 @@ export const renderMethods = {
                   target_protein: data.target_protein_g ?? null,
                   target_fat: data.target_fat_g ?? null,
                   target_carbs: data.target_carbs_g ?? null,
+                  target_fiber_g: data.target_fiber_g ?? null,
+                  target_sugar_g: data.target_sugar_g ?? null,
+                  target_sodium_mg: data.target_sodium_mg ?? null,
               }
-            : { target_calories: null, target_protein: null, target_fat: null, target_carbs: null };
+            : {
+                  target_calories: null,
+                  target_protein: null,
+                  target_fat: null,
+                  target_carbs: null,
+                  target_fiber_g: null,
+                  target_sugar_g: null,
+                  target_sodium_mg: null,
+              };
 
         let pendingMeals = [];
         let failedItems = [];
@@ -113,11 +124,23 @@ export const renderMethods = {
             if (Number.isFinite(Number(userValue)) && Number(userValue) > 0) return Number(userValue);
             return fallback;
         };
+        // Reference limits are optional: when the API omits them (old payload,
+        // offline cache) `extraNutrientTargets` derives them from the calorie
+        // target with the legacy formula instead of inventing a value here.
+        const pickReference = (...values) => {
+            for (const value of values) {
+                if (Number.isFinite(Number(value)) && Number(value) > 0) return Number(value);
+            }
+            return null;
+        };
         return {
             target_calories: pick(apiTargets?.target_calories, user.target_calories, DEFAULT_TARGETS.CALORIES),
             target_protein: pick(apiTargets?.target_protein, user.target_protein_g, DEFAULT_TARGETS.PROTEIN),
             target_fat: pick(apiTargets?.target_fat, user.target_fat_g, DEFAULT_TARGETS.FAT),
             target_carbs: pick(apiTargets?.target_carbs, user.target_carbs_g, DEFAULT_TARGETS.CARBS),
+            target_fiber_g: pickReference(apiTargets?.target_fiber_g, user.target_fiber_g),
+            target_sugar_g: pickReference(apiTargets?.target_sugar_g, user.target_sugar_g),
+            target_sodium_mg: pickReference(apiTargets?.target_sodium_mg, user.target_sodium_mg),
         };
     },
 
@@ -195,6 +218,9 @@ async loadPeriodData() {
                     target_protein_g: data.target_protein_g ?? null,
                     target_fat_g: data.target_fat_g ?? null,
                     target_carbs_g: data.target_carbs_g ?? null,
+                    target_fiber_g: data.target_fiber_g ?? null,
+                    target_sugar_g: data.target_sugar_g ?? null,
+                    target_sodium_mg: data.target_sodium_mg ?? null,
                     start_date: data.start_date ?? start,
                     end_date: data.end_date ?? end,
                     days: data.days ?? null,
@@ -241,6 +267,10 @@ async loadPeriodData() {
                 && !this._state.aiSynergy.running)
                 ? this.loadAiSynergyReport()
                 : Promise.resolve(null);
+            const readinessPromise = (this._state.ui.selectedPeriod === 'day'
+                && !this._state.aiSynergy.running)
+                ? this.loadAiSynergyReadiness({ skipRender: true })
+                : Promise.resolve(null);
             const loadDataPromise = this.loadData();
             // `dailySummaryPromise` is awaited for its side effect (it populates
             // `this._state.cache.dailySummary`, which `buildCarouselSlots()` reads);
@@ -250,7 +280,7 @@ async loadPeriodData() {
                 periodDataPromise,
                 dailySummaryPromise,
             ]);
-            await synergyReportPromise;
+            await Promise.all([synergyReportPromise, readinessPromise]);
             const { summary, targets: apiTargets, failedItems, fromCache } = loaded;
             serverMeals = loaded.serverMeals;
             pendingMeals = loaded.pendingMeals;
@@ -298,24 +328,12 @@ async loadPeriodData() {
                     : null,
             };
 
-            const period = this.periodAverage(periodData);
-            const ringSummary = isDayPeriod ? summary : period.summary;
-            const qualityScore = isDayPeriod
-                ? (totalMeals > 0 ? Utils.computeQualityScore(summary) : null)
-                : period.qualityScore;
-            const ringTargets = periodData
-                ? this.resolveMealTargets({
-                      target_calories: periodData.target_calories || apiTargets?.target_calories,
-                      target_protein: periodData.target_protein_g || apiTargets?.target_protein,
-                      target_fat: periodData.target_fat_g || apiTargets?.target_fat,
-                      target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
-                  })
-                : targets;
-
-            const dashboard = Components.nutritionDashboardCard({
-                title: 'Питание',
-                tabs: this.renderPeriodTabs(),
-                body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
+            const dashboard = this.buildDashboardCard({
+                summary,
+                apiTargets,
+                targets,
+                periodData,
+                totalMeals,
             });
 
             // On a user-triggered render (page switch, date step) in the day
@@ -450,14 +468,34 @@ async loadPeriodData() {
      *   card, always present (the recap half is empty outside the day view).
      * Reads the recap from the cache, which `loadDailySummary()` populates in
      * both the full-render and poll paths before this is called.
+     *
+     * The recap slot is never left empty in the day view. A payload that failed
+     * to arrive (offline, a limiter, a 5xx) or that belongs to the day the user
+     * has already left renders as a small card that says so and offers one
+     * retry, because a card that silently disappears looks like a broken page -
+     * it cannot be told apart from "this day has no recap".
      */
     buildCarouselSlots() {
         const user = this.app.state.user || {};
         const isDay = this._state.ui.selectedPeriod === 'day';
         const dailySummary = this._state.cache.dailySummary;
-        const dailySummaryHtml = (isDay && dailySummary)
-            ? Components.dailySummaryCard(dailySummary, this.recapCardOptions())
-            : '';
+        // A poll can fire while a date step is still in flight, and the cache
+        // would still hold the previous day's verdict. Showing it under the new
+        // date is worse than showing the placeholder, so a payload that names
+        // another day is not used at all.
+        const summaryDate = typeof dailySummary?.date === 'string' ? dailySummary.date : null;
+        const usableSummary = dailySummary && (!summaryDate || summaryDate === this.recapDate())
+            ? dailySummary
+            : null;
+
+        const dailySummaryHtml = !isDay
+            ? ''
+            : (usableSummary
+                ? Components.dailySummaryCard(usableSummary, this.recapCardOptions())
+                : Components.dailySummaryCard(
+                    { available: false, reason: 'Итог дня не загрузился' },
+                    { ...this.recapCardOptions(), allowGenerate: false, retry: true },
+                ));
 
         const synergySlot = isDay
             ? `<div class="ai-synergy-stack-slot snap-center shrink-0">
@@ -470,16 +508,54 @@ async loadPeriodData() {
                        isRunning: this._state.aiSynergy.running,
                        hasResult: !!this._state.aiSynergy.result,
                        result: this._state.aiSynergy.result,
+                       readiness: this._state.aiSynergy.readiness,
+                       readinessLoading: this._state.aiSynergy.readinessLoading,
                    })}
                </div>`
             : '';
 
         const actionStackSlot = `<div class="meal-action-stack-slot snap-center shrink-0">
                        ${Components.addMealActionCard()}
+                       <div class="weight-tile-slot" data-weight-tile-slot>${isDay ? this.weightTileHtml() : ''}</div>
                        ${dailySummaryHtml}
                    </div>`;
 
         return { synergySlot, actionStackSlot };
+    },
+
+    /**
+     * Dashboard tile («Питание»): the ring plus the extra metrics for the
+     * selected period.
+     *
+     * Shared by the full page render and the in-place poll update, so the tile
+     * can never keep figures older than the meal carousel next to it: adding,
+     * editing or deleting a meal changes the day totals, and the ring has to
+     * follow without a page reload.
+     */
+    buildDashboardCard({ summary, apiTargets, targets, periodData, totalMeals }) {
+        const isDayPeriod = this._state.ui.selectedPeriod === 'day';
+        const period = this.periodAverage(periodData);
+        const ringSummary = isDayPeriod ? summary : period.summary;
+        const qualityScore = isDayPeriod
+            ? (totalMeals > 0 ? Utils.computeQualityScore(summary) : null)
+            : period.qualityScore;
+        const ringTargets = periodData
+            ? this.resolveMealTargets({
+                  target_calories: periodData.target_calories || apiTargets?.target_calories,
+                  target_protein: periodData.target_protein_g || apiTargets?.target_protein,
+                  target_fat: periodData.target_fat_g || apiTargets?.target_fat,
+                  target_carbs: periodData.target_carbs_g || apiTargets?.target_carbs,
+                  target_fiber_g: periodData.target_fiber_g ?? apiTargets?.target_fiber_g,
+                  target_sugar_g: periodData.target_sugar_g ?? apiTargets?.target_sugar_g,
+                  target_sodium_mg: periodData.target_sodium_mg ?? apiTargets?.target_sodium_mg,
+              })
+            : targets;
+
+        return Components.nutritionDashboardCard({
+            title: 'Питание',
+            tabs: this.renderPeriodTabs(),
+            body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
+        });
     },
 
     /**
@@ -530,10 +606,22 @@ async loadPeriodData() {
         // Save current scroll position
         const carousel = container.querySelector('#meal-carousel');
         const previousCarouselLeft = carousel?.scrollLeft ?? 0;
+        // The recap card lives inside the action stack, so an in-place rebuild
+        // would also close its "Подробный разбор" disclosure while the user is
+        // reading. The open state is carried over like the meal descriptions are.
+        const recapDetailsOpen = container.querySelector('.daily-summary__details')?.open === true;
 
-        // Fetch only the data needed for the carousel
-        const loaded = await this.loadData();
-        const { serverMeals, pendingMeals, failedItems } = loaded;
+        // Fetch the data the visible widgets need. The period average rides
+        // along with the meals so the dashboard tile cannot fall behind the
+        // carousel it stands next to (the day view skips that request).
+        const [loaded, periodData] = await Promise.all([
+            this.loadData(),
+            this.loadPeriodData(),
+            this._state.ui.selectedPeriod === 'day'
+                ? this.loadAiSynergyReadiness({ skipRender: true })
+                : Promise.resolve(null),
+        ]);
+        const { serverMeals, pendingMeals, failedItems, summary } = loaded;
 
         const sortedMeals = serverMeals
             .slice()
@@ -573,6 +661,29 @@ async loadPeriodData() {
         const carouselContainer = container.querySelector('#meal-carousel');
         if (carouselContainer) {
             carouselContainer.outerHTML = carouselHtml;
+        }
+
+        if (recapDetailsOpen) {
+            const freshDetails = container.querySelector('.daily-summary__details');
+            if (freshDetails) freshDetails.open = true;
+        }
+
+        // Refresh the «Питание» dashboard tile in place. It reads the same day
+        // totals as the meal cards, so a meal that just finished analysing must
+        // move the ring too instead of waiting for a page reload.
+        const dashboardHtml = this.buildDashboardCard({
+            summary,
+            apiTargets: loaded.targets,
+            targets,
+            periodData,
+            totalMeals,
+        });
+        const currentDashboard = container.querySelector('.nutrition-dashboard');
+        if (currentDashboard) {
+            const host = document.createElement('div');
+            host.innerHTML = dashboardHtml;
+            const fresh = host.firstElementChild;
+            if (fresh) currentDashboard.replaceWith(fresh);
         }
 
         // Sync the meal-nav indicator bar (it is a sibling of the carousel,
@@ -663,6 +774,7 @@ async loadPeriodData() {
         this.bindAddMealModal();
         this.bindDailySummary();
         this.bindAiSynergyWidget();
+        this.bindPeriodTabs();
 
         // Restore scroll position
         this.settleCarouselScroll(previousCarouselLeft);

@@ -18,6 +18,7 @@ own), and the response hands the same sums back verbatim.
 """
 
 import asyncio
+import json
 import logging
 import threading
 from datetime import date, timedelta
@@ -53,6 +54,7 @@ from app.services.nutrition import (
     local_day_of,
     utcnow,
 )
+from app.services.nutrition_targets import calculate_reference_nutrient_targets
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,16 @@ MAX_MEALS_IN_PROMPT = 20
 MAX_USERS_PER_BATCH = 50
 
 REQUIRED_FIELDS = ["summary_text", "overall_score"]
+
+# Structured verdict sections. The model returns short phrases without digits:
+# the exact figures already live in `summary_text`, and a second copy inside a
+# bullet is one more place they could drift from the SQL sums. Lists are capped
+# so a chatty model cannot turn the card back into a wall of text.
+STRUCTURED_FIELDS = ("strengths", "attention", "risks")
+MAX_STRUCTURED_ITEMS = 3
+MAX_RISK_ITEMS = 2
+MAX_STRUCTURED_ITEM_CHARS = 140
+MAX_NEXT_STEP_CHARS = 200
 
 MONTH_LABELS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
 
@@ -228,11 +240,30 @@ def build_daily_summary_prompt(
     t_pro = targets.get("target_protein_g") if targets else None
     t_fat = targets.get("target_fat_g") if targets else None
     t_carb = targets.get("target_carbs_g") if targets else None
+    t_fib = targets.get("target_fiber_g") if targets else None
+    t_sug = targets.get("target_sugar_g") if targets else None
+    t_sod = targets.get("target_sodium_mg") if targets else None
+
+    targets_text = (
+        f"{format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
+        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г"
+    )
+    reference_targets = []
+    if t_fib is not None:
+        reference_targets.append(f"клетчатка {format_amount(t_fib)} г")
+    if t_sug is not None:
+        reference_targets.append(f"свободный сахар {format_amount(t_sug)} г")
+    if t_sod is not None:
+        reference_targets.append(f"натрий {format_amount(t_sod)} мг")
+    if reference_targets:
+        targets_text += ", " + ", ".join(reference_targets)
 
     targets_line = (
-        f"Дневные нормы пользователя: {format_amount(t_cal)} ккал, белки {format_amount(t_pro)} г, "
-        f"жиры {format_amount(t_fat)} г, углеводы {format_amount(t_carb)} г. "
-        if any(value is not None for value in (t_cal, t_pro, t_fat, t_carb))
+        f"Дневные нормы пользователя: {targets_text}. "
+        if any(
+            value is not None
+            for value in (t_cal, t_pro, t_fat, t_carb, t_fib, t_sug, t_sod)
+        )
         else "Дневные нормы пользователя не заданы (знак '?' означает, что нормы нет): оценивай день без сравнения с нормами. "
     )
 
@@ -240,7 +271,7 @@ def build_daily_summary_prompt(
         f"Итого за {day_label(target_date)} ({totals['meals_count']} приёмов пищи), посчитано точно по базе: "
         f"{format_amount(totals['calories'])} ккал, белки {format_amount(totals['protein_g'])} г, "
         f"жиры {format_amount(totals['fat_g'])} г, углеводы {format_amount(totals['carbs_g'])} г, "
-        f"клетчатка {format_amount(totals['fiber_g'])} г, сахар {format_amount(totals['sugar_g'])} г, "
+        f"клетчатка {format_amount(totals['fiber_g'])} г, свободный сахар {format_amount(totals['sugar_g'])} г, "
         f"натрий {format_amount(totals['sodium_mg'])} мг. "
     )
 
@@ -285,6 +316,47 @@ def _sanitize_summary(text: str) -> str:
     return cleaned
 
 
+def _truncate_phrase(text: str, limit: int) -> str:
+    """Cut on a word boundary so a long bullet does not end mid-word."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:—-")
+    return cut or text[:limit]
+
+
+def _sanitize_phrases(value: Any, limit: int = MAX_STRUCTURED_ITEMS) -> List[str]:
+    """Normalise one structured section into short, plain, de-duplicated lines.
+
+    The model may answer with a bare string, a list of strings, or the
+    `{text, tone}` shape used by other AI surfaces; all three are accepted so a
+    small model slip does not cost the card its structure. Emoji and markup are
+    stripped, and the list is capped at `limit`.
+    """
+    if value is None:
+        return []
+
+    raw_items = value if isinstance(value, (list, tuple)) else [value]
+    phrases: List[str] = []
+    seen = set()
+    for item in raw_items:
+        if isinstance(item, dict):
+            item = item.get("text")
+        if not isinstance(item, str):
+            continue
+        text = " ".join(strip_emojis(item).split()).strip()
+        if not text:
+            continue
+        text = _truncate_phrase(text, MAX_STRUCTURED_ITEM_CHARS)
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        phrases.append(text)
+        if len(phrases) >= limit:
+            break
+    return phrases
+
+
 def _validate_daily_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     """Check the answer is a usable recap and normalise its ranges.
 
@@ -306,6 +378,19 @@ def _validate_daily_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("summary_text is empty after removing emoji")
     result["summary_text"] = sanitized
     result["overall_score"] = normalise_score(result["overall_score"])
+
+    # Structured sections are optional: a stored recap written before they
+    # existed (or a model that skipped them) simply renders as prose.
+    for field in STRUCTURED_FIELDS:
+        limit = MAX_RISK_ITEMS if field == "risks" else MAX_STRUCTURED_ITEMS
+        result[field] = _sanitize_phrases(result.get(field), limit)
+
+    next_step = result.get("next_step")
+    if isinstance(next_step, str) and next_step.strip():
+        cleaned = " ".join(strip_emojis(next_step).split()).strip()
+        result["next_step"] = _truncate_phrase(cleaned, MAX_NEXT_STEP_CHARS) or None
+    else:
+        result["next_step"] = None
     return result
 
 
@@ -386,6 +471,10 @@ async def store_daily_summary(
 
     summary.summary_text = payload["summary_text"]
     summary.overall_score = payload["overall_score"]
+    # Structured sections travel in one JSON column: the prose stays the source
+    # of truth for older rows, and a recap written before the sections existed
+    # simply has NULL here.
+    summary.details_json = _details_json(payload)
     # Resolved once here, so the recap keeps the voice it was actually written in
     # even if the profile changes later - the same reason meals carry their persona.
     summary.ai_persona = normalize_persona(user.ai_persona)
@@ -426,11 +515,15 @@ async def write_daily_summary(
     # from SQL: the recap never gets to invent a calorie.
     totals = await load_day_totals(db, user.id, target_date, tz_offset_minutes)
 
+    reference = calculate_reference_nutrient_targets(user.target_calories)
     targets = {
         "target_calories": user.target_calories,
         "target_protein_g": user.target_protein_g,
         "target_fat_g": user.target_fat_g,
         "target_carbs_g": user.target_carbs_g,
+        "target_fiber_g": reference.fiber_g,
+        "target_sugar_g": reference.sugar_g,
+        "target_sodium_mg": reference.sodium_mg,
     }
     # Prior days are the baseline this day is judged against: the recap can call
     # an overrun "не первый день" only because the averages are real numbers.
@@ -458,6 +551,32 @@ async def write_daily_summary(
     return await store_daily_summary(db, user, target_date, payload)
 
 
+def _details_json(payload: Dict[str, Any]) -> Optional[str]:
+    """Serialise the structured sections for storage, or NULL when there are none."""
+    details = {
+        "strengths": payload.get("strengths") or [],
+        "attention": payload.get("attention") or [],
+        "risks": payload.get("risks") or [],
+        "next_step": payload.get("next_step") or None,
+    }
+    if not any(details.values()):
+        return None
+    return json.dumps(details, ensure_ascii=False)
+
+
+def _load_details(summary: Optional[DailySummary]) -> Dict[str, Any]:
+    """Read the structured sections back, tolerating old and malformed rows."""
+    raw = getattr(summary, "details_json", None) if summary is not None else None
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.warning("[AI Summary] Stored details_json is not valid JSON; falling back to prose")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _summary_payload(
     summary: Optional[DailySummary],
     target_date: date,
@@ -473,12 +592,20 @@ def _summary_payload(
     `totals` are the day's exact KBZhU as the database summed them, and they travel
     with every answer - including the "no recap" ones - so a client never has to
     add the day up itself and the figures can never disagree with the ring.
+
+    The structured sections ride along when the recap was written with them; an
+    older row answers with empty lists so the card can keep its prose layout.
     """
+    details = _load_details(summary)
     return {
         "date": target_date,
         "summary_text": summary.summary_text if summary else None,
         "overall_score": summary.overall_score if summary else None,
         "ai_persona": summary.ai_persona if summary else None,
+        "strengths": _sanitize_phrases(details.get("strengths")),
+        "attention": _sanitize_phrases(details.get("attention")),
+        "risks": _sanitize_phrases(details.get("risks"), MAX_RISK_ITEMS),
+        "next_step": details.get("next_step") if isinstance(details.get("next_step"), str) else None,
         "totals": totals,
         "available": available,
         "generated": generated,

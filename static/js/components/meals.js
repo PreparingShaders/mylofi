@@ -101,26 +101,31 @@ export const mealComponents = {
      *
      * Returns `{ tone, label, detail }` or null when there is no daily target
      * (or no context, e.g. the week/month view where per-day goals do not
-     * apply). Sugar and sodium use the common public-health ceilings because
-     * the profile stores only the four macro targets: free sugars at 10% of
-     * the energy target, sodium at 2300 mg/day.
+     * apply). The reference ceilings arrive from the API with the profile
+     * targets: free sugars at 10% of energy, sodium at the public-health
+     * ceiling, fibre from the 14 g per 1000 kcal guideline with a 25 g floor.
      */
     /**
      * Daily reference limits for the three nutrients beyond KBZhU.
      *
-     * The profile stores only the four macro targets, so these ceilings are
-     * derived once and shared by the meal card and the dashboard: fibre from
-     * the common 14 g per 1000 kcal guideline, free sugars from 10% of the
-     * energy target, sodium from the 2300 mg public-health ceiling. Keeping
-     * the derivation here means the two surfaces cannot grade the same day
-     * against different numbers.
+     * The API derives these from the user's calorie target and returns them
+     * next to the four macros. The formula below is only a fallback for an old
+     * payload or an offline cache, so both the meal card and the dashboard use
+     * the same numbers whenever the server answered.
      */
     extraNutrientTargets(targets = {}) {
         const calories = Number(targets.target_calories) || 0;
+        const positive = (value) => {
+            const number = Number(value);
+            return Number.isFinite(number) && number > 0 ? number : null;
+        };
+        const apiFiber = positive(targets.target_fiber_g ?? targets.target_fiber);
+        const apiSugar = positive(targets.target_sugar_g ?? targets.target_sugar);
+        const apiSodium = positive(targets.target_sodium_mg ?? targets.target_sodium);
         return {
-            fiber: calories > 0 ? Math.round((calories / 1000) * 14) : 0,
-            sugar: calories > 0 ? Math.round((calories * 0.1) / 4) : 0,
-            sodium: 2300,
+            fiber: apiFiber ?? (calories > 0 ? Math.max(Math.round((calories / 1000) * 14), 25) : 0),
+            sugar: apiSugar ?? (calories > 0 ? Math.round((calories * 0.1) / 4) : 0),
+            sodium: apiSodium ?? 2000,
         };
     },
 
@@ -213,12 +218,12 @@ export const mealComponents = {
 
     /**
      * Compact row of the nutrients beyond KBZhU that the analysis actually
-     * stores: fibre, sugar and sodium. Values are omitted when the analysis has
-     * none, so an older meal does not print a row of zeroes. Sugar and sodium
-     * take their tone from this dish's own share of the daily ceiling, not from
-     * the day total: a 9 g sugar pill must not turn red because a dessert
-     * earlier in the day used up the budget, while a single very sweet or very
-     * salty dish is still worth flagging on its own.
+     * stores: fibre, free sugars and sodium. Values are omitted when the
+     * analysis has none, so an older meal does not print a row of zeroes. Sugar
+     * and sodium take their tone from this dish's own share of the daily
+     * ceiling, not from the day total: a 9 g sugar pill must not turn red
+     * because a dessert earlier in the day used up the budget, while a single
+     * very sweet or very salty dish is still worth flagging on its own.
      */
     mealExtraNutrients(meal, context) {
         if (!meal) return '';
@@ -230,8 +235,8 @@ export const mealComponents = {
             const ratio = value / limit;
             return ratio >= 0.5 ? 'low' : (ratio >= 0.35 ? 'warn' : '');
         };
-        const item = (label, value, unit, tone) => `
-            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}">
+        const item = (label, value, unit, tone, title = '') => `
+            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}"${title ? ` title="${escapeHtml(title)}"` : ''}>
                 <span class="meal-card-nutrient__label">${escapeHtml(label)}</span>
                 <span class="meal-card-nutrient__value">${Math.round(value)} ${escapeHtml(unit)}</span>
             </span>
@@ -242,7 +247,13 @@ export const mealComponents = {
         if (Number.isFinite(fiber) && fiber > 0) items.push(item('Клетчатка', fiber, 'г', ''));
         const sugar = Number(meal.sugar_g);
         if (Number.isFinite(sugar) && sugar > 0) {
-            items.push(item('Сахар', sugar, 'г', toneFor(sugar, sugarLimit)));
+            items.push(item(
+                'Сахар',
+                sugar,
+                'г',
+                toneFor(sugar, sugarLimit),
+                'Свободный (добавленный) сахар',
+            ));
         }
         const sodium = Number(meal.sodium_mg);
         if (Number.isFinite(sodium) && sodium > 0) {
@@ -410,6 +421,37 @@ export const mealComponents = {
     },
 
     /**
+     * The recap prose with its figures marked up.
+     *
+     * The paragraph is the only part of the card that carries numbers (the
+     * tone-coded sections are deliberately digit-free), so the digits wear the
+     * same accent as the AI score instead of disappearing into a grey block.
+     * Escaping happens per fragment, around the highlighted spans, so a quote
+     * or an apostrophe can never be turned into an entity mid-highlight.
+     */
+    dailySummaryProse(text) {
+        const raw = String(text ?? '');
+        if (!raw) return '';
+
+        // A figure plus its optional unit: thousands may be grouped with a
+        // space, decimals may use a comma or a dot, and a single-letter unit
+        // must not swallow the first letter of the next word.
+        const pattern = /(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(\s?(?:ккал|мг|кг|мл|г)(?![а-яё])|\s?%)?/gi;
+        const parts = [];
+        let cursor = 0;
+
+        for (const match of raw.matchAll(pattern)) {
+            const index = match.index ?? 0;
+            if (index > cursor) parts.push(escapeHtml(raw.slice(cursor, index)));
+            parts.push(`<span class="daily-summary__num">${escapeHtml(match[0])}</span>`);
+            cursor = index + match[0].length;
+        }
+
+        parts.push(escapeHtml(raw.slice(cursor)));
+        return parts.join('');
+    },
+
+    /**
      * Daily AI recap of one day, as a card under the dashboard.
      *
      * The card has two states and no third: the recap, or the reason there is
@@ -431,9 +473,18 @@ export const mealComponents = {
      * `generateLabel` for the trigger, so the button reads "Сформировать итог за
      * вчера" when that is the day it writes.
      *
-     * The verdict prose is always shown in full - the tile does not collapse.
+     * A recap written with the structured sections leads with the day's goal
+     * status and three tone-coded lists, and keeps the prose (the only place
+     * with exact figures) one tap away instead of printing it as a wall of
+     * text. A recap written before the sections existed has nothing else to
+     * show, so it keeps the prose layout.
+     *
+     * `retry` turns the empty state into "could not load" with a reload
+     * trigger. It is used when the payload never arrived at all, which is a
+     * different situation from a day that has no recap to show: the card must
+     * stay on screen either way.
      */
-    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня' } = {}) {
+    dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', targets = null, retry = false } = {}) {
         const available = payload?.available === true;
         const text = typeof payload.summary_text === 'string' ? payload.summary_text.trim() : '';
         const score = Number(payload.overall_score);
@@ -442,6 +493,37 @@ export const mealComponents = {
         // figure with one decimal, so the card matches it rather than inventing a
         // second precision.
         const scoreText = hasScore ? score.toFixed(1) : null;
+
+        // Tone-coded sections the model writes next to the prose. Every one is
+        // optional: a recap stored before the sections existed keeps the prose
+        // layout instead of rendering empty headings.
+        const phrases = (value) => (Array.isArray(value) ? value : [])
+            .filter((item) => typeof item === 'string' && item.trim())
+            .map((item) => item.trim());
+        const strengths = phrases(payload.strengths);
+        const attention = phrases(payload.attention);
+        const risks = phrases(payload.risks);
+        const nextStep = typeof payload.next_step === 'string' ? payload.next_step.trim() : '';
+
+        const goalStatus = available ? this.dailySummaryGoal(payload.totals, targets) : null;
+        const sections = available
+            ? [
+                  this.dailySummarySection('Что получилось', strengths, 'success'),
+                  this.dailySummarySection('На что обратить внимание', attention, 'warning'),
+                  this.dailySummarySection('Что мешает цели', risks, 'risk'),
+              ].filter(Boolean).join('')
+            : '';
+        const nextStepBlock = available && nextStep
+            ? `
+                <div class="daily-summary__next daily-summary__next--${goalStatus?.tone || 'neutral'}">
+                    ${this.mealAdviceIcon('neutral')}
+                    <div class="daily-summary__next-body">
+                        <span class="daily-summary__next-label">План на завтра</span>
+                        <p class="daily-summary__next-text">${escapeHtml(nextStep)}</p>
+                    </div>
+                </div>
+            `
+            : '';
 
         const head = `
             <div class="daily-summary__head flex items-center justify-between gap-2 min-w-0">
@@ -465,26 +547,110 @@ export const mealComponents = {
             const reason = typeof payload.reason === 'string' && payload.reason.trim()
                 ? payload.reason.trim()
                 : 'Нет данных за день';
+            // The empty state carries at most one trigger: generate the recap of
+            // a finished day, or (when the payload never arrived) reload it.
+            const action = allowGenerate
+                ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
+                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
+                              <span>${escapeHtml(generateLabel)}</span>
+                          </button>`
+                : retry
+                    ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
+                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-2.64-6.36M21 3v6h-6"/></svg>
+                              <span>Повторить</span>
+                          </button>`
+                    : '';
             return `
                 <section class="daily-summary daily-summary--empty glass rounded-3xl" aria-label="Итог дня">
                     ${head}
                     <p class="daily-summary__empty">${escapeHtml(reason)}</p>
-                    ${allowGenerate
-                        ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
-                              <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
-                              <span>${escapeHtml(generateLabel)}</span>
-                          </button>`
-                        : ''}
+                    ${action}
                 </section>
             `;
         }
+
+        // The prose still carries every figure, but it no longer greets the user:
+        // when there are structured sections to read, the paragraph folds behind
+        // one disclosure row - the same move the meal card makes with its
+        // composition note. A recap written before the sections existed has
+        // nothing else to show, so its prose stays open.
+        const hasStructure = Boolean(sections);
+        const proseBlock = hasStructure
+            ? `
+                <details class="daily-summary__details">
+                    <summary class="daily-summary__details-toggle">
+                        <span>Подробный разбор с цифрами</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </summary>
+                    <p class="daily-summary__text">${this.dailySummaryProse(text)}</p>
+                </details>
+            `
+            : `<p class="daily-summary__text">${this.dailySummaryProse(text)}</p>`;
 
         return `
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">
                 ${head}
                 <div class="daily-summary__content">
-                    <p class="daily-summary__text">${escapeHtml(text)}</p>
+                    ${goalStatus ? this.dailySummaryGoalRow(goalStatus) : ''}
+                    ${sections ? `<div class="daily-summary__sections">${sections}</div>` : ''}
+                    ${nextStepBlock}
+                    ${proseBlock}
                 </div>
+            </section>
+        `;
+    },
+
+    /**
+     * Day-level goal status for the recap: the same check the meal cards use,
+     * fed with the day's totals instead of the running sum through one dish.
+     * `mealGoalStatus` already treats protein as a plus rather than a limit and
+     * derives the fibre/sugar/sodium ceilings, so the recap and the meals can
+     * never grade the same day differently. Returns null when the profile has no
+     * targets, in which case the card simply omits the row.
+     */
+    dailySummaryGoal(totals, targets) {
+        if (!totals || !targets) return null;
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const after = {
+            calories: num(totals.calories),
+            protein: num(totals.protein_g),
+            fat: num(totals.fat_g),
+            carbs: num(totals.carbs_g),
+            sugar: num(totals.sugar_g),
+            sodium: num(totals.sodium_mg),
+        };
+        return this.mealGoalStatus(after, { targets, after });
+    },
+
+    /** One-line goal status on the recap, visually identical to the meal card's. */
+    dailySummaryGoalRow(status) {
+        if (!status) return '';
+        return `
+            <div class="daily-summary__goal daily-summary__goal--${status.tone}">
+                ${this.mealAdviceIcon(status.tone)}
+                <span class="daily-summary__goal-label">${escapeHtml(status.label)}</span>
+                <span class="daily-summary__goal-detail">${escapeHtml(status.detail)}</span>
+            </div>
+        `;
+    },
+
+    /**
+     * One tone-coded section of the recap: a quiet uppercase heading and short
+     * one-line findings. The dot, not the heading colour alone, carries the tone
+     * so the list stays scannable at a glance.
+     */
+    dailySummarySection(title, items, tone) {
+        if (!Array.isArray(items) || items.length === 0) return '';
+        return `
+            <section class="daily-summary__section daily-summary__section--${tone}">
+                <p class="daily-summary__section-title">${escapeHtml(title)}</p>
+                <ul class="daily-summary__list">
+                    ${items.map((item) => `
+                        <li class="daily-summary__item">
+                            <span class="daily-summary__dot" aria-hidden="true"></span>
+                            <span class="daily-summary__item-text">${escapeHtml(item)}</span>
+                        </li>`).join('')}
+                </ul>
             </section>
         `;
     },

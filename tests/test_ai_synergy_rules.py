@@ -16,6 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from app.models import MealStatus, WorkoutSessionStatus  # noqa: E402
 from app.services.ai_synergy_service import (  # noqa: E402
     DEFAULT_PERSONA,
     PERSONA_PROMPTS as SYNERGY_PERSONA_PROMPTS,
@@ -30,6 +31,7 @@ from app.services.ai_synergy_service import (  # noqa: E402
     _validate_synergy,
     build_synergy_prompt,
 )
+from app.services.synergy_readiness import PeriodWindow  # noqa: E402
 from app.services.ai_vision import (  # noqa: E402
     MAX_PERSONA_TEXT_CHARS,
     PERSONA_PROMPTS,
@@ -426,10 +428,15 @@ class _Result:
         return self._one_row
 
     def scalar_one_or_none(self):
-        return self._one_row
+        if self._one_row is not None:
+            return self._one_row
+        return self._rows[0] if self._rows else None
 
     def scalars(self):
         return self
+
+    def first(self):
+        return self._rows[0] if self._rows else None
 
     def all(self):
         return self._rows
@@ -471,6 +478,61 @@ def _agg_user():
         target_weight_kg=84.0,
         target_calories=2800,
         target_protein_g=160.0,
+        height_cm=None,
+        age=None,
+        gender=None,
+        last_seen_at=None,
+    )
+
+
+def _meal(day, calories, protein=90.0):
+    return SimpleNamespace(
+        id=day,
+        status=MealStatus.COMPLETED,
+        calories=calories,
+        protein_g=protein,
+        carbs_g=150.0,
+        fat_g=45.0,
+        fiber_g=8.0,
+        sugar_g=10.0,
+        sodium_mg=700.0,
+        quality_score=7.5,
+        photo_path="photo.webp",
+        eaten_at=datetime(2026, 1, day, 12, tzinfo=timezone.utc),
+    )
+
+
+def _workout(day, hour, name, weight, reps=10):
+    def exercise(exercise_name, sets):
+        return SimpleNamespace(
+            name=exercise_name,
+            exercise_type="weight_reps",
+            sets=sets,
+        )
+
+    def workout_set(set_weight, set_reps, completed=True, rpe=7.0):
+        return SimpleNamespace(
+            weight_kg=set_weight,
+            reps=set_reps,
+            rpe=rpe,
+            is_completed=completed,
+        )
+
+    sets = [workout_set(weight, reps)] + [
+        workout_set(0.0, reps) for _ in range(5)
+    ]
+    return SimpleNamespace(
+        id=day,
+        name=name,
+        template_id=None,
+        status=WorkoutSessionStatus.COMPLETED,
+        duration_seconds=3600,
+        started_at=datetime(2026, 1, day, hour, tzinfo=timezone.utc),
+        exercises=[
+            exercise("Жим лёжа", sets),
+            exercise("Тяга", []),
+            exercise("Присед", []),
+        ],
     )
 
 
@@ -478,27 +540,21 @@ def _agg_user():
 async def test_aggregate_uses_per_day_averages_and_real_tonnage_trend():
     from app.services.ai_synergy_service import _aggregate_period_data
 
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2026, 1, 15, tzinfo=timezone.utc)  # 14-day span
-    # 2 meals over 2 distinct days, 3000 kcal / 180 g protein in total.
-    meal_row = (2, 3000.0, 180.0, 300.0, 90.0, 7.5, 2)
-    first = SimpleNamespace(id=1, duration_seconds=3600, started_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
-    second = SimpleNamespace(id=2, duration_seconds=3600, started_at=datetime(2026, 1, 12, tzinfo=timezone.utc))
-    # First half 100x10 = 1000 kg, second half 150x10 = 1500 kg -> +50%.
-    sets_rows = [
-        (100.0, 10, 7.0, first.started_at),
-        (150.0, 10, 8.0, second.started_at),
-    ]
-    ex_rows = [("Жим лёжа", "chest"), ("Тяга", "back")]
+    window = PeriodWindow(date(2026, 1, 1), date(2026, 1, 14), 14, 0)
+    meals = [_meal(2, 1500.0), _meal(12, 1500.0)]
+    first = _workout(2, 10, "День 1", 100.0)
+    second = _workout(12, 10, "День 2", 150.0)
+    ex_rows = [("Жим лёжа", "chest"), ("Тяга", "back"), ("Присед", "quadriceps")]
 
     session = _Session(
-        _Result(one_row=meal_row),
-        _Result(rows=[first, second]),
-        _Result(rows=sets_rows),
-        _Result(rows=ex_rows),
+        _Result(rows=[]),                # events
+        _Result(rows=meals),             # meals
+        _Result(rows=[first, second]),   # workouts
+        _Result(rows=ex_rows),           # exercise catalog
+        _Result(rows=[]),                # body measurements
     )
 
-    agg = await _aggregate_period_data(session, _agg_user(), start_dt=start, end_dt=end)
+    agg = await _aggregate_period_data(session, _agg_user(), window)
 
     nut = agg["period_summary"]["nutrition"]
     assert nut["days_with_meals"] == 2
@@ -508,51 +564,56 @@ async def test_aggregate_uses_per_day_averages_and_real_tonnage_trend():
     assert nut["meals_logged_count"] == 2
 
     work = agg["period_summary"]["workouts"]
+    assert work["valid_workouts"] == 2
     assert work["total_tonnage_kg"] == pytest.approx(2500.0)
     assert work["tonnage_trend_pct"] == pytest.approx(50.0)
-    assert work["muscle_groups_hit"] == {"Грудь": 1, "Спина": 1}
-    # One grouped sets query + one grouped exercise query, not one pair per workout.
-    assert len(session.statements) == 4
+    # Only the weighted set's exercise carries volume.
+    assert work["muscle_groups_hit"] == {"Грудь": 2, "Спина": 2, "Квадрицепс": 2}
+    # events + meals + workouts + catalog + measurements, no per-workout N+1.
+    assert len(session.statements) == 5
 
 
 @pytest.mark.asyncio
-async def test_tonnage_trend_is_zero_when_a_half_has_no_data():
+async def test_tonnage_trend_is_none_when_a_half_has_no_data():
     from app.services.ai_synergy_service import _aggregate_period_data
 
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2026, 1, 15, tzinfo=timezone.utc)
-    first = SimpleNamespace(id=1, duration_seconds=3600, started_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
-    # Only the first half carries weighted sets.
+    window = PeriodWindow(date(2026, 1, 1), date(2026, 1, 14), 14, 0)
+    first = _workout(2, 10, "День 1", 100.0)
     session = _Session(
-        _Result(one_row=(1, 500.0, 40.0, 30.0, 10.0, 7.0, 1)),
+        _Result(rows=[]),
+        _Result(rows=[_meal(2, 500.0)]),
         _Result(rows=[first]),
-        _Result(rows=[(100.0, 10, 7.0, first.started_at)]),
+        _Result(rows=[("Жим лёжа", "chest")]),
         _Result(rows=[]),
     )
 
-    agg = await _aggregate_period_data(session, _agg_user(), start_dt=start, end_dt=end)
+    agg = await _aggregate_period_data(session, _agg_user(), window)
 
-    assert agg["period_summary"]["workouts"]["tonnage_trend_pct"] == 0.0
+    assert agg["period_summary"]["workouts"]["tonnage_trend_pct"] is None
 
 
 @pytest.mark.asyncio
 async def test_get_latest_synergy_filters_by_exact_range():
     from app.services.ai_synergy_service import _get_latest_synergy
 
-    session = _Session(_Result(one_row=None))
-    await _get_latest_synergy(session, 7, "custom", date(2026, 1, 1), date(2026, 1, 31))
+    session = _Session(_Result(rows=[]))
+    await _get_latest_synergy(
+        session, 7, "custom",
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 31),
+    )
     sql = str(session.statements[0]).lower()
     # The WHERE clause filters on the exact range, not just the column list.
     assert "start_date =" in sql
     assert "end_date =" in sql
     assert "period_type =" in sql
 
-    # Without a range the lookup falls back to period_type only.
-    session2 = _Session(_Result(one_row=None))
-    await _get_latest_synergy(session2, 7, "week")
+    # A preset lookup is keyed by period_days and has no date predicates.
+    session2 = _Session(_Result(rows=[]))
+    await _get_latest_synergy(session2, 7, "week", period_days=7)
     sql2 = str(session2.statements[0]).lower()
     assert "start_date =" not in sql2
     assert "end_date =" not in sql2
+    assert "period_days =" in sql2
 
 
 @pytest.mark.asyncio
@@ -566,8 +627,20 @@ async def test_run_ai_synergy_force_bypasses_cooldown(monkeypatch):
         payload_json=json.dumps({"cached": True}),
     )
 
-    async def fake_get_latest(db, user_id, period_type, start_date=None, end_date=None):
+    ready = SimpleNamespace(
+        status="ready",
+        readiness=100,
+        confidence=90,
+        data_quality={},
+    )
+
+    async def fake_get_latest(
+        db, user_id, period_type, period_days=None, start_date=None, end_date=None
+    ):
         return recent
+
+    async def fake_readiness(*args, **kwargs):
+        return ready
 
     async def fake_aggregate(*args, **kwargs):
         return _aggregated()
@@ -579,6 +652,7 @@ async def test_run_ai_synergy_force_bypasses_cooldown(monkeypatch):
         return None
 
     monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "compute_synergy_readiness", fake_readiness)
     monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
     monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
     monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
@@ -605,8 +679,20 @@ async def test_run_ai_synergy_force_throttled_when_recent(monkeypatch):
         payload_json=json.dumps({"cached": True}),
     )
 
-    async def fake_get_latest(db, user_id, period_type, start_date=None, end_date=None):
+    ready = SimpleNamespace(
+        status="ready",
+        readiness=100,
+        confidence=90,
+        data_quality={},
+    )
+
+    async def fake_get_latest(
+        db, user_id, period_type, period_days=None, start_date=None, end_date=None
+    ):
         return just_now
+
+    async def fake_readiness(*args, **kwargs):
+        return ready
 
     async def fake_aggregate(*args, **kwargs):
         return _aggregated()
@@ -621,6 +707,7 @@ async def test_run_ai_synergy_force_throttled_when_recent(monkeypatch):
         return None
 
     monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "compute_synergy_readiness", fake_readiness)
     monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
     monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
     monkeypatch.setattr(svc, "_persist_synergy", fake_persist)

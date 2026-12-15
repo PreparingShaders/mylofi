@@ -190,6 +190,8 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, max_length=255)
     height_cm: Optional[float] = None
     weight_kg: Optional[float] = None
+    measured_on: Optional[date] = None
+    tz_offset: Optional[int] = None
     birth_date: Optional[datetime] = None
     gender: Optional[str] = None
     age: Optional[int] = None
@@ -221,6 +223,8 @@ class AnthropometricsUpdate(BaseModel):
     age: Optional[int] = Field(None, ge=10, le=100)
     height_cm: Optional[float] = Field(None, ge=100, le=250)
     weight_kg: Optional[float] = Field(None, ge=30, le=300)
+    measured_on: Optional[date] = None
+    tz_offset: Optional[int] = None
     activity_level: str = Field(default="moderate", max_length=50)
     goal: UserGoal = UserGoal.MAINTAIN
     target_weight_kg: Optional[float] = Field(None, ge=30, le=300)
@@ -645,6 +649,12 @@ class MealListResponse(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
+    # Reference limits beyond KBZhU. Fibre and free sugars are derived from the
+    # calorie target and stay None when the profile has none; sodium always has
+    # the public-health default.
+    target_fiber_g: Optional[float] = None
+    target_sugar_g: Optional[float] = None
+    target_sodium_mg: Optional[float] = None
 
 
 class PhotoUploadResponse(BaseModel):
@@ -686,6 +696,13 @@ class DailySummaryResponse(BaseModel):
     summary_text: Optional[str] = None
     overall_score: Optional[float] = None
     ai_persona: Optional[str] = None
+    # Structured verdict sections the card renders as tone-coded lists. Empty on
+    # recaps written before the sections existed, which the card treats as "prose
+    # only" instead of showing empty headings.
+    strengths: List[str] = Field(default_factory=list)
+    attention: List[str] = Field(default_factory=list)
+    risks: List[str] = Field(default_factory=list)
+    next_step: Optional[str] = None
     totals: Optional[DailySummaryTotals] = None
     available: bool = False
     generated: bool = False

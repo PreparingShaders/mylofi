@@ -12,9 +12,24 @@ from app.schemas import (
     AIWorkoutSummaryResponse,
 )
 from app.schemas.ai_synergy import (
+    AISynergyReadinessResponse,
     AISynergyRequest,
     AISynergyResponse,
     AISynergySavedResponse,
+    SynergyCheckinRequest,
+    SynergyCheckinResponse,
+)
+from app.services.ai_synergy_service import (
+    SynergyNotReady,
+    _get_latest_synergy,
+    _normalise_finding,
+    _resolve_period_type,
+    readiness_conflict_detail as _readiness_conflict_detail,
+)
+from app.services.synergy_events import event_to_dict, record_checkin
+from app.services.synergy_readiness import (
+    build_period_window,
+    compute_synergy_readiness,
 )
 from app.services.ai_workout_service import (
     AI_PLAN_STATUS_PENDING,
@@ -213,6 +228,69 @@ async def ai_workout_summary_read(
     return await get_workout_analysis(db, current_user, session)
 
 # ===== AI Synergy Routes =====
+@router.get("/ai/synergy/readiness", response_model=AISynergyReadinessResponse)
+async def ai_synergy_readiness(
+    period_days: int | None = Query(None, description="7, 14 или 30 дней"),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    synergy_gate = can_use_combined_ai(current_user)
+    if not synergy_gate.allowed:
+        raise_limit(synergy_gate)
+
+    try:
+        window = build_period_window(
+            period_days=period_days if period_days is not None else 7,
+            start_date=start_date,
+            end_date=end_date,
+            tz_offset_minutes=normalize_tz_offset(tz_offset),
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+
+    readiness = await compute_synergy_readiness(db, current_user, window=window)
+    return AISynergyReadinessResponse.model_validate(readiness.to_response_dict())
+
+
+@router.post("/ai/synergy/checkin", response_model=SynergyCheckinResponse)
+async def ai_synergy_checkin(
+    request: SynergyCheckinRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    synergy_gate = can_use_combined_ai(current_user)
+    if not synergy_gate.allowed:
+        raise_limit(synergy_gate)
+
+    tz = normalize_tz_offset(request.tz_offset)
+    try:
+        event, snoozed_until = await record_checkin(
+            db,
+            current_user,
+            kind=request.kind,
+            start_date=request.start_date,
+            end_date=request.end_date,
+            note=request.note,
+            period_days=request.period_days,
+            tz_offset_minutes=tz,
+        )
+        await db.commit()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    return SynergyCheckinResponse(
+        ok=True,
+        event=event_to_dict(event),
+        snoozed_until=snoozed_until,
+    )
+
+
 @router.post("/ai/synergy", response_model=AISynergyResponse)
 async def ai_synergy(
     request: AISynergyRequest,
@@ -232,22 +310,46 @@ async def ai_synergy(
     if not synergy_gate.allowed:
         raise_limit(synergy_gate)
 
+    tz_offset_minutes = normalize_tz_offset(tz_offset)
     try:
-        tz_offset_minutes = normalize_tz_offset(tz_offset)
+        window = build_period_window(
+            period_days=request.period_days if request.period_days is not None else 7,
+            start_date=request.start_date,
+            end_date=request.end_date,
+            tz_offset_minutes=tz_offset_minutes,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+
+    readiness = await compute_synergy_readiness(db, current_user, window=window)
+    if readiness.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_readiness_conflict_detail(readiness),
+        )
+
+    try:
         result = await run_ai_synergy(
             db=db,
             user=current_user,
             avg_sleep_hours=request.avg_sleep_hours,
-            period_days=request.period_days,
+            period_days=window.days,
             start_date=request.start_date,
             end_date=request.end_date,
             tz_offset_minutes=tz_offset_minutes,
             force=request.force,
+            window=window,
+            readiness=readiness,
         )
         return result
+    except SynergyNotReady as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=exc.detail(),
+        )
     except ValueError as e:
-        # Rate-limit window not yet elapsed: tell the user exactly when
-        # the next analysis becomes available.
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
@@ -265,27 +367,61 @@ async def get_ai_synergy(
     period_type: str | None = Query(
         None, description="Тип периода: week, month, custom"
     ),
+    period_days: int | None = Query(None, description="7, 14 или 30 дней"),
     start_date: date | None = Query(None),
     end_date: date | None = Query(None),
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Fetch the most recent saved synergy report for the user.
-
-    The report is keyed by `period_type` (and, for a custom window, the exact
-    date range). When nothing has been generated yet the answer is
-    `available: false` with a reason, so the frontend renders an empty slot
-    instead of an error - a first-time visit costs nothing but a quiet line.
-    """
-    from app.services.ai_synergy_service import _get_latest_synergy, _normalise_finding
-
+    """Fetch the most recent saved synergy report for the user."""
     synergy_gate = can_use_combined_ai(current_user)
     if not synergy_gate.allowed:
         raise_limit(synergy_gate)
 
     try:
+        lookup_period_days: int | None = None
+        lookup_start: date | None = start_date
+        lookup_end: date | None = end_date
+        resolved_type = period_type or "week"
+        if start_date is not None or end_date is not None:
+            if start_date is None or end_date is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Укажите обе даты диапазона",
+                )
+            window = build_period_window(
+                start_date=start_date,
+                end_date=end_date,
+                tz_offset_minutes=normalize_tz_offset(tz_offset),
+            )
+            lookup_period_days = window.days
+            lookup_start = window.start_date
+            lookup_end = window.end_date
+            resolved_type = "custom"
+        elif period_days is not None:
+            window = build_period_window(
+                period_days=period_days,
+                tz_offset_minutes=normalize_tz_offset(tz_offset),
+            )
+            lookup_period_days = window.days
+            resolved_type = _resolve_period_type(window.days, None, None)
+        else:
+            lookup_period_days = None
+            if period_type == "custom":
+                pass
+            elif period_type == "week":
+                # Legacy clients did not send period_days; keep the old bucket
+                # semantics for compatibility.
+                lookup_period_days = None
+
         latest = await _get_latest_synergy(
-            db, current_user.id, period_type or "week", start_date, end_date
+            db,
+            current_user.id,
+            resolved_type,
+            period_days=lookup_period_days,
+            start_date=lookup_start,
+            end_date=lookup_end,
         )
         if latest is None or not latest.payload_json:
             return AISynergySavedResponse(
@@ -297,26 +433,38 @@ async def get_ai_synergy(
         verdict = payload.get("verdict") if isinstance(payload, dict) else None
         if verdict and isinstance(verdict, dict) and latest.ai_persona:
             verdict["ai_persona"] = latest.ai_persona
-            # Legacy reports may store findings as plain strings instead of
-            # {text, tone} objects. Normalise them so the response always
-            # satisfies the AISynergyFinding contract.
             for findings_field in ("key_findings", "growth_points", "risk_factors"):
                 raw = verdict.get(findings_field)
                 if isinstance(raw, list):
                     verdict[findings_field] = [_normalise_finding(f) for f in raw]
+        payload_dict = payload if isinstance(payload, dict) else {}
         return AISynergySavedResponse(
             available=True,
             analyzed_at=latest.created_at,
-            period_days=payload.get("period_days")
-            if isinstance(payload, dict)
-            else None,
+            period_days=payload_dict.get("period_days") or latest.period_days,
             period_type=latest.period_type,
             start_date=latest.start_date,
             end_date=latest.end_date,
-            metrics_snapshot=payload.get("metrics_snapshot")
-            if isinstance(payload, dict)
-            else None,
+            metrics_snapshot=payload_dict.get("metrics_snapshot"),
             verdict=verdict,
+            readiness=(
+                latest.readiness
+                if latest.readiness is not None
+                else payload_dict.get("readiness")
+            ),
+            confidence=(
+                latest.confidence
+                if latest.confidence is not None
+                else payload_dict.get("confidence")
+            ),
+            data_quality=payload_dict.get("data_quality"),
+            weight=payload_dict.get("weight"),
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
     except Exception as e:
         logger.exception(f"Failed to fetch saved synergy: {e}")

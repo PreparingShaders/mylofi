@@ -40,6 +40,17 @@ PROTEIN_GRAMS_PER_KG = {
 }
 FAT_CALORIE_RATIO = 0.25
 
+# Reference targets for the three nutrients beyond KBZhU. Fibre follows the
+# common 14 g per 1000 kcal guideline but never drops below the WHO adult
+# minimum of 25 g/day on low-calorie targets; free sugars follow the WHO
+# 10%-of-energy ceiling, and sodium uses the public-health ceiling adopted by
+# the app. Only the first two are derived from the user's calorie target;
+# sodium is a population ceiling rather than a per-calorie number.
+FIBER_GRAMS_PER_1000_KCAL = 14.0
+FIBER_MIN_GRAMS = 25.0
+FREE_SUGAR_CALORIE_RATIO = 0.10
+SODIUM_MG_DEFAULT = 2000.0
+
 KCAL_PER_G = {"protein": 4, "fat": 9, "carbs": 4}
 
 AGE_MIN, AGE_MAX = 10, 100
@@ -54,6 +65,10 @@ __all__ = [
     "GENDER_BMR_OFFSETS",
     "PROTEIN_GRAMS_PER_KG",
     "FAT_CALORIE_RATIO",
+    "FIBER_GRAMS_PER_1000_KCAL",
+    "FIBER_MIN_GRAMS",
+    "FREE_SUGAR_CALORIE_RATIO",
+    "SODIUM_MG_DEFAULT",
     "AGE_MIN",
     "AGE_MAX",
     "HEIGHT_MIN_CM",
@@ -61,10 +76,12 @@ __all__ = [
     "WEIGHT_MIN_KG",
     "WEIGHT_MAX_KG",
     "MacroTargets",
+    "ReferenceNutrientTargets",
     "normalize_gender",
     "normalize_activity_level",
     "normalize_goal",
     "calculate_macro_targets",
+    "calculate_reference_nutrient_targets",
 ]
 
 
@@ -78,6 +95,20 @@ class MacroTargets:
     protein_g: float
     fat_g: float
     carbs_g: float
+
+
+@dataclass(frozen=True)
+class ReferenceNutrientTargets:
+    """Daily reference limits for fibre, free sugars and sodium.
+
+    Fibre and sugar are ``None`` when the profile has no calorie target: the
+    browser then keeps its legacy 2000-kcal fallback. Sodium has a fixed
+    public-health default, so it is always present.
+    """
+
+    fiber_g: Optional[float]
+    sugar_g: Optional[float]
+    sodium_mg: float
 
 
 def normalize_gender(value: Optional[str]) -> Optional[str]:
@@ -170,4 +201,41 @@ def calculate_macro_targets(
         protein_g=float(protein),
         fat_g=float(fat),
         carbs_g=float(carbs),
+    )
+
+
+def calculate_reference_nutrient_targets(
+    calories: Optional[float],
+) -> ReferenceNutrientTargets:
+    """Daily fibre, free-sugar and sodium limits for a calorie target.
+
+    The browser used to derive these itself. Keeping the derivation here makes
+    the API, the meal card and the AI prompt read the same numbers. Fibre and
+    sugar are omitted when the profile has no calorie target, so the client can
+    fall back to its legacy formula instead of showing a norm the user never
+    received. Sodium is a population ceiling and does not depend on calories.
+    """
+    try:
+        kcal = float(calories) if calories is not None else None
+    except (TypeError, ValueError):
+        kcal = None
+
+    if kcal is None or kcal <= 0:
+        fiber_g: Optional[float] = None
+        sugar_g: Optional[float] = None
+    else:
+        fiber_g = float(
+            max(
+                _round_half_up(kcal * FIBER_GRAMS_PER_1000_KCAL / 1000.0),
+                _round_half_up(FIBER_MIN_GRAMS),
+            )
+        )
+        sugar_g = float(
+            _round_half_up(kcal * FREE_SUGAR_CALORIE_RATIO / KCAL_PER_G["carbs"])
+        )
+
+    return ReferenceNutrientTargets(
+        fiber_g=fiber_g,
+        sugar_g=sugar_g,
+        sodium_mg=SODIUM_MG_DEFAULT,
     )

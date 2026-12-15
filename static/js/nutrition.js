@@ -49,10 +49,23 @@ export const Nutrition = {
         },
         // AI Synergy state
         aiSynergy: {
-            period: '14',
+            period: '7',
             customRange: { start: '', end: '' },
             result: null,
+            readiness: null,
+            readinessLoading: false,
             running: false,
+        },
+        weightTile: {
+            // Filled from readiness.weight_tile; the client never derives `due`.
+            due: false,
+            reason: null,
+            lastWeight: null,
+            lastMeasuredOn: null,
+            snoozedUntil: null,
+            draftWeight: null,
+            direction: null,
+            exactEdited: false,
         },
         // Flags
         flags: {
@@ -77,6 +90,7 @@ export const Nutrition = {
             || this._state.modals.period || this._state.modals.periodClosing
             || this._state.modals.editMeal || this._state.modals.editMealClosing
             || this._state.modals.aiSynergyModal
+            || this._readinessSheetEl || this._weightSheetEl
         );
     },
 
@@ -213,6 +227,8 @@ init(app) {
         this.closePeriodSheet();
         this.closeEditMealModal();
         this.closeAiSynergyModal();
+        this.closeAiSynergyChecklistSheet();
+        this.closeSynergyWeightSheet();
     },
 
 };
