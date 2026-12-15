@@ -1441,7 +1441,7 @@ async def get_workout_statistics(
     user_id: int,
 ) -> dict:
     """Get workout statistics for a user"""
-    from sqlalchemy import func, extract
+    from sqlalchemy import func
     from datetime import datetime, timedelta
 
     now = datetime.now(timezone.utc)
@@ -1451,7 +1451,6 @@ async def get_workout_statistics(
     this_week_start_dt = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
     # Calendar month start
     month_start_dt = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    year_ago = now - timedelta(days=365)
 
     # Total / this week / this month in one pass: the three counts share the
     # same filter, so a single conditional aggregate replaces three round-trips.
@@ -2543,9 +2542,6 @@ async def get_exercise_progress(
 
     Returns 1RM trend, volume trend, best sets, weekly volume, and progression alerts.
     """
-    from sqlalchemy import func, and_, or_
-    from datetime import datetime, timedelta
-
     target = exercise_name.strip().lower()
 
     # Get all completed sessions with this exercise, ordered chronologically

@@ -10,9 +10,9 @@ from app.core.config import get_settings
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
-from app.prompts.nutrition import build_dish_prompt
-from app.prompts.versions import DISH_PROMPT_VERSION
-from app.services.ai_text import (
+from app.prompts.nutrition import build_dish_prompt  # noqa: E402,F401
+from app.prompts.versions import DISH_PROMPT_VERSION  # noqa: E402,F401
+from app.services.ai_text import (  # noqa: E402,F401
     DEFAULT_PERSONA,
     EMOJI_PATTERN,
     GOAL_LABELS,

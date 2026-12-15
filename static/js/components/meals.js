@@ -103,7 +103,7 @@ export const mealComponents = {
      * (or no context, e.g. the week/month view where per-day goals do not
      * apply). The reference ceilings arrive from the API with the profile
      * targets: free sugars at 10% of energy, sodium at the public-health
-     * ceiling, fibre from the 14 g per 1000 kcal guideline.
+     * ceiling, fibre from the 14 g per 1000 kcal guideline with a 25 g floor.
      */
     /**
      * Daily reference limits for the three nutrients beyond KBZhU.
@@ -123,7 +123,7 @@ export const mealComponents = {
         const apiSugar = positive(targets.target_sugar_g ?? targets.target_sugar);
         const apiSodium = positive(targets.target_sodium_mg ?? targets.target_sodium);
         return {
-            fiber: apiFiber ?? (calories > 0 ? Math.round((calories / 1000) * 14) : 0),
+            fiber: apiFiber ?? (calories > 0 ? Math.max(Math.round((calories / 1000) * 14), 25) : 0),
             sugar: apiSugar ?? (calories > 0 ? Math.round((calories * 0.1) / 4) : 0),
             sodium: apiSodium ?? 2000,
         };

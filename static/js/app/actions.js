@@ -152,10 +152,10 @@ export const actionMethods = {
                 Profile.submitFeedback();
                 break;
             case 'launch-ai-synergy':
-                this.launchAiSynergy();
+                await this.launchAiSynergy();
                 break;
             case 'open-ai-synergy-modal':
-                Nutrition.openAiSynergyModal();
+                this.openAiSynergyReport();
                 break;
             case 'close-ai-synergy-modal':
                 Nutrition.closeAiSynergyModal();
@@ -169,6 +169,82 @@ export const actionMethods = {
             case 'confirm-ai-synergy-sleep':
                 await this.confirmAiSynergySleep();
                 break;
+            case 'synergy-open-checklist':
+                Nutrition.openAiSynergyChecklist();
+                break;
+            case 'synergy-close-checklist':
+                Nutrition.closeAiSynergyChecklistSheet();
+                break;
+            case 'synergy-past-report':
+                await Nutrition.openPastAiSynergyReport();
+                break;
+            case 'synergy-add-meal':
+                Nutrition.closeAiSynergyChecklistSheet();
+                Nutrition.openNewMealModal();
+                break;
+            case 'synergy-add-workout':
+                Nutrition.closeAiSynergyChecklistSheet();
+                this.showPage('workouts');
+                break;
+            case 'synergy-start-diary':
+                Nutrition.closeAiSynergyChecklistSheet();
+                Nutrition.openNewMealModal();
+                break;
+            case 'synergy-show-pause-form': {
+                const form = document.querySelector('[data-synergy-pause-form]');
+                if (form) {
+                    form.classList.remove('hidden');
+                    form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                break;
+            }
+            case 'synergy-set-pause-kind': {
+                const target = event.target.closest('[data-pause-kind]');
+                if (target) {
+                    document.querySelectorAll('[data-pause-kind]').forEach((chip) => {
+                        chip.setAttribute('aria-pressed', String(chip === target));
+                        chip.classList.toggle('is-active', chip === target);
+                    });
+                }
+                break;
+            }
+            case 'synergy-set-pause':
+                await Nutrition.saveSynergyPause();
+                break;
+            case 'synergy-resume-pause':
+                await Nutrition.saveSynergyCheckin('resume');
+                break;
+            case 'synergy-checkin-unlogged-workouts':
+                await Nutrition.saveSynergyCheckin('unlogged_workouts');
+                break;
+            case 'synergy-checkin-unlogged-meals':
+                await Nutrition.saveSynergyCheckin('unlogged_meals');
+                break;
+            case 'synergy-open-weight':
+                Nutrition.closeAiSynergyChecklistSheet();
+                Nutrition.openSynergyWeightSheet();
+                break;
+            case 'synergy-close-weight-sheet':
+                Nutrition.closeSynergyWeightSheet();
+                break;
+            case 'synergy-weight-sheet-save':
+                await Nutrition.saveSynergyWeightSheet();
+                break;
+            case 'synergy-weight-step':
+                Nutrition.stepWeight(event.target.closest('[data-delta]')?.dataset.delta || 0.1);
+                break;
+            case 'synergy-weight-direction':
+                Nutrition.setWeightDirection(event.target.closest('[data-direction]')?.dataset.direction);
+                break;
+            case 'synergy-weight-save':
+                await Nutrition.saveSynergyWeight();
+                break;
+            case 'synergy-weight-later':
+                Nutrition.snoozeWeightTile('later');
+                break;
+            case 'synergy-weight-dismiss':
+                Nutrition.snoozeWeightTile('lazy');
+                break;
         }
     },
 
@@ -180,9 +256,18 @@ export const actionMethods = {
      * average-sleep figure and then hands control back to confirmAiSynergySleep,
      * which performs the analysis and renders the result inside the widget.
      */
-    launchAiSynergy() {
+    async launchAiSynergy() {
         if (!this.elements.screens.main || !this.state.user) {
             this.showToast('Сначала войдите в аккаунт', 'info');
+            return;
+        }
+
+        let readiness = Nutrition._state.aiSynergy.readiness;
+        if (!readiness) {
+            readiness = await Nutrition.loadAiSynergyReadiness();
+        }
+        if (readiness?.status !== 'ready') {
+            Nutrition.openAiSynergyChecklist();
             return;
         }
 
@@ -214,6 +299,19 @@ export const actionMethods = {
         // Lock body scroll while the sheet is open
         this._aiSynergySleepModalState.bodyWasLocked = document.body.classList.contains('overflow-hidden');
         document.body.classList.add('overflow-hidden');
+    },
+
+    openAiSynergyReport() {
+        const state = Nutrition._state.aiSynergy;
+        if (state.result) {
+            Nutrition.openAiSynergyModal(state.result);
+            return;
+        }
+        if (state.readiness?.status === 'ready') {
+            this.launchAiSynergy();
+            return;
+        }
+        Nutrition.openAiSynergyChecklist();
     },
 
     closeAiSynergySleepModal() {
@@ -307,6 +405,12 @@ export const actionMethods = {
         } catch (e) {
             console.error('[App] AI synergy failed:', e);
             Nutrition.setAiSynergyRunning(false);
+            if (e?.status === 409 || e?.data?.detail?.code === 'synergy_not_ready') {
+                await Nutrition.loadAiSynergyReadiness();
+                Nutrition.openAiSynergyChecklist();
+                this.showToast('Данных пока недостаточно для отчёта', 'info');
+                return;
+            }
             this.showToast(e?.message || 'Не удалось выполнить анализ', 'error');
         }
     },
@@ -314,6 +418,12 @@ export const actionMethods = {
     async reanalyzeAiSynergy() {
         if (!this.state.tokens?.access) {
             this.showToast('Сначала войдите в аккаунт', 'info');
+            return;
+        }
+
+        const readiness = Nutrition._state.aiSynergy.readiness;
+        if (readiness?.status !== 'ready') {
+            Nutrition.openAiSynergyChecklist();
             return;
         }
 
@@ -356,6 +466,13 @@ export const actionMethods = {
         } catch (e) {
             console.error('[App] AI synergy reanalyze failed:', e);
             Nutrition.setAiSynergyRunning(false);
+            if (e?.status === 409 || e?.data?.detail?.code === 'synergy_not_ready') {
+                await Nutrition.loadAiSynergyReadiness();
+                Nutrition.closeAiSynergyModal();
+                Nutrition.openAiSynergyChecklist();
+                this.showToast('Данных пока недостаточно для отчёта', 'info');
+                return;
+            }
             this.showToast(e?.message || 'Не удалось пересчитать', 'error');
             if (modal) {
                 modal.querySelector('.ai-synergy-modal__body').innerHTML = originalBody;

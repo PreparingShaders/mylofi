@@ -290,6 +290,9 @@ export const anthroMethods = {
             payload.age = parseInt(form.age, 10);
             payload.height_cm = parseFloat(form.height);
             payload.weight_kg = parseFloat(form.weight);
+            const now = new Date();
+            payload.measured_on = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+            payload.tz_offset = now.getTimezoneOffset();
             const targetWeight = parseFloat(form.target_weight);
             payload.target_weight_kg = Number.isFinite(targetWeight) ? targetWeight : null;
         }

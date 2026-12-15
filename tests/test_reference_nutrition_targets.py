@@ -16,7 +16,8 @@ from app.services.nutrition_targets import (
 @pytest.mark.parametrize(
     ("calories", "fiber_g", "sugar_g"),
     [
-        (1500, 21, 38),
+        (1200, 25, 30),  # 16.8 g by calories, lifted to the 25 g floor
+        (1500, 25, 38),  # 21 g by calories, still under the floor
         (2000, 28, 50),
         (2500, 35, 63),
         (3000, 42, 75),

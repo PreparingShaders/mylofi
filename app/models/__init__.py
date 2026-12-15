@@ -12,6 +12,7 @@ from sqlalchemy import (
     Enum,
     Text,
     Boolean,
+    CheckConstraint,
     Index,
     UniqueConstraint,
     func,
@@ -137,6 +138,12 @@ class User(Base):
     )
     period_summaries: Mapped[list["PeriodSummary"]] = relationship(
         "PeriodSummary", back_populates="user", cascade="all, delete-orphan"
+    )
+    body_measurements: Mapped[list["BodyMeasurement"]] = relationship(
+        "BodyMeasurement", back_populates="user", cascade="all, delete-orphan"
+    )
+    synergy_events: Mapped[list["SynergyEvent"]] = relationship(
+        "SynergyEvent", back_populates="user", cascade="all, delete-orphan"
     )
 
 
@@ -357,6 +364,12 @@ class PeriodSummary(Base):
     # time, for the same reason meals and daily recaps carry theirs: switching
     # persona must not relabel text that was written in another voice.
     ai_persona: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # Distinguishes 7/14/30-day presets that share period_type='week'. Legacy
+    # rows are backfilled by migration 034 from payload or dates.
+    period_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Snapshot of readiness/confidence at report time, 0..100.
+    readiness: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    confidence: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -368,6 +381,58 @@ class PeriodSummary(Base):
     __table_args__ = (
         Index("ix_period_summaries_user_range", "user_id", "period_type", "start_date", "end_date"),
         Index("ix_period_summaries_user_created", "user_id", "period_type", "created_at"),
+    )
+
+
+class BodyMeasurement(Base):
+    """One weight journal entry per user per local calendar day."""
+
+    __tablename__ = "body_measurements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    measured_on: Mapped[date] = mapped_column(Date, nullable=False)
+    measured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    weight_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # down | same | up when the exact weight is unknown.
+    direction: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    is_approximate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+    source: Mapped[str] = mapped_column(String(20), default="manual", nullable=False, server_default="'manual'")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped["User"] = relationship("User", back_populates="body_measurements")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "measured_on", name="uq_body_measurements_user_day"),
+        CheckConstraint(
+            "weight_kg IS NOT NULL OR direction IS NOT NULL",
+            name="ck_body_measurements_value",
+        ),
+        Index("ix_body_measurements_user_date", "user_id", "measured_on"),
+    )
+
+
+class SynergyEvent(Base):
+    """User-reported pauses, check-ins and weight-tile snoozes for Synergy."""
+
+    __tablename__ = "synergy_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    value_int: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user: Mapped["User"] = relationship("User", back_populates="synergy_events")
+
+    __table_args__ = (
+        Index("ix_synergy_events_user_range", "user_id", "start_date", "end_date"),
     )
 
 
@@ -655,6 +720,8 @@ __all__ = [
     "MealStatus",
     "DailySummary",
     "PeriodSummary",
+    "BodyMeasurement",
+    "SynergyEvent",
     "WorkoutTemplate",
     "WorkoutTemplateExercise",
     "WorkoutSession",

@@ -190,6 +190,8 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(None, max_length=255)
     height_cm: Optional[float] = None
     weight_kg: Optional[float] = None
+    measured_on: Optional[date] = None
+    tz_offset: Optional[int] = None
     birth_date: Optional[datetime] = None
     gender: Optional[str] = None
     age: Optional[int] = None
@@ -221,6 +223,8 @@ class AnthropometricsUpdate(BaseModel):
     age: Optional[int] = Field(None, ge=10, le=100)
     height_cm: Optional[float] = Field(None, ge=100, le=250)
     weight_kg: Optional[float] = Field(None, ge=30, le=300)
+    measured_on: Optional[date] = None
+    tz_offset: Optional[int] = None
     activity_level: str = Field(default="moderate", max_length=50)
     goal: UserGoal = UserGoal.MAINTAIN
     target_weight_kg: Optional[float] = Field(None, ge=30, le=300)

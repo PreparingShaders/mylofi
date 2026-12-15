@@ -41,11 +41,13 @@ PROTEIN_GRAMS_PER_KG = {
 FAT_CALORIE_RATIO = 0.25
 
 # Reference targets for the three nutrients beyond KBZhU. Fibre follows the
-# common 14 g per 1000 kcal guideline, free sugars the WHO 10%-of-energy
-# ceiling, and sodium the public-health ceiling used by the app. Only the first
-# two are derived from the user's calorie target; sodium is a population ceiling
-# rather than a per-calorie number.
+# common 14 g per 1000 kcal guideline but never drops below the WHO adult
+# minimum of 25 g/day on low-calorie targets; free sugars follow the WHO
+# 10%-of-energy ceiling, and sodium uses the public-health ceiling adopted by
+# the app. Only the first two are derived from the user's calorie target;
+# sodium is a population ceiling rather than a per-calorie number.
 FIBER_GRAMS_PER_1000_KCAL = 14.0
+FIBER_MIN_GRAMS = 25.0
 FREE_SUGAR_CALORIE_RATIO = 0.10
 SODIUM_MG_DEFAULT = 2000.0
 
@@ -64,6 +66,7 @@ __all__ = [
     "PROTEIN_GRAMS_PER_KG",
     "FAT_CALORIE_RATIO",
     "FIBER_GRAMS_PER_1000_KCAL",
+    "FIBER_MIN_GRAMS",
     "FREE_SUGAR_CALORIE_RATIO",
     "SODIUM_MG_DEFAULT",
     "AGE_MIN",
@@ -222,7 +225,10 @@ def calculate_reference_nutrient_targets(
         sugar_g: Optional[float] = None
     else:
         fiber_g = float(
-            _round_half_up(kcal * FIBER_GRAMS_PER_1000_KCAL / 1000.0)
+            max(
+                _round_half_up(kcal * FIBER_GRAMS_PER_1000_KCAL / 1000.0),
+                _round_half_up(FIBER_MIN_GRAMS),
+            )
         )
         sugar_g = float(
             _round_half_up(kcal * FREE_SUGAR_CALORIE_RATIO / KCAL_PER_G["carbs"])

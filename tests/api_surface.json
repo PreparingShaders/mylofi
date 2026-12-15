@@ -38,6 +38,12 @@
       "get": "get_ai_synergy_api_v1_ai_synergy_get",
       "post": "ai_synergy_api_v1_ai_synergy_post"
     },
+    "/api/v1/ai/synergy/checkin": {
+      "post": "ai_synergy_checkin_api_v1_ai_synergy_checkin_post"
+    },
+    "/api/v1/ai/synergy/readiness": {
+      "get": "ai_synergy_readiness_api_v1_ai_synergy_readiness_get"
+    },
     "/api/v1/ai/workout-preview": {
       "post": "ai_workout_preview_api_v1_ai_workout_preview_post"
     },
@@ -119,6 +125,10 @@
     },
     "/api/v1/users/me/usage": {
       "get": "get_usage_info_api_v1_users_me_usage_get"
+    },
+    "/api/v1/users/me/weight": {
+      "get": "get_weight_measurements_api_v1_users_me_weight_get",
+      "post": "create_weight_measurement_api_v1_users_me_weight_post"
     },
     "/api/v1/workouts/exercise-progress": {
       "get": "get_exercise_progress_endpoint_api_v1_workouts_exercise_progress_get"
@@ -206,6 +216,7 @@
   },
   "schemas": [
     "AISynergyFinding",
+    "AISynergyReadinessResponse",
     "AISynergyRequest",
     "AISynergyResponse",
     "AISynergySavedResponse",
@@ -264,6 +275,11 @@
     "QuickStartWorkoutRequest",
     "QuickStartWorkoutResponse",
     "ResendCodeRequest",
+    "SynergyCheckinRequest",
+    "SynergyCheckinResponse",
+    "SynergyChecklistItem",
+    "SynergyReadinessBlock",
+    "SynergyWeightTile",
     "TemplateStartRequest",
     "Token",
     "UsageLimitEntry",
@@ -278,6 +294,9 @@
     "VerificationRequest",
     "VerificationResponse",
     "VerificationVerify",
+    "WeightMeasurementCreate",
+    "WeightMeasurementResponse",
+    "WeightSeriesResponse",
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
     "WorkoutGoal",

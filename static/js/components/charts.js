@@ -337,6 +337,14 @@ export const chartComponents = {
             const ratio = value / limit;
             return ratio > 1 ? 'low' : (ratio >= 0.85 ? 'warn' : '');
         };
+        // Free-sugar limit is 10% of energy, so 50% of the limit = 5% of
+        // energy. Green up to 5%, amber between 5% and 10%, red above 10%.
+        const sugarToneFor = (value, limit) => {
+            if (!limit) return '';
+            const ratio = value / limit;
+            if (ratio > 1) return 'low';
+            return ratio <= 0.5 ? 'good' : 'warn';
+        };
         const item = (label, value, limit, unit, tone = '', title = '') => {
             // Current and target share one token, like the ring labels ("52/149 г"),
             // so the line stays on one row on a 340px card.
@@ -362,7 +370,7 @@ export const chartComponents = {
                 sugar,
                 limits.sugar,
                 'г',
-                toneFor(sugar, limits.sugar),
+                sugarToneFor(sugar, limits.sugar),
                 'Свободный (добавленный) сахар',
             ));
         }

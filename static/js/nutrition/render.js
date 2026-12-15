@@ -267,6 +267,10 @@ async loadPeriodData() {
                 && !this._state.aiSynergy.running)
                 ? this.loadAiSynergyReport()
                 : Promise.resolve(null);
+            const readinessPromise = (this._state.ui.selectedPeriod === 'day'
+                && !this._state.aiSynergy.running)
+                ? this.loadAiSynergyReadiness({ skipRender: true })
+                : Promise.resolve(null);
             const loadDataPromise = this.loadData();
             // `dailySummaryPromise` is awaited for its side effect (it populates
             // `this._state.cache.dailySummary`, which `buildCarouselSlots()` reads);
@@ -276,7 +280,7 @@ async loadPeriodData() {
                 periodDataPromise,
                 dailySummaryPromise,
             ]);
-            await synergyReportPromise;
+            await Promise.all([synergyReportPromise, readinessPromise]);
             const { summary, targets: apiTargets, failedItems, fromCache } = loaded;
             serverMeals = loaded.serverMeals;
             pendingMeals = loaded.pendingMeals;
@@ -504,12 +508,15 @@ async loadPeriodData() {
                        isRunning: this._state.aiSynergy.running,
                        hasResult: !!this._state.aiSynergy.result,
                        result: this._state.aiSynergy.result,
+                       readiness: this._state.aiSynergy.readiness,
+                       readinessLoading: this._state.aiSynergy.readinessLoading,
                    })}
                </div>`
             : '';
 
         const actionStackSlot = `<div class="meal-action-stack-slot snap-center shrink-0">
                        ${Components.addMealActionCard()}
+                       <div class="weight-tile-slot" data-weight-tile-slot>${isDay ? this.weightTileHtml() : ''}</div>
                        ${dailySummaryHtml}
                    </div>`;
 
@@ -610,6 +617,9 @@ async loadPeriodData() {
         const [loaded, periodData] = await Promise.all([
             this.loadData(),
             this.loadPeriodData(),
+            this._state.ui.selectedPeriod === 'day'
+                ? this.loadAiSynergyReadiness({ skipRender: true })
+                : Promise.resolve(null),
         ]);
         const { serverMeals, pendingMeals, failedItems, summary } = loaded;
 
