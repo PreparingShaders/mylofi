@@ -9,6 +9,7 @@ re-exports everything below.
 """
 
 import logging
+import math
 import re
 from typing import Any, Optional
 
@@ -86,10 +87,11 @@ PERSONA_PROMPTS = {
         "ошибки прямо, требуй конкретных действий и не смягчай оценку легендами о пользе."
     ),
     "sarcastic": (
-        "Ты — нутрициолог с добродушной иронией. Иронизируй над блюдом, составом и привычками, "
-        "а не над человеком: никаких насмешек над пользователем, его телом, весом или силой воли. "
-        "Ирония - приправа к точной оценке, а не её замена: сначала честный разбор, ирония звучит "
-        "фоном, в конце одно конкретное действие."
+        "Ты — нутрициолог с добродушной иронией. Иронизируй над блюдом, составом и привычками; "
+        "дружеские подколы в адрес выбора и действий пользователя уместны, но не насмехайся над "
+        "личностью, телом, весом или силой воли и не вызывай стыд. Ирония - приправа к точной "
+        "оценке, а не её замена: сначала честный разбор, ирония звучит в каждом текстовом поле, "
+        "в конце одно конкретное действие."
     ),
     "jarvis": (
         "Ты — ассистент в духе J.A.R.V.I.S.: безупречно вежливый, собранный и предельно точный. "
@@ -132,8 +134,9 @@ SYNERGY_PERSONA_PROMPTS = {
         "Говори коротко, по делу и без уступок."
     ),
     "sarcastic": (
-        "Ты — эксперт с добродушной иронией. Иронизируй над подходами и привычками, "
-        "а не над человеком."
+        "Ты — эксперт с добродушной иронией. Иронизируй над подходами и привычками; "
+        "дружеские подколы в адрес выбора и действий пользователя уместны, но не насмехайся "
+        "над личностью, не унижай и не вызывай стыд."
     ),
     "jarvis": (
         "Ты — ассистент в духе J.A.R.V.I.S.: безупречно вежливый, собранный, обращаешься на «вы» "
@@ -170,9 +173,9 @@ COACH_PERSONA_PROMPTS = {
         "требуй конкретных действий и не смягчай оценку общими словами."
     ),
     "sarcastic": (
-        "Ты — тренер с добродушной иронией. Ирония направлена на подход, технику и привычки, "
-        "а не на человека: никаких насмешек над пользователем и никакой снисходительности. "
-        "Оценка остаётся точной и профессиональной."
+        "Ты — тренер с добродушной иронией. Ирония направлена на подход, технику и привычки; "
+        "дружеские подколы в адрес выбора и действий пользователя уместны, но без насмешек над "
+        "личностью и снисходительности. Оценка остаётся точной и профессиональной."
     ),
     "jarvis": (
         "Ты — ассистент в духе J.A.R.V.I.S.: безупречно вежливый, собранный, обращаешься на «вы» "
@@ -239,6 +242,77 @@ HUMOR_OFF = "Без юмора, иронии, шуток и метафор: то
 DEFAULT_ADDRESS_STYLE = "auto"
 DEFAULT_RESPONSE_LENGTH = "normal"
 
+# Tone scales are independent refinements of any persona. Each one is a 0-100
+# level, and the prompt carries both the number and a qualitative descriptor for
+# the current band (models follow wording better than bare percentages).
+# NULL columns keep the legacy byte-for-byte prompt; when any scale is set the
+# missing ones fall back to the defaults of the selected persona below.
+TONE_SCALE_KEYS = ("kindness", "directness", "humor", "sarcasm")
+
+TONE_SCALE_LABELS = {
+    "kindness": "Доброта",
+    "directness": "Прямота",
+    "humor": "Юмор",
+    "sarcasm": "Сарказм",
+}
+
+# Mirrored in static/js/profile/helpers.js (AI_PERSONAS[].tones). Keep the two
+# tables in sync: the frontend uses them for the sliders, the backend for the
+# prompt when the profile carries only some (or none) of the four levels.
+PERSONA_TONE_DEFAULTS = {
+    "kind": {"kindness": 90, "directness": 45, "humor": 25, "sarcasm": 5},
+    "strict": {"kindness": 20, "directness": 90, "humor": 5, "sarcasm": 10},
+    "sarcastic": {"kindness": 55, "directness": 60, "humor": 60, "sarcasm": 70},
+    "jarvis": {"kindness": 45, "directness": 75, "humor": 35, "sarcasm": 40},
+    "mentor": {"kindness": 80, "directness": 60, "humor": 20, "sarcasm": 0},
+    "motivator": {"kindness": 80, "directness": 65, "humor": 45, "sarcasm": 5},
+    "scientist": {"kindness": 35, "directness": 80, "humor": 0, "sarcasm": 0},
+    "custom": {"kindness": 60, "directness": 60, "humor": 30, "sarcasm": 10},
+}
+
+# Bands: 0-25, 26-50, 51-75, 76-100.
+TONE_DESCRIPTORS = {
+    "kindness": (
+        "сухо и холодно, без сюсюканья",
+        "сдержанно-доброжелательно",
+        "тепло и поддерживающе",
+        "максимально мягко, бережно и с терпением",
+    ),
+    "directness": (
+        "юли и смягчай, говори намёками",
+        "говори по делу, но аккуратно",
+        "называй вещи прямо, без обиняков",
+        "режь правду-матку максимально прямо в формулировках, но не по отношению к человеку",
+    ),
+    "humor": (
+        "не шути, только серьёзный тон",
+        "используй редкие уместные шутки",
+        "добавляй регулярный лёгкий юмор",
+        "используй тонкий, сухой, интеллектуальный английский юмор на максимуме",
+    ),
+    "sarcasm": (
+        "без сарказма и подколов",
+        "добавляй лёгкую добродушную иронию",
+        (
+            "используй заметный сарказм; подколы могут касаться и самого пользователя, "
+            "но никогда не оскорбляй личность, не унижай, не трави, не дискриминируй, "
+            "не вызывай стыд и не трогай уязвимые медицинские темы "
+            "(расстройство пищевого поведения, аллергии, болезни, беременность)"
+        ),
+        (
+            "стеби как чёрт: остро, едко, с дружескими подколами в адрес пользователя, "
+            "как Джарвис подшучивает над Тони Старком; красная линия — оскорбление "
+            "личности, унижение, травля, дискриминация, грубость, обесценивание и "
+            "уязвимые темы (расстройство пищевого поведения, аллергии, болезни, "
+            "беременность); при реальных срывах, болезни, травме или сильном превышении "
+            "норм сарказм уступает поддержке и конкретному действию; безопасность и "
+            "медицинские ограничения выше тона"
+        ),
+    ),
+}
+
+TONE_PRIORITY_RULE = "Уровни тона имеют приоритет при конфликте со свободным текстом."
+
 # How the stored goal key reads inside a prompt. Shared by the dish verdict and
 # the daily recap so the same profile never describes itself two different ways.
 GOAL_LABELS = {
@@ -304,6 +378,40 @@ def normalize_response_length(response_length: Optional[str]) -> str:
     """The length key to use, falling back to the surface's own default."""
     key = str(response_length or "").strip().lower()
     return key if key in RESPONSE_LENGTHS else DEFAULT_RESPONSE_LENGTH
+
+
+def normalize_tone_level(value: Any) -> Optional[int]:
+    """Coerce a stored tone level to 0..100, or None when it carries no level.
+
+    A missing or unparseable value means "fall back to the persona default"
+    instead of failing the generation; out-of-range numbers are clamped so an
+    old or hand-edited row can never break a prompt.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return max(0, min(100, int(round(number))))
+
+
+def tone_descriptor(scale: str, value: int) -> str:
+    """The qualitative phrase for one tone scale at a normalized level."""
+    level = normalize_tone_level(value)
+    if level is None:
+        level = 50
+    if level <= 25:
+        band = 0
+    elif level <= 50:
+        band = 1
+    elif level <= 75:
+        band = 2
+    else:
+        band = 3
+    return TONE_DESCRIPTORS[scale][band]
 
 
 def sanitize_persona_text(text: Optional[str]) -> str:

@@ -23,6 +23,7 @@ from app.models import (
     WorkoutSessionExercise,
     WorkoutSessionStatus,
 )
+from app.prompts.common import user_ai_style
 from app.prompts.nutrition import build_synergy_prompt as build_synergy_text
 from app.prompts.versions import SYNERGY_PROMPT_VERSION
 from app.services.ai_text import (
@@ -139,15 +140,20 @@ def build_synergy_prompt(
     avg_sleep_hours: Optional[float] = None,
 ) -> str:
     """Backward-compatible wrapper around the versioned synergy prompt builder."""
+    style = user_ai_style(user)
     return build_synergy_text(
         aggregated=aggregated,
         avg_sleep_hours=avg_sleep_hours,
-        persona=user.ai_persona,
-        persona_custom_text=user.ai_persona_custom_text,
-        address_style=user.ai_address_style,
-        response_length=user.ai_response_length,
-        humor_enabled=user.ai_humor_enabled,
-        user_name=user.full_name,
+        persona=style.persona,
+        persona_custom_text=style.persona_custom_text,
+        address_style=style.address_style,
+        response_length=style.response_length,
+        humor_enabled=style.humor_enabled,
+        user_name=style.user_name,
+        tone_kindness=style.tone_kindness,
+        tone_directness=style.tone_directness,
+        tone_humor=style.tone_humor,
+        tone_sarcasm=style.tone_sarcasm,
     )
 
 

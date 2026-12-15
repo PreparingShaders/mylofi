@@ -208,6 +208,10 @@ class UserUpdate(BaseModel):
     ai_address_style: Optional[AiAddressStyle] = None
     ai_response_length: Optional[AiResponseLength] = None
     ai_humor_enabled: Optional[bool] = None
+    ai_tone_kindness: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_directness: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_humor: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_sarcasm: Optional[int] = Field(None, ge=0, le=100)
 
 
 class AnthropometricsUpdate(BaseModel):
@@ -285,6 +289,10 @@ class UserResponse(UserBase):
     ai_address_style: Optional[str] = None
     ai_response_length: Optional[str] = None
     ai_humor_enabled: Optional[bool] = None
+    ai_tone_kindness: Optional[int] = None
+    ai_tone_directness: Optional[int] = None
+    ai_tone_humor: Optional[int] = None
+    ai_tone_sarcasm: Optional[int] = None
     meal_ai_daily_count: int = 0
     last_meal_ai_date: Optional[date] = None
     last_workout_ai_analysis_at: Optional[datetime] = None

@@ -193,6 +193,7 @@ export const AI_PERSONAS = [
         label: 'Добрый',
         hint: 'Поддерживает, мягко подсказывает',
         sample: 'Белок на месте, это уже половина дела. Добавь к следующему приёму овощи — и день сложится ровнее.',
+        tones: { kindness: 90, directness: 45, humor: 25, sarcasm: 5 },
     },
     {
         value: 'strict',
@@ -200,6 +201,7 @@ export const AI_PERSONAS = [
         label: 'Строгий',
         hint: 'Коротко, по делу, без уступок',
         sample: 'Белка хватает. Овощей нет — добавь салат к следующему приёму, без соусов.',
+        tones: { kindness: 20, directness: 90, humor: 5, sarcasm: 10 },
     },
     {
         value: 'sarcastic',
@@ -207,6 +209,7 @@ export const AI_PERSONAS = [
         label: 'Саркастичный',
         hint: 'Подшучивает над блюдом, не над вами',
         sample: 'Белок есть, овощей нет. Салат не кусается — попробуй.',
+        tones: { kindness: 55, directness: 60, humor: 60, sarcasm: 70 },
     },
     {
         value: 'jarvis',
@@ -214,6 +217,7 @@ export const AI_PERSONAS = [
         label: 'J.A.R.V.I.S.',
         hint: 'Вежливый дворецкий, отчёт по делу',
         sample: 'Белок в норме. Клетчатки недостаточно — рекомендую овощи к следующему приёму.',
+        tones: { kindness: 45, directness: 75, humor: 35, sarcasm: 40 },
     },
     {
         value: 'mentor',
@@ -221,6 +225,7 @@ export const AI_PERSONAS = [
         label: 'Наставник',
         hint: 'Объясняет причины и принципы',
         sample: 'Белок в норме. Овощи нужны ради клетчатки: она сглаживает скачок сахара после еды.',
+        tones: { kindness: 80, directness: 60, humor: 20, sarcasm: 0 },
     },
     {
         value: 'motivator',
@@ -228,6 +233,7 @@ export const AI_PERSONAS = [
         label: 'Мотиватор',
         hint: 'Заряжает и держит в тонусе',
         sample: 'Белок закрыт — отлично! Добавь овощи, и сегодняшний день будет сильнее вчерашнего.',
+        tones: { kindness: 80, directness: 65, humor: 45, sarcasm: 5 },
     },
     {
         value: 'scientist',
@@ -235,6 +241,7 @@ export const AI_PERSONAS = [
         label: 'Аналитик',
         hint: 'Нейтрально, по механизмам',
         sample: 'Белка достаточно. Клетчатки мало: это ускоряет рост глюкозы. Добавьте овощи.',
+        tones: { kindness: 35, directness: 80, humor: 0, sarcasm: 0 },
     },
     {
         value: 'custom',
@@ -242,19 +249,149 @@ export const AI_PERSONAS = [
         label: 'Свой',
         hint: 'Опишите стиль общения сами',
         sample: 'ИИ будет говорить так, как вы опишете в поле ниже.',
+        tones: { kindness: 60, directness: 60, humor: 30, sarcasm: 10 },
     },
 ];
 
-/* The preview line for a persona: its label plus a sample reply. For a custom
-   voice there is nothing to sample - the textarea below is the description - so
-   the strip only explains what will happen. Pure, so the first render and every
-   tap build the exact same text. */
-export function personaPreview(persona) {
-    const meta = AI_PERSONAS.find((option) => option.value === persona) || AI_PERSONAS[0];
+/* Four independent tone scales. Keys match the API columns (ai_tone_*) and the
+   Python table in app/prompts/text.py; the bands mirror the descriptors the
+   prompt uses, so the slider caption and the model instruction always agree. */
+export const AI_TONE_SCALES = [
+    {
+        key: 'kindness',
+        field: 'ai_tone_kindness',
+        label: 'Доброта',
+        low: 'Добряк',
+        high: 'Чёрт',
+        bands: [
+            { max: 25, label: 'Сухо и холодно, без сюсюканья' },
+            { max: 50, label: 'Сдержанно-доброжелательно' },
+            { max: 75, label: 'Тепло и поддерживающе' },
+            { max: 100, label: 'Мягко, бережно и с терпением' },
+        ],
+    },
+    {
+        key: 'directness',
+        field: 'ai_tone_directness',
+        label: 'Прямота',
+        low: 'Юлит',
+        high: 'Прямой',
+        bands: [
+            { max: 25, label: 'Юлит, смягчает, говорит намёками' },
+            { max: 50, label: 'Говорит по делу, но аккуратно' },
+            { max: 75, label: 'Называет вещи прямо, без обиняков' },
+            { max: 100, label: 'Режет правду-матку, но не по отношению к человеку' },
+        ],
+    },
+    {
+        key: 'humor',
+        field: 'ai_tone_humor',
+        label: 'Юмор',
+        low: 'Без шуток',
+        high: 'Английский юмор',
+        bands: [
+            { max: 25, label: 'Не шутит, только серьёзный тон' },
+            { max: 50, label: 'Редкие уместные шутки' },
+            { max: 75, label: 'Регулярный лёгкий юмор' },
+            { max: 100, label: 'Тонкий, сухой, интеллектуальный английский юмор' },
+        ],
+    },
+    {
+        key: 'sarcasm',
+        field: 'ai_tone_sarcasm',
+        label: 'Сарказм',
+        low: 'Без сарказма',
+        high: 'Стебёт как чёрт',
+        bands: [
+            { max: 25, label: 'Без сарказма и подколов' },
+            { max: 50, label: 'Лёгкая добродушная ирония' },
+            { max: 75, label: 'Заметный сарказм без оскорблений личности' },
+            { max: 100, label: 'Острый дружеский стёб, красная линия — оскорбление личности' },
+        ],
+    },
+];
+
+export const AI_TONE_DEFAULTS_FALLBACK = { kindness: 60, directness: 60, humor: 30, sarcasm: 10 };
+
+export function getPersonaMeta(persona) {
+    return AI_PERSONAS.find((option) => option.value === persona) || AI_PERSONAS[0];
+}
+
+export function getToneDefaults(persona) {
+    const meta = getPersonaMeta(persona);
+    return { ...AI_TONE_DEFAULTS_FALLBACK, ...(meta.tones || {}) };
+}
+
+export function clampToneLevel(value, fallback = 50) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(number)));
+}
+
+export function toneBand(scaleKey, value) {
+    const scale = AI_TONE_SCALES.find((item) => item.key === scaleKey);
+    if (!scale) return { label: '' };
+    const level = clampToneLevel(value, 50);
+    return scale.bands.find((band) => level <= band.max) || scale.bands[scale.bands.length - 1];
+}
+
+/* Resolve the stored profile into the values the card starts with. NULL means
+   "use the persona preset"; legacy ai_humor_enabled=false pins humour and
+   sarcasm to zero, exactly like the backend prompt does. */
+export function resolveToneState(user, persona) {
+    const defaults = getToneDefaults(persona);
+    const forcedOff = user?.ai_humor_enabled === false;
+    let explicit = false;
+    const tones = {};
+    AI_TONE_SCALES.forEach(({ key, field }) => {
+        const raw = user?.[field];
+        if (raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) {
+            explicit = true;
+            tones[key] = clampToneLevel(raw, defaults[key]);
+        } else {
+            tones[key] = defaults[key];
+        }
+    });
+    if (forcedOff) {
+        tones.humor = 0;
+        tones.sarcasm = 0;
+    }
+    if (tones.humor === 0) tones.sarcasm = 0;
+    return {
+        tones,
+        tuned: explicit || forcedOff,
+    };
+}
+
+/* The preview line for a persona: its label plus a sample reply, and a meta
+   line that always spells out the active preset, tone state, address and length.
+   Pure, so the first render and every change build the exact same text. */
+export function personaPreview(persona, options = {}) {
+    const meta = getPersonaMeta(persona);
     const isCustom = meta.value === 'custom';
+    const tones = { ...getToneDefaults(meta.value), ...(options.tones || {}) };
+    if (tones.humor === 0) tones.sarcasm = 0;
+    const tuned = !!options.tuned;
+    const address = AI_ADDRESS_STYLES.find((item) => item.value === options.address)?.label || 'Авто';
+    const length = AI_RESPONSE_LENGTHS.find((item) => item.value === options.length)?.label || 'Обычно';
+    const customText = String(options.customText || '').trim();
+    const previewText = isCustom && customText
+        ? `Ваш стиль: «${customText.length > 120 ? `${customText.slice(0, 120)}…` : customText}»`
+        : (isCustom ? meta.sample : `«${meta.sample}»`);
+    const metaParts = [
+        meta.label,
+        tuned ? 'настроен' : '',
+        address,
+        length,
+        `Доброта ${tones.kindness}`,
+        `Прямота ${tones.directness}`,
+        `Юмор ${tones.humor}`,
+        `Сарказм ${tones.sarcasm}`,
+    ].filter(Boolean);
     return {
         label: isCustom ? 'Как это работает' : `Пример реплики · ${meta.label}`,
-        text: isCustom ? meta.sample : `«${meta.sample}»`,
+        text: previewText,
+        meta: metaParts.join(' · '),
     };
 }
 
@@ -289,16 +426,36 @@ function mannerHint(options, current) {
     return options.find((option) => option.value === current)?.hint || '';
 }
 
-function renderPersonaManner(user) {
-    const address = AI_ADDRESS_STYLES.some((o) => o.value === user.ai_address_style)
-        ? user.ai_address_style
-        : 'auto';
-    const length = AI_RESPONSE_LENGTHS.some((o) => o.value === user.ai_response_length)
-        ? user.ai_response_length
-        : 'normal';
-    // NULL means "not set": humour follows the character, and the switch shows on.
-    const humor = user.ai_humor_enabled !== false;
+function renderToneRows(tones) {
+    return AI_TONE_SCALES.map(({ key, label, low, high }) => {
+        const value = tones[key];
+        const band = toneBand(key, value);
+        const aria = `${label}: ${value} из 100. ${band.label}`;
+        return `
+            <div class="profile-tone-row" data-tone-row="${key}">
+                <div class="profile-tone-head">
+                    <label class="profile-tone-label" for="tone-${key}">${escapeHtml(label)}</label>
+                    <span class="profile-tone-level">
+                        <output id="tone-${key}-value" for="tone-${key}" class="profile-tone-value">${value}</output>
+                        <span class="profile-tone-max">/100</span>
+                    </span>
+                </div>
+                <input type="range" id="tone-${key}" data-tone="${key}" min="0" max="100" step="5" value="${value}"
+                       aria-valuetext="${escapeHtml(aria)}" class="profile-tone-range">
+                <div class="profile-tone-ends" aria-hidden="true">
+                    <span>← ${escapeHtml(low)}</span>
+                    <span>${escapeHtml(high)} →</span>
+                </div>
+                <p class="profile-tone-desc">
+                    <span class="profile-tone-desc__label">Сейчас</span>
+                    <span id="tone-${key}-desc">${escapeHtml(band.label)}</span>
+                </p>
+            </div>
+        `;
+    }).join('');
+}
 
+function renderPersonaManner(address, length) {
     return `
         <div class="profile-persona-manner">
             <div class="profile-manner-group">
@@ -307,6 +464,7 @@ function renderPersonaManner(user) {
                     ${mannerOptions(AI_ADDRESS_STYLES, address, 'set-ai-address')}
                 </div>
                 <p id="persona-address-hint" class="profile-manner-hint">${mannerHint(AI_ADDRESS_STYLES, address)}</p>
+                <p class="profile-manner-note">Работает поверх выбранного характера: выбранное обращение важнее того, что задаёт персона.</p>
             </div>
             <div class="profile-manner-group">
                 <span class="profile-section-label">Длина ответа</span>
@@ -314,17 +472,8 @@ function renderPersonaManner(user) {
                     ${mannerOptions(AI_RESPONSE_LENGTHS, length, 'set-ai-length')}
                 </div>
                 <p id="persona-length-hint" class="profile-manner-hint">${mannerHint(AI_RESPONSE_LENGTHS, length)}</p>
+                <p class="profile-manner-note">Меняет объём в пределах формата карточки: коротко — без вступлений, подробно — с пояснением причины.</p>
             </div>
-            <button type="button" data-action="toggle-ai-humor" role="switch" aria-checked="${humor}"
-                    class="profile-manner-switch-row">
-                <span class="min-w-0">
-                    <span class="profile-manner-switch-row__title">Юмор и ирония</span>
-                    <span class="profile-manner-switch-row__hint">Шутки в ответах. Выключите, если нужны только факты.</span>
-                </span>
-                <span class="profile-manner-switch" aria-hidden="true">
-                    <span class="profile-manner-switch__knob"></span>
-                </span>
-            </button>
         </div>
     `;
 }
@@ -347,11 +496,92 @@ export const MAX_FEEDBACK_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
    ever disagreeing about how much wording is allowed. */
 export const PERSONA_TEXT_MAX = 1000;
 
-export function renderPersonaCard(user) {
+function resolveStyleCardState(user) {
     const current = AI_PERSONAS.some((p) => p.value === user.ai_persona) ? user.ai_persona : 'kind';
     const isCustom = current === 'custom';
     const text = user.ai_persona_custom_text || '';
-    const preview = personaPreview(current);
+    const address = AI_ADDRESS_STYLES.some((o) => o.value === user.ai_address_style)
+        ? user.ai_address_style
+        : 'auto';
+    const length = AI_RESPONSE_LENGTHS.some((o) => o.value === user.ai_response_length)
+        ? user.ai_response_length
+        : 'normal';
+    const initialTone = resolveToneState(user, current);
+    const preview = personaPreview(current, {
+        tones: initialTone.tones,
+        tuned: initialTone.tuned,
+        address,
+        length,
+        customText: isCustom ? text : '',
+    });
+    const initialState = {
+        persona: current,
+        address,
+        length,
+        tuned: initialTone.tuned,
+        tones: initialTone.tones,
+        customText: isCustom ? text : '',
+    };
+    return { current, isCustom, text, address, length, initialTone, preview, initialState };
+}
+
+export function renderPersonaCard(user) {
+    const { current, address, length, initialTone } = resolveStyleCardState(user);
+    const meta = getPersonaMeta(current);
+    const addressLabel = AI_ADDRESS_STYLES.find((item) => item.value === address)?.label || 'Авто';
+    const lengthLabel = AI_RESPONSE_LENGTHS.find((item) => item.value === length)?.label || 'Обычно';
+    const toneChips = AI_TONE_SCALES.map(({ key, label }) => {
+        const value = initialTone.tones[key];
+        const band = toneBand(key, value);
+        return `
+            <span class="profile-style-chip" title="${escapeHtml(band.label)}">
+                <span class="profile-style-chip__top">
+                    <span class="profile-style-chip__label">${escapeHtml(label)}</span>
+                    <span class="profile-style-chip__value">${value}</span>
+                </span>
+                <span class="profile-style-chip__desc">${escapeHtml(band.label)}</span>
+            </span>
+        `;
+    }).join('');
+
+    return `
+        <section id="ai-style-summary" class="glass profile-card rounded-2xl p-4 mb-4"
+                 aria-labelledby="profile-persona-title">
+            <div class="flex items-center justify-between gap-3 mb-1">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="profile-icon" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
+                    </span>
+                    <h3 id="profile-persona-title" class="font-semibold truncate">Стиль ИИ</h3>
+                </div>
+                <button type="button" data-action="open-ai-style-modal"
+                        class="profile-style-open">Настроить</button>
+            </div>
+            <p class="text-xs text-surface-500 dark:text-surface-400 pl-[42px]">
+                Характер, тон, обращение и длина ответа. На расчёты и цифры не влияет.
+            </p>
+            <div class="profile-style-summary">
+                <div class="profile-style-summary__head">
+                    <span class="profile-style-summary__persona">
+                        <span aria-hidden="true">${meta.emoji}</span>
+                        ${escapeHtml(meta.label)}
+                    </span>
+                    <span class="profile-tuned-badge ${initialTone.tuned ? '' : 'hidden'}">настроен</span>
+                </div>
+                <div class="profile-style-summary__pills">
+                    <span>${escapeHtml(addressLabel)}</span>
+                    <span>${escapeHtml(lengthLabel)}</span>
+                </div>
+                <div class="profile-style-summary__tones">${toneChips}</div>
+            </div>
+            <p class="profile-style-note mt-2.5">Стиль применяется к новым ответам. Старые карточки остаются прежними — их можно пересчитать вручную.</p>
+        </section>
+    `;
+}
+
+export function renderStyleModal(user) {
+    const { current, isCustom, text, address, length, initialTone, preview, initialState } =
+        resolveStyleCardState(user);
 
     const options = AI_PERSONAS.map(({ value, emoji, label, hint }) => {
         const active = value === current;
@@ -368,41 +598,79 @@ export function renderPersonaCard(user) {
     }).join('');
 
     return `
-        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-persona-title">
-            <div class="flex items-center justify-between gap-3 mb-1">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="profile-icon" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
-                    </span>
-                    <h3 id="profile-persona-title" class="font-semibold truncate">Характер ИИ</h3>
+        <div class="style-modal fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4"
+             role="dialog" aria-modal="true" aria-labelledby="style-modal-title">
+            <div class="style-modal__backdrop absolute inset-0 bg-black/45 dark:bg-black/65"
+                 data-action="close-ai-style-modal"></div>
+            <div class="style-modal__panel relative w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[88dvh]
+                        bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl sm:rounded-2xl
+                        border-t sm:border border-zinc-200 dark:border-white/10 flex flex-col overflow-hidden"
+                 role="document">
+                <div class="style-modal__handle" aria-hidden="true"></div>
+                <div class="style-modal__header">
+                    <div class="min-w-0">
+                        <h3 id="style-modal-title" class="text-base font-bold leading-tight">Стиль ИИ</h3>
+                        <p class="text-[11px] leading-snug text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Характер, тон, обращение и длина. На расчёты и цифры не влияет.
+                        </p>
+                    </div>
+                    <button type="button" data-action="close-ai-style-modal" aria-label="Закрыть"
+                            class="style-modal__close">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
                 </div>
-                <button type="button" data-action="save-ai-persona"
-                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
-                    Сохранить
-                </button>
-            </div>
-            <p class="text-xs text-surface-500 dark:text-surface-400 mb-3 pl-[42px]">
-                Характер и манера ИИ-тренера и нутрициолога. На расчёты и цифры не влияет.
-            </p>
-            <div class="profile-persona-grid" role="group" aria-label="Характер ИИ-тренера и нутрициолога">
-                ${options}
-            </div>
-            <div class="profile-persona-preview" aria-live="polite">
-                <div id="persona-preview-label" class="profile-persona-preview__label">${escapeHtml(preview.label)}</div>
-                <p id="persona-preview-text" class="profile-persona-preview__text">${escapeHtml(preview.text)}</p>
-            </div>
-            <div id="persona-custom-field" class="profile-persona-custom ${isCustom ? '' : 'hidden'}">
-                <label for="persona-custom-text" class="profile-section-label block mb-1.5">Свой стиль</label>
-                <textarea id="persona-custom-text" data-field="persona-custom-text" rows="3" maxlength="${PERSONA_TEXT_MAX}"
-                          placeholder="Например: говори спокойно, обращайся по имени, без сленга и восклицательных знаков"
-                          class="profile-persona-textarea">${escapeHtml(text)}</textarea>
-                <div class="flex items-baseline justify-between gap-2 mt-1">
-                    <p class="text-[11px] text-surface-500 dark:text-surface-400">Опишите тон, обращение и длину ответа</p>
-                    <span id="persona-custom-count" class="text-[11px] tabular-nums text-surface-400 dark:text-zinc-500">${text.length}/${PERSONA_TEXT_MAX}</span>
+                <div class="style-modal__body">
+                    <div id="ai-style-card" data-initial-style="${escapeHtml(JSON.stringify(initialState))}">
+                        <div class="profile-persona-grid" role="group" aria-label="Характер ИИ-тренера и нутрициолога">
+                            ${options}
+                        </div>
+                        <div class="profile-tone-summary">
+                            <span id="persona-selected-name" class="profile-tone-summary__name">${escapeHtml(getPersonaMeta(current).label)}</span>
+                            <span id="persona-tuned-badge" class="profile-tuned-badge ${initialTone.tuned ? '' : 'hidden'}">настроен</span>
+                            <button type="button" id="persona-reset-tone" data-action="reset-ai-tone"
+                                    class="profile-reset-tone ${initialTone.tuned ? '' : 'hidden'}">Сбросить тон к пресету</button>
+                        </div>
+                        <div class="profile-tone-section">
+                            <div class="flex items-baseline justify-between gap-2">
+                                <span class="profile-section-label">Тон</span>
+                                <span class="text-[10px] text-zinc-400 dark:text-zinc-500">0–100 · шаг 5</span>
+                            </div>
+                            <div class="profile-tone-list">
+                                ${renderToneRows(initialTone.tones)}
+                            </div>
+                        </div>
+                        ${renderPersonaManner(address, length)}
+                        <div id="persona-custom-field" class="profile-persona-custom ${isCustom ? '' : 'hidden'}">
+                            <label for="persona-custom-text" class="profile-section-label block mb-1.5">Свой стиль</label>
+                            <textarea id="persona-custom-text" data-field="persona-custom-text" rows="3" maxlength="${PERSONA_TEXT_MAX}"
+                                      placeholder="Например: говори спокойно, обращайся по имени, без сленга и восклицательных знаков"
+                                      class="profile-persona-textarea">${escapeHtml(text)}</textarea>
+                            <div class="flex items-baseline justify-between gap-2 mt-1">
+                                <p class="text-[11px] text-zinc-500 dark:text-zinc-400">Опишите тон, обращение и длину ответа</p>
+                                <span id="persona-custom-count" class="text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">${text.length}/${PERSONA_TEXT_MAX}</span>
+                            </div>
+                            <p class="profile-style-note">Уровни тона выше имеют приоритет при конфликте со свободным текстом.</p>
+                        </div>
+                        <div class="profile-persona-preview" aria-live="polite">
+                            <div id="persona-preview-label" class="profile-persona-preview__label">${escapeHtml(preview.label)}</div>
+                            <p id="persona-preview-text" class="profile-persona-preview__text">${escapeHtml(preview.text)}</p>
+                            <p id="persona-preview-meta" class="profile-persona-preview__meta">${escapeHtml(preview.meta)}</p>
+                        </div>
+                        <div class="profile-style-notes">
+                            <p class="profile-style-note">Стиль применяется к новым ответам ИИ. Старые карточки останутся прежними — их можно пересчитать вручную.</p>
+                            <p class="profile-style-note">Уровни тона влияют на формулировки, но не на цифры, расчёты и формат. Пересчёт расходует квоту соответствующего AI-действия.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="style-modal__footer">
+                    <p id="persona-dirty" class="profile-dirty-indicator hidden" role="status">Есть несохранённые изменения</p>
+                    <div class="style-modal__actions">
+                        <button type="button" data-action="close-ai-style-modal" class="style-modal__cancel">Отмена</button>
+                        <button type="button" data-action="save-ai-persona" class="style-modal__save">Сохранить</button>
+                    </div>
                 </div>
             </div>
-            ${renderPersonaManner(user)}
-        </section>
+        </div>
     `;
 }
 

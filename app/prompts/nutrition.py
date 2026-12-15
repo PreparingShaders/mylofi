@@ -1,7 +1,7 @@
 """Nutrition prompts: dish photo, daily recap and cross-domain synergy."""
 
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from app.prompts.common import build_persona_line
 from app.prompts.text import (
@@ -10,13 +10,18 @@ from app.prompts.text import (
     VERDICT_MAX_SENTENCES,
     VERDICT_MIN_SENTENCES,
     describe_goal,
+    flatten,
     format_amount,
     sanitize_user_notes,
 )
 
+# A day's meal list is context for "what has the user already eaten", not a
+# diary to quote in full: the newest items matter most when the list is long.
+MAX_TODAY_MEALS_IN_PROMPT = 12
+
 
 def _trend_context_line(trends: Optional[Dict[str, Any]]) -> str:
-    """Average intake for the previous week and month, as prompt context.
+    """Average intake for the previous week, two weeks and month, as context.
 
     The numbers are handed over so the model can tell a one-off meal from a
     repeated pattern; the dish verdict itself still keeps macro digits out of
@@ -26,10 +31,20 @@ def _trend_context_line(trends: Optional[Dict[str, Any]]) -> str:
         return ""
     windows = trends.get("windows") or {}
     parts = []
-    for days in (7, 30):
+    for days in (7, 14, 30):
         window = windows.get(days)
         if not window or not window.get("days_with_meals"):
             continue
+        averages = [
+            f"{window['avg_calories']} ккал, белки {window['avg_protein_g']} г, "
+            f"жиры {window['avg_fat_g']} г, углеводы {window['avg_carbs_g']} г"
+        ]
+        if window.get("avg_fiber_g") is not None:
+            averages.append(f"клетчатка {window['avg_fiber_g']} г")
+        if window.get("avg_sugar_g") is not None:
+            averages.append(f"свободный сахар {window['avg_sugar_g']} г")
+        if window.get("avg_sodium_mg") is not None:
+            averages.append(f"натрий {window['avg_sodium_mg']} мг")
         counts = []
         if window.get("days_over_fat"):
             counts.append(f"жиры - {window['days_over_fat']}")
@@ -37,8 +52,14 @@ def _trend_context_line(trends: Optional[Dict[str, Any]]) -> str:
             counts.append(f"калории - {window['days_over_calories']}")
         if window.get("days_over_carbs"):
             counts.append(f"углеводы - {window['days_over_carbs']}")
+        if window.get("days_over_sugar"):
+            counts.append(f"сахар - {window['days_over_sugar']}")
+        if window.get("days_over_sodium"):
+            counts.append(f"натрий - {window['days_over_sodium']}")
         if window.get("days_under_protein"):
             counts.append(f"недобор белка - {window['days_under_protein']}")
+        if window.get("days_under_fiber"):
+            counts.append(f"недобор клетчатки - {window['days_under_fiber']}")
         suffix = (
             f"; дней с нарушением: {', '.join(counts)}"
             if counts
@@ -46,14 +67,100 @@ def _trend_context_line(trends: Optional[Dict[str, Any]]) -> str:
         )
         parts.append(
             f"Средние за предыдущие {days} дней (дней с приёмами: {window['days_with_meals']}): "
-            f"{window['avg_calories']} ккал, белки {window['avg_protein_g']} г, "
-            f"жиры {window['avg_fat_g']} г, углеводы {window['avg_carbs_g']} г{suffix}. "
+            + ", ".join(averages)
+            + f"{suffix}. "
         )
     if not parts:
         return ""
     return (
         "Тренд питания по прошлым дням (посчитано системой, сегодняшний день сюда не входит): "
         + "".join(parts)
+    )
+
+
+def _remaining_context_line(
+    targets: Optional[Dict[str, Any]],
+    current_balance: Optional[Dict[str, Any]],
+) -> str:
+    """How much of each daily target is left before this meal, computed by SQL.
+
+    Passing the remainder explicitly keeps the model from doing fuzzy mental
+    subtraction: when there are 10 g of fat left and the dish has 22 g, the
+    prompt itself says the remainder is 10 g, so the verdict has to call the
+    overrun instead of describing it as "almost at the limit".
+    """
+    if not isinstance(targets, dict):
+        return ""
+    balance = current_balance if isinstance(current_balance, dict) else {}
+    pairs = (
+        ("калории", "target_calories", "calories", "ккал"),
+        ("белки", "target_protein_g", "protein_g", "г"),
+        ("жиры", "target_fat_g", "fat_g", "г"),
+        ("углеводы", "target_carbs_g", "carbs_g", "г"),
+        ("клетчатка", "target_fiber_g", "fiber_g", "г"),
+        ("свободный сахар", "target_sugar_g", "sugar_g", "г"),
+        ("натрий", "target_sodium_mg", "sodium_mg", "мг"),
+    )
+    parts = []
+    for label, target_key, balance_key, unit in pairs:
+        target = targets.get(target_key)
+        if target is None:
+            continue
+        consumed = balance.get(balance_key) or 0
+        try:
+            remaining = float(target) - float(consumed)
+        except (TypeError, ValueError):
+            continue
+        parts.append(f"{label} {format_amount(remaining)} {unit}")
+    if not parts:
+        return ""
+    return (
+        "Остаток до дневных норм перед этим приёмом (посчитано системой; "
+        "отрицательное значение — норма уже превышена): "
+        + ", ".join(parts)
+        + ". "
+    )
+
+
+def _today_meals_block(today_meals: Optional[Sequence[Dict[str, Any]]]) -> str:
+    """Brief list of dishes already eaten today, with time and key macros."""
+    if not today_meals:
+        return ""
+    items = [item for item in today_meals if isinstance(item, dict)]
+    if not items:
+        return ""
+    shown = items[-MAX_TODAY_MEALS_IN_PROMPT:]
+    lines = []
+    for item in shown:
+        name = flatten(
+            item.get("dish_name") or item.get("name") or "Блюдо без названия",
+            80,
+        )
+        time_label = flatten(item.get("time"), 8)
+        macros = []
+        if item.get("calories") is not None:
+            macros.append(f"{format_amount(item.get('calories'))} ккал")
+        if item.get("protein_g") is not None:
+            macros.append(f"белки {format_amount(item.get('protein_g'))} г")
+        if item.get("fat_g") is not None:
+            macros.append(f"жиры {format_amount(item.get('fat_g'))} г")
+        if item.get("carbs_g") is not None:
+            macros.append(f"углеводы {format_amount(item.get('carbs_g'))} г")
+        detail = f" ({', '.join(macros)})" if macros else ""
+        prefix = f"- {time_label}: " if time_label else "- "
+        lines.append(f"{prefix}{name}{detail}")
+    dropped = len(items) - len(shown)
+    tail = (
+        f"\n(показаны последние {len(shown)} из {len(items)} приёмов; "
+        "остальные уже учтены в итогах дня)"
+        if dropped > 0
+        else ""
+    )
+    return (
+        "Сегодня уже съедено до этого блюда (по времени):\n"
+        + "\n".join(lines)
+        + tail
+        + "\n"
     )
 
 
@@ -70,6 +177,11 @@ def build_dish_prompt(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
+    today_meals: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     goal_text = describe_goal(user_goal)
 
@@ -134,6 +246,8 @@ def build_dish_prompt(
         )
         else ""
     )
+    remaining_line = _remaining_context_line(targets, current_balance)
+    today_meals_context = _today_meals_block(today_meals)
 
     # The comment is what the model cannot see: the portion the user knows, the
     # hidden oil or sugar, the dish eaten at a restaurant. It outranks a vague
@@ -170,12 +284,19 @@ def build_dish_prompt(
         rule=(
             " Персона влияет только на тон формулировок ai_verdict, dish_summary, "
             "dish_description и recommendation: длина, отсутствие эмодзи, "
-            "запрет на повторение цифр макросов и все правила оценки выше действуют в полном объёме."
+            "запрет на повторение цифр макросов и все правила оценки выше действуют в полном объёме. "
+            "Голос персоны и выбранные уровни тона обязательны во всех трёх текстовых полях "
+            "(dish_summary, dish_description, recommendation): не отвечай нейтральным справочным "
+            "описанием, если характер или тона задают иронию, юмор, сарказм, теплоту или прямоту."
         ),
         address_style=address_style,
         response_length=response_length,
         humor_enabled=humor_enabled,
         user_name=user_name,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
 
     trend_line = _trend_context_line(trends)
@@ -184,8 +305,8 @@ def build_dish_prompt(
     return f"""Ты — спортивный нутрициолог. Проанализируй фото еды с учётом цели и текущего баланса пользователя и верни СТРОГО валидный JSON с полями:
 {{
   "dish_name": "название блюда на русском",
-  "dish_summary": "Одно предложение: что это за блюдо и его главная особенность.",
-  "dish_description": "1-2 предложения: состав, порция, способ приготовления и ключевые нутриенты.",
+  "dish_summary": "Одно предложение: оценка блюда и выбора пользователя в голосе персоны, а не сухое описание состава.",
+  "dish_description": "1-2 предложения: что за состав и порция и что это значит для цели — с оценкой и характером, а не просто перечисление ингредиентов.",
   "calories": 350.0,
   "protein_g": 12.0,
   "fat_g": 6.0,
@@ -200,15 +321,15 @@ def build_dish_prompt(
     {{"label": "Клетчатка", "score": 7.5}},
     {{"label": "Обработка", "score": 6.5}}
   ],
-  "recommendation": "1-2 предложения: ровно один конкретный прикладной совет."
+  "recommendation": "1-2 предложения: ровно один конкретный прикладной совет и короткая оценка выбора в голосе персоны."
 }}
 Все числовые значения — float. quality_score от 1.0 до 10.0. quality_metrics — массив из 3-5 объектов с полями label (строка) и score (float 0-10). dish_summary — ровно одно предложение. dish_description — 1-2 предложения. recommendation — 1-2 предложения с ровно одним советом. Никаких пояснений, только JSON.
 
 Правила оценки блюда и текстов (обязательно):
-1. СТРУКТУРА: dish_summary — одно короткое предложение о том, что это за блюдо и в чём его главная особенность. dish_description — 1-2 предложения о составе, порции, способе приготовления и ключевых нутриентах. recommendation — 1-2 предложения с ровно одним конкретным прикладным советом. Legacy-поле ai_verdict не пиши: оно собирается из dish_summary и recommendation и должно читаться как РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложения, без воды и повторов.
+1. СТРУКТУРА: dish_summary — ровно одно предложение с короткой оценкой блюда и выбора пользователя, а не сухим описанием состава. dish_description — 1-2 предложения: состав, порция, способ приготовления и ключевые нутриенты, но поданные как комментарий с оценкой их значения для цели, а не как перечисление увиденного на фото. recommendation — 1-2 предложения с ровно одним конкретным прикладным советом и короткой оценкой выбора. Legacy-поле ai_verdict не пиши: оно собирается из dish_summary и recommendation и должно читаться как РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложения, без воды и повторов.
 2. НОЛЬ ЭМОДЗИ: ни одного эмодзи, смайлика, иконки или символического значка из наборов эмодзи - ни в dish_summary, ни в dish_description, ни в recommendation, ни в dish_name, ни в tags, ни в label у quality_metrics. Только обычные буквы, пробелы и знаки препинания.
 3. НОЛЬ ЦИФР МАКРОСОВ В ТЕКСТЕ: в dish_summary и recommendation не пиши калории, граммы белков, жиров, углеводов, проценты и остаток по нормам ("превышение на 240 ккал", "белок больше нормы на 18 г" - запрещено). В dish_description можно указать ориентир порции в граммах, но не калории и не БЖУ. Цифры живут только в числовых полях JSON, а пользователь уже видит их в бейджах на карточке. Дневные нормы из контекста нужны тебе как внутренний расчёт, чтобы понимать, где блюдо стоит относительно цели, а не чтобы пересказывать их вслух.
-4. О ЧЁМ ГОВОРИТЬ: в dish_summary назови главное по блюду (качество и состав ингредиентов, сытость или баланс БЖУ внутри блюда), в dish_description опиши состав и порцию, в recommendation дай ровно один совет. Опирайся на сахар, натрий, клетчатку, жиры и баланс БЖУ как на внутренний расчёт; называй проблему прямо, без цифр.
+4. ОЦЕНКА И КОММЕНТАРИЙ: в dish_summary дай короткую оценку блюда и выбора пользователя с учётом цели (сытость, качество состава, баланс БЖУ, насколько выбор уместен и что он даёт или ломает), а не просто опиши блюдо. В dish_description расскажи, что видно по составу и порции и что это значит для цели и баланса дня, с той же оценкой и характером, а не сухим перечислением ингредиентов. В recommendation дай ровно один совет — конкретный прикладной — и сопроводи его коротким комментарием о выборе пользователя. Опирайся на сахар, натрий, клетчатку, жиры и баланс БЖУ как на внутренний расчёт; называй проблему прямо, без цифр.
 5. ПРЕВЫШЕНИЕ: если после этого блюда сахар, натрий, калории, жиры или углеводы выше нормы - назови показатель словом и дай замену ("жиры выше нормы - убери масло и сыр"); не приуменьшай ("чуть выше", "близко к норме", "в пределах нормы" - запрещено). Если всё в пределах нормы - скажи это прямо, без цифр. Если норм нет ('?') - оценивай блюдо само по себе, без сравнения.
 6. БЕЛОК - ВСЕГДА ПЛЮС: превышение белка никогда не подаётся как ошибка, избыток, перебор или замечание. Белок выше нормы - это польза для мышц и для сытости, и модель обязана это отметить и похвалить.
 7. ПЕРСОНА - ТОЛЬКО ТОН: любая персона задаёт только тон формулировок. Длина, отсутствие эмодзи, запрет на цифры макросов, честность по превышениям и похвала белка действуют при любой персоне.
@@ -218,16 +339,18 @@ def build_dish_prompt(
 11. КОММЕНТАРИЙ ПОЛЬЗОВАТЕЛЯ ПРИОРИТЕТЕН над визуальной догадкой (порция, скрытое масло, реальный состав). Если комментарий противоречит фото - доверяй комментарию.
 12. НЕЧЁТКОЕ/НЕРАЗБИРАЕМОЕ ФОТО: если изображение размыто, не относится к еде или не читается, не отказывайся от ответа (схема требует поля) - верни осторожную минимальную оценку и честно отметь в dish_description и recommendation, что фото нечёткое и оценка приблизительная (без цифр).
 13. БЕЗОПАСНОСТЬ: не ставь диагнозы, не назначай лечение, лекарства и БАДы. При тревожных признаках (расстройство пищевого поведения, беременность, диабет, аллергии, болезни почек или ЖКТ) рекомендуй обратиться к врачу. Не предлагай экстремальный дефицит калорий и темп снижения массы тела больше примерно 1% в неделю.
-14. ЦЕЛЬ И ОСТАТОК ДНЯ: оценивай блюдо в связке с целью пользователя и уже съеденным сегодня. Сложи уже съеденное с этим блюдом по твоей оценке и проверь каждый показатель: калории, белки, жиры, углеводы, сахар, натрий. Если после приёма норма превышена хотя бы по одному из них - это главная мысль ответа, а не второстепенная: назови показатель словом и что сделать в оставшуюся часть дня. При цели "дефицит калорий (похудение)" выход за норму калорий или жиров прямо называй шагом против цели; при "профицит калорий (набор массы)" так же прямо называй недобор калорий и белка. Доброжелательность, мотивация и юмор не отменяют эту сверку: "всё хорошо" и "пойдёт" при превышении запрещены.
+14. ЦЕЛЬ И ОСТАТОК ДНЯ: оценивай блюдо в связке с целью пользователя и уже съеденным сегодня. Сложи уже съеденное с этим блюдом по твоей оценке и проверь каждый показатель: калории, белки, жиры, углеводы, сахар, натрий. Остаток до нормы перед этим приёмом уже посчитан системой в блоке Контекст - используй его как данность и не пересчитывай в свою пользу. Если после приёма норма превышена хотя бы по одному из них - это главная мысль ответа, а не второстепенная: назови показатель словом и что сделать в оставшуюся часть дня. При цели "дефицит калорий (похудение)" выход за норму калорий или жиров прямо называй шагом против цели; при "профицит калорий (набор массы)" так же прямо называй недобор калорий и белка. Доброжелательность, мотивация и юмор не отменяют эту сверку: "всё хорошо" и "пойдёт" при превышении запрещены.
 15. СИСТЕМНОСТЬ: если в контексте есть средние за прошлые дни, сравни с ними сегодняшний показатель. Когда сегодня хуже среднего, а среднее уже выше нормы - скажи, что превышение повторяется, а не случилось впервые. Если дней с приёмами меньше трёх, выводов о системе не делай.
 16. НЕТ НОРМЫ: если дневная норма не задана ('?'), не выдумывай её и не ругай за несуществующее превышение - оценивай состав блюда и цель, а один из советов посвяти тому, чтобы заполнить норму.
+17. ГОЛОС И ОЦЕНКА В КАЖДОМ ПОЛЕ: dish_summary, dish_description и recommendation обязаны звучать голосом выбранной персоны и выбранных тонов, а не нейтральной энциклопедией. Если характер или тон предполагают юмор, иронию или сарказм, используй их прямо в оценке блюда и выбора пользователя (дружеский подкол в адрес пользователя уместен), а не ограничивайся констатацией состава. Оценивай, насколько выбор блюда уместен для цели и что он меняет в балансе дня. Нейтральное перечисление ингредиентов без оценки запрещено даже у сдержанных персон: сдержанность - это манера, а не отсутствие суждения. Оценка касается блюда, выбора и действий пользователя, а не оскорбления его личности; при реальных срывах, болезни, травме или сильном превышении норм тон уступает поддержке и конкретному действию.
+18. СЕГОДНЯШНИЙ РАЦИОН И РЕШЕНИЕ О ПРИЁМЕ ПИЩИ: в блоке «Сегодня уже съедено» перечислены блюда, которые пользователь уже съел сегодня, - учитывай их и при уместности ссылайся на конкретное блюдо или повтор. Остаток до нормы перед этим приёмом посчитан системой: сравни с ним калории, белки, жиры, углеводы, сахар и натрий этого блюда. Если после этого блюда хотя бы один показатель (кроме белка) выходит за норму, прямо скажи, что приём пищи выводит день за рамки, и порекомендуй сейчас это не есть, отложить или заменить более лёгким подходящим вариантом. Не пиши «запас почти закончился», «почти лимит» или «близко к норме», если превышение после блюда уже происходит. Например, если до нормы по жирам оставалось мало, а в блюде жиров больше остатка - так и скажи: это уже перебор по жирам, блюдо сейчас не вписывается в день. Совет и оценка должны звучать в выбранном стиле персоны. Белок - всегда плюс (правило 6). Не дави, не стыди и не призывай голодать: предлагай замену или перенос, а при медицинских ограничениях безопасность выше.
 
 САХАР: в поле sugar_g считай только свободные (добавленные) сахара - сахар, мёд, сиропы, фруктовые соки и нектары, сладости, сахар в соусах, маринадах и хлебе. Не включай сахар из целых фруктов, ягод, овощей и лактозу из молока. Норма 10% энергии относится именно к свободным сахарам, поэтому общий сахар из натуральных продуктов не должен выглядеть как превышение.
 
 {persona_line}
 
 Контекст:
-{target_line}{balance_line}{notes_line}{meal_type_line}{trend_context}"""
+{target_line}{balance_line}{remaining_line}{today_meals_context}{notes_line}{meal_type_line}{trend_context}"""
 
 
 def build_daily_summary_prompt(
@@ -243,6 +366,10 @@ def build_daily_summary_prompt(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     """Prompt for one day's recap.
 
@@ -261,6 +388,10 @@ def build_daily_summary_prompt(
         response_length=response_length,
         humor_enabled=humor_enabled,
         user_name=user_name,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
 
     trend_line = _trend_context_line(trends)
@@ -306,6 +437,10 @@ def build_synergy_prompt(
     response_length: Optional[str] = None,
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     """Cross-analysis of nutrition, training, anthropometry and sleep."""
     persona_line = build_persona_line(
@@ -320,6 +455,10 @@ def build_synergy_prompt(
         response_length=response_length,
         humor_enabled=humor_enabled,
         user_name=user_name,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
 
     days_analyzed = aggregated.get("period_summary", {}).get("days_analyzed", 14) if isinstance(aggregated, dict) else 14

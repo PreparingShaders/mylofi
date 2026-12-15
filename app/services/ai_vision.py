@@ -74,6 +74,11 @@ def build_prompt(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
+    today_meals: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """Backward-compatible wrapper around the versioned dish prompt builder."""
     return build_dish_prompt(
@@ -89,6 +94,11 @@ def build_prompt(
         humor_enabled=humor_enabled,
         user_name=user_name,
         trends=trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
+        today_meals=today_meals,
     )
 
 
@@ -634,6 +644,11 @@ async def analyze_meal_photo(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
+    today_meals: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Analyze meal photo using cascading model fallback.
@@ -663,6 +678,11 @@ async def analyze_meal_photo(
         humor_enabled,
         user_name,
         trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
+        today_meals=today_meals,
     )
 
     def call_model(model_name: str, client: httpx.AsyncClient) -> Awaitable[Dict[str, Any]]:

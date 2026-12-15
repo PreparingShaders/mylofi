@@ -30,6 +30,10 @@ def _persona_line(
     response_length: Optional[str] = None,
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     return build_persona_line(
         COACH_PERSONA_PROMPTS,
@@ -43,6 +47,10 @@ def _persona_line(
         response_length=response_length,
         humor_enabled=humor_enabled,
         user_name=user_name,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
 
 
@@ -60,6 +68,10 @@ def build_workout_preview_prompt(
     response_length: Optional[str] = None,
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     """Prompt for the plan of the session that is about to start.
 
@@ -131,7 +143,9 @@ def build_workout_preview_prompt(
 
 {_persona_line(persona, persona_custom_text, "focus, motivation и рекомендаций",
                address_style=address_style, response_length=response_length,
-               humor_enabled=humor_enabled, user_name=user_name)}
+               humor_enabled=humor_enabled, user_name=user_name,
+               tone_kindness=tone_kindness, tone_directness=tone_directness,
+               tone_humor=tone_humor, tone_sarcasm=tone_sarcasm)}
 
 Контекст:
     {goal_line}{name_line}{athlete_line}
@@ -156,6 +170,10 @@ def build_workout_summary_prompt(
     response_length: Optional[str] = None,
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     """Prompt for the verdict on a finished session, in the user's coach voice.
 
@@ -232,7 +250,9 @@ def build_workout_summary_prompt(
 
 {_persona_line(persona, persona_custom_text, "ai_summary, recovery_advice и рекомендаций",
                address_style=address_style, response_length=response_length,
-               humor_enabled=humor_enabled, user_name=user_name)}
+               humor_enabled=humor_enabled, user_name=user_name,
+               tone_kindness=tone_kindness, tone_directness=tone_directness,
+               tone_humor=tone_humor, tone_sarcasm=tone_sarcasm)}
 
 Контекст:
 Название тренировки: {flatten(session_name, 80)}. {goal_line}{athlete_line}{totals_line}{notes_line}{rest_stats_line}Работа по мышечным группам (точные цифры из базы, названия не выдумывай):

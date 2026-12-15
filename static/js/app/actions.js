@@ -113,27 +113,36 @@ export const actionMethods = {
             case 'edit-anthropometrics':
                 Profile.openAnthropometricsModal();
                 break;
+            case 'open-ai-style-modal':
+                Profile.openStyleModal();
+                break;
+            case 'close-ai-style-modal':
+                Profile.closeStyleModal();
+                break;
             case 'set-ai-persona':
                 Profile.setPersona(
-                    this.elements.pageContent,
+                    Profile.getStyleContainer(),
                     event.target.closest('[data-action="set-ai-persona"]')?.dataset.value
                 );
                 break;
             case 'save-ai-persona':
-                await Profile.savePersona(this.elements.pageContent);
+                await Profile.savePersona(Profile.getStyleContainer());
                 break;
             case 'set-ai-address':
             case 'set-ai-length': {
                 const target = event.target.closest('[data-action]');
                 Profile.setManner(
-                    this.elements.pageContent,
+                    Profile.getStyleContainer(),
                     action === 'set-ai-address' ? 'address' : 'length',
                     target?.dataset.value
                 );
                 break;
             }
+            case 'reset-ai-tone':
+                Profile.resetTone(Profile.getStyleContainer());
+                break;
             case 'toggle-ai-humor':
-                Profile.toggleHumor(this.elements.pageContent);
+                Profile.toggleHumor(Profile.getStyleContainer());
                 break;
             case 'open-feedback-modal': {
                 const category = event.target.closest('[data-action="open-feedback-modal"]')?.dataset.category || 'question';

@@ -99,6 +99,13 @@ class User(Base):
     ai_response_length: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     ai_humor_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
+    # Tone scales (0..100). NULL means "not customised, use the persona defaults";
+    # a stored number overrides that scale in every prompt.
+    ai_tone_kindness: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_directness: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_humor: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_sarcasm: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     # Push notifications
     push_subscription: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 

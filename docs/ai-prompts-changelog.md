@@ -7,6 +7,18 @@ produced it.
 
 | Surface | Version | Date | Change |
 | --- | --- | --- | --- |
+| Dish photo analysis | `dish-2026-12-15.3` | 2026-12-15 | Today's dishes, server-computed remaining targets before the meal, and the 7/14/30-day trend metrics (fiber, sugar, sodium, off-target day counts) are passed in context; rule 18 requires saying when the meal breaks the day and recommending skipping/replacing it instead of calling it "almost at the limit". |
+| Daily recap | `daily-2026-12-15.3` | 2026-12-15 | Trend context gains the 14-day window and fiber/sugar/sodium averages with off-target counts. |
+| Dish photo analysis | `dish-2026-12-15.2` | 2026-12-15 | Voice and assessment in every text field: `dish_summary` and `dish_description` now require a persona-toned judgement of the dish and the user's choice instead of a neutral description; sarcastic persona wording aligned with the friendly-teasing red lines. |
+| Daily recap | `daily-2026-12-15.2` | 2026-12-15 | Tone instruction now applies to every text field; sarcastic persona wording aligned with the friendly-teasing red lines. |
+| Nutrition/workout synergy | `synergy-2026-12-15.2` | 2026-12-15 | Tone instruction now applies to every text field; sarcastic persona wording aligned with the friendly-teasing red lines. |
+| Workout preview | `workout-preview-2026-12-15.2` | 2026-12-15 | Tone instruction now applies to every text field; sarcastic persona wording aligned with the friendly-teasing red lines. |
+| Workout session summary | `workout-summary-2026-12-15.2` | 2026-12-15 | Tone instruction now applies to every text field; sarcastic persona wording aligned with the friendly-teasing red lines. |
+| Dish photo analysis | `dish-2026-12-15.1` | 2026-12-15 | Unified AI style: four 0-100 tone scales (kindness, directness, humor, sarcasm) appended to the manner block when set. Legacy profiles without tone levels keep byte-for-byte the previous prompt. |
+| Daily recap | `daily-2026-12-15.1` | 2026-12-15 | Unified AI style: tone scale fragments in the persona/manner block; legacy prompt unchanged. |
+| Nutrition/workout synergy | `synergy-2026-12-15.1` | 2026-12-15 | Unified AI style: tone scale fragments in the persona/manner block; legacy prompt unchanged. |
+| Workout preview | `workout-preview-2026-12-15.1` | 2026-12-15 | Unified AI style: tone scale fragments in the persona/manner block; legacy prompt unchanged. |
+| Workout session summary | `workout-summary-2026-12-15.1` | 2026-12-15 | Unified AI style: tone scale fragments in the persona/manner block; legacy prompt unchanged. |
 | Dish photo analysis | `dish-2026-12-11.2` | 2026-12-11 | PR-2: split the verdict into `dish_summary`, `dish_description` and `recommendation`; the legacy `ai_verdict` is assembled from summary + advice. |
 | Dish photo analysis | `dish-2026-12-11.1` | 2026-12-11 | Baseline extracted from `ai_vision.build_prompt` into `app/prompts/nutrition.py`; wording unchanged. |
 | Daily recap | `daily-2026-12-11.1` | 2026-12-11 | Baseline extracted from `ai_summary.build_daily_summary_prompt`; wording unchanged. |
@@ -14,6 +26,24 @@ produced it.
 | Workout preview | `workout-preview-2026-12-11.1` | 2026-12-11 | Baseline extracted from `ai_workout_service.build_workout_preview_prompt`; wording unchanged. |
 | Workout session summary | `workout-summary-2026-12-11.1` | 2026-12-11 | Baseline extracted from `ai_workout_service.build_workout_summary_prompt`; wording unchanged. |
 | Workout program report | `workout-program-2026-12-11.1` | 2026-12-11 | Reserved for the program-report PR; not generated yet. |
+
+## Unified AI style (2026-12-15)
+
+- Added four nullable tone scales to `users`: `ai_tone_kindness`,
+  `ai_tone_directness`, `ai_tone_humor`, `ai_tone_sarcasm` (`0..100`, migration
+  `035_ai_style_traits`). `NULL` keeps the persona preset defaults and renders
+  the previous prompt byte-for-byte.
+- `build_tone_line` appends one qualitative descriptor per scale to the shared
+  manner block when any scale is set; zero humour forces sarcasm to zero and
+  legacy `ai_humor_enabled=false` still turns both off.
+- All five surfaces (dish, daily recap, synergy, workout preview, workout
+  summary) forward the scales through `user_ai_style` and `build_persona_line`.
+  Prompt versions were bumped to `2026-12-15.1`; legacy snapshots are unchanged
+  and five new snapshot cases freeze configured tone profiles.
+- Sarcasm wording now explicitly allows friendly teasing of the user's choices
+  (Jarvis/Stark spirit) while naming the red lines: no attacks on the person,
+  humiliation, bullying, discrimination or vulnerable medical topics; real
+  setbacks keep support and concrete action ahead of sarcasm.
 
 ## PR-2 structured dish (2026-12-11)
 
