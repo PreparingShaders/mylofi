@@ -29,12 +29,18 @@ function readTones(container) {
         const input = container.querySelector(`[data-tone="${key}"]`);
         tones[key] = clampToneLevel(input?.value, 50);
     });
+    if (tones.humor === 0) tones.sarcasm = 0;
     return tones;
 }
 
-function isTuned(container) {
-    const badge = container.querySelector('#persona-tuned-badge');
-    return !!badge && !badge.classList.contains('hidden');
+function readPersonaValue(container) {
+    return container.querySelector('[data-action="set-ai-persona"][aria-pressed="true"]')?.dataset.value || 'kind';
+}
+
+function tonesDifferFromPreset(container, persona) {
+    const defaults = getToneDefaults(persona);
+    const tones = readTones(container);
+    return AI_TONE_SCALES.some(({ key }) => tones[key] !== defaults[key]);
 }
 
 function setTunedUI(container, tuned) {
@@ -44,6 +50,23 @@ function setTunedUI(container, tuned) {
     if (badge) badge.classList.toggle('hidden', !tuned);
     if (reset) reset.classList.toggle('hidden', !tuned);
     if (card) card.dataset.tuned = String(!!tuned);
+}
+
+function setToneResetNotice(container, visible) {
+    const note = container.querySelector('#persona-tone-reset-note');
+    if (note) note.classList.toggle('hidden', !visible);
+}
+
+function setSarcasmLocked(container, locked) {
+    const input = container.querySelector('[data-tone="sarcasm"]');
+    const row = container.querySelector('[data-tone-row="sarcasm"]');
+    const note = container.querySelector('#tone-sarcasm-locked');
+    if (input) {
+        input.disabled = !!locked;
+        input.setAttribute('aria-disabled', String(!!locked));
+    }
+    if (row) row.classList.toggle('is-locked', !!locked);
+    if (note) note.classList.toggle('hidden', !locked);
 }
 
 function updateToneSlider(container, key, value) {
@@ -61,16 +84,13 @@ function updateToneSlider(container, key, value) {
 }
 
 function styleSnapshot(container) {
-    const persona = container.querySelector('[data-action="set-ai-persona"][aria-pressed="true"]')?.dataset.value || 'kind';
+    const persona = readPersonaValue(container);
     const read = (action, fallback) => container
         .querySelector(`[data-action="${action}"][aria-pressed="true"]`)
         ?.dataset.value || fallback;
     const address = read('set-ai-address', 'auto');
     const length = read('set-ai-length', 'normal');
     const tones = readTones(container);
-    // The same normalization the preview and the backend apply: zero humour
-    // silences sarcasm even in the dirty snapshot.
-    if (tones.humor === 0) tones.sarcasm = 0;
     const customText = persona === 'custom'
         ? (container.querySelector('#persona-custom-text')?.value ?? '')
         : '';
@@ -78,7 +98,7 @@ function styleSnapshot(container) {
         persona,
         address,
         length,
-        tuned: isTuned(container),
+        tuned: tonesDifferFromPreset(container, persona),
         tones,
         customText,
     };
@@ -185,25 +205,33 @@ export const personaMethods = {
     setPersona(container, persona) {
         const value = AI_PERSONAS.some((option) => option.value === persona) ? persona : null;
         if (!value) return;
+        // Clicking the already selected chip must not wipe tuned sliders.
+        if (value === this.readPersona(container)) return;
+
+        const hadTunedTones = tonesDifferFromPreset(container, this.readPersona(container));
 
         container.querySelectorAll('[data-action="set-ai-persona"]').forEach((btn) => {
             btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
         });
 
+        const meta = getPersonaMeta(value);
         const name = container.querySelector('#persona-selected-name');
-        if (name) name.textContent = getPersonaMeta(value).label;
+        if (name) name.textContent = meta.label;
+        const hint = container.querySelector('#persona-selected-hint');
+        if (hint) hint.textContent = meta.hint;
 
         const field = container.querySelector('#persona-custom-field');
         if (field) field.classList.toggle('hidden', value !== 'custom');
 
         this.resetTone(container, { skipDirty: true });
+        setToneResetNotice(container, hadTunedTones);
         applyPreview(container);
         applyDirty(container);
     },
 
     /** Current persona straight from the pressed chip, so the DOM is the state. */
     readPersona(container) {
-        return container.querySelector('[data-action="set-ai-persona"][aria-pressed="true"]')?.dataset.value || 'kind';
+        return readPersonaValue(container);
     },
 
     readTones(container) {
@@ -216,17 +244,22 @@ export const personaMethods = {
      */
     setTone(container, key, value) {
         if (!TONE_FIELD_BY_KEY[key]) return;
+        const currentHumor = clampToneLevel(container.querySelector('[data-tone="humor"]')?.value, 50);
+        if (key === 'sarcasm' && currentHumor === 0) return;
         updateToneSlider(container, key, value);
         // Moving the humour slider to zero silences sarcasm on the server; show
-        // the same rule immediately so the preview never lies, and keep sarcasm
-        // pinned at zero while humour stays off.
-        const humor = clampToneLevel(container.querySelector('[data-tone="humor"]')?.value, 50);
-        if (key === 'humor' && humor === 0) {
-            updateToneSlider(container, 'sarcasm', 0);
-        } else if (key === 'sarcasm' && humor === 0) {
-            updateToneSlider(container, 'sarcasm', 0);
+        // the same rule immediately, lock the sarcasm slider and explain why.
+        if (key === 'humor') {
+            const humor = clampToneLevel(value, 50);
+            if (humor === 0) {
+                updateToneSlider(container, 'sarcasm', 0);
+                setSarcasmLocked(container, true);
+            } else {
+                setSarcasmLocked(container, false);
+            }
         }
-        setTunedUI(container, true);
+        setTunedUI(container, tonesDifferFromPreset(container, this.readPersona(container)));
+        setToneResetNotice(container, false);
         applyPreview(container);
         applyDirty(container);
     },
@@ -236,7 +269,9 @@ export const personaMethods = {
         const persona = this.readPersona(container);
         const defaults = getToneDefaults(persona);
         AI_TONE_SCALES.forEach(({ key }) => updateToneSlider(container, key, defaults[key]));
-        setTunedUI(container, persona === 'custom' && options.keepCustomTuned === true);
+        setSarcasmLocked(container, defaults.humor === 0);
+        setTunedUI(container, false);
+        setToneResetNotice(container, false);
         applyPreview(container);
         if (!options.skipDirty) applyDirty(container);
     },
@@ -262,18 +297,12 @@ export const personaMethods = {
         applyDirty(container);
     },
 
-    toggleHumor(container) {
-        const row = container.querySelector('[data-action="toggle-ai-humor"]');
-        if (!row) return;
-        row.setAttribute('aria-checked', String(row.getAttribute('aria-checked') !== 'true'));
-    },
-
     /** The whole style block exactly as PATCH /users/me expects it. */
     readStyle(container) {
         const persona = this.readPersona(container);
         const isCustom = persona === 'custom';
         const tones = readTones(container);
-        const tuned = isTuned(container);
+        const tuned = tonesDifferFromPreset(container, persona);
         const sendTones = isCustom || tuned;
         const raw = container.querySelector('#persona-custom-text')?.value ?? '';
         const style = {
@@ -321,6 +350,7 @@ export const personaMethods = {
             });
         });
 
+        setSarcasmLocked(container, readTones(container).humor === 0);
         applyPreview(container);
         applyDirty(container);
     },
@@ -331,6 +361,11 @@ export const personaMethods = {
         // Switching away from custom keeps sending null so the server retires
         // the text, regardless of what stays in the hidden textarea.
         if (persona !== 'custom') style.ai_persona_custom_text = null;
+        if (persona === 'custom' && !style.ai_persona_custom_text) {
+            this.app.showToast('Опишите свой стиль или выберите готовый характер', 'error');
+            container.querySelector('#persona-custom-text')?.focus();
+            return;
+        }
 
         try {
             await API.patch('/users/me', {

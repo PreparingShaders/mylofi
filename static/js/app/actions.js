@@ -141,9 +141,6 @@ export const actionMethods = {
             case 'reset-ai-tone':
                 Profile.resetTone(Profile.getStyleContainer());
                 break;
-            case 'toggle-ai-humor':
-                Profile.toggleHumor(Profile.getStyleContainer());
-                break;
             case 'open-feedback-modal': {
                 const category = event.target.closest('[data-action="open-feedback-modal"]')?.dataset.category || 'question';
                 const isGuest = !this.state.tokens?.access;
