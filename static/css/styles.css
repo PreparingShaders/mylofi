@@ -6288,24 +6288,10 @@ input[data-field="reps"] {
 
 /* ============ Landing: Apple-style Sticky Scroll Showcase ============ */
 
-/* Realistic phone shell: ALWAYS graphite-black. The bezel is hardware, not
-   UI, so it must not react to the active theme — only the screenshot content
-   inside the screen does. Keeping it dark in both themes makes the mockup
-   read as a physical device on any background. */
-.landing-phone-frame {
-    position: relative;
-    overflow: hidden;
-    border-radius: 42px;
-    padding: 9px;
-    background: linear-gradient(155deg, #18181b 0%, #09090b 32%, #000000 72%, #000000 100%);
-    box-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.6),
-        0 30px 60px -25px rgba(0, 0, 0, 0.95),
-        0 0 70px -18px rgba(132, 204, 22, 0.18);
-}
-/* Keep the frame dark even when the page itself switches to light mode:
-   the default rule already renders it dark, and the old light-bezel rule is
-   removed so nothing can lighten the bezel again. */
+/* Realistic phone shell: ALWAYS graphite-titanium. The bezel is hardware, not
+   UI, so it must not react to the active theme — only the display inside
+   follows the active light/dark screenshot set. The full shell (metal rim,
+   side keys, dynamic island, status bar) lives in the Landing 2.0 block below. */
 
 /* Screenshots fill the rounded screen and never bleed past the bezel */
 .landing-phone-frame img {
@@ -11515,6 +11501,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 .js-reveal .landing-hero [data-hero-anim] {
     opacity: 0;
+}
+
+/* Re-triggered whenever the hero re-enters the scroll viewport. */
+.js-reveal .landing-hero.is-hero-visible [data-hero-anim] {
     animation: landing-hero-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
     animation-delay: var(--hero-delay, 0ms);
 }
@@ -11570,32 +11560,180 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     will-change: transform;
 }
 
+/* Phone shell: a thin metallic rim around a graphite bezel, side keys and a
+   display with a matching status bar + dynamic island. The status bar keeps
+   the in-app header clear of the island and gives the mockup a real device
+   silhouette in both themes (hardware stays graphite, display content follows
+   the theme). */
 .landing-phone-frame {
+    --phone-w: clamp(220px, 64vw, 282px);
+    --phone-radius: 40px;
+    --phone-rim: 3px;
+    --phone-bezel: 7px;
+    --phone-status-h: 30px;
     position: relative;
     z-index: 1;
-    width: clamp(220px, 64vw, 282px);
-    padding: 9px;
-    border-radius: 40px;
-    overflow: hidden;
-    background: linear-gradient(155deg, #18181b 0%, #09090b 32%, #000000 72%, #000000 100%);
-    box-shadow:
-        0 0 0 1px rgba(0, 0, 0, 0.65),
-        0 34px 70px -28px rgba(0, 0, 0, 0.95),
-        0 0 80px -18px rgba(132, 204, 22, 0.22);
+    width: var(--phone-w);
+    flex-shrink: 0;
 }
 
 .landing-phone-stage--hero .landing-phone-frame {
-    width: clamp(230px, 62vw, 292px);
+    --phone-w: clamp(236px, 62vw, 292px);
+    --phone-radius: 42px;
+}
+
+.landing-phone-key {
+    position: absolute;
+    z-index: 0;
+    width: 4px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #8d939c 0%, #3b3e45 28%, #15161a 62%, #4b5058 100%);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+        0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.landing-phone-key--action {
+    top: 15%;
+    left: -3px;
+    height: 24px;
+}
+
+.landing-phone-key--vol-up {
+    top: 23%;
+    left: -3px;
+    height: 44px;
+}
+
+.landing-phone-key--vol-down {
+    top: 32%;
+    left: -3px;
+    height: 44px;
+}
+
+.landing-phone-key--power {
+    top: 25%;
+    right: -3px;
+    height: 64px;
+}
+
+.landing-phone-body {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    padding: var(--phone-rim);
+    border-radius: var(--phone-radius);
+    background:
+        linear-gradient(130deg,
+            #a4aab2 0%,
+            #5a5f68 10%,
+            #1d1e22 24%,
+            #0a0a0c 42%,
+            #2a2d33 58%,
+            #777d86 72%,
+            #2c2f35 86%,
+            #111216 100%);
+    box-shadow:
+        0 0 0 1px rgba(0, 0, 0, 0.78),
+        0 1px 0 rgba(255, 255, 255, 0.16),
+        0 36px 72px -30px rgba(0, 0, 0, 0.9),
+        0 16px 30px -18px rgba(0, 0, 0, 0.62),
+        0 0 80px -18px rgba(132, 204, 22, 0.22);
 }
 
 .landing-phone-inner {
     position: relative;
     width: 100%;
-    aspect-ratio: 9 / 19.5;
-    border-radius: 32px;
+    padding: var(--phone-bezel);
+    border-radius: calc(var(--phone-radius) - var(--phone-rim));
+    background: linear-gradient(155deg, #17181b 0%, #060607 42%, #000000 100%);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+        inset 0 1px 2px rgba(255, 255, 255, 0.07);
+}
+
+.landing-phone-display {
+    position: relative;
     overflow: hidden;
-    background: #09090b;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    isolation: isolate;
+    border-radius: calc(var(--phone-radius) - var(--phone-rim) - var(--phone-bezel));
+    background: #fafafa;
+    box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.08);
+}
+
+.dark .landing-phone-display {
+    background: #0b0b0d;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.landing-phone-status {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--phone-status-h);
+    padding: 0 12px 0 15px;
+    background: #fafafa;
+    color: #18181b;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+.dark .landing-phone-status {
+    background: #161619;
+    color: #f4f4f5;
+}
+
+.landing-phone-status__time {
+    position: relative;
+    z-index: 2;
+    min-width: 32px;
+    padding-left: 3px;
+}
+
+.landing-phone-status__island {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 68px;
+    height: 18px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background:
+        radial-gradient(circle at 76% 50%, rgba(56, 74, 112, 0.95) 0 1.6px, rgba(5, 6, 10, 0.95) 2.2px 3.4px, transparent 3.8px),
+        #000000;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+        0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.landing-phone-status__icons {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.landing-phone-status__icons svg {
+    display: block;
+    flex-shrink: 0;
+}
+
+.landing-phone-viewport {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 780 / 1688;
+    overflow: hidden;
+    background: #fafafa;
+}
+
+.dark .landing-phone-viewport {
+    background: #161619;
 }
 
 .landing-showcase-screen {
@@ -11603,7 +11741,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 
 .dark .landing-showcase-screen {
-    background: #09090b;
+    background: #161619;
 }
 
 .landing-phone-screen {
@@ -11612,12 +11750,12 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transform: translate3d(0, var(--parallax-y, 0px), 0) scale(1.04);
+    transform: translate3d(0, var(--parallax-y, 0px), 0) scale(1.055);
     transition: opacity 0.5s ease-in-out, transform 0.55s ease;
 }
 
 .landing-phone-screen.is-active {
-    transform: translate3d(0, var(--parallax-y, 0px), 0) scale(1);
+    transform: translate3d(0, var(--parallax-y, 0px), 0) scale(1.02);
 }
 
 .landing-hero-screen {

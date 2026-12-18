@@ -411,11 +411,46 @@ export const Landing = {
     },
 
     phoneFrame(screenMarkup) {
+        const statusIcons = `
+            <span class="landing-phone-status__icons" aria-hidden="true">
+                <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true">
+                    <rect x="0" y="6.5" width="2.6" height="3.5" rx="0.8"></rect>
+                    <rect x="3.8" y="4.5" width="2.6" height="5.5" rx="0.8"></rect>
+                    <rect x="7.6" y="2.3" width="2.6" height="7.7" rx="0.8"></rect>
+                    <rect x="11.4" y="0" width="2.6" height="10" rx="0.8"></rect>
+                </svg>
+                <svg width="15" height="10" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <path d="M1.5 3.7a9.4 9.4 0 0 1 13 0"></path>
+                    <path d="M4.1 6.4a5.7 5.7 0 0 1 7.8 0"></path>
+                    <circle cx="8" cy="9.3" r="1.1" fill="currentColor" stroke="none"></circle>
+                </svg>
+                <svg width="21" height="10" viewBox="0 0 24 11" fill="none" aria-hidden="true">
+                    <rect x="0.6" y="0.6" width="19.8" height="9.8" rx="3" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"></rect>
+                    <rect x="2.4" y="2.4" width="14.6" height="6.2" rx="1.5" fill="currentColor"></rect>
+                    <path d="M22 3.7v3.6c1.1-.35 1.7-1 1.7-1.8s-.6-1.45-1.7-1.8Z" fill="currentColor" fill-opacity="0.5"></path>
+                </svg>
+            </span>
+        `;
+
         return `
             <div class="landing-phone-frame mx-auto">
-                <div class="landing-phone-inner">
-                    <div class="absolute top-2 left-1/2 -translate-x-1/2 w-24 h-5 bg-zinc-950 rounded-full z-30 pointer-events-none border border-black/80" aria-hidden="true"></div>
-                    ${screenMarkup}
+                <span class="landing-phone-key landing-phone-key--action" aria-hidden="true"></span>
+                <span class="landing-phone-key landing-phone-key--vol-up" aria-hidden="true"></span>
+                <span class="landing-phone-key landing-phone-key--vol-down" aria-hidden="true"></span>
+                <span class="landing-phone-key landing-phone-key--power" aria-hidden="true"></span>
+                <div class="landing-phone-body">
+                    <div class="landing-phone-inner">
+                        <div class="landing-phone-display">
+                            <div class="landing-phone-status" aria-hidden="true">
+                                <span class="landing-phone-status__time">9:41</span>
+                                <span class="landing-phone-status__island"></span>
+                                ${statusIcons}
+                            </div>
+                            <div class="landing-phone-viewport">
+                                ${screenMarkup}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         `;
@@ -983,26 +1018,33 @@ export const Landing = {
         const root = app.elements.screens.landing;
         if (!root) return;
         const scroller = root.querySelector('.landing-page');
+        const hero = root.querySelector('#landing-hero');
         const reveals = Array.from(root.querySelectorAll('[data-reveal]'));
-        if (!reveals.length) return;
+        if (!reveals.length && !hero) return;
 
         root.classList.add('js-reveal');
 
         if (prefersReducedMotion() || !('IntersectionObserver' in window) || !scroller) {
             reveals.forEach(el => el.classList.add('is-visible'));
+            hero?.classList.add('is-hero-visible');
             return;
         }
 
+        // Reveal is re-playable: when an element leaves the scroll viewport
+        // completely we drop `is-visible` off-screen, so scrolling back to it
+        // replays the entrance instead of freezing after the first pass.
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
-                if (!entry.isIntersecting) return;
                 const el = entry.target;
-                el.classList.add('is-visible');
-                observer.unobserve(el);
+                if (el === hero) {
+                    el.classList.toggle('is-hero-visible', entry.isIntersecting);
+                    return;
+                }
+                el.classList.toggle('is-visible', entry.isIntersecting && entry.intersectionRatio >= 0.08);
             });
         }, {
             root: scroller,
-            threshold: 0.1,
+            threshold: [0, 0.08],
             rootMargin: '0px 0px -4% 0px',
         });
 
@@ -1016,6 +1058,8 @@ export const Landing = {
             }
             observer.observe(el);
         });
+
+        if (hero?.getClientRects().length) observer.observe(hero);
         this._revealObserver = observer;
     },
 

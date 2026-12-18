@@ -376,17 +376,37 @@ async def test_scroll_reveals_every_section_and_updates_progress(page: Page):
             const header = document.querySelector('[data-landing-header]');
             const bar = document.querySelector('[data-landing-progress]');
             const before = header.classList.contains('is-scrolled');
+            const reveals = Array.from(document.querySelectorAll('#screen-landing [data-reveal]'));
+            const seen = new Set();
             scroller.style.scrollBehavior = 'auto';
             for (let y = 0; y <= scroller.scrollHeight; y += 300) {
                 scroller.scrollTop = y;
-                await new Promise(resolve => setTimeout(resolve, 45));
+                await new Promise(resolve => setTimeout(resolve, 80));
+                reveals.forEach(el => { if (el.classList.contains('is-visible')) seen.add(el); });
             }
             scroller.scrollTop = scroller.scrollHeight;
-            await new Promise(resolve => setTimeout(resolve, 500));
-            const reveals = Array.from(document.querySelectorAll('#screen-landing [data-reveal]'));
+            await new Promise(resolve => setTimeout(resolve, 600));
+            const visibleAtEnd = reveals.filter(el => el.classList.contains('is-visible')).length;
+
+            const finalCta = document.querySelector('#landing-final-cta');
+            const finalReveal = finalCta ? finalCta.querySelector('[data-reveal]') : null;
+            const finalVisibleAtEnd = !!finalReveal?.classList.contains('is-visible');
+
+            scroller.scrollTop = 0;
+            await new Promise(resolve => setTimeout(resolve, 200));
+            const finalHiddenAtTop = !!finalReveal && !finalReveal.classList.contains('is-visible');
+
+            scroller.scrollTop = scroller.scrollHeight;
+            await new Promise(resolve => setTimeout(resolve, 750));
+            const finalRevealedAgain = !!finalReveal?.classList.contains('is-visible');
+
             return {
                 total: reveals.length,
-                visible: reveals.filter(el => el.classList.contains('is-visible')).length,
+                seen: seen.size,
+                visibleAtEnd,
+                finalVisibleAtEnd,
+                finalHiddenAtTop,
+                finalRevealedAgain,
                 headerScrolledBefore: before,
                 headerScrolledAfter: header.classList.contains('is-scrolled'),
                 progressTransform: bar ? bar.style.transform : '',
@@ -395,7 +415,11 @@ async def test_scroll_reveals_every_section_and_updates_progress(page: Page):
         }"""
     )
     assert result["total"] > 20
-    assert result["visible"] == result["total"], result
+    assert result["seen"] == result["total"], result
+    assert 0 < result["visibleAtEnd"] < result["total"], result
+    assert result["finalVisibleAtEnd"] is True
+    assert result["finalHiddenAtTop"] is True
+    assert result["finalRevealedAgain"] is True
     assert result["headerScrolledBefore"] is False
     assert result["headerScrolledAfter"] is True
     assert result["progressTransform"].startswith("scaleX(1"), result["progressTransform"]
