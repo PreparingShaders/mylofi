@@ -3,17 +3,17 @@
  * Used by:
  *   - Build Workout modal (showBuildWorkout, multi-select)
  *   - Add Exercise to Session modal (showAddExerciseModal, single-select)
+ *   - Progress -> Muscles "Найти упражнения" (map target, multi-select)
  *
- * Layout:
- *   - The first screen is a tile grid of muscle groups ("Все упражнения" plus
- *     one tile per non-empty group), so nothing has to be collapsed first.
- *   - Opening a group shows its exercises as tiles; "Все упражнения" shows the
- *     whole catalogue.
- *   - A non-empty search switches to a flat cross-group result list.
- *   - Multi-select keeps the selection while groups/search change.
+ * The picker has two views in the same modal instance: group tiles and the
+ * SVG body map. Switching never recreates the modal, so search and selection
+ * survive it. Map filtering is pure JS over the cached catalog, so it works
+ * offline too.
  */
 import { API } from '../api.js';
-import { DB } from '../db.js';
+import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
+import { createBodyMap } from './bodyMap.js';
+import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
 
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -26,12 +26,23 @@ export const ExercisePicker = {
      * @param {string} options.token - Auth token
      * @param {boolean} options.multi - Allow multiple selection (builder mode)
      * @param {Array} options.preSelected - Pre-selected exercise IDs (for builder)
+     * @param {Object} options.initialTarget - { group, region, role } to open in map mode
      * @param {Function} options.onSelect - Callback when exercise(s) selected: (exercises) => void
      * @param {Function} options.onClose - Callback when modal closes
      * @param {string} options.title - Modal title
      * @param {string} options.selectButtonText - Text for confirm button (multi mode)
      */
-    async open({ app, token, multi = false, preSelected = [], onSelect, onClose, title = 'Выбрать упражнение', selectButtonText = 'Далее' }) {
+    async open({
+        app,
+        token,
+        multi = false,
+        preSelected = [],
+        initialTarget = null,
+        onSelect,
+        onClose,
+        title = 'Выбрать упражнение',
+        selectButtonText = 'Далее',
+    }) {
         const existing = document.getElementById('exercise-picker-modal');
         if (existing) existing.remove();
 
@@ -42,7 +53,14 @@ export const ExercisePicker = {
         this.onSelect = onSelect;
         this.onClose = onClose;
 
-        let meta = { muscle_groups: {}, muscle_group_order: [], equipment: {} };
+        let meta = {
+            muscle_groups: {},
+            muscle_group_order: [],
+            equipment: {},
+            muscle_regions: {},
+            svg_region_bindings: {},
+            body_muscle_groups: [],
+        };
         let exercises = [];
         let search = '';
         let searchTimer = null;
@@ -51,27 +69,28 @@ export const ExercisePicker = {
         // null - group tiles, ALL_GROUPS - whole catalogue, otherwise a slug.
         let activeGroup = null;
 
-        // Prefer the live catalog; fall back to the IndexedDB cache when the
-        // network is unavailable (the old add-exercise modal supported this).
+        let mode = initialTarget ? 'map' : 'groups';
+        let mapTarget = initialTarget
+            ? { group: initialTarget.group || null, region: initialTarget.region || null }
+            : { group: null, region: null };
+        let mapRole = initialTarget?.role || 'any';
+        let mapView = 'front';
+        let mapInstance = null;
+        let muscleMapData = null;
+        let muscleMapRequested = false;
+
+        // Prefer the live catalog; the shared store falls back to IndexedDB.
         try {
-            const { meta: resMeta, exercises: resExercises } = await this.fetchCatalog(token);
-            meta = resMeta || meta;
-            exercises = Array.isArray(resExercises) ? resExercises : [];
-        } catch (err) {
-            try {
-                const [cachedExercises, cachedMeta] = await Promise.all([
-                    DB.getExerciseCatalog(),
-                    DB.getExerciseCatalogMeta(),
-                ]);
-                if (!cachedExercises?.length) throw err;
-                meta = cachedMeta || meta;
-                exercises = cachedExercises;
+            const result = await ExerciseCatalogStore.load(token);
+            meta = { ...meta, ...(result.meta || {}) };
+            exercises = Array.isArray(result.exercises) ? result.exercises : [];
+            if (result.fromCache) {
                 app.showToast('Каталог загружен из кэша (оффлайн)', 'info');
-            } catch (cacheError) {
-                loadError = true;
-                console.error('[ExercisePicker] Failed to load catalog:', err);
-                app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
             }
+        } catch (err) {
+            loadError = true;
+            console.error('[ExercisePicker] Failed to load catalog:', err);
+            app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
         }
 
         // Ordered list of muscle groups that actually exist in the meta payload.
@@ -97,6 +116,16 @@ export const ExercisePicker = {
             return keys;
         };
 
+        const bodyGroupKeys = () => {
+            const declared = Array.isArray(meta.body_muscle_groups)
+                ? meta.body_muscle_groups
+                : [];
+            if (declared.length) {
+                return declared.filter(key => meta.muscle_groups?.[key] || true);
+            }
+            return groupKeys().filter(key => key !== 'full_body' && key !== 'cardio');
+        };
+
         const groupedExercises = () => {
             const buckets = new Map(groupKeys().map(key => [key, []]));
             for (const ex of exercises) {
@@ -108,6 +137,11 @@ export const ExercisePicker = {
 
         const groupLabel = (key) =>
             this.escapeHtml(meta.muscle_groups?.[key] || key);
+
+        const regionLabel = (key) => {
+            const label = meta.muscle_regions?.[key]?.label || key;
+            return this.escapeHtml(label);
+        };
 
         const countLabel = (count) => {
             const mod10 = count % 10;
@@ -128,8 +162,21 @@ export const ExercisePicker = {
             </button>
         `;
 
-        const exerciseTileHtml = (ex, showGroup) => {
+        const roleLabel = (role) => {
+            if (role === 'primary') return 'Основное';
+            if (role === 'secondary') return 'Вспомогательное';
+            return '';
+        };
+
+        const exerciseTileHtml = (ex, showGroup, matchedTarget = null) => {
             const isSelected = this.selected.has(String(ex.id));
+            const matchedRole = matchedTarget?.role || null;
+            const regionText = matchedTarget?.region
+                ? (meta.muscle_regions?.[matchedTarget.region]?.label || '')
+                : '';
+            const roleClass = matchedRole === 'primary'
+                ? 'bg-lime-500/15 text-lime-700 dark:text-lime-300'
+                : 'bg-sky-500/10 text-sky-600 dark:text-sky-300';
             return `
                 <button type="button"
                         data-ex-id="${ex.id}"
@@ -139,8 +186,10 @@ export const ExercisePicker = {
                         <div class="flex-1 min-w-0">
                             <div class="font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
                             <div class="mt-1 flex flex-wrap items-center gap-1">
+                                ${matchedRole ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded ${roleClass}">${roleLabel(matchedRole)}</span>` : ''}
                                 ${showGroup ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel(ex.muscle_group)}</span>` : ''}
                                 <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
+                                ${regionText ? `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${this.escapeHtml(regionText)}</span>` : ''}
                             </div>
                         </div>
                         ${multi ? `
@@ -168,9 +217,13 @@ export const ExercisePicker = {
             </div>
         `;
 
-        const gridHtml = (items, showGroup) => `
+        const gridHtml = (items, showGroup, targetOptions = null) => `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                ${items.map(ex => exerciseTileHtml(ex, showGroup)).join('')}
+                ${items.map((ex) => exerciseTileHtml(
+                    ex,
+                    showGroup,
+                    targetOptions ? getMatchedTarget(ex, targetOptions) : null
+                )).join('')}
             </div>
         `;
 
@@ -187,17 +240,209 @@ export const ExercisePicker = {
             `;
         };
 
+        let root = null;
+        let panel = null;
+
+        const mapHasTarget = () => Boolean(mapTarget.group || mapTarget.region);
+
+        const updateMapSelection = (focusSelector = null) => {
+            if (!mapInstance) return;
+            mapInstance.select({ group: mapTarget.group, region: mapTarget.region })
+                .catch(() => {});
+            renderMapSide(focusSelector);
+        };
+
+        const handleMapSelect = (payload) => {
+            if (!payload) return;
+            mapTarget = {
+                group: payload.group || null,
+                // In pick intent bodyMap sends region:null so the first tap opens
+                // the whole group; region chips narrow it afterwards.
+                region: payload.region || null,
+            };
+            renderMapSide();
+            render();
+        };
+
+        const renderMapSide = (focusSelector = null) => {
+            const sideEl = root?.querySelector('#ep-map-side');
+            if (!sideEl) return;
+            const targetActive = mapHasTarget();
+            const summary = mapTarget.region
+                ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
+                : mapTarget.group
+                    ? groupLabel(mapTarget.group)
+                    : 'Выберите мышцу';
+            const regions = mapTarget.group
+                ? Object.entries(meta.muscle_regions || {})
+                    .filter(([, entry]) => entry?.group === mapTarget.group)
+                : [];
+            const recoveryStatus = muscleMapData?.groups?.[mapTarget.group]?.recovery_status;
+            const fatigueWarning = mapTarget.group && ['fatigued', 'high_fatigue'].includes(recoveryStatus);
+            const roleOptions = [
+                ['any', 'Все'],
+                ['primary', 'Основные'],
+                ['secondary', 'Вспомогательные'],
+            ];
+            sideEl.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Выбрано</div>
+                        <div class="text-sm font-bold leading-snug">${summary}</div>
+                    </div>
+                    ${targetActive ? `
+                        <button type="button" data-ep-target-reset
+                                class="flex-shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10">
+                            Сбросить
+                        </button>
+                    ` : ''}
+                </div>
+                ${fatigueWarning ? `
+                    <div class="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                        Эта группа недавно получала нагрузку — ориентируйтесь на самочувствие.
+                    </div>
+                ` : ''}
+                <div class="space-y-1">
+                    <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Группы</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${bodyGroupKeys().map((key) => `
+                            <button type="button" data-ep-map-group="${this.escapeHtml(key)}"
+                                    aria-pressed="${mapTarget.group === key}"
+                                    class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapTarget.group === key ? 'bg-lime-500 text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                ${groupLabel(key)}
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+                ${regions.length ? `
+                    <div class="space-y-1">
+                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Регионы</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" data-ep-map-region=""
+                                    aria-pressed="${!mapTarget.region}"
+                                    class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${!mapTarget.region ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                Вся группа
+                            </button>
+                            ${regions.map(([key, entry]) => `
+                                <button type="button" data-ep-map-region="${this.escapeHtml(key)}"
+                                        aria-pressed="${mapTarget.region === key}"
+                                        class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapTarget.region === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                    ${this.escapeHtml(entry?.label || key)}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+                ${mapTarget.group ? `
+                    <div class="space-y-1">
+                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Роль цели</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            ${roleOptions.map(([key, label]) => `
+                                <button type="button" data-ep-role="${key}"
+                                        aria-pressed="${mapRole === key}"
+                                        class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapRole === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                    ${label}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+            `;
+            if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
+        };
+
+        const ensureMap = () => {
+            if (mapInstance) return;
+            const host = root?.querySelector('#ep-map-svg');
+            if (!host) return;
+            mapInstance = createBodyMap(host, {
+                meta,
+                view: mapView,
+                mode: 'load',
+                intent: 'pick',
+                onSelect: handleMapSelect,
+            });
+            if (mapHasTarget()) {
+                mapInstance.select({ group: mapTarget.group, region: mapTarget.region }).catch(() => {});
+            }
+            if (!muscleMapRequested) {
+                muscleMapRequested = true;
+                API.get('/workouts/muscle-map', token)
+                    .then((data) => {
+                        if (this._closed || !data) return;
+                        muscleMapData = data;
+                        if (mapInstance) {
+                            mapInstance.setMetrics(data.groups || {}, data.regions || {});
+                        }
+                        renderMapSide();
+                    })
+                    .catch(() => {
+                        // The picker must remain fully usable without analytics.
+                    });
+            }
+        };
+
+        const renderModeChrome = () => {
+            if (!root) return;
+            root.querySelectorAll('[data-ep-mode]').forEach((btn) => {
+                const active = btn.dataset.epMode === mode;
+                btn.setAttribute('aria-pressed', String(active));
+                btn.classList.toggle('bg-white', active);
+                btn.classList.toggle('dark:bg-zinc-800', active);
+                btn.classList.toggle('shadow-sm', active);
+                btn.classList.toggle('text-surface-900', active);
+                btn.classList.toggle('dark:text-surface-50', active);
+                btn.classList.toggle('text-surface-500', !active);
+                btn.classList.toggle('dark:text-surface-400', !active);
+            });
+            const mapPane = root.querySelector('#ep-map-pane');
+            mapPane?.classList.toggle('hidden', mode !== 'map');
+            if (panel) {
+                panel.classList.toggle('sm:max-w-3xl', mode === 'map');
+                panel.classList.toggle('sm:max-w-md', mode !== 'map');
+            }
+            if (mode === 'map') {
+                ensureMap();
+                renderMapSide();
+            }
+        };
+
         // The whole body is re-rendered on every state change. Tiles, group
         // headers and the back button are handled by one delegated listener.
         const render = (focusSelector) => {
             const listEl = document.getElementById('ep-list');
             if (!listEl) return;
+            const scrollEl = document.getElementById('ep-content') || listEl;
 
             const needle = search.trim().toLowerCase();
             let html;
 
             if (loadError && exercises.length === 0) {
                 html = emptyHtml('Не удалось загрузить каталог');
+            } else if (mode === 'map') {
+                const targetActive = mapHasTarget();
+                if (needle) {
+                    const baseItems = targetActive
+                        ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
+                        : exercises;
+                    const matches = baseItems.filter((ex) =>
+                        String(ex.name || '').toLowerCase().includes(needle)
+                    );
+                    const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
+                    html = matches.length
+                        ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true, targetOptions)}`
+                        : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+                } else if (!targetActive) {
+                    html = emptyHtml('Нажмите на мышцу на карте или выберите группу в списке');
+                } else {
+                    const items = filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole });
+                    const summary = mapTarget.region
+                        ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
+                        : groupLabel(mapTarget.group);
+                    html = items.length
+                        ? `${viewHeaderHtml(summary, items.length)}${gridHtml(items, true, { ...mapTarget, role: mapRole })}`
+                        : `${viewHeaderHtml(summary, 0)}${emptyHtml('Для этой цели пока нет упражнений')}`;
+                }
             } else if (needle) {
                 const matches = exercises.filter(ex =>
                     String(ex.name || '').toLowerCase().includes(needle)
@@ -216,6 +461,7 @@ export const ExercisePicker = {
 
             listEl.innerHTML = html;
             updateFooter();
+            renderModeChrome();
 
             if (focusSelector) {
                 listEl.querySelector(focusSelector)?.focus();
@@ -243,6 +489,8 @@ export const ExercisePicker = {
             clearTimeout(searchTimer);
             searchTimer = null;
             document.removeEventListener('keydown', onKeydown);
+            mapInstance?.destroy?.();
+            mapInstance = null;
             const m = document.getElementById('exercise-picker-modal');
             if (m) m.remove();
             document.body.style.overflow = '';
@@ -280,13 +528,21 @@ export const ExercisePicker = {
             <div id="exercise-picker-modal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto opacity-0 transition-opacity duration-200">
                 <div class="w-full sm:max-w-md bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all duration-200 scale-95 opacity-0 drum-sheet-safe">
                     <div class="w-12 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2 mb-1 flex-shrink-0"></div>
-                    <div class="px-4 pb-3 flex-shrink-0 flex items-center justify-between gap-3">
+                    <div class="px-4 pb-2 flex-shrink-0 flex items-center justify-between gap-3">
                         <div class="min-w-0">
                             <h3 class="text-lg font-bold truncate">${this.escapeHtml(title)}</h3>
                         </div>
                         <button type="button" id="ep-close"
                                 aria-label="Закрыть"
                                 class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">✕</button>
+                    </div>
+                    <div class="px-4 pb-2 flex-shrink-0 flex items-center justify-between gap-2">
+                        <div class="workouts-subtabs" role="tablist" aria-label="Режим выбора">
+                            <button type="button" role="tab" data-ep-mode="groups" aria-pressed="${mode === 'groups'}"
+                                    class="workouts-subtab ${mode === 'groups' ? 'is-active' : ''}">Группы</button>
+                            <button type="button" role="tab" data-ep-mode="map" aria-pressed="${mode === 'map'}"
+                                    class="workouts-subtab ${mode === 'map' ? 'is-active' : ''}">Карта</button>
+                        </div>
                     </div>
                     <div class="px-4 pb-2 flex-shrink-0">
                         <div class="relative">
@@ -297,8 +553,29 @@ export const ExercisePicker = {
                                     class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-300 text-xs hover:bg-zinc-300 dark:hover:bg-white/20 transition-colors">✕</button>
                         </div>
                     </div>
-                    <div id="ep-list" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3">
-                        <div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Загрузка...</div>
+                    <div id="ep-content" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3">
+                        <div id="ep-map-pane" class="hidden space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5" role="group" aria-label="Вид тела">
+                                    <button type="button" data-ep-map-view="front" aria-pressed="${mapView === 'front'}"
+                                            class="min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold ${mapView === 'front' ? 'bg-lime-500 text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                        Спереди
+                                    </button>
+                                    <button type="button" data-ep-map-view="back" aria-pressed="${mapView === 'back'}"
+                                            class="min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold ${mapView === 'back' ? 'bg-lime-500 text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                        Сзади
+                                    </button>
+                                </div>
+                                <span class="text-[11px] text-surface-400 dark:text-surface-500">Нажмите на мышцу — откроется вся группа</span>
+                            </div>
+                            <div class="grid gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+                                <div id="ep-map-svg" class="min-w-0"></div>
+                                <div id="ep-map-side" class="min-w-0 space-y-3" aria-live="polite"></div>
+                            </div>
+                        </div>
+                        <div id="ep-list" class="space-y-3">
+                            <div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Загрузка...</div>
+                        </div>
                     </div>
                     ${footerHtml}
                 </div>
@@ -307,9 +584,9 @@ export const ExercisePicker = {
 
         const modal = document.createElement('div');
         modal.innerHTML = modalHtml;
-        const root = modal.firstElementChild;
+        root = modal.firstElementChild;
         (document.getElementById('modals') || document.body).appendChild(root);
-        const panel = root.querySelector(':scope > div');
+        panel = root.querySelector(':scope > div');
         document.body.style.overflow = 'hidden';
 
         document.addEventListener('keydown', onKeydown);
@@ -322,9 +599,12 @@ export const ExercisePicker = {
             this.selected.clear();
             search = '';
             activeGroup = null;
+            mapTarget = { group: null, region: null };
+            mapRole = 'any';
             const searchEl = root.querySelector('#ep-search');
             if (searchEl) searchEl.value = '';
             root.querySelector('#ep-search-clear')?.classList.add('hidden');
+            mapInstance?.select({ group: null, region: null }).catch(() => {});
             render();
             searchEl?.focus();
         });
@@ -333,6 +613,69 @@ export const ExercisePicker = {
             if (this.selected.size === 0) return;
             const selectedExercises = exercises.filter(ex => this.selected.has(String(ex.id)));
             close(selectedExercises);
+        });
+
+        // Groups / Map switch mutates the same modal instance.
+        root.querySelectorAll('[data-ep-mode]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const nextMode = btn.dataset.epMode === 'map' ? 'map' : 'groups';
+                if (nextMode === mode) return;
+                mode = nextMode;
+                render();
+            });
+        });
+
+        // Map-side controls (delegated because the side panel re-renders).
+        root.querySelector('#ep-map-pane')?.addEventListener('click', (e) => {
+            const viewBtn = e.target.closest('[data-ep-map-view]');
+            if (viewBtn) {
+                mapView = viewBtn.dataset.epMapView === 'back' ? 'back' : 'front';
+                mapInstance?.setView(mapView);
+                root.querySelectorAll('[data-ep-map-view]').forEach((button) => {
+                    const active = button.dataset.epMapView === mapView;
+                    button.setAttribute('aria-pressed', String(active));
+                    button.classList.toggle('bg-lime-500', active);
+                    button.classList.toggle('text-zinc-950', active);
+                    button.classList.toggle('bg-zinc-100', !active);
+                    button.classList.toggle('text-surface-600', !active);
+                    button.classList.toggle('dark:bg-white/5', !active);
+                    button.classList.toggle('dark:text-surface-300', !active);
+                });
+                return;
+            }
+            const groupBtn = e.target.closest('[data-ep-map-group]');
+            if (groupBtn) {
+                const group = groupBtn.dataset.epMapGroup;
+                mapTarget = { group, region: null };
+                updateMapSelection(`[data-ep-map-group="${group}"]`);
+                render();
+                return;
+            }
+            const regionBtn = e.target.closest('[data-ep-map-region]');
+            if (regionBtn) {
+                const region = regionBtn.dataset.epMapRegion || null;
+                const group = region
+                    ? (meta.muscle_regions?.[region]?.group || mapTarget.group)
+                    : mapTarget.group;
+                mapTarget = { group, region };
+                updateMapSelection(region ? `[data-ep-map-region="${region}"]` : '[data-ep-map-region=""]');
+                render();
+                return;
+            }
+            const roleBtn = e.target.closest('[data-ep-role]');
+            if (roleBtn) {
+                mapRole = roleBtn.dataset.epRole || 'any';
+                renderMapSide(`[data-ep-role="${mapRole}"]`);
+                render();
+                return;
+            }
+            const resetBtn = e.target.closest('[data-ep-target-reset]');
+            if (resetBtn) {
+                mapTarget = { group: null, region: null };
+                updateMapSelection();
+                render();
+            }
         });
 
         const listEl = root.querySelector('#ep-list');
@@ -367,7 +710,8 @@ export const ExercisePicker = {
             const groupBtn = e.target.closest('[data-ep-group]');
             if (groupBtn) {
                 activeGroup = groupBtn.dataset.epGroup;
-                listEl.scrollTop = 0;
+                const scrollEl = document.getElementById('ep-content') || listEl;
+                scrollEl.scrollTop = 0;
                 render();
                 return;
             }
@@ -415,11 +759,8 @@ export const ExercisePicker = {
     },
 
     async fetchCatalog(token) {
-        const [meta, exercises] = await Promise.all([
-            API.get('/workouts/exercises/meta', token),
-            API.get('/workouts/exercises', token),
-        ]);
-        return { meta, exercises };
+        const result = await ExerciseCatalogStore.load(token);
+        return { meta: result.meta, exercises: result.exercises };
     },
 
     escapeHtml(text) {

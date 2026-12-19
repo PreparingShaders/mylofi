@@ -975,6 +975,7 @@ export const screenMethods = {
                             const cardio = exerciseType !== 'weight_reps';
                             return {
                                 id: ex.id || `temp-${index}`,
+                                catalog_id: ex.catalog_id ?? null,
                                 name: ex.name,
                                 order: ex.order ?? index,
                                 target_sets: ex.target_sets || targetSets,

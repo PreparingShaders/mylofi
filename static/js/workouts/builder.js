@@ -78,7 +78,7 @@ export const builderMethods = {
         });
     },
 
-    async showBuildWorkout(app) {
+    async showBuildWorkout(app, { preSelected = [], initialTarget = null } = {}) {
         this.app = app;
         const token = app.state.tokens.access;
 
@@ -87,6 +87,8 @@ export const builderMethods = {
             app,
             token,
             multi: true,
+            preSelected,
+            initialTarget,
             title: 'Собрать тренировку',
             selectButtonText: 'Настроить',
             onSelect: null, // handled by promise
@@ -286,8 +288,13 @@ export const builderMethods = {
                 const minutes = parseFloat(item.querySelector('.cfg-duration')?.value);
                 const km = parseFloat(item.querySelector('.cfg-distance')?.value);
                 const reps = parseInt(item.querySelector('.cfg-reps')?.value);
+                const exName = item.querySelector('h4').textContent;
+                const source = selectedExercises.find(ex =>
+                    String(ex.id) === String(item.dataset.exId) || ex.name === exName
+                );
                 return {
-                    name: item.querySelector('h4').textContent,
+                    name: exName,
+                    catalog_id: source?.id != null ? Number(source.id) : null,
                     order: i,
                     target_sets: parseInt(item.querySelector('.cfg-sets').value),
                     target_reps: cardio ? null : (isNaN(reps) ? 10 : reps),
@@ -780,6 +787,187 @@ export const builderMethods = {
         }
     },
 
+    /**
+     * Build the local-session shape of a catalog row. Keeping catalog_id and
+     * the type/equipment snapshot here lets offline sync send the stable
+     * catalog link to the server (which builds the authoritative targets JSON).
+     */
+    buildLocalExerciseFromCatalog(ex, { order = 0, tempId = null } = {}) {
+        const newExerciseId = tempId ?? (TEMP_EXERCISE_ID_BASE - Math.floor(Math.random() * 100000));
+        const exerciseType = ex.exercise_type || 'weight_reps';
+        const cardio = exerciseType !== 'weight_reps';
+        const notes = ex.muscle_group
+            ? `${ex.muscle_group} / ${ex.equipment}`
+            : null;
+        const newLocalEx = {
+            id: newExerciseId,
+            catalog_id: ex.id != null && Number.isFinite(Number(ex.id)) ? Number(ex.id) : null,
+            name: ex.name,
+            order,
+            notes,
+            exercise_type: exerciseType,
+            equipment: ex.equipment ?? null,
+            sets: Array.from({ length: 1 }, (_, i) => cardio ? {
+                id: TEMP_SET_ID_BASE - newExerciseId * 10 - i,
+                exercise_id: newExerciseId,
+                set_number: i + 1,
+                weight_kg: null,
+                reps: null,
+                duration_seconds: null,
+                distance_m: null,
+                rest_seconds: null,
+                is_completed: false,
+            } : {
+                id: TEMP_SET_ID_BASE - newExerciseId * 10 - i,
+                exercise_id: newExerciseId,
+                set_number: i + 1,
+                weight_kg: 0,
+                reps: 10,
+                rest_seconds: 90,
+                is_completed: false,
+            }),
+        };
+        return newLocalEx;
+    },
+
+    /**
+     * Common add path for an existing local/server session used by the regular
+     * "+" add modal and by the body-map picker. Returns the new exercise (or
+     * null when the server rejected it and rolled the optimistic row back).
+     */
+    async addCatalogExerciseToSession(app, session, sessionId, ex, { render = true } = {}) {
+        if (!session || !ex) return null;
+        const isLocal = this.isLocalSession(session);
+        const sessionKey = session.isLocal ? session.key : sessionId ?? session.id;
+
+        if (isLocal) {
+            const maxOrder = Math.max(-1, ...(session.exercises || []).map(e => e.order ?? 0));
+            const newLocalEx = this.buildLocalExerciseFromCatalog(ex, { order: maxOrder + 1 });
+            session.exercises = [...(session.exercises || []), newLocalEx];
+            this.exercisesModified = true;
+            this.persistLocalSession(session);
+            if (render) {
+                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionKey);
+            }
+            return newLocalEx;
+        }
+
+        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
+        const optimisticEx = {
+            id: tempId,
+            catalog_id: ex.id ?? null,
+            name: ex.name,
+            order: Math.max(-1, ...(session.exercises?.map(e => e.order ?? 0) || [])) + 1,
+            notes: ex.muscle_group ? `${ex.muscle_group} / ${ex.equipment}` : null,
+            sets: Array.from({ length: 1 }, (_, i) => ({
+                id: `temp-set-${tempId}-${i}`,
+                exercise_id: tempId,
+                set_number: i + 1,
+                weight_kg: cardio ? null : 0,
+                reps: cardio ? null : 10,
+                duration_seconds: null,
+                distance_m: null,
+                rest_seconds: cardio ? null : 90,
+                is_completed: false,
+            })),
+            exercise_type: ex.exercise_type || 'weight_reps',
+            equipment: ex.equipment ?? null,
+        };
+
+        session.exercises = [...(session.exercises || []), optimisticEx];
+        this.exercisesModified = true;
+        this.persistLocalSession(session);
+
+        try {
+            await app.ensureFreshToken();
+            await API.post(`/workouts/sessions/${sessionId}/exercises`, {
+                exercise_id: ex.id,
+            }, app.state.tokens.access);
+            app.showToast('Упражнение добавлено!', 'success');
+            if (render) {
+                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
+            }
+            return optimisticEx;
+        } catch (err) {
+            if (!err?.offlineQueued) {
+                app.showToast(err.message || 'Ошибка добавления упражнения', 'error');
+                session.exercises = (session.exercises || []).filter(e => e.id !== optimisticEx.id);
+                this.persistLocalSession(session);
+                if (render) {
+                    await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
+                }
+                return null;
+            }
+            // Offline: keep the optimistic row; the queued POST will sync it.
+            if (render) {
+                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
+            }
+            return optimisticEx;
+        }
+    },
+
+    async addCatalogExercisesToSession(app, session, sessionId, list) {
+        const exercises = Array.isArray(list) ? list.filter(Boolean) : [];
+        if (!exercises.length) return [];
+        const added = [];
+        for (const ex of exercises) {
+            // Render once after all additions, not per exercise.
+            added.push(await this.addCatalogExerciseToSession(app, session, sessionId, ex, { render: false }));
+        }
+        const sessionKey = this.isLocalSession(session) ? session.key : sessionId ?? session.id;
+        await this.renderWorkoutScreen(app.elements.pageContent, app, sessionKey);
+        return added.filter(Boolean);
+    },
+
+    /**
+     * No active session: create the local free-form workout with the picked
+     * catalog rows, persist it and open the tracking screen.
+     */
+    async createLocalSessionFromCatalog(app, exercises, { name = 'Свободная тренировка' } = {}) {
+        const picked = Array.isArray(exercises) ? exercises.filter(Boolean) : [];
+        const session = this.buildEmptyLocalSession();
+        session.name = name;
+        session.exercises = picked.map((ex, index) =>
+            this.buildLocalExerciseFromCatalog(ex, { order: index, tempId: TEMP_EXERCISE_ID_BASE - index })
+        );
+        this.exercisesModified = true;
+        this.saveLocalSession(session);
+        await this.renderWorkoutScreen(app.elements.pageContent, app, session.key);
+        return session;
+    },
+
+    /**
+     * Commit catalog rows returned by a picker (e.g. the muscle explorer):
+     * add to the active local/server session, or create a new local workout.
+     */
+    async commitPickedCatalogExercises(app, exercises) {
+        const picked = Array.isArray(exercises) ? exercises.filter(Boolean) : [];
+        if (!picked.length) return null;
+        const localActive = this.getActiveLocalSession();
+        if (localActive) {
+            await this.addCatalogExercisesToSession(app, localActive, localActive.key, picked);
+            return localActive;
+        }
+        const token = app?.state?.tokens?.access;
+        let activeServer = null;
+        try {
+            const active = await API.get('/workouts/sessions/active', token);
+            if (active && active.status === 'active') {
+                activeServer = active;
+            } else if (active && !active.status && active.id) {
+                activeServer = active;
+            }
+        } catch (error) {
+            activeServer = null;
+        }
+        if (activeServer) {
+            await this.addCatalogExercisesToSession(app, activeServer, activeServer.id, picked);
+            return activeServer;
+        }
+        return this.createLocalSessionFromCatalog(app, picked);
+    },
+
     async showAddExerciseModal(app, session, sessionId) {
         if (this.addExerciseModalOpen) return;
         this.addExerciseModalOpen = true;
@@ -787,9 +975,6 @@ export const builderMethods = {
 
         try {
             const token = app.state.tokens.access;
-            const isLocal = this.isLocalSession(session);
-            const sessionKey = session.isLocal ? session.key : session.id;
-
             const picked = await ExercisePicker.open({
                 app,
                 token,
@@ -797,102 +982,7 @@ export const builderMethods = {
                 title: 'Добавить упражнение',
             });
             if (!picked?.length) return;
-            const ex = picked[0];
-
-            if (isLocal) {
-                const newExerciseId = TEMP_EXERCISE_ID_BASE - Math.floor(Math.random() * 10000);
-                const maxOrder = Math.max(0, ...session.exercises.map(e => e.order || 0));
-                // FORCE 1 set for free-form additions, ignore catalog default
-                const targetSets = 1;
-                let setCounter = 0;
-                // The picker returns catalog rows, so the local copy must carry
-                // the same type/equipment the server session would snapshot.
-                // Without it a cardio exercise was added as weight × reps.
-                const exerciseType = ex.exercise_type || 'weight_reps';
-                const cardio = exerciseType !== 'weight_reps';
-                const newLocalEx = {
-                    id: newExerciseId,
-                    name: ex.name,
-                    order: maxOrder + 1,
-                    notes: ex.muscle_group ? `${ex.muscle_group} / ${ex.equipment}` : null,
-                    exercise_type: exerciseType,
-                    equipment: ex.equipment ?? null,
-                    sets: Array.from({ length: targetSets }, (_, i) => {
-                        setCounter += 1;
-                        return cardio ? {
-                            id: TEMP_SET_ID_BASE - setCounter,
-                            exercise_id: newExerciseId,
-                            set_number: i + 1,
-                            weight_kg: null,
-                            reps: null,
-                            duration_seconds: null,
-                            distance_m: null,
-                            rest_seconds: null,
-                            is_completed: false,
-                        } : {
-                            id: TEMP_SET_ID_BASE - setCounter,
-                            exercise_id: newExerciseId,
-                            set_number: i + 1,
-                            weight_kg: 0,
-                            reps: 10,
-                            rest_seconds: 90,
-                            is_completed: false,
-                        };
-                    }),
-                };
-                session.exercises = [...(session.exercises || []), newLocalEx];
-                this.exercisesModified = true;
-                this.persistLocalSession(session);
-                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionKey);
-                return;
-            }
-
-            // For server sessions: optimistically add to currentSession
-            const optimisticEx = {
-                id: `temp-${Date.now()}`,
-                name: ex.name,
-                order: Math.max(0, ...(session.exercises?.map(e => e.order || 0) || [0])) + 1,
-                sets: Array.from({ length: 1 }, (_, i) => {
-                    const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
-                    return {
-                        id: `temp-set-${Date.now()}-${i}`,
-                        exercise_id: `temp-${Date.now()}`,
-                        set_number: i + 1,
-                        weight_kg: cardio ? null : 0,
-                        reps: cardio ? null : 10,
-                        duration_seconds: null,
-                        distance_m: null,
-                        rest_seconds: cardio ? null : 90,
-                        is_completed: false,
-                    };
-                }),
-                exercise_type: ex.exercise_type || 'weight_reps',
-                equipment: ex.equipment ?? null,
-            };
-
-            session.exercises = [...(session.exercises || []), optimisticEx];
-            this.exercisesModified = true;
-            this.persistLocalSession(session); // Save optimistically
-
-            try {
-                await app.ensureFreshToken();
-                await API.post(`/workouts/sessions/${sessionId}/exercises`, {
-                    exercise_id: ex.id,
-                }, token);
-                app.showToast('Упражнение добавлено!', 'success');
-                // Re-render will fetch fresh session from server
-                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
-            } catch (err) {
-                if (!err?.offlineQueued) {
-                    app.showToast(err.message || 'Ошибка добавления упражнения', 'error');
-                    // Rollback optimistic add on non-network error
-                    session.exercises = session.exercises.filter(e => e.id !== optimisticEx.id);
-                    this.persistLocalSession(session);
-                } else {
-                    // Offline: keep optimistic add, will sync when online
-                    await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
-                }
-            }
+            await this.addCatalogExerciseToSession(app, session, sessionId, picked[0]);
         } finally {
             this.addExerciseModalOpen = false;
         }

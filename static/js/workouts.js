@@ -14,6 +14,7 @@ import { diaryMethods } from './workouts/diary.js';
 import { templateMethods } from './workouts/templates.js';
 import { progressMethods } from './workouts/progress.js';
 import { dashboardMethods } from './workouts/dashboard.js';
+import { ExerciseCatalogStore } from './workouts/exerciseCatalogStore.js';
 
 /**
  * Core of the workouts module: the shared singleton state plus the few helpers
@@ -123,44 +124,15 @@ export const Workouts = {
         }
     },
 
-    // Fetch the exercise catalog, caching to IndexedDB on success and
-    // falling back to the local cache when the network is unavailable.
+    // Fetch the exercise catalog through the shared store used by ExercisePicker
+    // too (live fetch -> IndexedDB save -> offline fallback).
     async fetchExerciseCatalog(token) {
-        try {
-            const [meta, exercises] = await Promise.all([
-                API.get('/workouts/exercises/meta', token),
-                API.get('/workouts/exercises', token),
-            ]);
-            // Persist to IndexedDB for offline use (best-effort, never blocks the UI)
-            try {
-                await DB.saveExerciseCatalog(exercises);
-                if (meta) await DB.saveExerciseCatalogMeta(meta);
-            } catch (cacheError) {
-                console.warn('[Workouts] Failed to cache exercise catalog:', cacheError);
-            }
-            // The name → type/equipment lookup used by session hydration must
-            // see the fresh catalog, including renamed or retyped rows.
-            this._exerciseMetaByName = this.indexExerciseMeta(exercises);
-            return { meta, exercises, fromCache: false };
-        } catch (error) {
-            console.warn('[Workouts] Exercise catalog fetch failed, trying cache:', error);
-            try {
-                const [cachedExercises, cachedMeta] = await Promise.all([
-                    DB.getExerciseCatalog(),
-                    DB.getExerciseCatalogMeta(),
-                ]);
-                if (cachedExercises && cachedExercises.length > 0) {
-                    return {
-                        meta: cachedMeta || { muscle_groups: {}, equipment: {} },
-                        exercises: cachedExercises,
-                        fromCache: true,
-                    };
-                }
-            } catch (cacheError) {
-                console.error('[Workouts] Failed to read cached exercise catalog:', cacheError);
-            }
-            throw error;
-        }
+        const result = await ExerciseCatalogStore.load(token);
+        const exercises = Array.isArray(result.exercises) ? result.exercises : [];
+        // The name → type/equipment lookup used by session hydration must see
+        // the fresh catalog, including renamed or retyped rows.
+        this._exerciseMetaByName = this.indexExerciseMeta(exercises);
+        return result;
     },
 
     // Catalog rows keyed by lower-cased name. The live catalog is preferred so

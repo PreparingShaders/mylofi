@@ -1,0 +1,312 @@
+/**
+ * Low-level SVG body map component.
+ *
+ * It knows nothing about the API or workout session flow: the caller supplies
+ * the registry metadata, metrics, mode and selection intent, and receives
+ * canonical selection events through `onSelect`.
+ */
+
+const svgPromises = new Map();
+
+function loadSvg(view) {
+    const key = view === 'back' ? 'back' : 'front';
+    if (!svgPromises.has(key)) {
+        const request = fetch(`/static/images/body-map/body-${key}.svg`)
+            .then((response) => {
+                if (!response.ok) throw new Error(`Body map SVG failed: ${response.status}`);
+                return response.text();
+            })
+            .catch((error) => {
+                svgPromises.delete(key);
+                throw error;
+            });
+        svgPromises.set(key, request);
+    }
+    return svgPromises.get(key);
+}
+
+export function createBodyMap(container, {
+    meta = {},
+    view = 'front',
+    mode = 'load',
+    intent = 'explore',
+    onSelect = null,
+} = {}) {
+    if (!container) {
+        throw new Error('createBodyMap requires a container element');
+    }
+
+    const state = {
+        meta: meta || {},
+        view: view === 'back' ? 'back' : 'front',
+        mode: ['load', 'recovery', 'balance'].includes(mode) ? mode : 'load',
+        intent: intent === 'pick' ? 'pick' : 'explore',
+        groups: {},
+        regions: {},
+        selection: { group: null, region: null },
+        destroyed: false,
+        loaded: false,
+        renderToken: 0,
+    };
+
+    container.classList.add('body-map-svg-host');
+    container.innerHTML = '<div class="body-map--loading flex min-h-[280px] items-center justify-center text-xs text-surface-400">Загрузка карты…</div>';
+
+    let root = null;
+    let clickHandler = null;
+    let keydownHandler = null;
+
+    const bindings = () => state.meta?.svg_region_bindings || {};
+
+    const isRegionSelected = (binding) => {
+        if (!binding) return false;
+        const { group, region } = state.selection;
+        if (region) return binding.region === region;
+        if (group) return binding.group === group;
+        return false;
+    };
+
+    const applySelection = () => {
+        if (!root) return false;
+        let foundRegion = false;
+        root.querySelectorAll('g[data-muscle]').forEach((groupEl) => {
+            const group = groupEl.dataset.muscle;
+            let groupHasSelection = false;
+            groupEl.querySelectorAll('path[data-region]').forEach((pathEl) => {
+                const binding = bindings()[pathEl.dataset.region];
+                const selected = isRegionSelected(binding);
+                if (selected) {
+                    groupHasSelection = true;
+                    if (binding?.region && binding.region === state.selection.region) {
+                        foundRegion = true;
+                    }
+                }
+                pathEl.classList.toggle('is-selected', selected);
+                if (selected) pathEl.setAttribute('data-selected', 'true');
+                else pathEl.removeAttribute('data-selected');
+            });
+            if (groupHasSelection) groupEl.setAttribute('data-selected', 'true');
+            else groupEl.removeAttribute('data-selected');
+            if (state.selection.group === group && !state.selection.region) {
+                groupEl.setAttribute('aria-pressed', 'true');
+            } else {
+                groupEl.removeAttribute('aria-pressed');
+            }
+        });
+        return foundRegion;
+    };
+
+    const applyMetrics = () => {
+        if (!root) return;
+        const mapBindings = bindings();
+        const groups = state.groups || {};
+        const regions = state.regions || {};
+        const mode = state.mode;
+
+        root.querySelectorAll('g[data-muscle]').forEach((groupEl) => {
+            const groupKey = groupEl.dataset.muscle;
+            const groupMetric = groups[groupKey] || {};
+            if (mode === 'load') {
+                groupEl.setAttribute('data-level', String(Number(groupMetric.load_level) || 0));
+                groupEl.removeAttribute('data-state');
+            } else {
+                groupEl.removeAttribute('data-level');
+                if (mode === 'recovery') {
+                    groupEl.setAttribute('data-state', groupMetric.recovery_status || 'no_data');
+                } else {
+                    groupEl.setAttribute('data-state', groupMetric.volume_status || 'no_data');
+                }
+            }
+            groupEl.querySelectorAll('path[data-region]').forEach((pathEl) => {
+                const binding = mapBindings[pathEl.dataset.region] || null;
+                const group = binding?.group || groupKey;
+                const canonicalRegion = binding?.region || null;
+                pathEl.classList.remove('body-map-path--level', 'body-map-path--state');
+                if (mode === 'load') {
+                    const regionMetric = canonicalRegion ? regions[canonicalRegion] : null;
+                    const level = regionMetric && regionMetric.load_level !== null && regionMetric.load_level !== undefined
+                        ? Number(regionMetric.load_level) || 0
+                        : Number(groups[group]?.load_level) || 0;
+                    pathEl.setAttribute('data-level', String(level));
+                    pathEl.removeAttribute('data-state');
+                } else if (mode === 'recovery') {
+                    pathEl.removeAttribute('data-level');
+                    pathEl.setAttribute('data-state', groups[group]?.recovery_status || 'no_data');
+                } else {
+                    pathEl.removeAttribute('data-level');
+                    let status = null;
+                    if (canonicalRegion) {
+                        const regionMeta = state.meta?.muscle_regions?.[canonicalRegion];
+                        const regionMetric = regions[canonicalRegion];
+                        if (regionMeta?.balance_tracked && regionMetric) {
+                            status = regionMetric.balance_status || null;
+                        }
+                    }
+                    if (!status || status === 'insufficient_data') {
+                        status = groups[group]?.volume_status || 'insufficient_data';
+                    }
+                    pathEl.setAttribute('data-state', status || 'insufficient_data');
+                }
+            });
+        });
+    };
+
+    const handlePathOrGroup = (event) => {
+        const pathEl = event.target.closest?.('path[data-region]');
+        const groupEl = event.target.closest?.('g[data-muscle]');
+        if (pathEl) {
+            const geometryRegion = pathEl.dataset.region;
+            const binding = bindings()[geometryRegion];
+            if (!binding) return;
+            const side = pathEl.dataset.side || null;
+            const group = binding.group;
+            const canonical = binding.region || null;
+            // In pick mode the first tap on any geometric segment opens the whole
+            // group; chips narrow it to a canonical region afterwards.
+            const selectedRegion = state.intent === 'pick' ? null : canonical;
+            state.selection = { group, region: selectedRegion };
+            applySelection();
+            onSelect?.({
+                view: state.view,
+                group,
+                region: selectedRegion,
+                geometryRegion,
+                side,
+            });
+            return;
+        }
+        if (groupEl && !pathEl) {
+            const group = groupEl.dataset.muscle;
+            const firstPath = groupEl.querySelector('path[data-region]');
+            state.selection = { group, region: null };
+            applySelection();
+            onSelect?.({
+                view: state.view,
+                group,
+                region: null,
+                geometryRegion: firstPath?.dataset.region || null,
+                side: null,
+            });
+        }
+    };
+
+    const handleKeydown = (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const groupEl = event.target.closest?.('g[data-muscle]');
+        if (!groupEl) return;
+        event.preventDefault();
+        handlePathOrGroup({ target: groupEl });
+    };
+
+    const render = async () => {
+        if (state.destroyed) return;
+        const token = ++state.renderToken;
+        const requestedView = state.view;
+        try {
+            const svgText = await loadSvg(requestedView);
+            if (state.destroyed || token !== state.renderToken) return;
+            container.innerHTML = svgText;
+            root = container.querySelector('svg');
+            state.loaded = true;
+            if (root) {
+                clickHandler = (event) => handlePathOrGroup(event);
+                keydownHandler = (event) => handleKeydown(event);
+                root.addEventListener('click', clickHandler);
+                root.addEventListener('keydown', keydownHandler);
+                const currentView = requestedView;
+                if (root.dataset) root.dataset.view = currentView;
+                applyMetrics();
+                applySelection();
+            }
+        } catch (error) {
+            if (state.destroyed || token !== state.renderToken) return;
+            console.error('[BodyMap] Failed to load SVG:', error);
+            container.innerHTML = '<div class="body-map--loading flex min-h-[220px] items-center justify-center text-xs text-surface-400">Не удалось загрузить карту</div>';
+        }
+    };
+
+    render();
+
+    return {
+        element() {
+            return root;
+        },
+
+        async setView(nextView) {
+            const normalized = nextView === 'back' ? 'back' : 'front';
+            if (state.view === normalized && state.loaded) {
+                applyMetrics();
+                applySelection();
+                return;
+            }
+            state.view = normalized;
+            await render();
+        },
+
+        getView() {
+            return state.view;
+        },
+
+        setMode(nextMode) {
+            if (!['load', 'recovery', 'balance'].includes(nextMode)) return;
+            state.mode = nextMode;
+            applyMetrics();
+        },
+
+        setMetrics(groups = {}, regions = {}) {
+            state.groups = groups || {};
+            state.regions = regions || {};
+            applyMetrics();
+        },
+
+        async select({ group = null, region = null } = {}) {
+            state.selection = { group: group || null, region: region || null };
+            const found = applySelection();
+            if (region && state.loaded && !found) {
+                // A canonical region may live on the other body view (e.g. the
+                // posterior deltoid). Switch once if it is missing here.
+                const otherView = state.view === 'front' ? 'back' : 'front';
+                await loadSvg(otherView)
+                    .then((text) => {
+                        if (text.includes(`data-region="${region}"`) || text.includes(`"${region}"`)) {
+                            return this.setView(otherView);
+                        }
+                        return null;
+                    })
+                    .catch(() => null);
+            }
+            return found;
+        },
+
+        getSelection() {
+            return { ...state.selection };
+        },
+
+        hasRegionInSvg(viewName, region) {
+            if (!region) return false;
+            if (!root || viewName !== state.view) return false;
+            return Array.from(root.querySelectorAll('path[data-region]')).some((pathEl) => {
+                const binding = bindings()[pathEl.dataset.region];
+                return binding?.region === region;
+            });
+        },
+
+        setTheme(theme) {
+            if (theme) container.dataset.theme = theme;
+            else delete container.dataset.theme;
+        },
+
+        destroy() {
+            state.destroyed = true;
+            if (root) {
+                if (clickHandler) root.removeEventListener('click', clickHandler);
+                if (keydownHandler) root.removeEventListener('keydown', keydownHandler);
+            }
+            root = null;
+            container.innerHTML = '';
+            container.classList.remove('body-map-svg-host');
+        },
+    };
+}
+
+export default createBodyMap;

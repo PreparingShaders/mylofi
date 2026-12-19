@@ -32,6 +32,7 @@ export const offlineMethods = {
                 const targetSets = Math.max(1, ex.target_sets || 1);
                 return {
                     id: exerciseId,
+                    catalog_id: ex.catalog_id ?? null,
                     name: ex.name,
                     order: ex.order ?? index,
                     notes: ex.notes ?? null,
@@ -105,6 +106,7 @@ export const offlineMethods = {
                 const targetReps = reference?.reps ?? ex.target_reps ?? 10;
                 return {
                     id: exerciseId,
+                    catalog_id: ex.catalog_id ?? null,
                     name: ex.name,
                     order: ex.order ?? index,
                     notes: ex.notes ?? null,
@@ -203,6 +205,10 @@ export const offlineMethods = {
 
             if (!exercise.equipment && meta.equipment) {
                 exercise.equipment = meta.equipment;
+                changed = true;
+            }
+            if (!exercise.catalog_id && meta.id != null) {
+                exercise.catalog_id = meta.id;
                 changed = true;
             }
         }
@@ -528,6 +534,7 @@ export const offlineMethods = {
             if (sets.length > 0) {
                 newExercises.push({
                     id: existingEx?.id || exId,
+                    catalog_id: existingEx?.catalog_id ?? null,
                     name: existingEx?.name || name,
                     order: existingEx?.order || newExercises.length,
                     notes: existingEx?.notes,

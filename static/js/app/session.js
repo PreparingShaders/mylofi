@@ -108,6 +108,12 @@ export const sessionMethods = {
             console.warn('[App] Failed to clear local storage user data:', error);
         }
 
+        try {
+            window.dispatchEvent(new CustomEvent('mylofi:clear-catalog-cache'));
+        } catch (error) {
+            // ignore: non-browser tests may not dispatch events
+        }
+
         return Promise.all(
             USER_DATA_DB_STORES.map((store) =>
                 DB.clear(store).catch((error) => {

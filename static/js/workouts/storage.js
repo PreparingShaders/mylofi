@@ -189,6 +189,7 @@ export const storageMethods = {
                 const cardio = exerciseType !== 'weight_reps';
                 return {
                     name: ex.name,
+                    catalog_id: ex.catalog_id ?? null,
                     order: ex.order || 0,
                     notes: ex.notes || null,
                     exercise_type: exerciseType,
