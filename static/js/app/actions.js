@@ -44,7 +44,7 @@ export const actionMethods = {
                 this.toggleLandingMenu(false);
                 break;
             case 'view-history':
-                this.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                this.openWorkoutRoute({ view: 'history' });
                 break;
             case 'back-to-workouts':
                 // The user closed the workout on purpose: the resume handler

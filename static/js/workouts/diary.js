@@ -38,7 +38,7 @@ export const diaryMethods = {
         if (!body) return;
 
         const data = await this.loadDiaryData(app);
-        if (this.route?.tab !== 'diary') return;
+        if (this.route?.view !== 'home') return;
         if (!container.querySelector('#workouts-body')) return;
 
         this._diaryData = data;

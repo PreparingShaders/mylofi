@@ -601,7 +601,7 @@ export const aiMethods = {
 
         Workouts.clearActiveSessionState(app);
         app.state.completingWorkout = false;
-        await app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
+        await app.openWorkoutRoute({ view: 'history-detail', id: sessionId });
     },
 
     /**

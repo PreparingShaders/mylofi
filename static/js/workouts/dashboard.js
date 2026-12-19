@@ -10,18 +10,25 @@ import { Utils } from '../utils.js';
 export const dashboardMethods = {
     async render(container, app) {
         this.app = app;
-        const route = this.route || { tab: 'diary' };
+        const route = this.normalizeRoute ? this.normalizeRoute(this.route || {}) : (this.route || { view: 'home' });
         this.stopWorkoutTimer();
         this.closeTonnageFiltersSheet();
 
-        if (route.tab === 'templates') {
-            return this.renderTemplatesScreen(container, app);
+        switch (route.view) {
+            case 'templates':
+            case 'template':
+                return this.renderTemplatesScreen(container, app);
+            case 'history':
+            case 'history-detail':
+                return this.renderHistory(container, app);
+            case 'records':
+                return this.renderPersonalRecords(container, app);
+            case 'exercise':
+                return this.renderExerciseProgress(container, app, route.exercise);
+            default:
+                this.setCurrentSession(null);
+                return this.renderDiary(container, app);
         }
-        if (route.tab === 'progress') {
-            return this.renderProgressScreen(container, app);
-        }
-        this.setCurrentSession(null);
-        return this.renderDiary(container, app);
     },
 
     getPersonalRecords(sessions) {
@@ -132,8 +139,8 @@ export const dashboardMethods = {
         `;
 
         const back = () => {
-            if (this.route?.tab === 'progress') {
-                this.openWorkoutTab(app, 'progress', { sub: 'overview' });
+            if (app?.openWorkoutRoute) {
+                app.openWorkoutRoute({ view: 'home' });
             } else {
                 this.render(container, app);
             }
@@ -145,9 +152,9 @@ export const dashboardMethods = {
     },
 
     async renderStatisticsScreen(container, app) {
-        // Kept for the old #statistics entry point; the router redirects to
-        // #workouts/progress, but a direct call still lands on the overview.
-        this.progressPeriod = this.progressPeriod || 'week';
-        return this.renderProgressScreen(container, app);
+        // Kept for direct calls: statistics now live on the workout home as a
+        // section, so redirect there and scroll to the progress section.
+        this.setRoute({ view: 'home', scrollTo: '#workouts-progress' });
+        return this.render(container, app);
     },
 };

@@ -300,7 +300,7 @@ export const progressMethods = {
             </button>
             <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
         `;
-        const back = () => this.openWorkoutTab(app, 'progress', { sub: 'overview' });
+        const back = () => app.openWorkoutRoute ? app.openWorkoutRoute({ view: 'home' }) : this.renderProgressScreen(container, app);
         container.querySelector('[data-exercise-back]')?.addEventListener('click', (e) => {
             e.stopPropagation();
             back();

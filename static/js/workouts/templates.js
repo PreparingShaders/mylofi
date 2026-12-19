@@ -19,14 +19,18 @@ export const templateMethods = {
                 + Создать
             </button>
         `;
-        this.renderWorkoutFrame(container, app, 'templates', `
-            <div class="space-y-3">
-                <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>
-                ${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>`).join('')}
-            </div>
-        `, { headerAction });
-
-        const body = container.querySelector('#workouts-body');
+        const isDetail = this.route?.view === 'template';
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: isDetail ? 'Шаблон' : 'Шаблоны',
+            action: headerAction,
+            backView: isDetail ? 'templates' : 'home',
+            body: `
+                <div class="space-y-3">
+                    <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>
+                    ${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>`).join('')}
+                </div>
+            `,
+        });
         if (!body) return;
         container.querySelector('[data-templates-create]')?.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -42,7 +46,7 @@ export const templateMethods = {
             API.get('/workouts/exercises/meta', token),
         ]);
 
-        if (this.route?.tab !== 'templates') return;
+        if (!['templates', 'template'].includes(this.route?.view)) return;
         if (!container.querySelector('#workouts-body')) return;
 
         const templates = templatesResult.status === 'fulfilled' && Array.isArray(templatesResult.value)
@@ -78,7 +82,7 @@ export const templateMethods = {
             group: '',
         };
 
-        if (this.route?.id != null) {
+        if (this.route?.view === 'template' && this.route?.id != null) {
             const template = templates.find(item => String(item.id) === String(this.route.id));
             if (template) {
                 this.renderTemplateDetail(body, app, template);
@@ -271,7 +275,7 @@ export const templateMethods = {
                 e.stopPropagation();
                 const id = parseInt(btn.dataset.templateId, 10);
                 const template = state.templates.find(item => item.id === id);
-                if (template) this.openWorkoutTab(app, 'templates', { id });
+                if (template) this.openWorkoutView(app, 'template', { id });
             });
         });
         host.querySelectorAll('[data-template-start]').forEach(btn => {
@@ -297,9 +301,6 @@ export const templateMethods = {
         const disabled = !!state?.active;
         const count = (template.exercises || []).length;
         body.innerHTML = `
-            <button type="button" data-template-back class="mb-3 flex h-11 items-center gap-2 text-sm font-semibold text-surface-500 dark:text-surface-400">
-                <span aria-hidden="true">←</span> Шаблоны
-            </button>
             <div class="glass rounded-2xl p-4">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
@@ -342,10 +343,6 @@ export const templateMethods = {
             </div>
         `;
 
-        body.querySelector('[data-template-back]')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.openWorkoutTab(app, 'templates');
-        });
         body.querySelector('[data-template-detail-start]')?.addEventListener('click', (e) => {
             e.stopPropagation();
             if (!disabled) this.startTemplateSession(app, template, e.currentTarget, { withAi: false });
@@ -468,7 +465,7 @@ export const templateMethods = {
         try {
             await API.post('/workouts/templates', payload, app.state.tokens.access);
             app.showToast('Шаблон скопирован', 'success');
-            this.openWorkoutTab(app, 'templates');
+            this.openWorkoutView(app, 'templates');
         } catch (error) {
             app.showToast(error.message || 'Не удалось скопировать шаблон', 'error');
         }
@@ -485,7 +482,7 @@ export const templateMethods = {
         try {
             await API.delete(`/workouts/templates/${template.id}`, app.state.tokens.access);
             app.showToast('Шаблон удалён', 'info');
-            this.openWorkoutTab(app, 'templates');
+            this.openWorkoutView(app, 'templates');
         } catch (error) {
             app.showToast(error.message || 'Не удалось удалить шаблон', 'error');
         }
@@ -526,7 +523,7 @@ export const templateMethods = {
         try {
             await API.post('/workouts/templates', payload, app.state.tokens.access);
             app.showToast('Шаблон создан из последней тренировки', 'success');
-            this.openWorkoutTab(app, 'templates');
+            this.openWorkoutView(app, 'templates');
         } catch (error) {
             app.showToast(error.message || 'Не удалось создать шаблон', 'error');
         }

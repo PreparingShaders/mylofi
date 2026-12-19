@@ -1,117 +1,106 @@
 /**
- * Shared workout shell: the three-mode tab bar (Дневник / Шаблоны / Прогресс),
- * the sticky page header and the block skeletons every tab renders while its
- * data is in flight.
+ * Shared workout shell: route normalisation, the common subscreen frame with a
+ * back button, and the block skeletons every screen renders while data is in
+ * flight.
  *
- * Methods are mixed into the `Workouts` singleton, so the tab buttons can call
+ * Methods are mixed into the `Workouts` singleton, so the buttons can call
  * `app.openWorkoutRoute()` without importing the App module.
  */
+const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'records', 'exercise'];
+
 export const frameMethods = {
-    route: { tab: 'diary', sub: null, id: null },
+    route: { view: 'home', id: null, exercise: null, scrollTo: null },
+
+    normalizeRoute(route = {}) {
+        let view = route.view;
+        let id = route.id == null || route.id === '' ? null : route.id;
+        let exercise = route.exercise == null || route.exercise === '' ? null : route.exercise;
+
+        if (!isRouteView(view)) {
+            const tab = route.tab || 'diary';
+            if (tab === 'templates') {
+                view = id != null ? 'template' : 'templates';
+            } else if (tab === 'progress') {
+                if (route.sub === 'history') {
+                    view = id != null ? 'history-detail' : 'history';
+                } else if (route.sub === 'muscles') {
+                    view = 'home';
+                } else if (route.sub === 'records') {
+                    view = 'records';
+                } else if (route.sub === 'exercise') {
+                    view = 'exercise';
+                    exercise = exercise || route.name || null;
+                } else {
+                    view = 'home';
+                }
+            } else {
+                view = 'home';
+            }
+        }
+
+        // Canonicalise shorthand combinations.
+        if (view === 'templates' && id != null) view = 'template';
+        if (view === 'history' && id != null) view = 'history-detail';
+        if (view === 'exercise') {
+            exercise = exercise || route.name || (id != null ? String(id) : null);
+            id = null;
+        }
+        if (!ROUTE_VIEWS.includes(view)) view = 'home';
+
+        return {
+            view,
+            id,
+            exercise,
+            scrollTo: route.scrollTo || null,
+        };
+    },
 
     setRoute(route = {}) {
-        this.route = {
-            tab: route.tab || 'diary',
-            sub: route.sub || null,
-            id: route.id == null || route.id === '' ? null : route.id,
-        };
+        this.route = this.normalizeRoute(route);
         return this.route;
     },
 
     /**
-     * Switch a workout tab (and optional sub-mode) through the app router, so
-     * the URL, the browser history and the bottom-nav highlight stay in sync.
+     * Open a new-style workout view through the app router.
      */
-    openWorkoutTab(app, tab, { sub = null, id = null } = {}) {
-        app.openWorkoutRoute({ tab, sub, id });
-    },
-
-    renderWorkoutTabs(activeTab = 'diary') {
-        const tabs = [
-            { key: 'diary', label: 'Дневник' },
-            { key: 'templates', label: 'Шаблоны' },
-            { key: 'progress', label: 'Прогресс' },
-        ];
-        return `
-            <div class="workouts-tabs" role="tablist" aria-label="Режим тренировок">
-                ${tabs.map(tab => `
-                    <button type="button" role="tab"
-                            class="workouts-tab"
-                            data-workout-tab="${tab.key}"
-                            aria-selected="${tab.key === activeTab}">
-                        ${tab.label}
-                    </button>
-                `).join('')}
-            </div>
-        `;
-    },
-
-    renderWorkoutSubTabs(activeSub = 'overview') {
-        const tabs = [
-            { key: 'overview', label: 'Обзор' },
-            { key: 'muscles', label: 'Мышцы' },
-            { key: 'history', label: 'История' },
-        ];
-        return `
-            <div class="workouts-subtabs" role="tablist" aria-label="Прогресс">
-                ${tabs.map(tab => `
-                    <button type="button" role="tab"
-                            class="workouts-subtab"
-                            data-workout-subtab="${tab.key}"
-                            aria-selected="${tab.key === activeSub}">
-                        ${tab.label}
-                    </button>
-                `).join('')}
-            </div>
-        `;
+    openWorkoutView(app, view, options = {}) {
+        app.openWorkoutRoute({ view, ...options });
     },
 
     /**
-     * Draw the sticky header + tabs and return the body host the caller fills
-     * with its own content. Re-rendering only the body keeps the tab bar still
-     * while data-sets are swapped.
+     * Compatibility wrapper for the previous tab based API.
      */
-    renderWorkoutFrame(container, app, activeTab, contentHtml, { headerAction = '' } = {}) {
+    openWorkoutTab(app, tab, { sub = null, id = null, ...rest } = {}) {
+        app.openWorkoutRoute({ tab, sub, id, ...rest });
+    },
+
+    /**
+     * Common frame for sub-screens (templates, history, records, exercise
+     * progress): a single header row with a back button, title and optional
+     * trailing action. Returns the body host the caller fills.
+     */
+    renderWorkoutsSubscreen(container, app, { title = '', action = '', body = '', backView = 'home', backId = null } = {}) {
         // Drop any previous explorer map instance/listeners before replacing DOM.
-        this.destroyMuscleExplorer?.();
+        this.destroyMuscleHero?.() || this.destroyMuscleExplorer?.();
         container.innerHTML = `
-            <div class="workouts-page">
-                <div class="workouts-sticky-head">
-                    <div class="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
-                        <h1 class="text-xl font-bold">Тренировки</h1>
-                        ${headerAction}
-                    </div>
-                    <div class="px-4 pb-3">
-                        ${this.renderWorkoutTabs(activeTab)}
-                    </div>
+            <div class="workouts-page workouts-subscreen">
+                <div class="workouts-subscreen-head">
+                    <button type="button" class="workouts-back-btn" data-workouts-back aria-label="Назад" title="Назад">
+                        <span aria-hidden="true">←</span>
+                    </button>
+                    <h1 class="workouts-subscreen-title" data-subscreen-title>${this.escapeHtml(title)}</h1>
+                    <div class="workouts-subscreen-action" data-subscreen-action>${action || ''}</div>
                 </div>
-                <div id="workouts-body" class="px-4 pt-4 pb-6">
-                    ${contentHtml || ''}
+                <div id="workouts-body" class="workouts-subscreen-body">
+                    ${body || ''}
                 </div>
             </div>
         `;
-        this.bindWorkoutFrame(container, app);
+        container.querySelector('[data-workouts-back]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.openWorkoutView(app, backView, backId != null ? { id: backId } : {});
+        });
         return container.querySelector('#workouts-body');
-    },
-
-    bindWorkoutFrame(container, app) {
-        container.querySelectorAll('[data-workout-tab]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const tab = btn.dataset.workoutTab;
-                if (tab === this.route?.tab) return;
-                const sub = tab === 'progress' ? 'overview' : null;
-                this.openWorkoutTab(app, tab, { sub });
-            });
-        });
-        container.querySelectorAll('[data-workout-subtab]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const sub = btn.dataset.workoutSubtab;
-                if (sub === (this.route?.sub || 'overview')) return;
-                this.openWorkoutTab(app, 'progress', { sub });
-            });
-        });
     },
 
     /** Rough duration estimate: work time + the rest each set asks for. */
@@ -164,3 +153,7 @@ export const frameMethods = {
         `;
     },
 };
+
+function isRouteView(value) {
+    return typeof value === 'string' && ROUTE_VIEWS.includes(value);
+}

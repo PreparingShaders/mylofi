@@ -116,16 +116,54 @@ export const historyMethods = {
         `;
     },
 
-    // Chronological history: newest first, grouped by month, with a
-    // "load more" page that keeps the sessions already on screen.
-    async renderHistory(container, app, { limit = 20, append = false, embedded = false, detailId = null } = {}) {
+    /**
+     * Public history entry point. Renders the shared sub-screen frame with a
+     * back button and fills its body with the list or a session detail.
+     */
+    async renderHistory(container, app, opts = {}) {
         this.app = app;
         this.stopWorkoutTimer();
+        const { embedded = false, detailId = null } = opts;
 
-        if (detailId != null) {
-            this.historyState = { ...(this.historyState || {}), embedded: true };
-            return this.renderHistoryDetail(container, app, detailId);
+        if (embedded) {
+            if (detailId != null) return this.renderHistoryDetail(container, app, detailId);
+            return this.renderHistoryBody(container, app, opts);
         }
+
+        if (this.route?.view === 'history-detail') {
+            return this.renderHistoryDetailScreen(container, app, this.route.id);
+        }
+
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: 'История',
+            backView: 'home',
+            body: this.renderHistorySkeleton(),
+        });
+        if (!body) return;
+        return this.renderHistoryBody(body, app, {
+            ...opts,
+            embedded: true,
+            inSubscreen: true,
+            showSummary: opts.showSummary !== false,
+        });
+    },
+
+    async renderHistoryDetailScreen(container, app, sessionId) {
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: 'Тренировка',
+            backView: 'history',
+            body: Components.loadingSpinner(),
+        });
+        if (!body) return;
+        return this.renderHistoryDetail(body, app, sessionId, { subscreen: true });
+    },
+
+    // Chronological history: newest first, grouped by month, with a
+    // "load more" page that keeps the sessions already on screen.
+    async renderHistoryBody(container, app, { limit = 20, append = false, embedded = false, inSubscreen = false, showSummary = null } = {}) {
+        this.app = app;
+        this.stopWorkoutTimer();
+        if (showSummary == null) showSummary = !embedded;
 
         const historyState = this.historyState || { 
             limit: limit, 
@@ -139,7 +177,8 @@ export const historyMethods = {
             historyState.period = historyState.period || 'all';
             historyState.searchQuery = historyState.searchQuery || '';
         }
-        historyState.embedded = embedded;
+        historyState.embedded = embedded || inSubscreen;
+        historyState.showSummary = showSummary;
         this.historyState = historyState;
 
         let data;
@@ -181,10 +220,10 @@ export const historyMethods = {
         historyState.hasLocalSessions = uniqueLocalSessions.length > 0;
 
         // Fetch stats for the current period
-        const summaryHtml = embedded ? '' : await this.renderHistorySummary(container, app, historyState.period);
+        const summaryHtml = showSummary ? await this.renderHistorySummary(container, app, historyState.period) : '';
 
         // Render full history with summary, search/filter, and list
-        this.renderHistoryList(container, app, historyState, false, summaryHtml, embedded);
+        this.renderHistoryList(container, app, historyState, false, summaryHtml, historyState.embedded === true);
     },
 
     // New helper: Get locally completed sessions from localStorage
@@ -468,13 +507,13 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         }
 
         // Attach period filter listeners
-        container.querySelectorAll('[data-period]').forEach(btn => {
+        container.querySelectorAll('button[data-period]').forEach(btn => {
             btn.addEventListener('click', async (e) => {
                 const newPeriod = e.currentTarget.dataset.period;
                 if (newPeriod === historyState.period) return;
                 historyState.period = newPeriod;
                 // Refetch stats for new period
-                const newSummaryHtml = historyState.embedded ? '' : await this.renderHistorySummary(container, app, newPeriod);
+                const newSummaryHtml = historyState.showSummary ? await this.renderHistorySummary(container, app, newPeriod) : '';
                 this.renderHistoryList(container, app, historyState, false, newSummaryHtml, historyState.embedded === true);
             });
         });
@@ -496,8 +535,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                 if (isNaN(sessionId)) return;
                 if (historyState.embedded && app.openWorkoutRoute) {
                     // Keep the detail addressable: the URL becomes
-                    // #workouts/progress/history/<id>, so back and refresh work.
-                    app.openWorkoutRoute({ tab: 'progress', sub: 'history', id: sessionId });
+                    // #workouts/history/<id>, so back and refresh work.
+                    app.openWorkoutRoute({ view: 'history-detail', id: sessionId });
                     return;
                 }
                 this.renderHistoryDetail(container, app, sessionId);
@@ -511,13 +550,14 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                 limit: historyState.limit,
                 append: true,
                 embedded: historyState.embedded === true,
+                showSummary: historyState.showSummary === true,
             });
         });
     },
 
     // Detailed history for one session: summary metrics, delta vs the previous
     // session, generated summary and per-exercise tonnage / e1RM trend lines.
-    async renderHistoryDetail(container, app, sessionId) {
+    async renderHistoryDetail(container, app, sessionId, { subscreen = false } = {}) {
         if (!container) {
             console.error('[Workouts] renderHistoryDetail: container is null/undefined');
             return;
@@ -660,17 +700,29 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             `;
         }).join('');
 
+        const deletable = detail.status !== 'active' && !isNaN(parseInt(detail.id));
+        const deleteButton = deletable
+            ? `<button type="button" data-action="delete-session" data-session-id="${detail.id}"
+                    class="text-surface-400 hover:text-red-500 dark:text-surface-500 dark:hover:text-red-400 flex-shrink-0"
+                    aria-label="Удалить тренировку">🗑️</button>`
+            : '';
+        if (subscreen) {
+            const shell = container.closest('.workouts-page');
+            const titleEl = shell?.querySelector('[data-subscreen-title]');
+            if (titleEl) titleEl.textContent = detail.name || 'Тренировка';
+            const actionEl = shell?.querySelector('[data-subscreen-action]');
+            if (actionEl) actionEl.innerHTML = deleteButton;
+        }
+
         container.innerHTML = `
-            <div class="p-4">
+            <div class="${subscreen ? '' : 'p-4'}">
+                ${subscreen ? '' : `
                 <div class="flex items-center gap-3 mb-4">
                     <button data-action="history-detail-back" class="text-surface-500 hover:text-surface-900 text-lg">←</button>
                     <h2 class="text-xl font-bold truncate flex-1" title="${this.escapeHtml(detail.name || 'Тренировка')}">${this.escapeHtml(detail.name || 'Тренировка')}</h2>
-                    ${detail.status !== 'active' && !isNaN(parseInt(detail.id))
-                        ? `<button type="button" data-action="delete-session" data-session-id="${detail.id}"
-                                class="text-surface-400 hover:text-red-500 dark:text-surface-500 dark:hover:text-red-400 flex-shrink-0"
-                                aria-label="Удалить тренировку">🗑️</button>`
-                        : ''}
+                    ${deleteButton}
                 </div>
+                `}
 
                 <p class="text-xs text-surface-500 dark:text-surface-400 mb-4">
                     ${detail.completed_at
@@ -724,13 +776,12 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
 
         container.querySelector('[data-action="history-detail-back"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (this.historyState?.embedded === true && app.openWorkoutRoute) {
-                app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+            if (app.openWorkoutRoute) {
+                app.openWorkoutRoute({ view: 'history' });
                 return;
             }
             this.renderHistory(container, app, {
                 limit: this.historyState?.limit || 20,
-                embedded: this.historyState?.embedded === true,
             });
         });
 
@@ -738,6 +789,10 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const exerciseName = e.currentTarget.dataset.exerciseName;
+                if (app.openWorkoutRoute) {
+                    app.openWorkoutRoute({ view: 'exercise', exercise: exerciseName });
+                    return;
+                }
                 this.renderExerciseProgress(container, app, exerciseName);
             });
         });
@@ -747,7 +802,8 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         // list so statistics update on the next load. Offline deletes are not
         // queued (they are destructive reads of sets the server must remove);
         // the user is told to retry when back online.
-        const deleteBtn = container.querySelector('[data-action="delete-session"]');
+        const deleteScope = subscreen ? (container.closest('.workouts-page') || container) : container;
+        const deleteBtn = deleteScope.querySelector('[data-action="delete-session"]');
         if (deleteBtn) {
             deleteBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
@@ -766,13 +822,12 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                     this.forgetAiAnalysis(sessionId);
                     this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
                     app.showToast('Тренировка удалена', 'info');
-                    if (this.historyState?.embedded === true && app.openWorkoutRoute) {
-                        app.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                    if (app.openWorkoutRoute) {
+                        app.openWorkoutRoute({ view: 'history' });
                         return;
                     }
                     await this.renderHistory(container, app, {
                         limit: this.historyState?.limit || 20,
-                        embedded: this.historyState?.embedded === true,
                     });
                 } catch (err) {
                     console.error('[Workouts] Delete session failed:', err);
