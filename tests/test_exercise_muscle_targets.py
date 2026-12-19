@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 from alembic.migration import MigrationContext
@@ -24,10 +22,20 @@ from app.schemas import (
     WorkoutSessionCreate,
     WorkoutSessionExerciseCreate,
 )
-from app.services.exercise_muscles import parse_targets_snapshot
+from app.services.exercise_data import (
+    ALL_RENAMES,
+    CURATED_EXERCISE_SEED,
+    DEPRECATED_EXERCISES,
+)
+from app.services.exercise_muscles import (
+    EXERCISE_MUSCLE_OVERRIDES,
+    parse_targets_snapshot,
+)
+from app.services.muscle_map import MUSCLE_REGIONS
 from app.services.workout import (
     create_exercise,
     create_workout_session,
+    seed_exercise_catalog,
     update_exercise,
 )
 
@@ -328,3 +336,133 @@ async def test_catalog_id_ownership_and_snapshot_immutability(db_session, normal
     )
     refreshed = await db_session.get(type(exercise), exercise.id)
     assert parse_targets_snapshot(refreshed.muscle_targets_json) == snapshot
+
+
+def test_overrides_cover_all_curated_global_non_cardio_exercises():
+    active = {
+        item["name"]
+        for item in CURATED_EXERCISE_SEED
+        if item["muscle_group"] != "cardio"
+    }
+    archived = {ALL_RENAMES.get(name, name) for name in DEPRECATED_EXERCISES}
+    assert set(EXERCISE_MUSCLE_OVERRIDES) == active | archived
+    groups = {item["name"]: item["muscle_group"] for item in CURATED_EXERCISE_SEED}
+
+    for name, targets in EXERCISE_MUSCLE_OVERRIDES.items():
+        assert targets, name
+        assert any(t["role"] == "primary" for t in targets)
+        seen = set()
+        for target in targets:
+            assert target["role"] in ("primary", "secondary")
+            assert target["region"] in MUSCLE_REGIONS
+            assert target["muscle_group"] == MUSCLE_REGIONS[target["region"]]["group"]
+            key = target["region"]
+            assert key not in seen, (name, key)
+            seen.add(key)
+        if name in active and groups[name] == "full_body":
+            assert len({t["muscle_group"] for t in targets}) >= 2
+
+    bench = EXERCISE_MUSCLE_OVERRIDES["Жим штанги лежа"]
+    assert ("chest", "chest_pectoral", "primary") in {
+        (t["muscle_group"], t["region"], t["role"]) for t in bench
+    }
+    assert ("shoulders", "deltoid_anterior", "secondary") in {
+        (t["muscle_group"], t["region"], t["role"]) for t in bench
+    }
+    lateral = EXERCISE_MUSCLE_OVERRIDES["Махи гантелями в стороны"]
+    assert [(t["muscle_group"], t["region"], t["role"]) for t in lateral] == [
+        ("shoulders", "deltoid_lateral", "primary")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_seed_syncs_global_targets_idempotently_and_keeps_personal(
+    db_session, normal_user, monkeypatch
+):
+    async def noop_commit():
+        await db_session.flush()
+
+    monkeypatch.setattr(db_session, "commit", noop_commit)
+
+    personal = ExerciseCatalog(
+        user_id=normal_user.id,
+        name=_name("Personal retained targets"),
+        muscle_group="chest",
+        equipment="bodyweight",
+        is_compound=False,
+        muscle_targets=[
+            ExerciseMuscleTarget(
+                muscle_group="chest",
+                region="chest_pectoral",
+                role="primary",
+            )
+        ],
+    )
+    db_session.add(personal)
+    await db_session.flush()
+
+    await seed_exercise_catalog(db_session)
+    await db_session.flush()
+
+    global_rows = await db_session.execute(
+        text(
+            "SELECT c.name, c.muscle_group, t.muscle_group, t.region, t.role "
+            "FROM exercise_catalog c JOIN exercise_muscle_targets t ON t.exercise_id = c.id "
+            "WHERE c.user_id IS NULL"
+        )
+    )
+    targets_by_name: dict[str, list[tuple]] = {}
+    for name, group, target_group, region, role in global_rows:
+        targets_by_name.setdefault(name, []).append((target_group, region, role))
+
+    bench = {(t[0], t[1], t[2]) for t in targets_by_name["Жим штанги лежа"]}
+    assert ("chest", "chest_pectoral", "primary") in bench
+    assert ("shoulders", "deltoid_anterior", "secondary") in bench
+
+    # full_body gets explicit multi-group targets; cardio has none.
+    assert "Бёрпи" in targets_by_name
+    assert len({t[0] for t in targets_by_name["Бёрпи"]}) >= 2
+    cardio_names = {
+        item["name"] for item in CURATED_EXERCISE_SEED if item["muscle_group"] == "cardio"
+    }
+    assert not (set(targets_by_name) & cardio_names)
+
+    # old muscle_group column is untouched by targets.
+    curated_groups = {item["name"]: item["muscle_group"] for item in CURATED_EXERCISE_SEED}
+    row_groups = await db_session.execute(
+        text("SELECT name, muscle_group FROM exercise_catalog WHERE user_id IS NULL")
+    )
+    for name, group in row_groups:
+        if name in curated_groups:
+            assert group == curated_groups[name]
+
+    # A second seed keeps the same target set (no duplicates).
+    await seed_exercise_catalog(db_session)
+    await db_session.flush()
+    count_first = await db_session.scalar(
+        text(
+            "SELECT count(*) FROM exercise_muscle_targets t "
+            "JOIN exercise_catalog c ON c.id = t.exercise_id WHERE c.user_id IS NULL"
+        )
+    )
+    await seed_exercise_catalog(db_session)
+    await db_session.flush()
+    count_second = await db_session.scalar(
+        text(
+            "SELECT count(*) FROM exercise_muscle_targets t "
+            "JOIN exercise_catalog c ON c.id = t.exercise_id WHERE c.user_id IS NULL"
+        )
+    )
+    assert count_first == count_second
+
+    # Personal exercise targets were not overwritten.
+    personal_targets = await db_session.execute(
+        text(
+            "SELECT muscle_group, region, role FROM exercise_muscle_targets "
+            "WHERE exercise_id = :id"
+        ),
+        {"id": personal.id},
+    )
+    assert personal_targets.fetchall() == [
+        ("chest", "chest_pectoral", "primary")
+    ]

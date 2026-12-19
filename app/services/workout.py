@@ -24,6 +24,7 @@ from app.services.exercise_muscles import (
     default_targets_for_group,
     resolve_session_catalog_row,
     set_exercise_targets,
+    sync_global_exercise_targets,
     targets_from_orm,
     validate_targets,
 )
@@ -1024,7 +1025,9 @@ async def seed_exercise_catalog(db: AsyncSession) -> None:
     AI joins by exercise name keep resolving their muscle group.
     """
     result = await db.execute(
-        select(ExerciseCatalog).where(ExerciseCatalog.user_id.is_(None))
+        select(ExerciseCatalog)
+        .where(ExerciseCatalog.user_id.is_(None))
+        .options(selectinload(ExerciseCatalog.muscle_targets))
     )
     by_name = {row.name: row for row in result.scalars().all()}
 
@@ -1058,6 +1061,14 @@ async def seed_exercise_catalog(db: AsyncSession) -> None:
         row = by_name.get(ALL_RENAMES.get(name, name))
         if row is not None:
             row.is_active = False
+
+    # Seed-owned targets apply only to global catalog rows. Personal rows and
+    # their targets are never part of ``by_name`` and stay untouched.
+    for row in by_name.values():
+        if row.muscle_group == "cardio":
+            row.muscle_targets.clear()
+        else:
+            sync_global_exercise_targets(row)
 
     await db.commit()
 
