@@ -468,6 +468,12 @@ class WorkoutTemplateExercise(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     template_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_templates.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    catalog_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     target_sets: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     # Cardio templates carry time/distance targets instead of reps.
@@ -551,6 +557,18 @@ class WorkoutSessionExercise(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     session_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Stable catalog link for new history. Older rows keep NULL and are served by
+    # the strict legacy name resolver instead of a guessed backfill.
+    catalog_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Versioned immutable snapshot of the exercise's muscle targets at the time
+    # the exercise was added to this session. Editing the catalog later must not
+    # rewrite history.
+    muscle_targets_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Snapshot of the catalog type/equipment at the moment the exercise was
     # added. Archiving or retyping a catalog row later must not change how an
@@ -627,6 +645,13 @@ class ExerciseCatalog(Base):
     )
 
     user: Mapped[Optional["User"]] = relationship("User", backref="exercises")
+    muscle_targets: Mapped[list["ExerciseMuscleTarget"]] = relationship(
+        "ExerciseMuscleTarget",
+        back_populates="exercise",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="ExerciseMuscleTarget.id",
+    )
 
     __table_args__ = (
         Index("ix_exercise_catalog_muscle_equipment", "muscle_group", "equipment"),
@@ -649,6 +674,75 @@ class ExerciseCatalog(Base):
             unique=True,
             postgresql_where=text("user_id IS NOT NULL"),
             sqlite_where=text("user_id IS NOT NULL"),
+        ),
+    )
+
+
+class ExerciseMuscleTarget(Base):
+    """Anatomical target of a catalog exercise.
+
+    Roles are fixed (primary/secondary) and stimulus is derived from completed
+    working sets, so there is deliberately no normalised ``share`` column.
+    """
+
+    __tablename__ = "exercise_muscle_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    exercise_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    muscle_group: Mapped[str] = mapped_column(String(50), nullable=False)
+    region: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    exercise: Mapped["ExerciseCatalog"] = relationship(
+        "ExerciseCatalog", back_populates="muscle_targets"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('primary', 'secondary')",
+            name="ck_exercise_muscle_targets_role",
+        ),
+        # A plain UNIQUE constraint does not stop repeated NULL regions, so the
+        # group-only uniqueness is a partial unique index on both dialects.
+        Index(
+            "ux_exercise_muscle_targets_exercise_region",
+            "exercise_id",
+            "region",
+            unique=True,
+            postgresql_where=text("region IS NOT NULL"),
+            sqlite_where=text("region IS NOT NULL"),
+        ),
+        Index(
+            "ux_exercise_muscle_targets_exercise_group",
+            "exercise_id",
+            "muscle_group",
+            unique=True,
+            postgresql_where=text("region IS NULL"),
+            sqlite_where=text("region IS NULL"),
+        ),
+        Index(
+            "ix_exercise_muscle_targets_muscle_exercise",
+            "muscle_group",
+            "exercise_id",
+        ),
+        Index(
+            "ix_exercise_muscle_targets_region_exercise",
+            "region",
+            "exercise_id",
         ),
     )
 
@@ -737,6 +831,7 @@ __all__ = [
     "WorkoutSessionStatus",
     "UserRole",
     "ExerciseCatalog",
+    "ExerciseMuscleTarget",
     "Feedback",
     "FeedbackStatus",
     "FeedbackCategory",

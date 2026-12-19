@@ -1,9 +1,17 @@
 from datetime import date, datetime
-from typing import Annotated, Optional, List
+from typing import Annotated, Literal, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated as TypingAnnotated
 from enum import Enum
+
+def _muscle_map():
+    # Imported lazily: app.services.__init__ eagerly imports auth/workout, which
+    # in turn import app.schemas. A module-level import here would create a
+    # circular import during pytest collection.
+    from app.services import muscle_map
+
+    return muscle_map
 
 
 from app.core.timeutils import as_utc
@@ -721,6 +729,7 @@ class DailySummaryResponse(BaseModel):
 # Workout schemas
 class WorkoutTemplateExerciseBase(BaseModel):
     name: str = Field(max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: int = 0
     target_sets: int = Field(default=3, ge=1)
     target_reps: Optional[int] = Field(default=10, ge=1)
@@ -738,6 +747,7 @@ class WorkoutTemplateExerciseCreate(WorkoutTemplateExerciseBase):
 
 class WorkoutTemplateExerciseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: Optional[int] = None
     target_sets: Optional[int] = Field(None, ge=1)
     target_reps: Optional[int] = Field(None, ge=1)
@@ -876,6 +886,9 @@ class AddExerciseToSessionRequest(BaseModel):
 
 class WorkoutSessionExerciseBase(BaseModel):
     name: str = Field(max_length=255)
+    # The server snapshots targets from this catalog row; client-sent targets
+    # are never trusted or accepted on session payloads.
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: int = 0
     notes: Optional[str] = None
     exercise_type: str = Field(default="weight_reps", max_length=32)
@@ -889,6 +902,7 @@ class WorkoutSessionExerciseCreate(WorkoutSessionExerciseBase):
 class WorkoutSessionExerciseUpdate(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = Field(None, max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: Optional[int] = None
     notes: Optional[str] = None
     exercise_type: Optional[str] = Field(None, max_length=32)
@@ -901,6 +915,7 @@ class WorkoutSessionExerciseResponse(WorkoutSessionExerciseBase):
 
     id: int
     session_id: int
+    muscle_targets_json: Optional[str] = None
     sets: List[WorkoutSetResponse] = []
 
 
@@ -983,6 +998,60 @@ class WorkoutGoal(str, Enum):
     ENDURANCE = "endurance"
 
 
+class ExerciseMuscleTargetIn(BaseModel):
+    muscle_group: Optional[str] = Field(None, max_length=50)
+    region: Optional[str] = Field(None, max_length=64)
+    role: Literal["primary", "secondary"] = "primary"
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        registry = _muscle_map()
+        if self.region:
+            entry = registry.MUSCLE_REGIONS.get(self.region)
+            if entry is None:
+                raise ValueError(f"Неизвестный регион мышцы: {self.region}")
+            if self.muscle_group and self.muscle_group != entry["group"]:
+                raise ValueError("Регион не принадлежит указанной группе мышц")
+            self.muscle_group = entry["group"]
+        else:
+            if not self.muscle_group or not registry.is_body_group(self.muscle_group):
+                raise ValueError("Укажите регион или известную группу мышц тела")
+        return self
+
+
+class ExerciseMuscleTargetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    muscle_group: str
+    region: Optional[str] = None
+    role: str
+
+
+def _validate_target_list(targets: List[ExerciseMuscleTargetIn], *, muscle_group: Optional[str] = None) -> None:
+    """Duplicate and minimum-role checks shared by create/update schemas."""
+    seen = set()
+    for target in targets:
+        key = ("region", target.region) if target.region else ("group", target.muscle_group)
+        if key in seen:
+            raise ValueError("Повторяющаяся цель мышцы")
+        seen.add(key)
+
+    if not targets:
+        return
+    if muscle_group == "cardio":
+        raise ValueError("Для кардио цели мышц не задаются")
+    if not any(target.role == "primary" for target in targets):
+        raise ValueError("Нужна хотя бы одна основная цель мышцы")
+    if muscle_group == "full_body":
+        groups = {target.muscle_group for target in targets}
+        if len(groups) < 2:
+            raise ValueError("Для полного тела нужны цели минимум в двух группах мышц")
+    body_groups = _muscle_map().BODY_MUSCLE_GROUPS
+    for target in targets:
+        if target.muscle_group not in body_groups:
+            raise ValueError("Цель должна относиться к группе мышц тела")
+
+
 class ExerciseCatalogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -994,6 +1063,7 @@ class ExerciseCatalogResponse(BaseModel):
     is_compound: bool
     exercise_type: str
     description: Optional[str] = None
+    muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -1005,6 +1075,12 @@ class ExerciseCatalogCreate(BaseModel):
     is_compound: bool = True
     exercise_type: str = Field(default="weight_reps", max_length=32)
     description: Optional[str] = None
+    targets: List[ExerciseMuscleTargetIn] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_targets(self):
+        _validate_target_list(self.targets, muscle_group=self.muscle_group)
+        return self
 
 
 class ExerciseCatalogUpdate(BaseModel):
@@ -1014,6 +1090,13 @@ class ExerciseCatalogUpdate(BaseModel):
     is_compound: Optional[bool] = None
     exercise_type: Optional[str] = Field(None, max_length=32)
     description: Optional[str] = None
+    targets: Optional[List[ExerciseMuscleTargetIn]] = None
+
+    @model_validator(mode="after")
+    def validate_targets(self):
+        if self.targets is not None:
+            _validate_target_list(self.targets, muscle_group=self.muscle_group)
+        return self
 
 
 class BuildWorkoutSessionRequest(BaseModel):

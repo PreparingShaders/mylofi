@@ -259,6 +259,8 @@
     "ExerciseCatalogCreate",
     "ExerciseCatalogResponse",
     "ExerciseCatalogUpdate",
+    "ExerciseMuscleTargetIn",
+    "ExerciseMuscleTargetResponse",
     "FeedbackCategory",
     "FeedbackResponse",
     "FeedbackStatus",

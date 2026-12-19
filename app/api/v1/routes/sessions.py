@@ -188,9 +188,14 @@ async def update_workout_session_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Update a workout session (add sets, update reps/weight, etc.)"""
-    session = await update_workout_session(
-        db, session_id, current_user.id, session_data
-    )
+    try:
+        session = await update_workout_session(
+            db, session_id, current_user.id, session_data
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"

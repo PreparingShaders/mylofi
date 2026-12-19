@@ -19,6 +19,14 @@ from app.services.exercise_data import (
     CURATED_EXERCISE_SEED,
     DEPRECATED_EXERCISES,
 )
+from app.services.exercise_muscles import (
+    assign_session_snapshot,
+    default_targets_for_group,
+    resolve_session_catalog_row,
+    set_exercise_targets,
+    targets_from_orm,
+    validate_targets,
+)
 from app.schemas import (
     WorkoutSessionExerciseCreate,
     WorkoutSessionCreate,
@@ -52,9 +60,13 @@ async def create_workout_template(
     await db.flush()
 
     for i, exercise_data in enumerate(template_data.exercises):
+        catalog_row = await resolve_session_catalog_row(
+            db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
+        )
         exercise = WorkoutTemplateExercise(
             template_id=template.id,
             name=exercise_data.name,
+            catalog_id=catalog_row.id if catalog_row else None,
             order=exercise_data.order or i,
             target_sets=exercise_data.target_sets,
             target_reps=exercise_data.target_reps,
@@ -116,9 +128,13 @@ async def update_workout_template(
 
         # Add new exercises
         for i, exercise_data in enumerate(template_data.exercises):
+            catalog_row = await resolve_session_catalog_row(
+                db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
+            )
             exercise = WorkoutTemplateExercise(
                 template_id=template.id,
                 name=exercise_data.name,
+                catalog_id=catalog_row.id if catalog_row else None,
                 order=exercise_data.order or i,
                 target_sets=exercise_data.target_sets,
                 target_reps=exercise_data.target_reps,
@@ -176,6 +192,9 @@ async def create_workout_session(
     await db.flush()
 
     for i, exercise_data in enumerate(session_data.exercises):
+        catalog_row = await resolve_session_catalog_row(
+            db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
+        )
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=exercise_data.name,
@@ -184,6 +203,7 @@ async def create_workout_session(
             exercise_type=exercise_data.exercise_type or "weight_reps",
             equipment=exercise_data.equipment,
         )
+        assign_session_snapshot(exercise, catalog_row)
         db.add(exercise)
         await db.flush()
 
@@ -237,6 +257,9 @@ async def sync_offline_session(
     await db.flush()
 
     for ex_data in session_data.exercises:
+        catalog_row = await resolve_session_catalog_row(
+            db, user_id, getattr(ex_data, "catalog_id", None), ex_data.name
+        )
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=ex_data.name,
@@ -245,6 +268,7 @@ async def sync_offline_session(
             exercise_type=ex_data.exercise_type or "weight_reps",
             equipment=ex_data.equipment,
         )
+        assign_session_snapshot(exercise, catalog_row)
         db.add(exercise)
         await db.flush()
 
@@ -350,6 +374,11 @@ async def update_workout_session(
                 )
                 exercise = exercise_result.scalar_one_or_none()
                 if exercise:
+                    old_name = exercise.name
+                    name_changed = (
+                        exercise_data.name is not None
+                        and exercise_data.name != old_name
+                    )
                     if exercise_data.name is not None:
                         exercise.name = exercise_data.name
                     if exercise_data.order is not None:
@@ -360,6 +389,23 @@ async def update_workout_session(
                         exercise.exercise_type = exercise_data.exercise_type
                     if exercise_data.equipment is not None:
                         exercise.equipment = exercise_data.equipment
+
+                    fields_set = getattr(exercise_data, "model_fields_set", set())
+                    if name_changed or "catalog_id" in fields_set:
+                        if name_changed:
+                            # Manual rename breaks the old catalog identity and
+                            # snapshot; resolve the new name fresh.
+                            exercise.catalog_id = None
+                            exercise.muscle_targets_json = None
+                        explicit_catalog_id = (
+                            exercise_data.catalog_id
+                            if "catalog_id" in fields_set
+                            else None
+                        )
+                        catalog_row = await resolve_session_catalog_row(
+                            db, user_id, explicit_catalog_id, exercise.name
+                        )
+                        assign_session_snapshot(exercise, catalog_row)
 
                     # Handle sets
                     if exercise_data.sets is not None:
@@ -412,6 +458,12 @@ async def update_workout_session(
                                 db.add(workout_set)
             else:
                 # New exercise
+                catalog_row = await resolve_session_catalog_row(
+                    db,
+                    user_id,
+                    getattr(exercise_data, "catalog_id", None),
+                    exercise_data.name,
+                )
                 exercise = WorkoutSessionExercise(
                     session_id=session.id,
                     name=exercise_data.name,
@@ -420,6 +472,7 @@ async def update_workout_session(
                     exercise_type=exercise_data.exercise_type or "weight_reps",
                     equipment=exercise_data.equipment,
                 )
+                assign_session_snapshot(exercise, catalog_row)
                 db.add(exercise)
                 await db.flush()
 
@@ -879,13 +932,15 @@ async def add_exercise_to_session(
         return None
 
     result = await db.execute(
-        select(ExerciseCatalog).where(
+        select(ExerciseCatalog)
+        .where(
             ExerciseCatalog.id == exercise_id,
             or_(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.user_id == user_id,
             ),
         )
+        .options(selectinload(ExerciseCatalog.muscle_targets))
     )
     catalog_ex = result.scalar_one_or_none()
     if not catalog_ex:
@@ -914,6 +969,7 @@ async def add_exercise_to_session(
         equipment=catalog_ex.equipment,
         notes=f"{catalog_ex.muscle_group} / {catalog_ex.equipment}{' | ' + (catalog_ex.description or '') if catalog_ex.description else ''}",
     )
+    assign_session_snapshot(exercise, catalog_ex)
     db.add(exercise)
     await db.flush()
 
@@ -1038,9 +1094,21 @@ async def get_exercises(
         query = query.where(ExerciseCatalog.muscle_group == muscle_group)
     if equipment:
         query = query.where(ExerciseCatalog.equipment == equipment)
-    query = query.order_by(ExerciseCatalog.muscle_group, ExerciseCatalog.name)
+    query = query.options(selectinload(ExerciseCatalog.muscle_targets)).order_by(
+        ExerciseCatalog.muscle_group, ExerciseCatalog.name
+    )
     result = await db.execute(query)
     return result.scalars().all()
+
+
+async def _reload_catalog_row(db: AsyncSession, exercise_id: int) -> Optional[ExerciseCatalog]:
+    result = await db.execute(
+        select(ExerciseCatalog)
+        .where(ExerciseCatalog.id == exercise_id)
+        .options(selectinload(ExerciseCatalog.muscle_targets))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
 
 
 async def create_exercise(
@@ -1074,6 +1142,12 @@ async def create_exercise(
     if existing.first() is not None:
         raise ValueError("Упражнение с таким названием уже есть в каталоге")
 
+    raw_targets = getattr(exercise_data, "targets", None) or []
+    if raw_targets:
+        target_dicts = validate_targets(raw_targets, muscle_group=exercise_data.muscle_group)
+    else:
+        target_dicts = default_targets_for_group(exercise_data.muscle_group)
+
     exercise = ExerciseCatalog(
         user_id=user_id,
         name=exercise_data.name,
@@ -1083,10 +1157,10 @@ async def create_exercise(
         exercise_type=exercise_data.exercise_type or "weight_reps",
         description=exercise_data.description,
     )
+    set_exercise_targets(exercise, target_dicts)
     db.add(exercise)
     await db.commit()
-    await db.refresh(exercise)
-    return exercise
+    return await _reload_catalog_row(db, exercise.id)
 
 
 async def update_exercise(
@@ -1097,23 +1171,57 @@ async def update_exercise(
 ) -> Optional[ExerciseCatalog]:
     """Update a user's personal exercise."""
     result = await db.execute(
-        select(ExerciseCatalog).where(
+        select(ExerciseCatalog)
+        .where(
             ExerciseCatalog.id == exercise_id,
             ExerciseCatalog.user_id == user_id,
         )
+        .options(selectinload(ExerciseCatalog.muscle_targets))
     )
     exercise = result.scalar_one_or_none()
     if not exercise:
         return None
 
-    update_data = exercise_data.model_dump(exclude_unset=True)
+    fields_set = getattr(exercise_data, "model_fields_set", set())
+    update_data = exercise_data.model_dump(exclude_unset=True, exclude={"targets"})
+    old_group = exercise.muscle_group
     for field, value in update_data.items():
         setattr(exercise, field, value)
 
+    target_dicts = None
+    if "targets" in fields_set:
+        raw_targets = exercise_data.targets or []
+        if raw_targets:
+            target_dicts = validate_targets(raw_targets, muscle_group=exercise.muscle_group)
+        elif exercise.muscle_group in ("full_body", "cardio"):
+            target_dicts = []
+        else:
+            raise ValueError("Нельзя очистить цели обычной группы мышц полностью")
+    elif "muscle_group" in fields_set and exercise.muscle_group != old_group:
+        existing = targets_from_orm(exercise)
+        if exercise.muscle_group == "cardio":
+            target_dicts = []
+        elif existing:
+            if exercise.muscle_group == "full_body":
+                groups = {item["muscle_group"] for item in existing}
+                target_dicts = existing if len(groups) >= 2 and any(
+                    item["role"] == "primary" for item in existing
+                ) else []
+            else:
+                target_dicts = existing
+        else:
+            target_dicts = default_targets_for_group(exercise.muscle_group)
+    else:
+        # Re-validate the existing targets against the (possibly edited) group
+        # rules only when the group changed; otherwise keep them untouched.
+        pass
+
+    if target_dicts is not None:
+        set_exercise_targets(exercise, target_dicts)
+
     exercise.updated_at = datetime.now(timezone.utc)
     await db.commit()
-    await db.refresh(exercise)
-    return exercise
+    return await _reload_catalog_row(db, exercise.id)
 
 
 async def delete_exercise(
@@ -1157,10 +1265,12 @@ async def build_session_exercises_from_template(
     template_names = [ex.name for ex in template.exercises]
     if template_names:
         catalog_result = await db.execute(
-            select(ExerciseCatalog).where(
+            select(ExerciseCatalog)
+            .where(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.name.in_(template_names),
             )
+            .options(selectinload(ExerciseCatalog.muscle_targets))
         )
         catalog_by_name = {
             row.name: row for row in catalog_result.scalars().all()
@@ -1219,6 +1329,11 @@ async def build_session_exercises_from_template(
         session_exercises.append(
             WorkoutSessionExerciseCreate(
                 name=ex.name,
+                catalog_id=(
+                    catalog_ex.id
+                    if catalog_ex is not None
+                    else getattr(ex, "catalog_id", None)
+                ),
                 order=ex.order,
                 notes=ex.notes,
                 exercise_type=exercise_type,
@@ -1236,13 +1351,15 @@ async def build_workout_session(
 ) -> WorkoutSession:
     """Build a workout session from exercises picked from the catalog."""
     exercise_result = await db.execute(
-        select(ExerciseCatalog).where(
+        select(ExerciseCatalog)
+        .where(
             ExerciseCatalog.id.in_(data.exercise_ids),
             or_(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.user_id == user_id,
             ),
         )
+        .options(selectinload(ExerciseCatalog.muscle_targets))
     )
     exercises = exercise_result.scalars().all()
     if len(exercises) != len(data.exercise_ids):
@@ -1271,6 +1388,7 @@ async def build_workout_session(
             equipment=ex.equipment,
             notes=f"{ex.muscle_group} / {ex.equipment}{' | ' + (ex.description or '') if ex.description else ''}",
         )
+        assign_session_snapshot(exercise, ex)
         db.add(exercise)
         await db.flush()
         past_sets = await get_last_exercise_sets(db, user_id, ex.name)
@@ -1329,6 +1447,7 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
                 ExerciseCatalog.is_compound.is_(True),
                 ExerciseCatalog.is_active.is_(True),
             )
+            .options(selectinload(ExerciseCatalog.muscle_targets))
             .order_by(ExerciseCatalog.name)
             .limit(1)
         )
@@ -1345,6 +1464,7 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
                     ExerciseCatalog.is_compound.is_(False),
                     ExerciseCatalog.is_active.is_(True),
                 )
+                .options(selectinload(ExerciseCatalog.muscle_targets))
                 .order_by(ExerciseCatalog.name)
                 .limit(1)
             )
@@ -1403,6 +1523,7 @@ async def quick_start_workout(
             equipment=ex.equipment,
             notes=f"{ex.muscle_group} / {ex.equipment} | {default_sets}x{default_reps}",
         )
+        assign_session_snapshot(exercise, ex)
         db.add(exercise)
         await db.flush()
 
