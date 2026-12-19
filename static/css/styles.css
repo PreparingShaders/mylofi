@@ -12869,15 +12869,84 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         justify-content: center;
     }
 }
-@media (max-width: 639px) {
-    .muscle-explorer .body-map-svg-host {
-        max-width: min(100%, 38vh, 320px);
-    }
-}
 #ep-map-svg {
     width: 100%;
     max-width: min(100%, 30vh, 230px);
     margin-inline: auto;
+}
+.ep-mode-tab {
+    min-height: 34px !important;
+    padding: 0 10px !important;
+    font-size: 11px !important;
+}
+/* Compact horizontal chip strips for mobile pickers/explorer. */
+.ep-chip-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.375rem;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+.ep-chip-row::-webkit-scrollbar { display: none; }
+.ep-chip-row > button { flex: 0 0 auto; white-space: nowrap; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@media (min-width: 640px) {
+    .ep-chip-row {
+        flex-wrap: wrap;
+        overflow: visible;
+    }
+}
+@media (max-width: 639px) {
+    .muscle-explorer .body-map-svg-host {
+        max-width: min(100%, 33vh, 280px);
+    }
+    #ep-map-svg {
+        max-width: min(100%, 24vh, 200px);
+    }
+    .muscle-explorer #muscle-legend {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+    .muscle-explorer #muscle-legend::-webkit-scrollbar { display: none; }
+    .muscle-explorer #muscle-legend > span { flex: 0 0 auto; white-space: nowrap; }
+    .muscle-explorer #muscle-group-list {
+        display: flex;
+        gap: 0.375rem;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+    .muscle-explorer #muscle-group-list::-webkit-scrollbar { display: none; }
+    .muscle-explorer #muscle-group-list > button {
+        flex: 0 0 auto;
+        min-width: 112px;
+        min-height: 40px;
+    }
+    .muscle-explorer #muscle-region-list {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+    .muscle-explorer #muscle-region-list::-webkit-scrollbar { display: none; }
+    .muscle-explorer #muscle-region-list > button {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+    .muscle-explorer .workout-period-tabs,
+    .muscle-explorer .workout-period-tab {
+        min-height: 36px;
+    }
+    .muscle-explorer .workout-period-tab {
+        padding: 0 10px;
+        font-size: 11px;
+        white-space: nowrap;
+    }
 }
 @media (max-width: 380px) {
     .muscle-explorer .workout-period-tab { padding: 0 8px; font-size: 11px; }

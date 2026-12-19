@@ -168,29 +168,29 @@ export const muscleExplorerMethods = {
         const token = app.state.tokens.access;
         host.innerHTML = `
             <div class="muscle-explorer space-y-4" data-muscle-explorer>
-                <div class="glass rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-                    <div class="workout-period-tabs" role="tablist" aria-label="Показатель">
+                <div class="glass rounded-2xl p-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <div class="workout-period-tabs flex-shrink-0" role="tablist" aria-label="Показатель">
                         ${[['load', 'Нагрузка'], ['recovery', 'Восстановление'], ['balance', 'Баланс']].map(([key, label]) => `
                             <button type="button" role="tab" data-muscle-mode="${key}"
                                     aria-selected="${key === 'load'}"
                                     class="workout-period-tab ${key === 'load' ? 'is-active' : ''}">${label}</button>
                         `).join('')}
                     </div>
-                    <div class="flex items-center gap-1.5" role="group" aria-label="Вид тела">
+                    <div class="ml-auto flex flex-shrink-0 items-center gap-1" role="group" aria-label="Вид тела">
                         <button type="button" data-muscle-view="front" aria-pressed="true"
-                                class="min-h-[40px] rounded-xl px-3 text-xs font-semibold bg-lime-500 text-zinc-950">Спереди</button>
+                                class="min-h-[36px] rounded-xl px-2 text-[11px] font-semibold bg-lime-500 text-zinc-950">Спереди</button>
                         <button type="button" data-muscle-view="back" aria-pressed="false"
-                                class="min-h-[40px] rounded-xl px-3 text-xs font-semibold bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300">Сзади</button>
+                                class="min-h-[36px] rounded-xl px-2 text-[11px] font-semibold bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300">Сзади</button>
                     </div>
                 </div>
                 <div class="muscle-explorer-grid">
-                    <section class="glass rounded-2xl p-3 lg:p-4" aria-labelledby="muscle-map-title">
-                        <div class="flex flex-wrap items-start justify-between gap-3">
-                            <div>
+                    <section class="glass rounded-2xl p-2.5 lg:p-4" aria-labelledby="muscle-map-title">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
                                 <h2 id="muscle-map-title" class="text-sm font-semibold text-surface-900 dark:text-surface-50">${MODE_TITLES.load}</h2>
-                                <p id="muscle-map-description" class="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">${MODE_DESCRIPTIONS.load}</p>
+                                <p id="muscle-map-description" class="mt-0.5 hidden text-[11px] text-surface-500 dark:text-surface-400 sm:block">${MODE_DESCRIPTIONS.load}</p>
                             </div>
-                            <div id="muscle-legend" class="flex flex-wrap items-center gap-1.5" aria-label="Легенда"></div>
+                            <div id="muscle-legend" class="flex min-w-0 max-w-full flex-wrap items-center gap-1.5" aria-label="Легенда"></div>
                         </div>
                         <div id="muscle-map-host" class="mt-3 min-h-[260px]"></div>
                         <div class="mt-3 border-t border-surface-200/70 pt-3 dark:border-white/10">
