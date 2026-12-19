@@ -81,7 +81,8 @@ export const frameMethods = {
      */
     renderWorkoutsSubscreen(container, app, { title = '', action = '', body = '', backView = 'home', backId = null } = {}) {
         // Drop any previous explorer map instance/listeners before replacing DOM.
-        this.destroyMuscleHero?.() || this.destroyMuscleExplorer?.();
+        if (this.destroyMuscleHero) this.destroyMuscleHero();
+        else this.destroyMuscleExplorer?.();
         container.innerHTML = `
             <div class="workouts-page workouts-subscreen">
                 <div class="workouts-subscreen-head">
