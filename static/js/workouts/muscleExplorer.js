@@ -167,7 +167,7 @@ export const muscleExplorerMethods = {
         const runId = this._muscleExplorerRun;
         const token = app.state.tokens.access;
         host.innerHTML = `
-            <div class="space-y-4" data-muscle-explorer>
+            <div class="muscle-explorer space-y-4" data-muscle-explorer>
                 <div class="glass rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
                     <div class="workout-period-tabs" role="tablist" aria-label="Показатель">
                         ${[['load', 'Нагрузка'], ['recovery', 'Восстановление'], ['balance', 'Баланс']].map(([key, label]) => `
@@ -183,7 +183,7 @@ export const muscleExplorerMethods = {
                                 class="min-h-[40px] rounded-xl px-3 text-xs font-semibold bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300">Сзади</button>
                     </div>
                 </div>
-                <div class="grid gap-4 lg:grid-cols-[minmax(2fr)_minmax(360px,1fr)]">
+                <div class="muscle-explorer-grid">
                     <section class="glass rounded-2xl p-3 lg:p-4" aria-labelledby="muscle-map-title">
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>

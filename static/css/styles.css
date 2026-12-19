@@ -12835,11 +12835,49 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     --bm-state-insufficient-data-color: #4a4d52;
     --bm-select-color: #a3e635;
 }
-.body-map-svg-host svg { display: block; width: 100%; height: auto; }
-.body-map--loading { min-height: 280px; }
-.muscle-explorer .body-map-svg-host { max-width: 460px; margin: 0 auto; }
+/* Keep the SVG's intrinsic 600:1000 aspect ratio while capping its footprint:
+   width is derived from the available height (0.6 * 40vh = 24vh tall cap) so
+   the whole figure stays visible without stretching on wide/desktop screens. */
+.body-map-svg-host {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    max-width: 100%;
+    margin-inline: auto;
+}
+.body-map-svg-host svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+    aspect-ratio: 600 / 1000;
+}
+.body-map--loading { min-height: 200px; }
+
+.muscle-explorer .body-map-svg-host {
+    max-width: min(100%, 40vh, 400px);
+    margin-inline: auto;
+}
+.muscle-explorer-grid {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+}
 @media (min-width: 1024px) {
-    .muscle-explorer .body-map-svg-host { max-width: 520px; }
+    .muscle-explorer-grid {
+        grid-template-columns: minmax(0, 440px) minmax(0, 520px);
+        justify-content: center;
+    }
+}
+@media (max-width: 639px) {
+    .muscle-explorer .body-map-svg-host {
+        max-width: min(100%, 38vh, 320px);
+    }
+}
+#ep-map-svg {
+    width: 100%;
+    max-width: min(100%, 30vh, 230px);
+    margin-inline: auto;
 }
 @media (max-width: 380px) {
     .muscle-explorer .workout-period-tab { padding: 0 8px; font-size: 11px; }
