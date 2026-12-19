@@ -49,6 +49,7 @@ export const frameMethods = {
     renderWorkoutSubTabs(activeSub = 'overview') {
         const tabs = [
             { key: 'overview', label: 'Обзор' },
+            { key: 'muscles', label: 'Мышцы' },
             { key: 'history', label: 'История' },
         ];
         return `
@@ -71,6 +72,8 @@ export const frameMethods = {
      * while data-sets are swapped.
      */
     renderWorkoutFrame(container, app, activeTab, contentHtml, { headerAction = '' } = {}) {
+        // Drop any previous explorer map instance/listeners before replacing DOM.
+        this.destroyMuscleExplorer?.();
         container.innerHTML = `
             <div class="workouts-page">
                 <div class="workouts-sticky-head">

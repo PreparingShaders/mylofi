@@ -116,6 +116,9 @@ export const uiMethods = {
             if (route.sub === 'history') {
                 return route.id != null && route.id !== '' ? `workouts/progress/history/${route.id}` : 'workouts/progress/history';
             }
+            if (route.sub === 'muscles') {
+                return 'workouts/progress/muscles';
+            }
             return 'workouts/progress';
         }
         return 'workouts';
@@ -132,6 +135,9 @@ export const uiMethods = {
         if (section === 'progress') {
             if (a === 'history') {
                 return { route: { tab: 'progress', sub: 'history', id: b != null ? b : null } };
+            }
+            if (a === 'muscles') {
+                return { route: { tab: 'progress', sub: 'muscles' } };
             }
             return { route: { tab: 'progress', sub: 'overview' } };
         }

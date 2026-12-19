@@ -55,6 +55,10 @@ export function createBodyMap(container, {
     let root = null;
     let clickHandler = null;
     let keydownHandler = null;
+    let markReady;
+    const readyPromise = new Promise((resolve) => {
+        markReady = resolve;
+    });
 
     const bindings = () => state.meta?.svg_region_bindings || {};
 
@@ -68,7 +72,9 @@ export function createBodyMap(container, {
 
     const applySelection = () => {
         if (!root) return false;
-        let foundRegion = false;
+        let foundSelection = false;
+        const selectionGroup = state.selection.group;
+        const selectionRegion = state.selection.region;
         root.querySelectorAll('g[data-muscle]').forEach((groupEl) => {
             const group = groupEl.dataset.muscle;
             let groupHasSelection = false;
@@ -77,9 +83,7 @@ export function createBodyMap(container, {
                 const selected = isRegionSelected(binding);
                 if (selected) {
                     groupHasSelection = true;
-                    if (binding?.region && binding.region === state.selection.region) {
-                        foundRegion = true;
-                    }
+                    foundSelection = true;
                 }
                 pathEl.classList.toggle('is-selected', selected);
                 if (selected) pathEl.setAttribute('data-selected', 'true');
@@ -87,13 +91,13 @@ export function createBodyMap(container, {
             });
             if (groupHasSelection) groupEl.setAttribute('data-selected', 'true');
             else groupEl.removeAttribute('data-selected');
-            if (state.selection.group === group && !state.selection.region) {
+            if (selectionGroup === group && !selectionRegion) {
                 groupEl.setAttribute('aria-pressed', 'true');
             } else {
                 groupEl.removeAttribute('aria-pressed');
             }
         });
-        return foundRegion;
+        return foundSelection;
     };
 
     const applyMetrics = () => {
@@ -222,6 +226,8 @@ export function createBodyMap(container, {
             if (state.destroyed || token !== state.renderToken) return;
             console.error('[BodyMap] Failed to load SVG:', error);
             container.innerHTML = '<div class="body-map--loading flex min-h-[220px] items-center justify-center text-xs text-surface-400">Не удалось загрузить карту</div>';
+        } finally {
+            markReady?.();
         }
     };
 
@@ -261,19 +267,26 @@ export function createBodyMap(container, {
 
         async select({ group = null, region = null } = {}) {
             state.selection = { group: group || null, region: region || null };
+            if (!state.loaded) {
+                await readyPromise;
+            }
+            if (state.destroyed) return false;
             const found = applySelection();
-            if (region && state.loaded && !found) {
-                // A canonical region may live on the other body view (e.g. the
-                // posterior deltoid). Switch once if it is missing here.
+            const hasTarget = Boolean(region || group);
+            if (state.loaded && !found && hasTarget) {
+                // A canonical region (or group) may live on the other body view
+                // (e.g. the posterior deltoid). Switch once if it is missing here.
                 const otherView = state.view === 'front' ? 'back' : 'front';
                 await loadSvg(otherView)
                     .then((text) => {
-                        if (text.includes(`data-region="${region}"`) || text.includes(`"${region}"`)) {
-                            return this.setView(otherView);
-                        }
+                        const present = region
+                            ? text.includes(`data-region="${region}"`) || text.includes(`"${region}"`)
+                            : text.includes(`data-muscle="${group}"`);
+                        if (present) return this.setView(otherView);
                         return null;
                     })
                     .catch(() => null);
+                applySelection();
             }
             return found;
         },

@@ -951,15 +951,22 @@ export const builderMethods = {
         }
         const token = app?.state?.tokens?.access;
         let activeServer = null;
-        try {
-            const active = await API.get('/workouts/sessions/active', token);
-            if (active && active.status === 'active') {
-                activeServer = active;
-            } else if (active && !active.status && active.id) {
-                activeServer = active;
+        const current = this.currentSession;
+        if (current && !this.isLocalSession(current) && current.id
+            && (current.status === 'active' || !current.status)) {
+            activeServer = current;
+        }
+        if (!activeServer) {
+            try {
+                const active = await API.get('/workouts/sessions/active', token);
+                if (active && active.status === 'active') {
+                    activeServer = active;
+                } else if (active && !active.status && active.id) {
+                    activeServer = active;
+                }
+            } catch (error) {
+                activeServer = null;
             }
-        } catch (error) {
-            activeServer = null;
         }
         if (activeServer) {
             await this.addCatalogExercisesToSession(app, activeServer, activeServer.id, picked);

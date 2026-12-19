@@ -93,6 +93,10 @@ export const ExercisePicker = {
             app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
         }
 
+        if (mapTarget.region && !mapTarget.group) {
+            mapTarget.group = meta.muscle_regions?.[mapTarget.region]?.group || null;
+        }
+
         // Ordered list of muscle groups that actually exist in the meta payload.
         const groupKeys = () => {
             const groups = meta.muscle_groups || {};
@@ -245,9 +249,30 @@ export const ExercisePicker = {
 
         const mapHasTarget = () => Boolean(mapTarget.group || mapTarget.region);
 
+        const syncMapViewButtons = () => {
+            root?.querySelectorAll('[data-ep-map-view]').forEach((button) => {
+                const active = button.dataset.epMapView === mapView;
+                button.setAttribute('aria-pressed', String(active));
+                button.classList.toggle('bg-lime-500', active);
+                button.classList.toggle('text-zinc-950', active);
+                button.classList.toggle('bg-zinc-100', !active);
+                button.classList.toggle('text-surface-600', !active);
+                button.classList.toggle('dark:bg-white/5', !active);
+                button.classList.toggle('dark:text-surface-300', !active);
+            });
+        };
+
         const updateMapSelection = (focusSelector = null) => {
             if (!mapInstance) return;
-            mapInstance.select({ group: mapTarget.group, region: mapTarget.region })
+            Promise.resolve(mapInstance.select({ group: mapTarget.group, region: mapTarget.region }))
+                .then(() => {
+                    if (!mapInstance) return;
+                    const nextView = mapInstance.getView();
+                    if (nextView && nextView !== mapView) {
+                        mapView = nextView;
+                        syncMapViewButtons();
+                    }
+                })
                 .catch(() => {});
             renderMapSide(focusSelector);
         };
@@ -363,7 +388,16 @@ export const ExercisePicker = {
                 onSelect: handleMapSelect,
             });
             if (mapHasTarget()) {
-                mapInstance.select({ group: mapTarget.group, region: mapTarget.region }).catch(() => {});
+                Promise.resolve(mapInstance.select({ group: mapTarget.group, region: mapTarget.region }))
+                    .then(() => {
+                        if (!mapInstance) return;
+                        const nextView = mapInstance.getView();
+                        if (nextView && nextView !== mapView) {
+                            mapView = nextView;
+                            syncMapViewButtons();
+                        }
+                    })
+                    .catch(() => {});
             }
             if (!muscleMapRequested) {
                 muscleMapRequested = true;
@@ -632,16 +666,7 @@ export const ExercisePicker = {
             if (viewBtn) {
                 mapView = viewBtn.dataset.epMapView === 'back' ? 'back' : 'front';
                 mapInstance?.setView(mapView);
-                root.querySelectorAll('[data-ep-map-view]').forEach((button) => {
-                    const active = button.dataset.epMapView === mapView;
-                    button.setAttribute('aria-pressed', String(active));
-                    button.classList.toggle('bg-lime-500', active);
-                    button.classList.toggle('text-zinc-950', active);
-                    button.classList.toggle('bg-zinc-100', !active);
-                    button.classList.toggle('text-surface-600', !active);
-                    button.classList.toggle('dark:bg-white/5', !active);
-                    button.classList.toggle('dark:text-surface-300', !active);
-                });
+                syncMapViewButtons();
                 return;
             }
             const groupBtn = e.target.closest('[data-ep-map-group]');

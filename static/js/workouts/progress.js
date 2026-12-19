@@ -19,10 +19,15 @@ export const progressMethods = {
     async renderProgressScreen(container, app) {
         this.app = app;
         this.stopWorkoutTimer();
-        const sub = this.route?.sub === 'history' ? 'history' : 'overview';
+        const sub = ['history', 'muscles'].includes(this.route?.sub) ? this.route.sub : 'overview';
+        const initialHtml = sub === 'history'
+            ? this.renderHistorySkeleton()
+            : sub === 'muscles'
+                ? this.renderProgressSkeleton()
+                : this.renderProgressSkeleton();
         const body = this.renderWorkoutFrame(container, app, 'progress', `
             <div class="mb-4">${this.renderWorkoutSubTabs(sub)}</div>
-            <div id="progress-body">${sub === 'history' ? this.renderHistorySkeleton() : this.renderProgressSkeleton()}</div>
+            <div id="progress-body">${initialHtml}</div>
         `);
         if (!body) return;
         const host = container.querySelector('#progress-body');
@@ -30,6 +35,10 @@ export const progressMethods = {
 
         if (sub === 'history') {
             await this.renderHistory(host, app, { embedded: true, detailId: this.route?.id || null });
+            return;
+        }
+        if (sub === 'muscles') {
+            await this.renderMuscleExplorer(host, app);
             return;
         }
         await this.renderProgressOverview(host, app);
@@ -61,7 +70,7 @@ export const progressMethods = {
             API.get('/workouts/history?limit=50', token),
         ]);
 
-        if (this.route?.tab !== 'progress' || this.route?.sub === 'history') return;
+        if (this.route?.tab !== 'progress' || this.route?.sub === 'history' || this.route?.sub === 'muscles') return;
         if (this.progressPeriod !== period) return;
         if (!host.isConnected) return;
 

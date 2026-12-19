@@ -15,6 +15,7 @@ import { templateMethods } from './workouts/templates.js';
 import { progressMethods } from './workouts/progress.js';
 import { dashboardMethods } from './workouts/dashboard.js';
 import { ExerciseCatalogStore } from './workouts/exerciseCatalogStore.js';
+import { muscleExplorerMethods } from './workouts/muscleExplorer.js';
 
 /**
  * Core of the workouts module: the shared singleton state plus the few helpers
@@ -265,4 +266,5 @@ Object.assign(
     templateMethods,
     progressMethods,
     dashboardMethods,
+    muscleExplorerMethods,
 );

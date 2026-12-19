@@ -12787,7 +12787,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 /* Palette variables live in the app stylesheet so light and dark themes drive
    the SVG paths without regenerating the asset. The SVG keeps fallback colors
    for the standalone preview. */
-.body-map {
+.body-map,
+.muscle-explorer {
     --bm-base-color: #eceef2;
     --bm-outline-color: #c7ccd6;
     --bm-soft-color: #d9dde5;
@@ -12810,7 +12811,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     --bm-state-insufficient-data-color: #d2d6de;
     --bm-select-color: #3f6212;
 }
-.dark .body-map {
+.dark .body-map,
+.dark .muscle-explorer {
     --bm-base-color: #25272b;
     --bm-outline-color: #363b42;
     --bm-soft-color: #383c43;
@@ -12835,6 +12837,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .body-map-svg-host svg { display: block; width: 100%; height: auto; }
 .body-map--loading { min-height: 280px; }
+.muscle-explorer .body-map-svg-host { max-width: 460px; margin: 0 auto; }
+@media (min-width: 1024px) {
+    .muscle-explorer .body-map-svg-host { max-width: 520px; }
+}
+@media (max-width: 380px) {
+    .muscle-explorer .workout-period-tab { padding: 0 8px; font-size: 11px; }
+}
 @media (prefers-reduced-motion: reduce) {
     .body-map__group path { transition: none !important; }
 }
