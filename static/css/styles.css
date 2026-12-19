@@ -12782,3 +12782,59 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         font-size: 10px;
     }
 }
+
+/* ============ Body map (workout muscle SVG) ============ */
+/* Palette variables live in the app stylesheet so light and dark themes drive
+   the SVG paths without regenerating the asset. The SVG keeps fallback colors
+   for the standalone preview. */
+.body-map {
+    --bm-base-color: #eceef2;
+    --bm-outline-color: #c7ccd6;
+    --bm-soft-color: #d9dde5;
+    --bm-hair-color: #dfe2e8;
+    --bm-detail-color: #b8bec9;
+    --bm-line-color: #3f4652;
+    --bm-level-0-color: #c9ced8;
+    --bm-level-1-color: #b7dccb;
+    --bm-level-2-color: #7fc29e;
+    --bm-level-3-color: #4ea86b;
+    --bm-level-4-color: #2f8a4d;
+    --bm-state-ready-color: #7fc29e;
+    --bm-state-recovering-color: #d8c46a;
+    --bm-state-fatigued-color: #d9944a;
+    --bm-state-high-fatigue-color: #d65c5c;
+    --bm-state-no-data-color: #c9ced8;
+    --bm-state-below-target-color: #d6a93b;
+    --bm-state-within-target-color: #b9bfca;
+    --bm-state-above-target-color: #a88be0;
+    --bm-state-insufficient-data-color: #d2d6de;
+    --bm-select-color: #3f6212;
+}
+.dark .body-map {
+    --bm-base-color: #25272b;
+    --bm-outline-color: #363b42;
+    --bm-soft-color: #383c43;
+    --bm-hair-color: #31353b;
+    --bm-detail-color: #14161a;
+    --bm-line-color: #b9bfc9;
+    --bm-level-0-color: #3f4348;
+    --bm-level-1-color: #1f5045;
+    --bm-level-2-color: #2c7c59;
+    --bm-level-3-color: #60b34f;
+    --bm-level-4-color: #b4ed4d;
+    --bm-state-ready-color: #2c7c59;
+    --bm-state-recovering-color: #8f8a32;
+    --bm-state-fatigued-color: #c47a2c;
+    --bm-state-high-fatigue-color: #c94848;
+    --bm-state-no-data-color: #3f4348;
+    --bm-state-below-target-color: #c29a2c;
+    --bm-state-within-target-color: #42464d;
+    --bm-state-above-target-color: #8f6ee0;
+    --bm-state-insufficient-data-color: #4a4d52;
+    --bm-select-color: #a3e635;
+}
+.body-map-svg-host svg { display: block; width: 100%; height: auto; }
+.body-map--loading { min-height: 280px; }
+@media (prefers-reduced-motion: reduce) {
+    .body-map__group path { transition: none !important; }
+}

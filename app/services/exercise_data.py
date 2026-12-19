@@ -1,38 +1,13 @@
 from typing import Dict, List
 
-MUSCLE_GROUPS: Dict[str, str] = {
-    "quadriceps": "Квадрицепсы",
-    "hamstrings": "Бицепсы бедра",
-    "glutes": "Ягодицы",
-    "calves": "Икры",
-    "chest": "Грудь",
-    "back": "Спина",
-    "shoulders": "Плечи",
-    "biceps": "Бицепсы",
-    "triceps": "Трицепсы",
-    "abs": "Пресс",
-    "forearms": "Предплечья",
-    "full_body": "Полное тело",
-    "cardio": "Кардио",
-}
+from app.services.muscle_map import (  # noqa: F401 - re-exported for existing imports
+    MUSCLE_GROUP_ORDER as _MUSCLE_GROUP_ORDER,
+    MUSCLE_GROUPS,
+)
 
 # Display order for the grouped exercise picker. Upper body first, then legs,
 # then full body; cardio is the last section and is registered in PR-4.
-MUSCLE_GROUP_ORDER: List[str] = [
-    "chest",
-    "back",
-    "shoulders",
-    "biceps",
-    "triceps",
-    "forearms",
-    "abs",
-    "quadriceps",
-    "hamstrings",
-    "glutes",
-    "calves",
-    "full_body",
-    "cardio",
-]
+MUSCLE_GROUP_ORDER: List[str] = list(_MUSCLE_GROUP_ORDER)
 
 EQUIPMENT: Dict[str, str] = {
     "barbell": "Штанга",

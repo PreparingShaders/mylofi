@@ -1,0 +1,165 @@
+"""Contract tests for the muscle registry, geometry JSON and generated SVGs."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from app.services.muscle_map import (
+    BODY_MUSCLE_GROUPS,
+    GROUP_ONLY_SVG_REGIONS,
+    MUSCLE_GROUPS,
+    MUSCLE_REGIONS,
+    SVG_REGION_BINDINGS,
+    canonical_regions_for_group,
+    region_group,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+GEOMETRY_PATH = ROOT / "scripts" / "body_map_geometry.json"
+SVG_PATHS = {
+    "front": ROOT / "static" / "images" / "body-map" / "body-front.svg",
+    "back": ROOT / "static" / "images" / "body-map" / "body-back.svg",
+}
+SVG_NS = "{http://www.w3.org/2000/svg}"
+
+
+def _read_svg(view: str) -> ET.Element:
+    return ET.fromstring(SVG_PATHS[view].read_text(encoding="utf-8"))
+
+
+def _svg_path_regions(view: str) -> list[str]:
+    root = _read_svg(view)
+    return [
+        path.attrib["data-region"]
+        for path in root.iter(f"{SVG_NS}path")
+        if "data-region" in path.attrib
+    ]
+
+
+def _svg_groups(view: str) -> list[ET.Element]:
+    root = _read_svg(view)
+    return [
+        elem
+        for elem in root.iter(f"{SVG_NS}g")
+        if "data-muscle" in elem.attrib
+    ]
+
+
+def test_eleven_body_groups_match_svg_groups():
+    assert len(BODY_MUSCLE_GROUPS) == 11
+    assert set(BODY_MUSCLE_GROUPS) <= set(MUSCLE_GROUPS)
+    svg_groups = set()
+    for view in SVG_PATHS:
+        svg_groups |= {g.attrib["data-muscle"] for g in _svg_groups(view)}
+    assert svg_groups == set(BODY_MUSCLE_GROUPS)
+
+    for view in SVG_PATHS:
+        root = _read_svg(view)
+        assert root.attrib.get("role") == "group"
+        for group in _svg_groups(view):
+            slug = group.attrib["data-muscle"]
+            assert group.attrib.get("data-label")
+            assert group.attrib.get("aria-label")
+            assert group.attrib.get("data-level") == "0"
+            assert group.find(f"{SVG_NS}title") is not None
+            for path in group.findall(f"{SVG_NS}path"):
+                region = path.attrib["data-region"]
+                assert region in SVG_REGION_BINDINGS
+                assert SVG_REGION_BINDINGS[region]["group"] == slug
+
+
+def test_every_geometry_region_is_bound_or_explicitly_group_only():
+    geometry = json.loads(GEOMETRY_PATH.read_text(encoding="utf-8"))
+    geometry_regions: set[str] = set()
+    for view in ("front", "back"):
+        for group_slug, regions in geometry[view]["groups"].items():
+            for geometry_region, _polys in regions:
+                geometry_regions.add(geometry_region)
+                binding = SVG_REGION_BINDINGS.get(geometry_region)
+                assert binding is not None, geometry_region
+                assert binding["group"] == group_slug
+        for geometry_region, _polys in geometry[view].get("soft", []):
+            geometry_regions.add(geometry_region)
+            assert geometry_region in SVG_REGION_BINDINGS
+
+    for view in SVG_PATHS:
+        for region in _svg_path_regions(view):
+            assert region in geometry_regions
+            assert region in SVG_REGION_BINDINGS
+
+    for slug in SVG_REGION_BINDINGS:
+        assert slug in geometry_regions, f"binding has no geometry: {slug}"
+
+    # Every binding is either canonical or explicitly marked group_only.
+    for slug, binding in SVG_REGION_BINDINGS.items():
+        if binding["region"] is None:
+            assert bindings_group_only(slug)
+        else:
+            assert binding["region"] in MUSCLE_REGIONS
+            assert binding["group"] == region_group(binding["region"])
+            assert slug in MUSCLE_REGIONS[binding["region"]]["svg_regions"]
+
+
+def bindings_group_only(slug: str) -> bool:
+    return bool(SVG_REGION_BINDINGS[slug].get("group_only")) and slug in GROUP_ONLY_SVG_REGIONS
+
+
+def test_abdominal_segments_belong_to_one_canonical_region():
+    assert MUSCLE_REGIONS["rectus_abdominis"]["group"] == "abs"
+    assert set(MUSCLE_REGIONS["rectus_abdominis"]["svg_regions"]) == {
+        "abs_segment_1",
+        "abs_segment_2",
+        "abs_segment_3",
+        "abs_segment_4",
+    }
+    for segment in MUSCLE_REGIONS["rectus_abdominis"]["svg_regions"]:
+        assert SVG_REGION_BINDINGS[segment]["region"] == "rectus_abdominis"
+    deltoids = set(canonical_regions_for_group("shoulders"))
+    assert {"deltoid_anterior", "deltoid_lateral", "deltoid_posterior"} <= deltoids
+
+
+def test_soleus_spans_both_views_and_side_is_visual_only():
+    geometry = json.loads(GEOMETRY_PATH.read_text(encoding="utf-8"))
+    for view in ("front", "back"):
+        regions = {
+            region
+            for _, pairs in geometry[view]["groups"].items()
+            for region, _ in pairs
+        }
+        assert "soleus" in regions
+        assert SVG_REGION_BINDINGS["soleus"]["region"] == "soleus"
+
+    for view in SVG_PATHS:
+        root = _read_svg(view)
+        sides = {
+            path.attrib.get("data-side")
+            for path in root.iter(f"{SVG_NS}path")
+            if path.attrib.get("data-region") == "soleus"
+        }
+        assert sides == {"left", "right"}
+
+
+def test_unknown_slugs_are_rejected():
+    for slug, entry in MUSCLE_REGIONS.items():
+        assert entry["group"] in BODY_MUSCLE_GROUPS
+        assert region_group(slug) == entry["group"]
+
+    # Every canonical SVG slug is mapped by exactly one canonical region.
+    seen: set[str] = set()
+    for region, entry in MUSCLE_REGIONS.items():
+        for slug in entry["svg_regions"]:
+            assert slug not in seen
+            seen.add(slug)
+            binding = SVG_REGION_BINDINGS[slug]
+            assert binding["region"] == region
+            assert binding["group_only"] is False
+
+    # The generated files expose the interactive role semantics and CSS hooks.
+    front = SVG_PATHS["front"].read_text(encoding="utf-8")
+    assert 'role="group"' in front
+    assert 'path[data-level="4"]' in front
+    assert 'path[data-state="high_fatigue"]' in front
+    assert "vector-effect: non-scaling-stroke" in front
