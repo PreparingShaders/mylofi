@@ -1,16 +1,17 @@
 /**
  * Hero body-map controller for the workouts home.
  *
- * Compact interactive SVG card: mode segments, front/back switch, legend,
- * horizontal group/region chips, fixed-height selection panel, and two bottom
- * sheets (muscle details and "insights & data"). Uses the unchanged
- * `createBodyMap()` contract from bodyMap.js and hands selection off to the
- * shared ExercisePicker / add-to-workout path.
+ * Compact interactive SVG card: mode segments, front/back toggle, legend and
+ * an in-map info overlay that opens on muscle tap (training frequency, current
+ * metrics and useful exercises). Uses the unchanged `createBodyMap()` contract
+ * and hands selection off to the shared ExercisePicker / add-to-workout path.
  */
 import { API } from '../api.js';
+import { Utils } from '../utils.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { ExercisePicker } from './exercisePicker.js';
+import { filterExercisesByTarget } from './exerciseTargets.js';
 
 const MODE_TITLES = {
     load: 'Объём за 7 дней',
@@ -114,9 +115,9 @@ const legendItems = (mode) => {
     return [
         [0, '0 — нет'],
         [1, '1 — мало'],
-        [2, '2 — умеренно'],
+        [2, '2 — средне'],
         [3, '3 — много'],
-        [4, '4 — очень много'],
+        [4, '4 — макс'],
     ].map(([level, label]) => ({ level, label }));
 };
 
@@ -200,27 +201,19 @@ export const muscleHeroMethods = {
                                         class="workout-period-tab ${key === 'load' ? 'is-active' : ''}">${label}</button>
                             `).join('')}
                         </div>
-                        <button type="button" data-muscle-info class="muscle-hero__info-btn" aria-label="Инсайты и данные" title="Инсайты и данные">ⓘ</button>
-                    </div>
-                </div>
-                <div class="muscle-hero__mapcol">
-                    <div class="muscle-hero__view-row">
                         <div class="muscle-hero__view-switch" role="group" aria-label="Вид тела">
                             <span class="muscle-hero__view-thumb" aria-hidden="true"></span>
                             <button type="button" data-muscle-view="front" aria-pressed="true" class="is-active">Спереди</button>
                             <button type="button" data-muscle-view="back" aria-pressed="false">Сзади</button>
                         </div>
+                        <button type="button" data-muscle-info class="muscle-hero__info-btn" aria-label="Инсайты и данные" title="Инсайты и данные">ⓘ</button>
                     </div>
+                </div>
+                <div class="muscle-hero__mapcol">
                     <div id="muscle-map-host" class="muscle-hero__map"></div>
+                    <div id="muscle-hero-popover" class="muscle-hero__popover" aria-live="polite" hidden></div>
                     <div id="muscle-legend" class="muscle-hero__legend" aria-label="Легенда"></div>
                 </div>
-                <div class="muscle-hero__side">
-                    <div id="muscle-group-list" class="muscle-hero__chips ep-chip-row" role="group" aria-label="Группы мышц"></div>
-                    <div id="muscle-region-list" class="muscle-hero__chips muscle-hero__chips--regions ep-chip-row" role="group" aria-label="Регионы мышц"></div>
-                    <div id="muscle-selection" class="muscle-hero__selection" aria-live="polite"></div>
-                    <div id="muscle-hero-insight" class="muscle-hero__insight"></div>
-                </div>
-                ${preloaded?.footerHtml ? `<div class="muscle-hero__footer">${preloaded.footerHtml}</div>` : ''}
             </div>
         `;
         const root = host.querySelector('[data-muscle-hero]');
@@ -230,6 +223,7 @@ export const muscleHeroMethods = {
             host,
             root,
             meta: preloaded?.meta || {},
+            exercises: Array.isArray(preloaded?.exercises) ? preloaded.exercises : [],
             data: preloaded?.mapData || null,
             analyticsError: preloaded?.analyticsError === true,
             metaUnavailable: false,
@@ -285,59 +279,6 @@ export const muscleHeroMethods = {
             }).join('');
         };
 
-        const groupSummary = (group) => {
-            if (!state.data || state.analyticsError) return '—';
-            const metric = state.data.groups?.[group] || {};
-            if (state.mode === 'recovery') return recoveryLabel(metric.recovery_status);
-            if (state.mode === 'balance') return balanceLabel(metric.volume_status);
-            return `${fmtNumber(metric.stimulus_sets_7d)} подх.`;
-        };
-
-        const renderGroupChips = () => {
-            const list = root.querySelector('#muscle-group-list');
-            if (!list) return;
-            const groups = Array.isArray(state.meta.body_muscle_groups) && state.meta.body_muscle_groups.length
-                ? state.meta.body_muscle_groups
-                : Object.keys(state.meta.muscle_groups || {}).filter((key) => key !== 'full_body' && key !== 'cardio');
-            list.innerHTML = groups.map((group) => {
-                const active = state.selected.group === group;
-                return `
-                    <button type="button" data-muscle-group="${e(group)}" aria-pressed="${active}"
-                            class="muscle-hero__chip ${active ? 'is-active' : ''}">
-                        <span class="muscle-hero__chip-label">${e(groupLabel(group))}</span>
-                    </button>
-                `;
-            }).join('');
-        };
-
-        const groupRegions = (group) => Object.entries(state.meta.muscle_regions || {})
-            .filter(([, entry]) => entry?.group === group)
-            .map(([key, entry]) => ({ key, label: entry.label || key }));
-
-        const renderRegionChips = () => {
-            const hostEl = root.querySelector('#muscle-region-list');
-            if (!hostEl) return;
-            if (!state.selected.group) {
-                hostEl.innerHTML = '';
-                hostEl.classList.add('is-empty');
-                return;
-            }
-            hostEl.classList.remove('is-empty');
-            const regions = groupRegions(state.selected.group);
-            hostEl.innerHTML = `
-                <button type="button" data-muscle-region="" aria-pressed="${!state.selected.region}"
-                        class="muscle-hero__chip muscle-hero__chip--region ${!state.selected.region ? 'is-active' : ''}">
-                    Вся группа
-                </button>
-                ${regions.map(({ key, label }) => `
-                    <button type="button" data-muscle-region="${e(key)}" aria-pressed="${state.selected.region === key}"
-                            class="muscle-hero__chip muscle-hero__chip--region ${state.selected.region === key ? 'is-active' : ''}">
-                        ${e(label)}
-                    </button>
-                `).join('')}
-            `;
-        };
-
         const selectionMetric = (group, region) => {
             if (!state.data || state.analyticsError) return 'Нет данных';
             const groupData = state.data.groups?.[group] || {};
@@ -355,34 +296,77 @@ export const muscleHeroMethods = {
             return `${fmtNumber(metric?.stimulus_sets_7d)} подх. за 7 дн.`;
         };
 
-        const renderSelection = () => {
-            const panel = root.querySelector('#muscle-selection');
+        const usefulExercises = (group, region) => {
+            if (!state.exercises.length) return [];
+            let rows = filterExercisesByTarget(state.exercises, { group, region }).slice(0, 3);
+            if (!rows.length && region) {
+                rows = filterExercisesByTarget(state.exercises, { group }).slice(0, 3);
+            }
+            return rows.map(ex => ex.name).filter(Boolean);
+        };
+
+        const renderPopover = () => {
+            const panel = root.querySelector('#muscle-hero-popover');
             if (!panel) return;
             const { group, region } = state.selected;
             if (!group) {
+                panel.hidden = true;
                 panel.innerHTML = '';
-                panel.classList.add('is-empty');
                 return;
             }
-            panel.classList.remove('is-empty');
+            panel.hidden = false;
             const title = region ? regionLabel(region) : groupLabel(group);
             const subtitle = region ? groupLabel(group) : 'Группа мышц';
-            const metric = selectionMetric(group, region);
             const groupData = state.data?.groups?.[group] || {};
-            const extra = state.mode === 'load'
-                ? (groupData.last_trained_at ? `Последняя: ${formatDateTime(groupData.last_trained_at)}` : '')
-                : (groupData.sessions_7d != null ? `Тренировок за 7 дней: ${groupData.sessions_7d || 0}` : '');
+            const regionData = region ? (state.data?.regions?.[region] || {}) : null;
+            const tooltipData = regionData || groupData;
+
+            const facts = [];
+            if (!state.data || state.analyticsError) {
+                facts.push(['Данные', 'Недоступны']);
+            } else if (state.mode === 'recovery') {
+                facts.push(['Статус', recoveryLabel(groupData.recovery_status)]);
+                facts.push(['Усталость', `${fmtNumber(groupData.fatigue_score)}%`]);
+                facts.push(['Восстановление', `${fmtNumber(groupData.recovery_pct)}%`]);
+            } else if (state.mode === 'balance') {
+                const status = region
+                    ? (regionData?.balance_status || 'insufficient_data')
+                    : (groupData.volume_status || 'no_data');
+                facts.push(['Статус', balanceLabel(status)]);
+                facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
+                const target = tooltipData?.target_weekly || null;
+                facts.push(['Ориентир', target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх.` : '—']);
+            } else {
+                facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
+                facts.push(['За 7 дней', `${groupData.sessions_7d || 0} ${Utils.pluralize(groupData.sessions_7d || 0, 'тренировка', 'тренировки', 'тренировок')}`]);
+                facts.push(['Последняя', groupData.last_trained_at ? Utils.formatRelativeDate(groupData.last_trained_at) : '—']);
+            }
+            const exercises = usefulExercises(group, region);
             panel.innerHTML = `
-                <div class="muscle-hero__selection-row">
-                    <div class="muscle-hero__selection-text">
-                        <p class="muscle-hero__selection-title">${e(title)}</p>
-                        <p class="muscle-hero__selection-meta">${e(subtitle)} · <span>${e(metric)}</span>${extra ? ` · ${e(extra)}` : ''}</p>
+                <div class="muscle-hero__popover-head">
+                    <div class="muscle-hero__popover-title-wrap">
+                        <p class="muscle-hero__popover-title">${e(title)}</p>
+                        <p class="muscle-hero__popover-subtitle">${e(subtitle)} · ${e(selectionMetric(group, region))}</p>
                     </div>
+                    <button type="button" data-muscle-close class="muscle-hero__popover-close" aria-label="Закрыть">✕</button>
+                </div>
+                <div class="muscle-hero__popover-facts">
+                    ${facts.map(([label, value]) => `
+                        <div class="muscle-hero__fact">
+                            <span class="muscle-hero__fact-label">${e(label)}</span>
+                            <span class="muscle-hero__fact-value">${e(value)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                ${exercises.length ? `
+                    <p class="muscle-hero__popover-exercises">
+                        <span>Полезные упражнения:</span> ${e(exercises.join(' · '))}
+                    </p>
+                ` : ''}
+                <div class="muscle-hero__popover-actions">
+                    <button type="button" data-muscle-find class="muscle-hero__find-btn">Подобрать упражнения →</button>
                     <button type="button" data-muscle-details class="muscle-hero__details-btn">Детали</button>
                 </div>
-                <button type="button" data-muscle-find class="muscle-hero__find-btn">
-                    Подобрать упражнения →
-                </button>
             `;
         };
 
@@ -419,24 +403,6 @@ export const muscleHeroMethods = {
                 title: group || 'Наблюдение',
                 body: insight.code,
             };
-        };
-
-        const renderInsightPreview = () => {
-            const hostEl = root.querySelector('#muscle-hero-insight');
-            if (!hostEl) return;
-            if (state.analyticsError || !Array.isArray(state.data?.insights) || !state.data.insights.length) {
-                hostEl.innerHTML = '';
-                hostEl.classList.add('is-empty');
-                return;
-            }
-            hostEl.classList.remove('is-empty');
-            const first = state.data.insights[0];
-            const text = insightText(first);
-            hostEl.innerHTML = `
-                <p class="muscle-hero__insight-title">${e(text.title)}</p>
-                <p class="muscle-hero__insight-body">${e(text.body)}</p>
-                <button type="button" data-muscle-info class="muscle-hero__insight-more">Все наблюдения →</button>
-            `;
         };
 
         const detailRows = (group, region) => {
@@ -702,10 +668,13 @@ export const muscleHeroMethods = {
             renderModeTabs();
             renderViewButtons();
             renderLegend();
-            renderGroupChips();
-            renderRegionChips();
-            renderSelection();
-            renderInsightPreview();
+            renderPopover();
+        };
+
+        const clearSelection = () => {
+            state.selected = { group: null, region: null };
+            state.map?.select({ group: null, region: null }).catch(() => {});
+            renderPopover();
         };
 
         // Delegated listener on the hero root for all inner controls.
@@ -724,6 +693,7 @@ export const muscleHeroMethods = {
                 const nextView = viewBtn.dataset.muscleView === 'back' ? 'back' : 'front';
                 if (nextView === state.view) return;
                 state.view = nextView;
+                if (state.selected.group) clearSelection();
                 renderViewButtons();
                 Promise.resolve(state.map?.setView(nextView)).then(() => {
                     if (state.map) {
@@ -743,33 +713,9 @@ export const muscleHeroMethods = {
                 openDetailSheet();
                 return;
             }
-            const groupBtn = event.target.closest('[data-muscle-group]');
-            if (groupBtn) {
-                const group = groupBtn.dataset.muscleGroup;
-                state.selected = { group, region: null };
-                state.map?.select({ group, region: null }).then(() => {
-                    if (state.map) {
-                        state.view = state.map.getView();
-                        renderViewButtons();
-                    }
-                }).catch(() => {});
-                renderAll();
-                return;
-            }
-            const regionBtn = event.target.closest('[data-muscle-region]');
-            if (regionBtn) {
-                const region = regionBtn.dataset.muscleRegion || null;
-                const group = region
-                    ? (state.meta.muscle_regions?.[region]?.group || state.selected.group)
-                    : state.selected.group;
-                state.selected = { group, region };
-                state.map?.select({ group, region }).then(() => {
-                    if (state.map) {
-                        state.view = state.map.getView();
-                        renderViewButtons();
-                    }
-                }).catch(() => {});
-                renderAll();
+            const closeBtn = event.target.closest('[data-muscle-close]');
+            if (closeBtn) {
+                clearSelection();
                 return;
             }
             const findBtn = event.target.closest('[data-muscle-find]');
@@ -810,13 +756,18 @@ export const muscleHeroMethods = {
                 intent: 'explore',
                 onSelect: (payload) => {
                     if (!payload) return;
-                    state.selected = {
+                    const next = {
                         group: payload.group || null,
                         region: payload.region || null,
                     };
-                    renderGroupChips();
-                    renderRegionChips();
-                    renderSelection();
+                    const same = state.selected.group === next.group
+                        && (state.selected.region || null) === (next.region || null);
+                    if (same) {
+                        clearSelection();
+                        return;
+                    }
+                    state.selected = next;
+                    renderPopover();
                 },
             });
             if (state.mode !== 'load') state.map.setMode(state.mode);

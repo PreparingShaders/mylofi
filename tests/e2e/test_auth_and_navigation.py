@@ -419,9 +419,27 @@ class TestNavigation:
         assert await page.locator('#page-content [data-diary-start]').count() == 1
         assert await page.locator('#page-content [data-diary-repeat-last]').count() == 0
         assert await page.locator('#page-content [data-week-strip]').count() == 0
+        assert await page.locator('#page-content #muscle-group-list').count() == 0
+        assert await page.locator('#page-content .muscle-hero__view-switch').count() == 1
         assert await page.locator('#page-content .workouts-compare').count() == 1
         titles = await page.locator('#page-content .workouts-section__title').all_text_contents()
         assert titles == ["Шаблоны", "История", "Сводка", "Прогресс по упражнениям", "Личные рекорды"]
+
+    async def test_workouts_muscle_overlay_toggles_on_repeat_tap(self, page: Page):
+        """Tapping a muscle shows the in-map info overlay; second tap clears it."""
+        await login(page, "free_user@mylofi.test")
+        await page.click('.nav-item[data-page="workouts"]')
+        await page.wait_for_selector('#page-content #muscle-map-host path[data-region]', timeout=10000)
+
+        await page.locator('#page-content #muscle-map-host path[data-region]').first.click(force=True)
+        await page.wait_for_selector('#page-content #muscle-hero-popover:not([hidden])', timeout=5000)
+        overlay = page.locator('#page-content #muscle-hero-popover')
+        assert "Подобрать упражнения" in await overlay.inner_text()
+
+        # Repeated tap on the same selected muscle removes the selection + overlay.
+        await page.locator('#page-content #muscle-map-host path.is-selected').first.click(force=True)
+        await page.wait_for_selector('#page-content #muscle-hero-popover', state='hidden', timeout=5000)
+        assert await page.locator('#page-content #muscle-map-host path.is-selected').count() == 0
 
     async def test_workouts_legacy_hash_redirects(self, page: Page):
         """Old deep links redirect to the new views without adding history entries."""

@@ -140,6 +140,9 @@ export const homeMethods = {
         this.recoverCompletedSessions(app);
 
         const meta = catalogResult.status === 'fulfilled' ? (catalogResult.value?.meta || {}) : {};
+        const exercises = catalogResult.status === 'fulfilled' && Array.isArray(catalogResult.value?.exercises)
+            ? catalogResult.value.exercises
+            : [];
         let mapData = muscleResult.status === 'fulfilled' ? (muscleResult.value || null) : null;
         let analyticsError = muscleResult.status !== 'fulfilled' || !mapData;
         if (!mapData) {
@@ -179,6 +182,7 @@ export const homeMethods = {
             const heroHost = heroSlot.querySelector('#muscle-hero-host');
             await this.renderMuscleHero(heroHost, app, {
                 meta,
+                exercises,
                 mapData,
                 analyticsError,
             });
