@@ -197,6 +197,21 @@ def upgrade() -> None:
                 ["catalog_id"],
             )
 
+    # Minimal set-type compatibility needed by body-map warmup exclusion. The
+    # dedicated workout-set-types plan can build on this column later.
+    if "workout_sets" in _tables(conn):
+        set_columns = _columns(conn, "workout_sets")
+        if "set_type" not in set_columns:
+            op.add_column(
+                "workout_sets",
+                sa.Column(
+                    "set_type",
+                    sa.String(length=16),
+                    nullable=False,
+                    server_default=sa.text("'normal'"),
+                ),
+            )
+
     _backfill_group_only_targets(conn)
 
 
@@ -233,6 +248,11 @@ def downgrade() -> None:
                             batch.drop_constraint(fk["name"], type_="foreignkey")
                 for name in drop_columns:
                     batch.drop_column(name)
+
+    if "workout_sets" in _tables(conn):
+        set_columns = _columns(conn, "workout_sets")
+        if "set_type" in set_columns:
+            op.drop_column("workout_sets", "set_type")
 
     if "exercise_muscle_targets" in _tables(conn):
         op.drop_table("exercise_muscle_targets")

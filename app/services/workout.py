@@ -216,6 +216,7 @@ async def create_workout_session(
                 reps=set_data.reps,
                 rpe=set_data.rpe,
                 is_completed=set_data.is_completed,
+                set_type=getattr(set_data, "set_type", None) or "normal",
                 rest_seconds=set_data.rest_seconds,
                 rest_time_seconds=set_data.rest_time_seconds,
                 duration_seconds=set_data.duration_seconds,
@@ -281,6 +282,7 @@ async def sync_offline_session(
                 reps=set_data.reps,
                 rpe=set_data.rpe,
                 is_completed=set_data.is_completed,
+                set_type=getattr(set_data, "set_type", None) or "normal",
                 rest_seconds=set_data.rest_seconds,
                 rest_time_seconds=set_data.rest_time_seconds,
                 duration_seconds=set_data.duration_seconds,
@@ -428,6 +430,8 @@ async def update_workout_session(
                                     workout_set.reps = set_data.reps
                                     workout_set.rpe = set_data.rpe
                                     workout_set.is_completed = set_data.is_completed
+                                    if "set_type" in getattr(set_data, "model_fields_set", set()) and set_data.set_type:
+                                        workout_set.set_type = set_data.set_type
                                     workout_set.rest_seconds = set_data.rest_seconds
                                     workout_set.rest_time_seconds = set_data.rest_time_seconds
                                     workout_set.duration_seconds = set_data.duration_seconds
@@ -447,6 +451,7 @@ async def update_workout_session(
                                     reps=set_data.reps,
                                     rpe=set_data.rpe,
                                     is_completed=set_data.is_completed,
+                                    set_type=getattr(set_data, "set_type", None) or "normal",
                                     rest_seconds=set_data.rest_seconds,
                                     rest_time_seconds=set_data.rest_time_seconds,
                                     duration_seconds=set_data.duration_seconds,
@@ -485,6 +490,7 @@ async def update_workout_session(
                         reps=set_data.reps,
                         rpe=set_data.rpe,
                         is_completed=set_data.is_completed,
+                        set_type=getattr(set_data, "set_type", None) or "normal",
                         rest_seconds=set_data.rest_seconds,
                         rest_time_seconds=set_data.rest_time_seconds,
                         duration_seconds=set_data.duration_seconds,
@@ -726,6 +732,7 @@ async def update_set_completion(
     resistance_level: Optional[int] = None,
     calories: Optional[int] = None,
     avg_heart_rate: Optional[int] = None,
+    set_type: Optional[str] = None,
 ) -> Optional[WorkoutSet]:
     """Update a workout set completion status"""
     result = await db.execute(
@@ -768,6 +775,8 @@ async def update_set_completion(
         workout_set.calories = calories
     if avg_heart_rate is not None:
         workout_set.avg_heart_rate = avg_heart_rate
+    if set_type:
+        workout_set.set_type = set_type
     # Applied after the completion branch so an explicit measurement is never
     # dropped by the clear above; the client writes it on its own patch.
     if rest_time_seconds is not None:
@@ -835,6 +844,7 @@ async def create_session_set(
     resistance_level: Optional[int] = None,
     calories: Optional[int] = None,
     avg_heart_rate: Optional[int] = None,
+    set_type: Optional[str] = None,
 ) -> Optional[WorkoutSet]:
     """Add a single set to an existing session exercise.
 
@@ -899,6 +909,7 @@ async def create_session_set(
         set_number=set_number,
         weight_kg=weight_kg,
         reps=reps,
+        set_type=set_type or "normal",
         rest_seconds=rest_seconds,
         duration_seconds=duration_seconds,
         distance_m=distance_m,

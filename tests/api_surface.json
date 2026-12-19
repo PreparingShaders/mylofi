@@ -153,6 +153,9 @@
     "/api/v1/workouts/history/{session_id}": {
       "get": "get_workout_history_detail_endpoint_api_v1_workouts_history__session_id__get"
     },
+    "/api/v1/workouts/muscle-map": {
+      "get": "get_muscle_map_endpoint_api_v1_workouts_muscle_map_get"
+    },
     "/api/v1/workouts/sessions": {
       "post": "create_workout_session_endpoint_api_v1_workouts_sessions_post"
     },
@@ -271,6 +274,13 @@
     "MealResponse",
     "MealStatus",
     "MealUpdate",
+    "MuscleMapGroup",
+    "MuscleMapInsight",
+    "MuscleMapOverall",
+    "MuscleMapRegion",
+    "MuscleMapTargetRange",
+    "MuscleMapUnmapped",
+    "MuscleMapWindow",
     "OfflineSessionSyncRequest",
     "PasswordResetConfirm",
     "PhotoUploadResponse",
@@ -304,6 +314,7 @@
     "WorkoutGoal",
     "WorkoutHistoryResponse",
     "WorkoutHistoryStatsResponse",
+    "WorkoutMuscleMapResponse",
     "WorkoutSessionCreate",
     "WorkoutSessionExerciseCreate",
     "WorkoutSessionExerciseResponse",

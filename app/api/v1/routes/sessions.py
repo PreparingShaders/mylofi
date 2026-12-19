@@ -15,6 +15,7 @@ from app.schemas import (
     WorkoutCompletionResponse,
     WorkoutHistoryResponse,
     WorkoutHistoryStatsResponse,
+    WorkoutMuscleMapResponse,
     WorkoutSessionCreate,
     WorkoutSessionResponse,
     WorkoutSessionUpdate,
@@ -26,6 +27,7 @@ from app.services.ai_workout_service import (
     analyze_workout_session_task,
     build_workout_preview_and_store,
 )
+from app.services.muscle_load import build_muscle_map
 from app.services.workout import (
     add_exercise_to_session,
     build_session_exercises_from_template,
@@ -408,6 +410,20 @@ async def get_tonnage_endpoint(
     )
 
 
+@router.get("/workouts/muscle-map", response_model=WorkoutMuscleMapResponse)
+async def get_muscle_map_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Rolling 7-day muscle stimulus, recovery, regional balance and coverage.
+
+    The MVP has no period query parameters: acute is always the last 7 days,
+    baseline the previous 21 days, and recovery is evaluated at the current
+    moment.
+    """
+    return await build_muscle_map(db, current_user.id)
+
+
 @router.get("/workouts/history/{session_id}")
 async def get_workout_history_detail_endpoint(
     session_id: int,
@@ -466,6 +482,7 @@ async def update_set_endpoint(
         set_data.resistance_level,
         set_data.calories,
         set_data.avg_heart_rate,
+        set_type=set_data.set_type,
     )
     if not workout_set:
         raise HTTPException(
@@ -499,6 +516,7 @@ async def create_set_endpoint(
         set_data.resistance_level,
         set_data.calories,
         set_data.avg_heart_rate,
+        set_data.set_type,
     )
     if not workout_set:
         raise HTTPException(

@@ -5,6 +5,9 @@ from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated as TypingAnnotated
 from enum import Enum
 
+from app.core.timeutils import as_utc
+
+
 def _muscle_map():
     # Imported lazily: app.services.__init__ eagerly imports auth/workout, which
     # in turn import app.schemas. A module-level import here would create a
@@ -12,9 +15,6 @@ def _muscle_map():
     from app.services import muscle_map
 
     return muscle_map
-
-
-from app.core.timeutils import as_utc
 
 
 # JSON only: the Python object keeps whatever the row carried, and only the wire
@@ -805,6 +805,7 @@ class WorkoutSetBase(BaseModel):
     reps: Optional[int] = Field(None, ge=0)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: bool = False
+    set_type: str = Field(default="normal", max_length=16)
     # Rest target for this set (what the plan asked for) and rest measured after
     # it (what the user actually took). Two fields, because the gap between them
     # is the only thing a rest timer can tell us.
@@ -840,6 +841,7 @@ class WorkoutSetUpdate(BaseModel):
     reps: Optional[int] = Field(None, ge=1)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: Optional[bool] = None
+    set_type: Optional[str] = Field(None, max_length=16)
     rest_seconds: Optional[int] = Field(None, ge=0)
     rest_time_seconds: Optional[int] = Field(None, ge=0)
     duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
@@ -864,6 +866,7 @@ class CreateSetRequest(BaseModel):
 
     exercise_id: int = Field(gt=0)
     set_number: Optional[int] = Field(None, ge=1)
+    set_type: str = Field(default="normal", max_length=16)
     weight_kg: Optional[float] = None
     reps: Optional[int] = Field(None, ge=1)
     rest_seconds: Optional[int] = Field(None, ge=0)
@@ -1125,6 +1128,84 @@ class TemplateStartRequest(BaseModel):
 
 class QuickStartWorkoutResponse(BaseModel):
     session_id: int
+
+
+class MuscleMapTargetRange(BaseModel):
+    min: float
+    max: float
+
+
+class MuscleMapWindow(BaseModel):
+    acute_days: int = 7
+    baseline_days: int = 21
+
+
+class MuscleMapGroup(BaseModel):
+    primary_sets_7d: float = 0.0
+    secondary_sets_7d: float = 0.0
+    stimulus_sets_7d: float = 0.0
+    baseline_weekly_stimulus_sets: float = 0.0
+    load_level: int = 0
+    sessions_7d: int = 0
+    last_trained_at: Optional[datetime] = None
+    fatigue_score: float = 0.0
+    recovery_pct: float = 100.0
+    recovery_status: str = "no_data"
+    regional_coverage: float = 0.0
+    volume_status: str = "no_data"
+    target_weekly: Optional[MuscleMapTargetRange] = None
+    ramp_rate: Optional[float] = None
+    mapping_confidence: Optional[str] = None
+
+
+class MuscleMapRegion(BaseModel):
+    group: str
+    primary_sets_7d: float = 0.0
+    secondary_sets_7d: float = 0.0
+    stimulus_sets_7d: float = 0.0
+    baseline_weekly_stimulus_sets: float = 0.0
+    load_level: int = 0
+    target_weekly: Optional[MuscleMapTargetRange] = None
+    balance_status: str = "insufficient_data"
+    mapping_confidence: Optional[str] = None
+
+
+class MuscleMapOverall(BaseModel):
+    has_data: bool = False
+    history_days: float = 0.0
+    confidence: str = "low"
+    mapping_coverage: float = 0.0
+    mapping_confidence: Optional[str] = None
+    invalid_events_count: int = 0
+
+
+class MuscleMapInsight(BaseModel):
+    code: str
+    severity: str = "info"
+    group: Optional[str] = None
+    region: Optional[str] = None
+    related_region: Optional[str] = None
+    metrics: dict = Field(default_factory=dict)
+
+
+class MuscleMapUnmapped(BaseModel):
+    sets: int = 0
+    ambiguous_sets: int = 0
+    exercises: List[str] = Field(default_factory=list)
+    ambiguous_exercises: List[str] = Field(default_factory=list)
+    mapping_confidence: Optional[str] = None
+
+
+class WorkoutMuscleMapResponse(BaseModel):
+    algorithm_version: int = 1
+    basis: str = "stimulus_sets"
+    generated_at: datetime
+    window: MuscleMapWindow
+    groups: dict[str, MuscleMapGroup]
+    regions: dict[str, MuscleMapRegion]
+    overall: MuscleMapOverall
+    insights: List[MuscleMapInsight] = Field(default_factory=list)
+    unmapped: MuscleMapUnmapped
 
 
 # WebSocket schemas

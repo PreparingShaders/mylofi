@@ -594,6 +594,11 @@ class WorkoutSet(Base):
     reps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     rpe: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # Rate of Perceived Exertion
     is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Set kind: normal / warmup / failure / drop. Warmup is excluded from working
+    # volume analytics (including the body map); old rows default to normal.
+    set_type: Mapped[str] = mapped_column(
+        String(16), default="normal", server_default=text("'normal'"), nullable=False
+    )
     rest_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # Cardio and duration-based sets. Pace/speed are derived from time and
     # distance and are never stored; the columns below are the raw measurements.
