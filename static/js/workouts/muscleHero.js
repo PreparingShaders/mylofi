@@ -127,6 +127,9 @@ export const muscleHeroMethods = {
 
     destroyMuscleHero() {
         this.closeMuscleHeroSheets?.();
+        if (this._muscleHeroState?.resizeHandler) {
+            window.removeEventListener('resize', this._muscleHeroState.resizeHandler);
+        }
         if (this._muscleHeroState?.map) {
             try {
                 this._muscleHeroState.map.destroy();
@@ -312,6 +315,9 @@ export const muscleHeroMethods = {
             if (!group) {
                 panel.hidden = true;
                 panel.innerHTML = '';
+                panel.removeAttribute('data-side');
+                const mapHost = root.querySelector('#muscle-map-host');
+                if (mapHost) mapHost.style.transform = '';
                 return;
             }
             panel.hidden = false;
@@ -343,6 +349,7 @@ export const muscleHeroMethods = {
             }
             const exercises = usefulExercises(group, region);
             panel.innerHTML = `
+                <span class="muscle-hero__popover-arrow" aria-hidden="true"></span>
                 <div class="muscle-hero__popover-head">
                     <div class="muscle-hero__popover-title-wrap">
                         <p class="muscle-hero__popover-title">${e(title)}</p>
@@ -360,14 +367,104 @@ export const muscleHeroMethods = {
                 </div>
                 ${exercises.length ? `
                     <p class="muscle-hero__popover-exercises">
-                        <span>Полезные упражнения:</span> ${e(exercises.join(' · '))}
+                        <span>Упражнения:</span> ${e(exercises.join(' · '))}
                     </p>
                 ` : ''}
                 <div class="muscle-hero__popover-actions">
-                    <button type="button" data-muscle-find class="muscle-hero__find-btn">Подобрать упражнения →</button>
-                    <button type="button" data-muscle-details class="muscle-hero__details-btn">Детали</button>
+                    <button type="button" data-muscle-find class="muscle-hero__find-btn" aria-label="Подобрать упражнения" title="Подобрать упражнения">Подобрать →</button>
+                    <button type="button" data-muscle-details class="muscle-hero__details-btn" aria-label="Детали" title="Детали">⋯</button>
                 </div>
             `;
+            positionPopover(panel);
+        };
+
+        const positionPopover = (panel) => {
+            const mapHost = root.querySelector('#muscle-map-host');
+            const mapcol = root.querySelector('.muscle-hero__mapcol');
+            if (!panel || !mapHost || !mapcol || panel.hidden) return;
+
+            // Measure from the unshifted map so positions are stable between taps.
+            mapHost.style.transform = '';
+            const mapRect = mapHost.getBoundingClientRect();
+            const colRect = mapcol.getBoundingClientRect();
+            const mapWidth = mapRect.width;
+            const mapHeight = mapRect.height;
+
+            let bodyLeft = Infinity;
+            let bodyRight = -Infinity;
+            mapHost.querySelectorAll('path[data-region]').forEach(path => {
+                const rect = path.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                const left = rect.left - mapRect.left;
+                const right = rect.right - mapRect.left;
+                if (left < bodyLeft) bodyLeft = left;
+                if (right > bodyRight) bodyRight = right;
+            });
+            if (!Number.isFinite(bodyLeft) || !Number.isFinite(bodyRight)) {
+                bodyLeft = mapWidth * 0.35;
+                bodyRight = mapWidth * 0.65;
+            }
+
+            const selected = [...mapHost.querySelectorAll('path.is-selected')];
+            let anchorX = mapRect.left - colRect.left + (bodyLeft + bodyRight) / 2;
+            let anchorY = mapRect.top - colRect.top + mapHeight / 2;
+            if (selected.length) {
+                let sx = 0;
+                let sy = 0;
+                let minTop = Infinity;
+                let maxBottom = -Infinity;
+                selected.forEach(path => {
+                    const r = path.getBoundingClientRect();
+                    sx += r.left + r.width / 2;
+                    sy += r.top + r.height / 2;
+                    minTop = Math.min(minTop, r.top);
+                    maxBottom = Math.max(maxBottom, r.bottom);
+                });
+                anchorX = sx / selected.length - colRect.left;
+                anchorY = (minTop + maxBottom) / 2 - colRect.top;
+            }
+
+            const tipW = panel.offsetWidth;
+            const tipH = panel.offsetHeight;
+            const gap = 6;
+            const edge = 3;
+            const bodyOffsetX = mapRect.left - colRect.left;
+            let leftSpace = bodyOffsetX + bodyLeft - edge;
+            let rightSpace = colRect.width - (bodyOffsetX + bodyRight) - edge;
+
+            let side = leftSpace >= rightSpace ? 'left' : 'right';
+            let space = side === 'left' ? leftSpace : rightSpace;
+            let shift = 0;
+            const needed = tipW + gap - space;
+            if (needed > 0) {
+                const maxShiftForSide = side === 'left'
+                    ? Math.max(0, colRect.width - edge - (bodyOffsetX + bodyRight))
+                    : Math.max(0, (bodyOffsetX + bodyLeft) - edge);
+                shift = Math.min(needed, maxShiftForSide, 36);
+                const transform = side === 'left' ? shift : -shift;
+                mapHost.style.transform = `translateX(${transform}px)`;
+                if (side === 'left') {
+                    leftSpace += shift;
+                } else {
+                    rightSpace += shift;
+                }
+            }
+
+            const bodyLeftOnCanvas = bodyOffsetX + bodyLeft + (side === 'left' ? shift : -shift);
+            const bodyRightOnCanvas = bodyOffsetX + bodyRight + (side === 'left' ? shift : -shift);
+            const left = side === 'left'
+                ? Math.max(edge, bodyLeftOnCanvas - tipW - gap)
+                : Math.min(colRect.width - tipW - edge, bodyRightOnCanvas + gap);
+            const mapTop = mapRect.top - colRect.top;
+            const minTop = mapTop + edge;
+            const maxTop = Math.max(minTop, mapTop + mapHeight - tipH - edge);
+            const top = Math.max(minTop, Math.min(maxTop, anchorY - tipH / 2));
+
+            panel.style.left = `${Math.round(left)}px`;
+            panel.style.top = `${Math.round(top)}px`;
+            panel.dataset.side = side;
+            const arrowY = Math.max(12, Math.min(tipH - 12, anchorY - top));
+            panel.style.setProperty('--arrow-y', `${Math.round(arrowY)}px`);
         };
 
         const insightText = (insight) => {
@@ -777,6 +874,12 @@ export const muscleHeroMethods = {
             state.metaUnavailable = Object.keys(state.meta || {}).length === 0;
             mapHost.innerHTML = '<div class="muscle-hero__unavailable">Карта временно недоступна</div>';
         }
+
+        state.resizeHandler = () => {
+            const panel = root.querySelector('#muscle-hero-popover');
+            if (panel && !panel.hidden) positionPopover(panel);
+        };
+        window.addEventListener('resize', state.resizeHandler);
 
         renderAll();
     },
