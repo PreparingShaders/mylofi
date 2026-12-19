@@ -413,12 +413,15 @@ class TestNavigation:
 
         # The home is a single page: body-map hero on top, no legacy header/tabs.
         await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+        await page.wait_for_selector('#page-content .workouts-section__title:has-text("Сводка")', timeout=10000)
         assert await page.locator('#page-content h1:has-text("Тренировки")').count() == 0
         assert await page.locator('#page-content .workouts-tabs').count() == 0
         assert await page.locator('#page-content [data-diary-start]').count() == 1
-        assert await page.locator('#page-content [data-week-strip]').count() == 1
-        for title in ("Сводка", "Прогресс", "Шаблоны", "Последние записи"):
-            assert await page.locator(f'.workouts-section__title:has-text("{title}")').count() == 1
+        assert await page.locator('#page-content [data-diary-repeat-last]').count() == 0
+        assert await page.locator('#page-content [data-week-strip]').count() == 0
+        assert await page.locator('#page-content .workouts-compare').count() == 1
+        titles = await page.locator('#page-content .workouts-section__title').all_text_contents()
+        assert titles == ["Шаблоны", "История", "Сводка", "Прогресс по упражнениям", "Личные рекорды"]
 
     async def test_workouts_legacy_hash_redirects(self, page: Page):
         """Old deep links redirect to the new views without adding history entries."""

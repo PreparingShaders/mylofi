@@ -202,14 +202,15 @@ export const muscleHeroMethods = {
                         </div>
                         <button type="button" data-muscle-info class="muscle-hero__info-btn" aria-label="Инсайты и данные" title="Инсайты и данные">ⓘ</button>
                     </div>
+                </div>
+                <div class="muscle-hero__mapcol">
                     <div class="muscle-hero__view-row">
                         <div class="muscle-hero__view-switch" role="group" aria-label="Вид тела">
+                            <span class="muscle-hero__view-thumb" aria-hidden="true"></span>
                             <button type="button" data-muscle-view="front" aria-pressed="true" class="is-active">Спереди</button>
                             <button type="button" data-muscle-view="back" aria-pressed="false">Сзади</button>
                         </div>
                     </div>
-                </div>
-                <div class="muscle-hero__mapcol">
                     <div id="muscle-map-host" class="muscle-hero__map"></div>
                     <div id="muscle-legend" class="muscle-hero__legend" aria-label="Легенда"></div>
                 </div>
@@ -259,6 +260,8 @@ export const muscleHeroMethods = {
                 btn.setAttribute('aria-pressed', String(active));
                 btn.classList.toggle('is-active', active);
             });
+            const viewSwitch = root.querySelector('.muscle-hero__view-switch');
+            viewSwitch?.classList.toggle('is-back', state.view === 'back');
         };
 
         const renderLegend = () => {
@@ -302,7 +305,6 @@ export const muscleHeroMethods = {
                     <button type="button" data-muscle-group="${e(group)}" aria-pressed="${active}"
                             class="muscle-hero__chip ${active ? 'is-active' : ''}">
                         <span class="muscle-hero__chip-label">${e(groupLabel(group))}</span>
-                        <span class="muscle-hero__chip-metric">${e(groupSummary(group))}</span>
                     </button>
                 `;
             }).join('');
@@ -358,21 +360,23 @@ export const muscleHeroMethods = {
             if (!panel) return;
             const { group, region } = state.selected;
             if (!group) {
-                panel.innerHTML = `
-                    <div class="muscle-hero__selection-empty">
-                        Нажмите на мышцу или выберите группу
-                    </div>
-                `;
+                panel.innerHTML = '';
+                panel.classList.add('is-empty');
                 return;
             }
+            panel.classList.remove('is-empty');
             const title = region ? regionLabel(region) : groupLabel(group);
             const subtitle = region ? groupLabel(group) : 'Группа мышц';
             const metric = selectionMetric(group, region);
+            const groupData = state.data?.groups?.[group] || {};
+            const extra = state.mode === 'load'
+                ? (groupData.last_trained_at ? `Последняя: ${formatDateTime(groupData.last_trained_at)}` : '')
+                : (groupData.sessions_7d != null ? `Тренировок за 7 дней: ${groupData.sessions_7d || 0}` : '');
             panel.innerHTML = `
                 <div class="muscle-hero__selection-row">
                     <div class="muscle-hero__selection-text">
                         <p class="muscle-hero__selection-title">${e(title)}</p>
-                        <p class="muscle-hero__selection-meta">${e(subtitle)} · <span>${e(metric)}</span></p>
+                        <p class="muscle-hero__selection-meta">${e(subtitle)} · <span>${e(metric)}</span>${extra ? ` · ${e(extra)}` : ''}</p>
                     </div>
                     <button type="button" data-muscle-details class="muscle-hero__details-btn">Детали</button>
                 </div>

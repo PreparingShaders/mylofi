@@ -13639,3 +13639,380 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         animation-duration: 0.01ms !important;
     }
 }
+
+/* ============================================================================
+   Workouts home refinements (compact hero, toggle, side legend, compare)
+   ============================================================================ */
+.workouts-home {
+    gap: 12px;
+}
+.workouts-home #slot-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.workouts-anchor {
+    display: block;
+    width: 1px;
+    height: 1px;
+    margin-top: -1px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.muscle-hero {
+    --mh-map-h: clamp(230px, 31dvh, 300px);
+    grid-template-areas:
+        "controls"
+        "map"
+        "side";
+    gap: 6px;
+    padding: 10px;
+    border-radius: 20px;
+    background:
+        radial-gradient(120% 90% at 50% -20%, rgba(132, 204, 22, 0.07), transparent 55%),
+        linear-gradient(155deg, var(--w-glass-deep), var(--w-glass-b));
+}
+.dark .muscle-hero {
+    background:
+        radial-gradient(120% 90% at 50% -20%, rgba(132, 204, 22, 0.055), transparent 55%),
+        linear-gradient(155deg, rgba(34, 34, 38, 0.72), rgba(16, 16, 18, 0.58));
+}
+.muscle-hero .muscle-hero__controls {
+    gap: 0;
+}
+.muscle-hero .muscle-hero__mode-row .workout-period-tabs {
+    gap: 3px;
+    padding: 3px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(24, 24, 27, 0.055), rgba(24, 24, 27, 0.025));
+    border: 1px solid rgba(24, 24, 27, 0.07);
+    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.05), 0 1px 0 rgba(255, 255, 255, 0.55);
+    overflow: visible;
+}
+.dark .muscle-hero .muscle-hero__mode-row .workout-period-tabs {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.muscle-hero .muscle-hero__mode-row .workout-period-tab {
+    min-height: 34px;
+    border-radius: 10px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    font-weight: 650;
+    color: #71717a;
+    background: transparent;
+    transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+.dark .muscle-hero .muscle-hero__mode-row .workout-period-tab { color: #a1a1aa; }
+.muscle-hero .muscle-hero__mode-row .workout-period-tab.is-active {
+    background: linear-gradient(135deg, #d9f99d 0%, #a3e635 55%, #84cc16 100%);
+    color: #111407;
+    box-shadow: 0 6px 14px -8px rgba(101, 163, 13, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.muscle-hero .muscle-hero__info-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.25));
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 2px 6px -3px rgba(24, 24, 27, 0.25);
+    color: #52525b;
+}
+.dark .muscle-hero .muscle-hero__info-btn {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: #d4d4d8;
+}
+
+.muscle-hero .muscle-hero__mapcol {
+    display: grid;
+    grid-template-columns: 66px minmax(0, 1fr);
+    grid-template-areas:
+        "view view"
+        "legend map";
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 2px;
+    min-width: 0;
+}
+.muscle-hero .muscle-hero__view-row {
+    grid-area: view;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 0;
+}
+.muscle-hero .muscle-hero__view-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 122px;
+    height: 32px;
+    padding: 3px;
+    gap: 0;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(24, 24, 27, 0.07), rgba(24, 24, 27, 0.035));
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.08), 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.dark .muscle-hero .muscle-hero__view-switch {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.muscle-hero .muscle-hero__view-thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    height: calc(100% - 6px);
+    border-radius: 999px;
+    background: linear-gradient(135deg, #d9f99d, #a3e635 55%, #84cc16);
+    box-shadow: 0 4px 10px -5px rgba(101, 163, 13, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    transition: transform 0.22s ease;
+    pointer-events: none;
+}
+.muscle-hero .muscle-hero__view-switch.is-back .muscle-hero__view-thumb {
+    transform: translateX(100%);
+}
+.muscle-hero .muscle-hero__view-switch button {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 50%;
+    min-height: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #71717a;
+    font-size: 10px;
+    font-weight: 650;
+    box-shadow: none;
+}
+.dark .muscle-hero .muscle-hero__view-switch button { color: #a1a1aa; }
+.muscle-hero .muscle-hero__view-switch button.is-active {
+    background: transparent;
+    color: #111407;
+    font-weight: 750;
+    box-shadow: none;
+}
+
+.muscle-hero .muscle-hero__map {
+    grid-area: map;
+    height: var(--mh-map-h);
+    padding: 0;
+    min-width: 0;
+}
+.muscle-hero .muscle-hero__legend {
+    grid-area: legend;
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    width: auto;
+    overflow: visible;
+    padding: 0;
+}
+.muscle-hero .muscle-hero__legend-item {
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 9px;
+    line-height: 1.12;
+    white-space: normal;
+    text-align: left;
+}
+.muscle-hero .muscle-hero__legend-swatch {
+    width: 9px;
+    height: 9px;
+    margin-top: 1px;
+    border-radius: 3px;
+}
+.muscle-hero .muscle-hero__side {
+    gap: 5px;
+}
+.muscle-hero .muscle-hero__chips {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 5px;
+    padding: 0;
+}
+.muscle-hero .muscle-hero__chip {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 10.5px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.25));
+    border-color: rgba(24, 24, 27, 0.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.dark .muscle-hero .muscle-hero__chip {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025));
+    border-color: rgba(255, 255, 255, 0.075);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.muscle-hero .muscle-hero__chip.is-active {
+    background: linear-gradient(135deg, #d9f99d, #a3e635 55%, #84cc16);
+    border-color: rgba(132, 204, 22, 0.55);
+    color: #111407;
+    box-shadow: 0 5px 12px -7px rgba(101, 163, 13, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.dark .muscle-hero .muscle-hero__chip.is-active {
+    background: linear-gradient(135deg, #d9f99d, #a3e635 55%, #84cc16);
+    border-color: rgba(132, 204, 22, 0.5);
+    color: #111407;
+}
+.muscle-hero .muscle-hero__chip--region { min-height: 28px; padding: 0 9px; }
+.muscle-hero .muscle-hero__selection {
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: 13px;
+}
+.muscle-hero .muscle-hero__selection.is-empty { display: none; }
+.muscle-hero .muscle-hero__find-btn { min-height: 34px; }
+.muscle-hero .muscle-hero__details-btn { min-height: 30px; }
+.muscle-hero .muscle-hero__insight { display: none; }
+.muscle-hero .muscle-hero__footer { display: none; }
+
+@media (min-width: 1024px) {
+    .muscle-hero {
+        --mh-map-h: min(360px, 42dvh);
+        grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+        grid-template-areas:
+            "map controls"
+            "map side";
+        column-gap: 22px;
+        padding: 16px;
+    }
+    .muscle-hero .muscle-hero__mapcol {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "view"
+            "map"
+            "legend";
+        justify-items: stretch;
+    }
+    .muscle-hero .muscle-hero__legend {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px 8px;
+        width: 100%;
+        margin-top: 4px;
+    }
+    .muscle-hero .muscle-hero__legend-item {
+        align-items: center;
+        font-size: 10px;
+        white-space: nowrap;
+    }
+    .muscle-hero .muscle-hero__insight { display: block; }
+    .muscle-hero .muscle-hero__chips { gap: 6px; }
+}
+
+/* Summary: comparison by exercises + tonnage chart */
+.workouts-compare {
+    margin-top: 8px;
+    padding: 11px 12px;
+    border-radius: 14px;
+}
+.workouts-compare__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.workouts-compare__hint {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--w-muted, #71717a);
+    opacity: 0.7;
+}
+.workouts-compare__rows {
+    display: flex;
+    flex-direction: column;
+}
+.workouts-compare__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 0;
+    text-align: left;
+    border-top: 1px solid var(--w-line-soft, rgba(24, 24, 27, 0.055));
+}
+.workouts-compare__row:first-child { border-top: none; }
+.workouts-compare__name {
+    min-width: 0;
+    flex: 1 1 auto;
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.workouts-compare__values {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--w-muted, #71717a);
+    white-space: nowrap;
+}
+.workouts-compare__delta {
+    flex-shrink: 0;
+    min-width: 42px;
+    text-align: center;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+.workouts-compare__delta.is-up { background: rgba(132, 204, 22, 0.16); color: #4d7c0f; }
+.dark .workouts-compare__delta.is-up { background: rgba(132, 204, 22, 0.14); color: #bef264; }
+.workouts-compare__delta.is-down { background: rgba(244, 63, 94, 0.12); color: #be123c; }
+.dark .workouts-compare__delta.is-down { background: rgba(244, 63, 94, 0.16); color: #fda4af; }
+.workouts-compare__delta.is-flat,
+.workouts-compare__delta.is-new { background: rgba(24, 24, 27, 0.06); color: var(--w-muted, #71717a); }
+.dark .workouts-compare__delta.is-flat,
+.dark .workouts-compare__delta.is-new { background: rgba(255, 255, 255, 0.06); color: #a1a1aa; }
+.workouts-compare__empty {
+    padding: 2px 0;
+    font-size: 11px;
+    color: var(--w-muted, #71717a);
+}
+.workouts-compare__caption {
+    margin-top: 2px;
+    font-size: 9.5px;
+    color: var(--w-muted, #71717a);
+    opacity: 0.75;
+}
+
+/* Override legacy ID-scoped chip rules from the old muscle explorer. */
+.muscle-hero #muscle-group-list,
+.muscle-hero #muscle-region-list {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 5px;
+    padding: 0;
+}
+.muscle-hero #muscle-group-list > button,
+.muscle-hero #muscle-region-list > button {
+    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 30px;
+    white-space: nowrap;
+}
+.muscle-hero #muscle-legend > span {
+    flex: 0 0 auto;
+    white-space: normal;
+    max-width: 66px;
+    line-height: 1.12;
+}

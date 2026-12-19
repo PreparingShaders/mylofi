@@ -75,15 +75,15 @@ export const homeMethods = {
                         ${this.workoutSkeleton(1)}
                     </div>
                 </div>
+                <div class="workouts-home__bottom">
+                    <div id="slot-templates">${sectionSkeleton(3)}</div>
+                    <div id="slot-recent">${sectionSkeleton(3)}</div>
+                </div>
                 <div id="slot-summary">
                     ${this.renderSummarySection({ period, loading: true })}
                 </div>
                 <div id="slot-progress">
                     ${sectionSkeleton(4)}
-                </div>
-                <div class="workouts-home__bottom">
-                    <div id="slot-templates">${sectionSkeleton(3)}</div>
-                    <div id="slot-recent">${sectionSkeleton(3)}</div>
                 </div>
             </div>
         `;
@@ -165,7 +165,6 @@ export const homeMethods = {
             tonnage,
             weekTonnage: tonnage,
             periodTonnage: period === 'week' ? tonnage : null,
-            previousWeekTonnage: null,
             period,
             meta,
             mapData,
@@ -173,33 +172,7 @@ export const homeMethods = {
         };
         this._homeData = data;
 
-        // Previous week tonnage runs in parallel with phase B.
-        const prevWeekState = { done: false, value: null };
-        const prevWeekPromise = (async () => {
-            if (!tonnage?.range?.start || !tonnage?.range?.end) return null;
-            try {
-                const start = new Date(tonnage.range.start);
-                const end = new Date(tonnage.range.end);
-                start.setUTCDate(start.getUTCDate() - 7);
-                end.setUTCDate(end.getUTCDate() - 7);
-                return await API.get(
-                    `/workouts/tonnage?start_date=${encodeURIComponent(start.toISOString())}&end_date=${encodeURIComponent(end.toISOString())}`,
-                    token,
-                );
-            } catch (error) {
-                console.warn('[WorkoutsHome] Previous week tonnage load error:', error);
-                return null;
-            }
-        })();
-        prevWeekPromise.then((prev) => {
-            prevWeekState.done = true;
-            prevWeekState.value = prev;
-            if (!isCurrent()) return;
-            data.previousWeekTonnage = prev;
-            this.updateWeekline(container, data.weekTonnage, prev);
-        });
-
-        // Hero map + slim week strip in the card footer.
+        // Hero map (no week journal / footer strip on the home anymore).
         const heroSlot = container.querySelector('#slot-hero');
         if (heroSlot) {
             heroSlot.innerHTML = '<div id="muscle-hero-host"></div>';
@@ -208,11 +181,8 @@ export const homeMethods = {
                 meta,
                 mapData,
                 analyticsError,
-                footerHtml: `<div id="slot-weekline">${this.renderWeekline(tonnage, data.previousWeekTonnage)}</div>`,
             });
             if (!isCurrent()) return;
-            this.bindWeekline(container, app);
-            if (prevWeekState.done) this.updateWeekline(container, data.weekTonnage, prevWeekState.value);
         }
 
         // Compact launch row.
@@ -266,6 +236,7 @@ export const homeMethods = {
             .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
         const freshRecord = this.findFreshRecord(recent, records);
         const exerciseProgress = this.computeExerciseProgress(completed);
+        const comparison = this.computeExerciseComparisons(completed, period);
 
         data.lastSession = lastSession;
         data.recent = recent;
@@ -278,39 +249,13 @@ export const homeMethods = {
         data.records = records;
         data.freshRecord = freshRecord;
         data.exerciseProgress = exerciseProgress;
+        data.comparison = comparison;
 
         this.recentSessions = completed;
         this.stats = statistics;
-        this._progressData = { summary, tonnage: periodTonnage, statistics, completed, records, exerciseProgress, period };
+        this._progressData = { summary, tonnage: periodTonnage, statistics, completed, records, exerciseProgress, comparison, period };
 
-        // Launch repeat button only appears when there is a last session.
-        if (launchSlot && !data.active) {
-            launchSlot.innerHTML = this.renderLaunch(data);
-            this.bindLaunchEvents(container, app, data);
-        }
-
-        const summarySlot = container.querySelector('#slot-summary');
-        if (summarySlot) {
-            summarySlot.innerHTML = this.renderSummarySection({
-                summary,
-                tonnage: periodTonnage,
-                period,
-                freshRecord,
-            });
-            this.bindSummaryEvents(container, app);
-        }
-
-        const progressSlot = container.querySelector('#slot-progress');
-        if (progressSlot) {
-            progressSlot.innerHTML = this.renderProgressSection({
-                tonnage: periodTonnage,
-                period,
-                records,
-                exerciseProgress,
-            });
-            this.bindProgressEvents(container, app);
-        }
-
+        // Section order: templates → history → summary → exercise progress → records.
         const templatesSlot = container.querySelector('#slot-templates');
         if (templatesSlot) {
             templatesSlot.innerHTML = this.renderTemplatesSection(templates, completed);
@@ -321,6 +266,27 @@ export const homeMethods = {
         if (recentSlot) {
             recentSlot.innerHTML = this.renderRecentSection(recent);
             this.bindRecentEvents(container, app, data);
+        }
+
+        const summarySlot = container.querySelector('#slot-summary');
+        if (summarySlot) {
+            summarySlot.innerHTML = this.renderSummarySection({
+                summary,
+                tonnage: periodTonnage,
+                period,
+                freshRecord,
+                comparison,
+            });
+            this.bindSummaryEvents(container, app);
+        }
+
+        const progressSlot = container.querySelector('#slot-progress');
+        if (progressSlot) {
+            progressSlot.innerHTML = this.renderProgressSection({
+                records,
+                exerciseProgress,
+            });
+            this.bindProgressEvents(container, app);
         }
     },
 
@@ -357,19 +323,12 @@ export const homeMethods = {
             `;
         }
 
-        const hasLast = !!data?.lastSession;
         return `
             <div class="workouts-launch" role="group" aria-label="Запуск тренировки">
                 <button type="button" data-diary-start class="workouts-launch__cta">
                     <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                     <span>Начать тренировку</span>
                 </button>
-                ${hasLast ? `
-                    <button type="button" data-diary-repeat-last class="workouts-launch__repeat" aria-label="Повторить последнюю тренировку" title="Повторить последнюю тренировку">
-                        <span aria-hidden="true">↻</span>
-                        <span class="workouts-launch__repeat-label">Повторить</span>
-                    </button>
-                ` : ''}
             </div>
         `;
     },
@@ -390,12 +349,6 @@ export const homeMethods = {
                 this.openHomeStartSheet(app, data);
             });
         });
-        container.querySelectorAll('[data-diary-repeat-last]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (data?.lastSession) this.repeatSession(app, data.lastSession);
-            });
-        });
     },
 
     async openHomeStartSheet(app, data) {
@@ -409,80 +362,6 @@ export const homeMethods = {
             }
         }
         this.openStartSheet(app, data);
-    },
-
-    // ── Slim week strip ────────────────────────────────────────────────────
-    renderWeekline(tonnage, previousWeekTonnage) {
-        const series = tonnage?.series || [];
-        const byKey = new Map(series.map(bucket => [bucket.key, bucket]));
-        const today = new Date();
-        const todayIndex = (today.getDay() + 6) % 7;
-        const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - todayIndex);
-
-        const days = DAY_LABELS.map((label, index) => {
-            const day = new Date(monday);
-            day.setDate(monday.getDate() + index);
-            const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-            const bucket = byKey.get(key);
-            return {
-                label,
-                hasWorkout: Number(bucket?.workouts || 0) > 0,
-                isToday: index === todayIndex,
-                isFuture: index > todayIndex,
-            };
-        });
-
-        const workouts = Number(tonnage?.workouts_count || 0);
-        const total = Number(tonnage?.total_tonnage_kg || 0);
-        const previousTotal = Number(previousWeekTonnage?.total_tonnage_kg || 0);
-        const hasComparison = workouts > 0 && previousTotal > 0;
-        const empty = workouts === 0;
-
-        let deltaHtml = '';
-        if (hasComparison) {
-            const percent = Math.round(((total - previousTotal) / previousTotal) * 100);
-            const direction = percent > 0 ? 'is-up' : percent < 0 ? 'is-down' : 'is-flat';
-            const glyph = percent > 0 ? '▲' : percent < 0 ? '▼' : '=';
-            deltaHtml = `<span class="workouts-weekline__delta ${direction}"><span aria-hidden="true">${glyph}</span>${Math.abs(percent)}%</span>`;
-        }
-
-        const aria = empty
-            ? 'На этой неделе тренировок пока нет'
-            : `Тренировок на этой неделе: ${workouts}, тоннаж ${Utils.formatTonnage(total)}`;
-        return `
-            <button type="button" class="workouts-weekline" data-week-strip aria-label="${this.escapeHtml(aria)}">
-                <span class="workouts-weekline__days">
-                    ${days.map(day => `
-                        <span class="workouts-weekline__day ${day.hasWorkout ? 'has-workout' : ''} ${day.isToday ? 'is-today' : ''} ${day.isFuture ? 'is-future' : ''}">
-                            <span class="workouts-weekline__label">${day.label}</span>
-                            <span class="workouts-weekline__dot" aria-hidden="true"></span>
-                        </span>
-                    `).join('')}
-                </span>
-                <span class="workouts-weekline__summary">
-                    ${empty
-                        ? '<span class="workouts-weekline__empty">Пока нет тренировок</span>'
-                        : `<span class="workouts-weekline__total">${Utils.formatTonnage(total)}</span>${deltaHtml}`}
-                    <span class="workouts-weekline__arrow" aria-hidden="true">›</span>
-                </span>
-            </button>
-        `;
-    },
-
-    updateWeekline(container, tonnage, previousWeekTonnage) {
-        const slot = container.querySelector('#slot-weekline');
-        if (!slot) return;
-        slot.innerHTML = this.renderWeekline(tonnage, previousWeekTonnage);
-        this.bindWeekline(container, this.app);
-    },
-
-    bindWeekline(container, app) {
-        container.querySelectorAll('[data-week-strip]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                container.querySelector('#workouts-progress')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-        });
     },
 
     // ── Summary section (period switch) ────────────────────────────────────
@@ -501,6 +380,12 @@ export const homeMethods = {
                 container.querySelector('#workouts-progress')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             });
         });
+        container.querySelectorAll('#slot-summary [data-progress-exercise]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.openWorkoutView(app, 'exercise', { exercise: btn.dataset.exerciseName });
+            });
+        });
     },
 
     async changeHomePeriod(app, next) {
@@ -515,13 +400,9 @@ export const homeMethods = {
         const token = app.state.tokens.access;
 
         const summarySlot = container.querySelector('#slot-summary');
-        const chartHost = container.querySelector('#home-progress-chart');
         if (summarySlot) {
             summarySlot.innerHTML = this.renderSummarySection({ period: next, loading: true });
             this.bindSummaryEvents(container, app);
-        }
-        if (chartHost) {
-            chartHost.innerHTML = `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>`;
         }
 
         const tonnagePromise = next === 'week'
@@ -536,13 +417,16 @@ export const homeMethods = {
 
         const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
         const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
+        const comparison = this.computeExerciseComparisons(data.completed || [], next);
         data.period = next;
         data.summary = summary;
         data.periodTonnage = tonnage;
+        data.comparison = comparison;
         this._progressData = {
             ...(this._progressData || {}),
             summary,
             tonnage,
+            comparison,
             period: next,
         };
 
@@ -553,12 +437,9 @@ export const homeMethods = {
                 tonnage,
                 period: next,
                 freshRecord: data.freshRecord,
+                comparison,
             });
             this.bindSummaryEvents(container, app);
-        }
-        const chartHostNow = container.querySelector('#home-progress-chart');
-        if (chartHostNow) {
-            chartHostNow.innerHTML = this.renderProgressChart(tonnage, next);
         }
     },
 
@@ -670,8 +551,8 @@ export const homeMethods = {
         const list = Array.isArray(recent) ? recent : [];
         const head = `
             <div class="workouts-section__head">
-                <h2 id="home-recent-title" class="workouts-section__title">Последние записи</h2>
-                <button type="button" data-diary-history class="workouts-link-btn">История →</button>
+                <h2 id="home-recent-title" class="workouts-section__title">История</h2>
+                <button type="button" data-diary-history class="workouts-link-btn">Вся история →</button>
             </div>
         `;
         if (!list.length) {
@@ -799,6 +680,18 @@ export const homeMethods = {
                 </div>
 
                 <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
+                    ${templates.length ? `
+                        <div class="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2.5 dark:border-white/10">
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold">✦ С ИИ-тренером</p>
+                                <p class="text-[11px] text-zinc-500">Подберёт план и нагрузку для шаблона</p>
+                            </div>
+                            <button type="button" role="switch" aria-checked="false" data-start-ai-toggle
+                                    class="relative h-7 w-12 flex-shrink-0 rounded-full bg-zinc-200 transition-colors dark:bg-white/15">
+                                <span class="start-sheet-toggle-knob absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform dark:bg-zinc-900"></span>
+                            </button>
+                        </div>
+                    ` : ''}
                     ${lastSession ? `
                         <button type="button" data-start-repeat class="drum-option w-full">
                             <span class="drum-option__icon">↻</span>
@@ -842,18 +735,6 @@ export const homeMethods = {
                     </button>
                 </div>
 
-                ${templates.length ? `
-                    <div class="flex items-center justify-between gap-3 border-t border-zinc-200 px-4 py-3 dark:border-white/10">
-                        <div class="min-w-0">
-                            <p class="text-sm font-semibold">✦ С ИИ-тренером</p>
-                            <p class="text-[11px] text-zinc-500">Подберёт план и нагрузку для шаблона</p>
-                        </div>
-                        <button type="button" role="switch" aria-checked="false" data-start-ai-toggle
-                                class="relative h-7 w-12 flex-shrink-0 rounded-full bg-zinc-200 transition-colors dark:bg-white/15">
-                            <span class="start-sheet-toggle-knob absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform dark:bg-zinc-900"></span>
-                        </button>
-                    </div>
-                ` : ''}
             </div>
         `;
 
