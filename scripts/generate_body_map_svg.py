@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Generate the standalone SVG assets for the workout muscle-load body map.
+
+Two views (`front` / `back`) share one coordinate system (viewBox 0 0 600 1000)
+and expose every muscle group as <g data-muscle="..."> with data-region paths.
+The geometry is traced from the reference art and stored in
+`body_map_geometry.json` (right half only; the left half is mirrored with
+transform="translate(600 0) scale(-1 1)").  Colouring stays at the level of the
+app's muscle groups: all paths inside a group take the parent's data-level.
+
+Run from the app directory (`mylofi/`):
+    python3 scripts/generate_body_map_svg.py
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+WIDTH, HEIGHT = 600, 1000
+HERE = Path(__file__).resolve().parent
+OUT_DIR = HERE.parent / "static" / "images" / "body-map"
+GEOMETRY = json.loads((HERE / "body_map_geometry.json").read_text(encoding="utf-8"))
+
+MUSCLE_LABELS = {
+    "chest": "Грудь",
+    "shoulders": "Плечи",
+    "biceps": "Бицепсы",
+    "forearms": "Предплечья",
+    "abs": "Пресс",
+    "quadriceps": "Квадрицепсы",
+    "calves": "Икры",
+    "back": "Спина",
+    "triceps": "Трицепсы",
+    "glutes": "Ягодицы",
+    "hamstrings": "Бицепсы бедра",
+}
+
+# Sample loads for the preview sheet only.
+DEMO_LEVELS = {
+    "chest": 4,
+    "shoulders": 3,
+    "biceps": 2,
+    "forearms": 1,
+    "abs": 3,
+    "quadriceps": 2,
+    "calves": 1,
+    "back": 2,
+    "triceps": 4,
+    "glutes": 1,
+    "hamstrings": 2,
+}
+
+STYLE = """
+    .body-map {
+      --bm-base: #25272b;
+      --bm-outline: #363b42;
+      --bm-soft: #383c43;
+      --bm-hair: #31353b;
+      --bm-detail: #14161a;
+      --bm-line: #b9bfc9;
+      --bm-level-0: #3f4348;
+      --bm-level-1: #1f5045;
+      --bm-level-2: #2c7c59;
+      --bm-level-3: #60b34f;
+      --bm-level-4: #b4ed4d;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .body-map__base {
+      fill: var(--bm-base);
+      stroke: var(--bm-outline);
+      stroke-width: .7;
+      stroke-linejoin: round;
+    }
+    .body-map__hair {
+      fill: var(--bm-hair);
+      stroke: var(--bm-outline);
+      stroke-width: .6;
+      stroke-linejoin: round;
+    }
+    .body-map__soft {
+      fill: var(--bm-soft);
+      stroke: var(--bm-line);
+      stroke-opacity: .2;
+      stroke-width: .62;
+      stroke-linejoin: round;
+    }
+    .body-map__brow { fill: #3b3f46; }
+    .body-map__eye { fill: #42474f; }
+    .body-map__pupil { fill: #181a1f; }
+    .body-map__lip { fill: #2b2e34; }
+    .body-map__nose {
+      fill: none;
+      stroke: var(--bm-outline);
+      stroke-width: 1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .body-map__line {
+      fill: none;
+      stroke: var(--bm-line);
+      stroke-width: .55;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: .2;
+    }
+    .body-map__group {
+      cursor: pointer;
+      outline: none;
+    }
+    .body-map__group path {
+      fill: var(--bm-level-0);
+      stroke: var(--bm-line);
+      stroke-opacity: .2;
+      stroke-width: .62;
+      stroke-linejoin: round;
+      transition: fill .25s ease;
+    }
+    .body-map__group[data-level="1"] path { fill: var(--bm-level-1); }
+    .body-map__group[data-level="2"] path { fill: var(--bm-level-2); }
+    .body-map__group[data-level="3"] path { fill: var(--bm-level-3); }
+    .body-map__group[data-level="4"] path { fill: var(--bm-level-4); }
+    .body-map__group path[data-region="glute_medius"],
+    .body-map__group path[data-region="trapezius"],
+    .body-map__group path[data-region="trapezius_front"],
+    .body-map__group path[data-region="erectors"] { filter: brightness(.94); }
+    .body-map__group:focus-visible path {
+      stroke: #f4f4f5;
+      stroke-opacity: .9;
+      stroke-width: 1;
+    }
+    .body-map__title { fill: #e4e4e7; font-size: 15px; font-weight: 600; }
+    .body-map__caption { fill: #a1a1aa; font-size: 11px; }
+    .body-map__legend-text { fill: #a1a1aa; font-size: 11px; }
+    @media (prefers-reduced-motion: reduce) {
+      .body-map__group path { transition: none; }
+    }
+"""
+
+FRONT_ORDER = ["calves", "quadriceps", "abs", "back", "chest", "shoulders", "biceps", "forearms"]
+BACK_ORDER = ["calves", "hamstrings", "back", "glutes", "shoulders", "triceps", "forearms"]
+
+MIRROR = ' transform="translate(600 0) scale(-1 1)"'
+
+
+# ---------------------------------------------------------------------------
+# Smooth closed outlines (centripetal Catmull-Rom -> cubic Bezier)
+# ---------------------------------------------------------------------------
+
+def _fmt(v: float) -> str:
+    return f"{v:.1f}".removesuffix(".0")
+
+
+def smooth_closed_path(pts: list[list[float]]) -> str:
+    """Convert a closed polygon into a smooth closed cubic Bezier path."""
+    n = len(pts)
+    if n < 3:
+        return ""
+    # Drop duplicate closing point and near-duplicate neighbours.
+    cleaned: list[tuple[float, float]] = []
+    for x, y in pts:
+        if not cleaned or math.hypot(x - cleaned[-1][0], y - cleaned[-1][1]) > 0.3:
+            cleaned.append((float(x), float(y)))
+    if len(cleaned) > 1 and math.hypot(cleaned[0][0] - cleaned[-1][0], cleaned[0][1] - cleaned[-1][1]) <= 0.3:
+        cleaned.pop()
+    n = len(cleaned)
+    if n < 3:
+        return ""
+
+    def dist(a, b):
+        return max(math.hypot(a[0] - b[0], a[1] - b[1]), 0.01)
+
+    parts = [f"M{_fmt(cleaned[0][0])} {_fmt(cleaned[0][1])}"]
+    for i in range(n):
+        p0 = cleaned[(i - 1) % n]
+        p1 = cleaned[i]
+        p2 = cleaned[(i + 1) % n]
+        p3 = cleaned[(i + 2) % n]
+        t01 = math.sqrt(dist(p0, p1))
+        t12 = math.sqrt(dist(p1, p2))
+        t23 = math.sqrt(dist(p2, p3))
+        k1 = t12 / (3.0 * (t01 + t12))
+        k2 = t12 / (3.0 * (t12 + t23))
+        c1x = p1[0] + (p2[0] - p0[0]) * k1
+        c1y = p1[1] + (p2[1] - p0[1]) * k1
+        c2x = p2[0] - (p3[0] - p1[0]) * k2
+        c2y = p2[1] - (p3[1] - p1[1]) * k2
+        parts.append(
+            f"C{_fmt(c1x)} {_fmt(c1y)} {_fmt(c2x)} {_fmt(c2y)} {_fmt(p2[0])} {_fmt(p2[1])}"
+        )
+    parts.append("Z")
+    return "".join(parts)
+
+
+def open_path(pts: list[list[float]]) -> str:
+    """Open smooth polyline (no closing segment)."""
+    n = len(pts)
+    if n < 2:
+        return ""
+    pts = [(float(x), float(y)) for x, y in pts]
+    if n == 2:
+        return f"M{_fmt(pts[0][0])} {_fmt(pts[0][1])}L{_fmt(pts[1][0])} {_fmt(pts[1][1])}"
+    ext = [(2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1])] + pts + [
+        (2 * pts[-1][0] - pts[-2][0], 2 * pts[-1][1] - pts[-2][1])
+    ]
+    parts = [f"M{_fmt(pts[0][0])} {_fmt(pts[0][1])}"]
+    for i in range(1, n):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        t01 = math.sqrt(max(math.hypot(p0[0] - p1[0], p0[1] - p1[1]), 0.01))
+        t12 = math.sqrt(max(math.hypot(p1[0] - p2[0], p1[1] - p2[1]), 0.01))
+        t23 = math.sqrt(max(math.hypot(p2[0] - p3[0], p2[1] - p3[1]), 0.01))
+        k1 = t12 / (3.0 * (t01 + t12))
+        k2 = t12 / (3.0 * (t12 + t23))
+        c1x = p1[0] + (p2[0] - p0[0]) * k1
+        c1y = p1[1] + (p2[1] - p0[1]) * k1
+        c2x = p2[0] - (p3[0] - p1[0]) * k2
+        c2y = p2[1] - (p3[1] - p1[1]) * k2
+        parts.append(
+            f"C{_fmt(c1x)} {_fmt(c1y)} {_fmt(c2x)} {_fmt(c2y)} {_fmt(p2[0])} {_fmt(p2[1])}"
+        )
+    return "".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Neutral head / hair / face / limb details (right side unless noted)
+# ---------------------------------------------------------------------------
+
+HAIR_FRONT = [
+    (253.5, 84), (253.5, 68), (255, 54), (260, 42), (270, 31), (284, 23),
+    (300, 20), (316, 23), (332, 32), (342, 44), (346, 56), (346.5, 68),
+    (345, 84), (343, 89), (339, 89), (339, 80), (337, 70), (335, 64),
+    (328, 58), (318, 55), (308, 54), (300, 54), (292, 54), (282, 55),
+    (272, 58), (267, 64), (263, 72), (261, 80), (260, 89), (255, 89),
+]
+HAIR_BACK = [
+    (253, 72), (253, 56), (260, 42), (270, 31), (284, 23), (300, 20),
+    (316, 23), (332, 32), (342, 44), (346, 56), (346.5, 68), (345, 84),
+    (342, 96), (340, 110), (338, 124), (332, 130), (322, 131),
+    (310, 129), (300, 127), (290, 129), (278, 131), (268, 130), (262, 124),
+    (260, 110), (258, 96), (255.5, 86),
+]
+
+BROW_R = [(309, 83), (314, 79.5), (322, 78.5), (330, 81.5), (330.5, 84.5),
+          (322, 82.5), (315, 83.5), (310, 86)]
+EYE_R = [(311.5, 94.5), (315.5, 91.5), (322, 91), (326.5, 93.5), (322, 96), (316, 96.2)]
+PUPIL_R = (319.2, 93.4)
+NOSE_LINES = [
+    [(299.8, 91), (298.6, 100), (297, 108), (296.2, 112)],
+    [(296, 113.5), (297.5, 116), (301, 116.5)],
+    [(303, 113.5), (304.5, 115), (304, 116.5)],
+]
+LIP = [(289.5, 128), (295, 124.5), (300, 125.5), (305, 124.5), (310.5, 128),
+       (305.5, 131.5), (300, 132.5), (294.5, 131.5)]
+MOUTH_LINE = [(289.5, 128), (295, 128.5), (300, 129), (305, 128.5), (310.5, 128)]
+
+HAIR_LINES = [
+    [(264, 40), (276, 30), (292, 25)],
+    [(270, 48), (282, 38), (298, 32)],
+    [(336, 48), (326, 38), (310, 32)],
+    [(276, 44), (288, 36), (302, 33)],
+]
+
+# Finger / palm creases on the right hand (front view / back view).
+HAND_FRONT = [
+    [(439, 508), (441, 520), (443, 534)],
+    [(453, 552), (459, 544), (463, 535)],
+    [(447, 561), (450, 566)],
+    [(437, 538), (436, 545)],
+]
+HAND_BACK = [
+    [(436, 512), (438, 526), (437, 542)],
+    [(447, 556), (455, 549), (460, 540)],
+    [(442, 563), (445, 570)],
+]
+FOOT_FRONT = [
+    [(344, 928), (354, 935), (366, 937), (378, 933)],
+    [(352, 960), (353, 968), (355, 975)],
+    [(365, 962), (366, 971), (368, 977)],
+    [(375, 960), (377, 969), (379, 975)],
+    [(386, 960), (388, 967), (390, 973)],
+]
+FOOT_BACK = [
+    [(342, 922), (352, 930), (364, 930)],
+    [(347, 940), (358, 944), (370, 941)],
+    [(360, 956), (366, 968), (368, 974)],
+]
+
+
+def mirrored_attr(side: str) -> str:
+    return MIRROR if side == "left" else ""
+
+
+def path_tag(d: str, region: str, side: str, indent: str = "      ") -> str:
+    return (
+        f'{indent}<path data-region="{region}" data-side="{side}" '
+        f'd="{d}"{mirrored_attr(side)}/>'
+    )
+
+
+def base_detail_right(view: str) -> list[str]:
+    lines: list[str] = []
+    if view == "front":
+        lines.append(
+            f'    <path class="body-map__eye" d="{smooth_closed_path(EYE_R)}"/>'
+            f'<path class="body-map__eye" d="{smooth_closed_path(EYE_R)}"{MIRROR}/>'
+        )
+        lines.append(
+            f'    <circle class="body-map__pupil" cx="{PUPIL_R[0]}" cy="{PUPIL_R[1]}" r="2.1"/>'
+            f'<circle class="body-map__pupil" cx="{600 - PUPIL_R[0]}" cy="{PUPIL_R[1]}" r="2.1"/>'
+        )
+        lines.append(
+            f'    <path class="body-map__brow" d="{smooth_closed_path(BROW_R)}"/>'
+            f'<path class="body-map__brow" d="{smooth_closed_path(BROW_R)}"{MIRROR}/>'
+        )
+        for pts in NOSE_LINES:
+            d = open_path(pts)
+            lines.append(f'    <path class="body-map__nose" d="{d}"/>')
+        lip = smooth_closed_path(LIP)
+        lines.append(f'    <path class="body-map__lip" d="{lip}"/>')
+        lines.append(f'    <path class="body-map__line" d="{open_path(MOUTH_LINE)}"/>')
+        hand = HAND_FRONT
+        foot = FOOT_FRONT
+    else:
+        hand = HAND_BACK
+        foot = FOOT_BACK
+    for pts in HAIR_LINES:
+        d = open_path(pts)
+        lines.append(f'    <path class="body-map__line" d="{d}"/>')
+        lines.append(f'    <path class="body-map__line" d="{d}"{MIRROR}/>')
+    for pts in hand + foot:
+        d = open_path(pts)
+        lines.append(f'    <path class="body-map__line" d="{d}"/>')
+        lines.append(f'    <path class="body-map__line" d="{d}"{MIRROR}/>')
+    return lines
+
+
+def build_base(view: str) -> str:
+    data = GEOMETRY[view]
+    parts = [
+        '  <g class="body-map__base-layer" aria-hidden="true">',
+        f'    <path class="body-map__base" d="{smooth_closed_path(data["silhouette"])}"/>',
+    ]
+    hair = HAIR_FRONT if view == "front" else HAIR_BACK
+    parts.append(f'    <path class="body-map__hair" d="{smooth_closed_path(hair)}"/>')
+    parts.extend(base_detail_right(view))
+    for region, polys in data["soft"]:
+        for pts in polys:
+            d = smooth_closed_path(pts)
+            parts.append(f'    <path class="body-map__soft" data-region="{region}" d="{d}"/>')
+            parts.append(f'    <path class="body-map__soft" data-region="{region}" d="{d}"{MIRROR}/>')
+    parts.append("  </g>")
+    return "\n".join(parts)
+
+
+def build_muscles(view: str, levels: dict[str, int] | None = None) -> str:
+    data = GEOMETRY[view]
+    order = FRONT_ORDER if view == "front" else BACK_ORDER
+    level_map = levels or {}
+    lines = ['  <g class="body-map__muscles">']
+    for slug in order:
+        regions_list = data["groups"][slug]
+        level = int(level_map.get(slug, 0))
+        label = escape(MUSCLE_LABELS[slug])
+        lines.append(
+            f'    <g class="body-map__group" data-muscle="{slug}" '
+            f'data-level="{level}" tabindex="0" role="button" '
+            f'aria-label="{label}" data-label="{label}">'
+        )
+        lines.append(f"      <title>{label}</title>")
+        for region, polys in regions_list:
+            for pts in polys:
+                d = smooth_closed_path(pts)
+                lines.append(path_tag(d, region, "right"))
+                lines.append(path_tag(d, region, "left"))
+        lines.append("    </g>")
+    lines.append("  </g>")
+    return "\n".join(lines)
+
+
+def build_svg(view: str, levels: dict[str, int] | None = None) -> str:
+    label = "Тело спереди" if view == "front" else "Тело сзади"
+    classes = f"body-map body-map--{view}"
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="{classes}" '
+        f'viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="title-{view} desc-{view}">\n'
+        f'  <title id="title-{view}">Карта нагрузки мышц — {label.lower()}</title>\n'
+        f'  <desc id="desc-{view}">Интерактивная схема тела: {label.lower()}. '
+        "Области мышц окрашиваются по уровню нагрузки от 0 до 4.</desc>\n"
+        "  <style>\n"
+        + STYLE
+        + "  </style>\n"
+        + build_base(view)
+        + "\n"
+        + build_muscles(view, levels)
+        + "\n</svg>\n"
+    )
+
+
+def build_preview() -> str:
+    legend_items = [
+        (0, "Нет нагрузки"),
+        (1, "Мало"),
+        (2, "Средне"),
+        (3, "Много"),
+        (4, "Очень много"),
+    ]
+    legend = []
+    for i, (level, text) in enumerate(legend_items):
+        x = 46 + i * 150
+        legend.append(
+            f'    <rect x="{x}" y="1062" width="14" height="14" rx="4" '
+            f'class="body-map__swatch" data-level="{level}"/>'
+        )
+        legend.append(
+            f'    <text x="{x + 22}" y="1074" class="body-map__legend-text">{escape(text)}</text>'
+        )
+    front_inner = build_base("front") + "\n" + build_muscles("front", DEMO_LEVELS)
+    back_inner = build_base("back") + "\n" + build_muscles("back", DEMO_LEVELS)
+    extra_css = """
+    .body-map__paper { fill: #0d0e10; }
+    .body-map__swatch { fill: var(--bm-level-0); stroke: var(--bm-line); stroke-opacity: .25; stroke-width: 1; }
+    .body-map__swatch[data-level="1"] { fill: var(--bm-level-1); }
+    .body-map__swatch[data-level="2"] { fill: var(--bm-level-2); }
+    .body-map__swatch[data-level="3"] { fill: var(--bm-level-3); }
+    .body-map__swatch[data-level="4"] { fill: var(--bm-level-4); }
+"""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" class="body-map body-map--preview" '
+        'viewBox="0 0 1200 1100" role="img" aria-labelledby="preview-title">\n'
+        '  <title id="preview-title">Карта нагрузки мышц — превью спереди и сзади</title>\n'
+        "  <style>\n"
+        + STYLE
+        + extra_css
+        + "  </style>\n"
+        '  <rect class="body-map__paper" x="0" y="0" width="1200" height="1100"/>\n'
+        '  <text x="46" y="38" class="body-map__title">Карта нагрузки мышц — превью</text>\n'
+        '  <text x="46" y="58" class="body-map__caption">Слева — вид спереди, справа — вид сзади. Цвет задаётся через data-level на группе data-muscle.</text>\n'
+        '  <g class="body-map__figure body-map__figure--front" transform="translate(0 68)">\n'
+        + front_inner
+        + "\n  </g>\n"
+        '  <g class="body-map__figure body-map__figure--back" transform="translate(600 68)">\n'
+        + back_inner
+        + "\n  </g>\n"
+        '  <text x="46" y="1052" class="body-map__caption">Вид спереди</text>\n'
+        '  <text x="646" y="1052" class="body-map__caption">Вид сзади</text>\n'
+        + "\n".join(legend)
+        + "\n</svg>\n"
+    )
+
+
+def main() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUT_DIR / "body-front.svg").write_text(build_svg("front"), encoding="utf-8")
+    (OUT_DIR / "body-back.svg").write_text(build_svg("back"), encoding="utf-8")
+    (OUT_DIR / "body-map-preview.svg").write_text(build_preview(), encoding="utf-8")
+    for name in ("body-front.svg", "body-back.svg", "body-map-preview.svg"):
+        path = OUT_DIR / name
+        print(f"wrote {path} ({path.stat().st_size} bytes)")
+
+
+if __name__ == "__main__":
+    main()
