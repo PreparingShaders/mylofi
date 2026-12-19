@@ -12924,8 +12924,55 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     .muscle-explorer .body-map-svg-host {
         max-width: min(100%, 33vh, 280px);
     }
+    /* Keep the map-mode sheet height stable when target selection changes. */
+    #exercise-picker-modal .ep-panel--map {
+        height: 86vh;
+        height: 86dvh;
+        max-height: 90vh;
+        max-height: 90dvh;
+    }
+    /* Mobile map picker keeps the map + selected-muscle controls beside each
+       other, and scrolls only the exercise list below them. */
+    #ep-map-grid {
+        grid-template-columns: 140px minmax(0, 1fr);
+        gap: 0.5rem;
+        align-items: start;
+    }
     #ep-map-svg {
-        max-width: min(100%, 24vh, 200px);
+        width: 100%;
+        max-width: 140px;
+        margin: 0 auto;
+    }
+    #ep-map-side {
+        min-width: 0;
+    }
+    #ep-map-side .ep-chip-row > button {
+        min-height: 32px !important;
+        padding-top: 2px;
+        padding-bottom: 2px;
+    }
+    #ep-map-side .space-y-1 > :not([hidden]) ~ :not([hidden]) {
+        margin-top: 0.125rem;
+    }
+    #ep-content.ep-split-results {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        overflow: hidden;
+    }
+    #ep-content.ep-split-results > * {
+        margin-top: 0 !important;
+    }
+    #ep-content.ep-split-results #ep-map-pane {
+        flex: 0 0 auto;
+    }
+    #ep-content.ep-split-results #ep-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding-right: 2px;
+        padding-bottom: 0.25rem;
     }
     .muscle-explorer #muscle-legend {
         flex-wrap: nowrap;
@@ -12975,9 +13022,6 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         padding: 0 4px;
         font-size: 10px;
     }
-}
-@media (max-width: 380px) {
-    .muscle-explorer .workout-period-tab { padding: 0 8px; font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .body-map__group path { transition: none !important; }

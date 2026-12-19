@@ -48,6 +48,7 @@ export const ExercisePicker = {
 
         this.app = app;
         this.multi = multi;
+        const baseTitle = title;
         this._closed = false;
         this.selected = new Set(preSelected.map(e => String(e.id || e)));
         this.onSelect = onSelect;
@@ -75,14 +76,12 @@ export const ExercisePicker = {
             : { group: null, region: null };
         let mapRole = initialTarget?.role || 'any';
         let mapView = 'front';
-        // On phones the map picker is a two-step flow: first choose a muscle,
-        // then the map collapses and the exercise list fills the sheet. On
-        // desktop map and results stay visible side by side.
+        // On phones the selected muscle keeps a compact map + context panel at
+        // the top while the exercise list scrolls in its own area below it.
         const isNarrowViewport = () =>
             typeof window !== 'undefined'
             && typeof window.matchMedia === 'function'
             && window.matchMedia('(max-width: 639px)').matches;
-        let mapStep = initialTarget ? 'results' : 'map';
         let mapInstance = null;
         let muscleMapData = null;
         let muscleMapRequested = false;
@@ -293,9 +292,27 @@ export const ExercisePicker = {
                 // the whole group; region chips narrow it afterwards.
                 region: payload.region || null,
             };
-            if (isNarrowViewport()) mapStep = 'results';
             renderMapSide();
             render();
+            resetListScroll();
+        };
+
+        const resetListScroll = () => {
+            const listEl = root?.querySelector('#ep-list');
+            if (listEl) listEl.scrollTop = 0;
+        };
+
+        const syncHeaderTitle = () => {
+            const titleEl = root?.querySelector('#ep-title');
+            if (!titleEl) return;
+            if (mode === 'map' && mapHasTarget()) {
+                const raw = mapTarget.region
+                    ? (meta.muscle_regions?.[mapTarget.region]?.label || mapTarget.region)
+                    : (meta.muscle_groups?.[mapTarget.group] || mapTarget.group);
+                titleEl.textContent = `Упражнения: ${raw}`;
+            } else {
+                titleEl.textContent = baseTitle;
+            }
         };
 
         const renderMapSide = (focusSelector = null) => {
@@ -305,7 +322,6 @@ export const ExercisePicker = {
                 sideEl.innerHTML = '';
                 return;
             }
-            const narrow = isNarrowViewport();
             const targetActive = mapHasTarget();
             const summary = mapTarget.region
                 ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
@@ -328,6 +344,7 @@ export const ExercisePicker = {
                     <div class="min-w-0">
                         <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Выбрано</div>
                         <div class="text-sm font-bold leading-snug">${summary}</div>
+                        ${!targetActive ? '<div class="mt-0.5 text-[10px] leading-snug text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
                     </div>
                     ${targetActive ? `
                         <button type="button" data-ep-target-reset
@@ -372,7 +389,7 @@ export const ExercisePicker = {
                         </div>
                     </div>
                 ` : ''}
-                ${mapTarget.group && !narrow ? `
+                ${mapTarget.group ? `
                     <div class="space-y-1">
                         <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Роль цели</div>
                         <div class="ep-chip-row">
@@ -387,6 +404,7 @@ export const ExercisePicker = {
                     </div>
                 ` : ''}
             `;
+            syncHeaderTitle();
             if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
         };
 
@@ -423,9 +441,6 @@ export const ExercisePicker = {
                             mapInstance.setMetrics(data.groups || {}, data.regions || {});
                         }
                         renderMapSide();
-                        if (mode === 'map' && isNarrowViewport() && mapStep === 'results') {
-                            render();
-                        }
                     })
                     .catch(() => {
                         // The picker must remain fully usable without analytics.
@@ -433,67 +448,12 @@ export const ExercisePicker = {
             }
         };
 
-        const mapResultsHeaderHtml = (summary, count) => {
-            const narrow = isNarrowViewport();
-            const regions = mapTarget.group
-                ? Object.entries(meta.muscle_regions || {})
-                    .filter(([, entry]) => entry?.group === mapTarget.group)
-                : [];
-            const recoveryStatus = muscleMapData?.groups?.[mapTarget.group]?.recovery_status;
-            const fatigueWarning = narrow && mapTarget.group
-                && ['fatigued', 'high_fatigue'].includes(recoveryStatus);
-            const roleOptions = [
-                ['any', 'Все'],
-                ['primary', 'Основные'],
-                ['secondary', 'Вспомогательные'],
-            ];
-            return `
-                <div class="space-y-1.5">
-                    <div class="flex items-center gap-2">
-                        <button type="button" data-ep-map-back aria-label="Назад к карте"
-                                class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400">←</button>
-                        <div class="min-w-0 flex-1">
-                            <div class="truncate text-sm font-bold text-surface-900 dark:text-surface-50">${summary}</div>
-                            <div class="text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</div>
-                        </div>
-                        <button type="button" data-ep-target-reset
-                                class="flex-shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10">
-                            Сбросить
-                        </button>
-                    </div>
-                    ${fatigueWarning ? `
-                        <div class="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-                            Эта группа недавно получала нагрузку — ориентируйтесь на самочувствие.
-                        </div>
-                    ` : ''}
-                    ${regions.length ? `
-                        <div class="ep-chip-row">
-                            <button type="button" data-ep-map-region=""
-                                    aria-pressed="${!mapTarget.region}"
-                                    class="min-h-[34px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${!mapTarget.region ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
-                                Вся группа
-                            </button>
-                            ${regions.map(([key, entry]) => `
-                                <button type="button" data-ep-map-region="${this.escapeHtml(key)}"
-                                        aria-pressed="${mapTarget.region === key}"
-                                        class="min-h-[34px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapTarget.region === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
-                                    ${this.escapeHtml(entry?.label || key)}
-                                </button>
-                            `).join('')}
-                        </div>
-                    ` : ''}
-                    <div class="ep-chip-row">
-                        ${roleOptions.map(([key, label]) => `
-                            <button type="button" data-ep-role="${key}"
-                                    aria-pressed="${mapRole === key}"
-                                    class="min-h-[34px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapRole === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
-                                ${label}
-                            </button>
-                        `).join('')}
-                    </div>
-                </div>
-            `;
-        };
+        const mapSplitHeaderHtml = (count) => `
+            <div class="flex items-center justify-between gap-2">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-surface-400">Упражнения</div>
+                <div class="text-[11px] font-medium text-surface-400 dark:text-surface-500">${countLabel(count)}</div>
+            </div>
+        `;
 
         const renderModeChrome = () => {
             if (!root) return;
@@ -510,18 +470,24 @@ export const ExercisePicker = {
             });
             const narrow = isNarrowViewport();
             const needle = search.trim();
-            const showMapPane = mode === 'map'
-                && (!narrow || (mapStep === 'map' && !needle));
+            const targetActive = mapHasTarget();
+            const mapActive = mode === 'map';
+            const showMapPane = mapActive && (!narrow || !needle);
+            const splitResults = narrow && mapActive && targetActive && !needle;
+            const contentEl = root.querySelector('#ep-content');
+            contentEl?.classList.toggle('ep-split-results', splitResults);
             const mapPane = root.querySelector('#ep-map-pane');
             mapPane?.classList.toggle('hidden', !showMapPane);
             const listEl = root.querySelector('#ep-list');
-            const hideList = narrow && mode === 'map' && mapStep === 'map' && !needle;
+            const hideList = narrow && mapActive && !targetActive && !needle;
             listEl?.classList.toggle('hidden', hideList);
             if (panel) {
-                panel.classList.toggle('sm:max-w-3xl', mode === 'map');
-                panel.classList.toggle('sm:max-w-md', mode !== 'map');
+                panel.classList.toggle('sm:max-w-3xl', mapActive);
+                panel.classList.toggle('sm:max-w-md', !mapActive);
+                panel.classList.toggle('ep-panel--map', mapActive);
             }
-            if (mode === 'map') {
+            syncHeaderTitle();
+            if (mapActive) {
                 ensureMap();
                 if (showMapPane) {
                     renderMapSide();
@@ -546,10 +512,7 @@ export const ExercisePicker = {
                 html = emptyHtml('Не удалось загрузить каталог');
             } else if (mode === 'map') {
                 const targetActive = mapHasTarget();
-                const resultsOnly = isNarrowViewport() && mapStep === 'results';
-                if (resultsOnly && !targetActive) {
-                    mapStep = 'map';
-                }
+                const splitResults = isNarrowViewport() && targetActive && !needle;
                 if (needle) {
                     const baseItems = targetActive
                         ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
@@ -568,12 +531,15 @@ export const ExercisePicker = {
                     const summary = mapTarget.region
                         ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
                         : groupLabel(mapTarget.group);
-                    const header = resultsOnly
-                        ? mapResultsHeaderHtml(summary, items.length)
+                    const header = splitResults
+                        ? mapSplitHeaderHtml(items.length)
                         : viewHeaderHtml(summary, items.length);
+                    const emptyHeader = splitResults
+                        ? mapSplitHeaderHtml(0)
+                        : viewHeaderHtml(summary, 0);
                     html = items.length
                         ? `${header}${gridHtml(items, true, { ...mapTarget, role: mapRole })}`
-                        : `${resultsOnly ? mapResultsHeaderHtml(summary, 0) : viewHeaderHtml(summary, 0)}${emptyHtml('Для этой цели пока нет упражнений')}`;
+                        : `${emptyHeader}${emptyHtml('Для этой цели пока нет упражнений')}`;
                 }
             } else if (needle) {
                 const matches = exercises.filter(ex =>
@@ -662,7 +628,7 @@ export const ExercisePicker = {
                     <div class="w-12 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2 mb-1 flex-shrink-0"></div>
                     <div class="px-4 pb-2 flex-shrink-0 flex items-center gap-2">
                         <div class="min-w-0 flex-1">
-                            <h3 class="text-base font-bold truncate">${this.escapeHtml(title)}</h3>
+                            <h3 id="ep-title" class="text-base font-bold truncate">${this.escapeHtml(title)}</h3>
                         </div>
                         <div class="workouts-subtabs flex-shrink-0" role="tablist" aria-label="Режим выбора">
                             <button type="button" role="tab" data-ep-mode="groups" aria-pressed="${mode === 'groups'}"
@@ -698,7 +664,7 @@ export const ExercisePicker = {
                                 </div>
                                 <span class="hidden text-[11px] text-surface-400 dark:text-surface-500 sm:inline">Нажмите на мышцу — откроется вся группа</span>
                             </div>
-                            <div class="grid gap-2 sm:gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+                            <div id="ep-map-grid" class="grid gap-2 sm:gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
                                 <div id="ep-map-svg" class="min-w-0"></div>
                                 <div id="ep-map-side" class="min-w-0 space-y-2 sm:space-y-3" aria-live="polite"></div>
                             </div>
@@ -731,7 +697,6 @@ export const ExercisePicker = {
             activeGroup = null;
             mapTarget = { group: null, region: null };
             mapRole = 'any';
-            mapStep = 'map';
             const searchEl = root.querySelector('#ep-search');
             if (searchEl) searchEl.value = '';
             root.querySelector('#ep-search-clear')?.classList.add('hidden');
@@ -767,19 +732,13 @@ export const ExercisePicker = {
                 syncMapViewButtons();
                 return;
             }
-            const mapBackBtn = e.target.closest('[data-ep-map-back]');
-            if (mapBackBtn) {
-                mapStep = 'map';
-                render();
-                return;
-            }
             const groupBtn = e.target.closest('[data-ep-map-group]');
             if (groupBtn) {
                 const group = groupBtn.dataset.epMapGroup;
                 mapTarget = { group, region: null };
-                if (isNarrowViewport()) mapStep = 'results';
                 updateMapSelection(`[data-ep-map-group="${group}"]`);
                 render();
+                resetListScroll();
                 return;
             }
             const regionBtn = e.target.closest('[data-ep-map-region]');
@@ -789,9 +748,9 @@ export const ExercisePicker = {
                     ? (meta.muscle_regions?.[region]?.group || mapTarget.group)
                     : mapTarget.group;
                 mapTarget = { group, region };
-                if (isNarrowViewport()) mapStep = 'results';
                 updateMapSelection(region ? `[data-ep-map-region="${region}"]` : '[data-ep-map-region=""]');
                 render();
+                resetListScroll();
                 return;
             }
             const roleBtn = e.target.closest('[data-ep-role]');
@@ -799,14 +758,15 @@ export const ExercisePicker = {
                 mapRole = roleBtn.dataset.epRole || 'any';
                 renderMapSide(`[data-ep-role="${mapRole}"]`);
                 render();
+                resetListScroll();
                 return;
             }
             const resetBtn = e.target.closest('[data-ep-target-reset]');
             if (resetBtn) {
                 mapTarget = { group: null, region: null };
-                if (isNarrowViewport()) mapStep = 'map';
                 updateMapSelection();
                 render();
+                resetListScroll();
             }
         });
 
