@@ -85,6 +85,9 @@ export const ExercisePicker = {
         let mapInstance = null;
         let muscleMapData = null;
         let muscleMapRequested = false;
+        let searchFocused = false;
+        let searchBlurTimer = null;
+        let syncVisualViewport = null;
 
         // Prefer the live catalog; the shared store falls back to IndexedDB.
         try {
@@ -340,19 +343,19 @@ export const ExercisePicker = {
                 ['secondary', 'Вспомогательные'],
             ];
             sideEl.innerHTML = `
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Выбрано</div>
-                        <div class="text-sm font-bold leading-snug">${summary}</div>
-                        ${!targetActive ? '<div class="mt-0.5 text-[10px] leading-snug text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-baseline gap-1">
+                        <span class="text-[9px] uppercase tracking-wider font-semibold text-surface-400">Выбрано</span>
+                        <span class="truncate text-xs font-bold leading-tight">${summary}</span>
                     </div>
                     ${targetActive ? `
                         <button type="button" data-ep-target-reset
-                                class="flex-shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10">
+                                class="flex-shrink-0 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10">
                             Сбросить
                         </button>
                     ` : ''}
                 </div>
+                ${!targetActive ? '<div class="text-[10px] leading-tight text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
                 ${fatigueWarning ? `
                     <div class="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
                         Эта группа недавно получала нагрузку — ориентируйтесь на самочувствие.
@@ -472,14 +475,15 @@ export const ExercisePicker = {
             const needle = search.trim();
             const targetActive = mapHasTarget();
             const mapActive = mode === 'map';
-            const showMapPane = mapActive && (!narrow || !needle);
-            const splitResults = narrow && mapActive && targetActive && !needle;
+            const searchExpanded = narrow && searchFocused;
+            const showMapPane = mapActive && (!narrow || (!needle && !searchExpanded));
+            const splitResults = narrow && mapActive && targetActive && !needle && !searchExpanded;
             const contentEl = root.querySelector('#ep-content');
             contentEl?.classList.toggle('ep-split-results', splitResults);
             const mapPane = root.querySelector('#ep-map-pane');
             mapPane?.classList.toggle('hidden', !showMapPane);
             const listEl = root.querySelector('#ep-list');
-            const hideList = narrow && mapActive && !targetActive && !needle;
+            const hideList = narrow && mapActive && !targetActive && !needle && !searchExpanded;
             listEl?.classList.toggle('hidden', hideList);
             if (panel) {
                 panel.classList.toggle('sm:max-w-3xl', mapActive);
@@ -512,7 +516,9 @@ export const ExercisePicker = {
                 html = emptyHtml('Не удалось загрузить каталог');
             } else if (mode === 'map') {
                 const targetActive = mapHasTarget();
-                const splitResults = isNarrowViewport() && targetActive && !needle;
+                const narrow = isNarrowViewport();
+                const searchExpanded = narrow && searchFocused;
+                const splitResults = narrow && targetActive && !needle && !searchExpanded;
                 if (needle) {
                     const baseItems = targetActive
                         ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
@@ -524,6 +530,14 @@ export const ExercisePicker = {
                     html = matches.length
                         ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true, targetOptions)}`
                         : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+                } else if (searchExpanded) {
+                    const items = targetActive
+                        ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
+                        : exercises;
+                    const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
+                    html = items.length
+                        ? `${mapSplitHeaderHtml(items.length)}${gridHtml(items, true, targetOptions)}`
+                        : `${mapSplitHeaderHtml(0)}${emptyHtml('Ничего не найдено')}`;
                 } else if (!targetActive) {
                     html = emptyHtml('Нажмите на мышцу на карте или выберите группу в списке');
                 } else {
@@ -586,6 +600,13 @@ export const ExercisePicker = {
             this._closed = true;
             clearTimeout(searchTimer);
             searchTimer = null;
+            clearTimeout(searchBlurTimer);
+            searchBlurTimer = null;
+            if (syncVisualViewport && window.visualViewport) {
+                window.visualViewport.removeEventListener('resize', syncVisualViewport);
+                window.visualViewport.removeEventListener('scroll', syncVisualViewport);
+            }
+            syncVisualViewport = null;
             document.removeEventListener('keydown', onKeydown);
             mapInstance?.destroy?.();
             mapInstance = null;
@@ -624,7 +645,7 @@ export const ExercisePicker = {
 
         const modalHtml = `
             <div id="exercise-picker-modal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto opacity-0 transition-opacity duration-200">
-                <div role="dialog" aria-modal="true" aria-label="${this.escapeHtml(title)}" class="w-full sm:max-w-md bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all duration-200 scale-95 opacity-0 drum-sheet-safe">
+                <div role="dialog" aria-modal="true" aria-label="${this.escapeHtml(title)}" class="w-full sm:max-w-md bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all duration-200 scale-95 opacity-0">
                     <div id="ep-grabber" class="w-12 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2 mb-1 flex-shrink-0"></div>
                     <div id="ep-header" class="px-4 pb-2 flex-shrink-0 flex items-center gap-2">
                         <div class="min-w-0 flex-1">
@@ -684,6 +705,18 @@ export const ExercisePicker = {
         (document.getElementById('modals') || document.body).appendChild(root);
         panel = root.querySelector(':scope > div');
         document.body.style.overflow = 'hidden';
+
+        if (window.visualViewport) {
+            syncVisualViewport = () => {
+                if (!root) return;
+                const viewport = window.visualViewport;
+                root.style.setProperty('--ep-vv-top', `${Math.max(0, Math.round(viewport.offsetTop))}px`);
+                root.style.setProperty('--ep-vh', `${Math.round(viewport.height)}px`);
+            };
+            window.visualViewport.addEventListener('resize', syncVisualViewport);
+            window.visualViewport.addEventListener('scroll', syncVisualViewport);
+            syncVisualViewport();
+        }
 
         document.addEventListener('keydown', onKeydown);
         root.addEventListener('click', (e) => {
@@ -815,6 +848,24 @@ export const ExercisePicker = {
         });
 
         if (searchEl) {
+            searchEl.addEventListener('focus', () => {
+                if (!isNarrowViewport()) return;
+                clearTimeout(searchBlurTimer);
+                searchBlurTimer = null;
+                if (!searchFocused) {
+                    searchFocused = true;
+                    render();
+                }
+                setTimeout(() => syncVisualViewport?.(), 120);
+            });
+            searchEl.addEventListener('blur', () => {
+                if (!searchFocused) return;
+                clearTimeout(searchBlurTimer);
+                searchBlurTimer = setTimeout(() => {
+                    searchFocused = false;
+                    if (!this._closed) render();
+                }, 180);
+            });
             searchEl.addEventListener('input', () => {
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
@@ -837,7 +888,9 @@ export const ExercisePicker = {
                 panel.classList.remove('scale-95', 'opacity-0');
                 panel.classList.add('scale-100', 'opacity-100');
             }
-            if (searchEl) searchEl.focus();
+            // Don't autofocus search on phones: the on-screen keyboard would
+            // open immediately and hide the body map / exercise list.
+            if (searchEl && !isNarrowViewport()) searchEl.focus();
         });
 
         render();
