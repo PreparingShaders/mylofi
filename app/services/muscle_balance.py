@@ -150,12 +150,16 @@ def build_regional_imbalance_insights(
             key=lambda r: float(regions[r].get("stimulus_sets_7d") or 0),
             reverse=True,
         )
+        # Prefer a lagging region that actually received some work over a
+        # completely untrained one, so the warning points at the most relevant
+        # deficit (e.g. lateral deltoid at 4 sets rather than posterior at 0).
         lagging_regions = sorted(
             [
                 region for region in tracked
                 if regions[region].get("balance_status") == "below_target"
             ],
             key=lambda r: float(regions[r].get("stimulus_sets_7d") or 0),
+            reverse=True,
         )
         if not dominant_regions or not lagging_regions:
             continue
