@@ -14469,3 +14469,179 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     text-overflow: clip;
     overflow-wrap: anywhere;
 }
+
+/* ============================================================================
+   Workouts hero: vertical side tooltip opposite the tapped muscle
+   ============================================================================ */
+.muscle-hero #muscle-map-host {
+    transition: transform 0.22s ease;
+}
+.muscle-hero .muscle-hero__popover {
+    left: auto;
+    right: auto;
+    margin: 0;
+    width: clamp(146px, 40vw, 184px);
+    max-height: none;
+    overflow: visible;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 14px;
+}
+.muscle-hero .muscle-hero__popover[data-side="right"] .muscle-hero__popover-arrow {
+    left: -5px;
+    right: auto;
+    border-right: none;
+    border-top: none;
+    border-left: 1px solid var(--mh-tip-border);
+    border-bottom: 1px solid var(--mh-tip-border);
+}
+.muscle-hero .muscle-hero__popover[data-side="left"] .muscle-hero__popover-arrow {
+    right: -5px;
+    left: auto;
+    border-left: none;
+    border-bottom: none;
+    border-right: 1px solid var(--mh-tip-border);
+    border-top: 1px solid var(--mh-tip-border);
+}
+.muscle-hero .muscle-hero__popover-head {
+    gap: 6px;
+}
+.muscle-hero .muscle-hero__popover-title {
+    font-size: 11.5px;
+    line-height: 1.22;
+}
+.muscle-hero .muscle-hero__popover-subtitle {
+    font-size: 9px;
+    line-height: 1.3;
+    -webkit-line-clamp: 3;
+}
+.muscle-hero .muscle-hero__popover-close {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    font-size: 8.5px;
+}
+.muscle-hero .muscle-hero__popover-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin-top: 8px;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .muscle-hero .muscle-hero__popover-facts {
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+.muscle-hero .muscle-hero__fact {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(24, 24, 27, 0.06);
+}
+.dark .muscle-hero .muscle-hero__fact {
+    border-bottom-color: rgba(255, 255, 255, 0.065);
+}
+.muscle-hero .muscle-hero__fact-label {
+    font-size: 8px;
+    letter-spacing: 0.04em;
+}
+.muscle-hero .muscle-hero__fact-value {
+    font-size: 9.5px;
+    line-height: 1.25;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.muscle-hero .muscle-hero__popover-exercises {
+    display: block;
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: none;
+    -webkit-line-clamp: unset;
+    font-size: 9px;
+    line-height: 1.35;
+}
+.muscle-hero .muscle-hero__popover-exercises > span {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 7.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #4d7c0f;
+}
+.dark .muscle-hero .muscle-hero__popover-exercises > span { color: #bef264; }
+.muscle-hero .muscle-hero__popover-exercises ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.muscle-hero .muscle-hero__popover-exercises li {
+    position: relative;
+    padding-left: 8px;
+}
+.muscle-hero .muscle-hero__popover-exercises li::before {
+    content: "";
+    position: absolute;
+    left: 1px;
+    top: 0.55em;
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.55;
+}
+.muscle-hero .muscle-hero__popover-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    margin-top: auto;
+    padding-top: 8px;
+}
+.muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
+    width: 100%;
+    min-height: 34px;
+    padding: 0 8px;
+    font-size: 9.5px;
+    line-height: 1.2;
+    border-radius: 9px;
+    white-space: normal;
+}
+.muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
+    width: 100%;
+    min-height: 28px;
+    padding: 0 8px;
+    font-size: 9px;
+    border-radius: 9px;
+}
+@media (min-width: 1024px) {
+    .muscle-hero .muscle-hero__popover {
+        left: auto;
+        right: auto;
+        width: 204px;
+        margin: 0;
+        padding: 12px;
+    }
+    .muscle-hero .muscle-hero__popover-title { font-size: 13px; }
+    .muscle-hero .muscle-hero__popover-subtitle { font-size: 10px; }
+    .muscle-hero .muscle-hero__fact-label { font-size: 8.5px; }
+    .muscle-hero .muscle-hero__fact-value { font-size: 10.5px; }
+    .muscle-hero .muscle-hero__popover-exercises { font-size: 10px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 36px; font-size: 10.5px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { min-height: 30px; font-size: 10px; }
+}
+
+.muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
+    white-space: nowrap;
+    padding: 0 4px;
+    font-size: 9px;
+}
+@media (min-width: 1024px) {
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
+        padding: 0 8px;
+        font-size: 10px;
+    }
+}

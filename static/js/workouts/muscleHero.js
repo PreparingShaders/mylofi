@@ -233,6 +233,7 @@ export const muscleHeroMethods = {
             mode: this._muscleHeroState?.mode || 'load',
             view: this._muscleHeroState?.view || 'front',
             selected: { group: null, region: null },
+            tooltipSide: null,
             map: null,
             runId,
             app,
@@ -366,13 +367,16 @@ export const muscleHeroMethods = {
                     `).join('')}
                 </div>
                 ${exercises.length ? `
-                    <p class="muscle-hero__popover-exercises">
-                        <span>Упражнения:</span> ${e(exercises.join(' · '))}
-                    </p>
+                    <div class="muscle-hero__popover-exercises">
+                        <span>Полезные упражнения</span>
+                        <ul>
+                            ${exercises.map(name => `<li>${e(name)}</li>`).join('')}
+                        </ul>
+                    </div>
                 ` : ''}
                 <div class="muscle-hero__popover-actions">
-                    <button type="button" data-muscle-find class="muscle-hero__find-btn" aria-label="Подобрать упражнения" title="Подобрать упражнения">Подобрать →</button>
-                    <button type="button" data-muscle-details class="muscle-hero__details-btn" aria-label="Детали" title="Детали">⋯</button>
+                    <button type="button" data-muscle-find class="muscle-hero__find-btn" aria-label="Подобрать упражнения">Подобрать упражнения</button>
+                    <button type="button" data-muscle-details class="muscle-hero__details-btn" aria-label="Детали">Детали</button>
                 </div>
             `;
             positionPopover(panel);
@@ -383,12 +387,12 @@ export const muscleHeroMethods = {
             const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || !mapHost || !mapcol || panel.hidden) return;
 
-            // Measure from the unshifted map so positions are stable between taps.
-            mapHost.style.transform = '';
-            const mapRect = mapHost.getBoundingClientRect();
+            // Measure relative to the map host itself so an in-flight shift
+            // transition cannot distort the silhouette bounds.
             const colRect = mapcol.getBoundingClientRect();
-            const mapWidth = mapRect.width;
+            const mapRect = mapHost.getBoundingClientRect();
             const mapHeight = mapRect.height;
+            const mapTop = mapRect.top - colRect.top;
 
             let bodyLeft = Infinity;
             let bodyRight = -Infinity;
@@ -401,69 +405,60 @@ export const muscleHeroMethods = {
                 if (right > bodyRight) bodyRight = right;
             });
             if (!Number.isFinite(bodyLeft) || !Number.isFinite(bodyRight)) {
-                bodyLeft = mapWidth * 0.35;
-                bodyRight = mapWidth * 0.65;
+                bodyLeft = mapRect.width * 0.35;
+                bodyRight = mapRect.width * 0.65;
             }
+            // The host spans the full map column, so local X equals column X.
+            const bodyCenter = (bodyLeft + bodyRight) / 2;
 
             const selected = [...mapHost.querySelectorAll('path.is-selected')];
-            let anchorX = mapRect.left - colRect.left + (bodyLeft + bodyRight) / 2;
-            let anchorY = mapRect.top - colRect.top + mapHeight / 2;
+            let anchorY = mapTop + mapHeight / 2;
             if (selected.length) {
-                let sx = 0;
-                let sy = 0;
                 let minTop = Infinity;
                 let maxBottom = -Infinity;
                 selected.forEach(path => {
                     const r = path.getBoundingClientRect();
-                    sx += r.left + r.width / 2;
-                    sy += r.top + r.height / 2;
                     minTop = Math.min(minTop, r.top);
                     maxBottom = Math.max(maxBottom, r.bottom);
                 });
-                anchorX = sx / selected.length - colRect.left;
                 anchorY = (minTop + maxBottom) / 2 - colRect.top;
             }
 
-            const tipW = panel.offsetWidth;
-            const tipH = panel.offsetHeight;
-            const gap = 6;
-            const edge = 3;
-            const bodyOffsetX = mapRect.left - colRect.left;
-            let leftSpace = bodyOffsetX + bodyLeft - edge;
-            let rightSpace = colRect.width - (bodyOffsetX + bodyRight) - edge;
-
-            let side = leftSpace >= rightSpace ? 'left' : 'right';
-            let space = side === 'left' ? leftSpace : rightSpace;
-            let shift = 0;
-            const needed = tipW + gap - space;
-            if (needed > 0) {
-                const maxShiftForSide = side === 'left'
-                    ? Math.max(0, colRect.width - edge - (bodyOffsetX + bodyRight))
-                    : Math.max(0, (bodyOffsetX + bodyLeft) - edge);
-                shift = Math.min(needed, maxShiftForSide, 36);
-                const transform = side === 'left' ? shift : -shift;
-                mapHost.style.transform = `translateX(${transform}px)`;
-                if (side === 'left') {
-                    leftSpace += shift;
-                } else {
-                    rightSpace += shift;
+            // Tooltip always opens on the opposite side of the tapped area.
+            let side = state.tooltipSide;
+            if (!side) {
+                let anchorX = bodyCenter;
+                if (selected.length) {
+                    anchorX = selected.reduce((sum, path) => {
+                        const r = path.getBoundingClientRect();
+                        return sum + (r.left + r.width / 2 - mapRect.left);
+                    }, 0) / selected.length;
                 }
+                side = anchorX >= bodyCenter ? 'left' : 'right';
             }
-
-            const bodyLeftOnCanvas = bodyOffsetX + bodyLeft + (side === 'left' ? shift : -shift);
-            const bodyRightOnCanvas = bodyOffsetX + bodyRight + (side === 'left' ? shift : -shift);
-            const left = side === 'left'
-                ? Math.max(edge, bodyLeftOnCanvas - tipW - gap)
-                : Math.min(colRect.width - tipW - edge, bodyRightOnCanvas + gap);
-            const mapTop = mapRect.top - colRect.top;
-            const minTop = mapTop + edge;
-            const maxTop = Math.max(minTop, mapTop + mapHeight - tipH - edge);
-            const top = Math.max(minTop, Math.min(maxTop, anchorY - tipH / 2));
-
-            panel.style.left = `${Math.round(left)}px`;
-            panel.style.top = `${Math.round(top)}px`;
             panel.dataset.side = side;
-            const arrowY = Math.max(12, Math.min(tipH - 12, anchorY - top));
+
+            const edge = 3;
+            const gap = 8;
+            const tipW = panel.offsetWidth;
+            const mapColWidth = colRect.width;
+            const bodyW = Math.max(1, bodyRight - bodyLeft);
+            const totalW = bodyW + gap + tipW;
+            const groupLeft = Math.max(edge, (mapColWidth - totalW) / 2);
+            const bodyTargetLeft = side === 'right'
+                ? groupLeft
+                : groupLeft + tipW + gap;
+            const shift = bodyTargetLeft - bodyLeft;
+            mapHost.style.transform = `translateX(${Math.round(shift)}px)`;
+
+            const tipLeft = side === 'right'
+                ? groupLeft + bodyW + gap
+                : groupLeft;
+            panel.style.left = `${Math.round(Math.max(edge, Math.min(mapColWidth - tipW - edge, tipLeft)))}px`;
+            panel.style.top = `${Math.round(mapTop + 4)}px`;
+            panel.style.height = `${Math.max(120, Math.round(mapHeight - 8))}px`;
+
+            const arrowY = Math.max(16, Math.min(mapHeight - 24, anchorY - (mapTop + 4)));
             panel.style.setProperty('--arrow-y', `${Math.round(arrowY)}px`);
         };
 
@@ -770,6 +765,7 @@ export const muscleHeroMethods = {
 
         const clearSelection = () => {
             state.selected = { group: null, region: null };
+            state.tooltipSide = null;
             state.map?.select({ group: null, region: null }).catch(() => {});
             renderPopover();
         };
@@ -864,6 +860,11 @@ export const muscleHeroMethods = {
                         return;
                     }
                     state.selected = next;
+                    state.tooltipSide = payload.side === 'left'
+                        ? 'right'
+                        : payload.side === 'right'
+                            ? 'left'
+                            : null;
                     renderPopover();
                 },
             });

@@ -432,14 +432,15 @@ class TestNavigation:
         await page.wait_for_selector('#page-content #muscle-map-host path[data-region]', timeout=10000)
 
         muscle_path = page.locator('#page-content #muscle-map-host path[data-region]').first
-        await muscle_path.click(force=True)
+        await muscle_path.dispatch_event('click')
         await page.wait_for_selector('#page-content #muscle-hero-popover:not([hidden])', timeout=5000)
         overlay = page.locator('#page-content #muscle-hero-popover')
-        assert "Подобрать" in await overlay.inner_text()
-        assert "Упражнения" in await overlay.inner_text()
+        overlay_text = (await overlay.inner_text()).lower()
+        assert "подобрать" in overlay_text
+        assert "упражнения" in overlay_text
 
         # Repeated tap on the same selected muscle removes the selection + overlay.
-        await muscle_path.click(force=True)
+        await muscle_path.dispatch_event('click')
         await page.wait_for_selector('#page-content #muscle-hero-popover', state='hidden', timeout=5000)
         assert await page.locator('#page-content #muscle-map-host path.is-selected').count() == 0
 
