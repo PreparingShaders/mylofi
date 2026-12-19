@@ -203,6 +203,15 @@ async def test_create_and_update_targets_service_rules(db_session, normal_user, 
     )
     assert len(unchanged.muscle_targets) == 2
 
+    # Explicit None means "do not change targets" as well.
+    unchanged_none = await update_exercise(
+        db_session,
+        created.id,
+        normal_user.id,
+        ExerciseCatalogUpdate(targets=None),
+    )
+    assert len(unchanged_none.muscle_targets) == 2
+
     # [] is explicit clear and is rejected for an ordinary body group.
     with pytest.raises(ValueError):
         await update_exercise(

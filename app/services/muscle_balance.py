@@ -120,7 +120,9 @@ def region_balance_status(
         return "insufficient_data"
     if not has_data:
         return "no_data"
-    if confidence == "low":
+    # Regional conclusions are only shown at high confidence; medium confidence
+    # is reserved for preliminary group-level conclusions.
+    if confidence != "high":
         return "insufficient_data"
     if float(regional_coverage or 0) < REGIONAL_COVERAGE_MIN:
         return "insufficient_data"

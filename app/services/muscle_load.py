@@ -289,6 +289,7 @@ def _empty_group_acc() -> dict:
         "last_trained_at": None,
         "mapped_sets": 0,
         "region_mapped_sets": 0,
+        "session_times": {},
     }
 
 
@@ -365,6 +366,9 @@ def aggregate_events(
                 else:
                     acc["secondary"] += 1
                 acc["sessions"].add(event["session_id"])
+                previous_time = acc["session_times"].get(event["session_id"])
+                if previous_time is None or event_time > previous_time:
+                    acc["session_times"][event["session_id"]] = event_time
                 acc["mapped_sets"] += 1
                 if regions_seen_for_group.get(group):
                     acc["region_mapped_sets"] += 1
@@ -437,6 +441,13 @@ def _build_groups(
         volume_status = group_volume_status(
             stimulus, group, has_data=has_data, confidence=confidence
         )
+        session_times = sorted(acc["session_times"].values())
+        min_interval_hours = None
+        if len(session_times) >= 2:
+            min_interval_hours = round(min(
+                (later - earlier).total_seconds() / 3600.0
+                for earlier, later in zip(session_times, session_times[1:])
+            ), 1)
         groups[group] = {
             "primary_sets_7d": _round(primary),
             "secondary_sets_7d": _round(secondary),
@@ -444,6 +455,7 @@ def _build_groups(
             "baseline_weekly_stimulus_sets": _round(baseline_weekly),
             "load_level": load_level(stimulus),
             "sessions_7d": len(acc["sessions"]),
+            "min_session_interval_hours": min_interval_hours,
             "last_trained_at": acc["last_trained_at"],
             "fatigue_score": _round(rec.get("fatigue_score", 0.0), 1),
             "recovery_pct": _round(rec.get("recovery_pct", 100.0), 1),

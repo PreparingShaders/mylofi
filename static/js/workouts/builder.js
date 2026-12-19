@@ -10,6 +10,7 @@ import { API } from '../api.js';
 import { DB } from '../db.js';
 import { TEMP_EXERCISE_ID_BASE, TEMP_SET_ID_BASE } from './constants.js';
 import { ExercisePicker } from './exercisePicker.js';
+import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 
 export const builderMethods = {
     // Fullscreen builder sheet: the name/muscle-group block collapses out of the way
@@ -602,6 +603,7 @@ export const builderMethods = {
             saveBtn.textContent = 'Сохраняю...';
             try {
                 const created = await API.post('/workouts/exercises', payload, token);
+                ExerciseCatalogStore.invalidate();
                 const m = document.getElementById('create-ex-modal');
                 if (m) m.remove();
                 onCreated(created);

@@ -1211,7 +1211,7 @@ async def update_exercise(
         setattr(exercise, field, value)
 
     target_dicts = None
-    if "targets" in fields_set:
+    if "targets" in fields_set and exercise_data.targets is not None:
         raw_targets = exercise_data.targets or []
         if raw_targets:
             target_dicts = validate_targets(raw_targets, muscle_group=exercise.muscle_group)

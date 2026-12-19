@@ -1147,6 +1147,7 @@ class MuscleMapGroup(BaseModel):
     baseline_weekly_stimulus_sets: float = 0.0
     load_level: int = 0
     sessions_7d: int = 0
+    min_session_interval_hours: Optional[float] = None
     last_trained_at: Optional[datetime] = None
     fatigue_score: float = 0.0
     recovery_pct: float = 100.0
