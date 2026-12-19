@@ -127,12 +127,9 @@ const App = {
             if (parsed.redirect) this.replaceHash(`#${parsed.redirect}`);
             const route = { ...(parsed.route || { view: 'home' }) };
             if (parsed.scrollTo && !route.scrollTo) route.scrollTo = parsed.scrollTo;
-            // A plain `#workouts` is the home and must not override a stored
-            // active session. Explicit views, scroll targets and redirects are
-            // destinations in their own right.
-            if (route.view === 'home' && !route.scrollTo && !parsed.fromLegacyRedirect && !parsed.redirect) {
-                return null;
-            }
+            // Every explicit `#workouts...` link is a destination; a stored
+            // active session is handled earlier in loadStateAndShowPage() and
+            // still wins over a plain `#workouts`.
             return { kind: 'route', route };
         }
 

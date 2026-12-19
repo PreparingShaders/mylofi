@@ -17,17 +17,21 @@ export const dashboardMethods = {
         switch (route.view) {
             case 'templates':
             case 'template':
+                this.destroyHome?.();
                 return this.renderTemplatesScreen(container, app);
             case 'history':
             case 'history-detail':
+                this.destroyHome?.();
                 return this.renderHistory(container, app);
             case 'records':
+                this.destroyHome?.();
                 return this.renderPersonalRecords(container, app);
             case 'exercise':
+                this.destroyHome?.();
                 return this.renderExerciseProgress(container, app, route.exercise);
             default:
                 this.setCurrentSession(null);
-                return this.renderDiary(container, app);
+                return this.renderHome(container, app);
         }
     },
 
@@ -101,54 +105,6 @@ export const dashboardMethods = {
 
         // Open workout screen directly
         await this.renderWorkoutScreen(app.elements.pageContent, app, session.key);
-    },
-
-    renderPersonalRecords(container, app, records = null) {
-        this.app = app;
-        this.stopWorkoutTimer();
-        const list = (records || this.getPersonalRecords(this.recentSessions || []))
-            .map(record => this.normalizePersonalRecord(record))
-            .filter(record => record.e1rm > 0);
-
-        container.innerHTML = `
-            <div>
-                <div class="mb-4 flex items-center gap-3">
-                    <button type="button" data-records-back class="flex h-11 w-11 items-center justify-center rounded-xl text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10" aria-label="Назад">←</button>
-                    <h2 class="text-xl font-bold">Личные рекорды</h2>
-                </div>
-
-                ${list.length === 0
-                    ? '<div class="py-8 text-center text-surface-400">Рекордов пока нет. Завершите тренировку с весами.</div>'
-                    : `<div class="space-y-2">
-                        ${list.map(record => `
-                            <div class="glass flex items-center justify-between gap-3 rounded-2xl p-4">
-                                <div class="min-w-0 flex-1">
-                                    <h3 class="truncate text-sm font-semibold" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</h3>
-                                    <p class="mt-0.5 text-xs text-surface-500 dark:text-surface-400">
-                                        ${record.weight_kg} кг × ${record.reps}${record.date ? ` · ${Utils.formatDate(record.date)}` : ''}
-                                    </p>
-                                </div>
-                                <div class="flex-shrink-0 text-right">
-                                    <p class="text-lg font-bold text-lime-600 dark:text-lime-400">≈${Math.round(record.e1rm)} кг</p>
-                                    <p class="text-[11px] text-surface-400">на 1 повтор</p>
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>`}
-            </div>
-        `;
-
-        const back = () => {
-            if (app?.openWorkoutRoute) {
-                app.openWorkoutRoute({ view: 'home' });
-            } else {
-                this.render(container, app);
-            }
-        };
-        container.querySelector('[data-records-back]')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            back();
-        });
     },
 
     async renderStatisticsScreen(container, app) {

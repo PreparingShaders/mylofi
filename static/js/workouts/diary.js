@@ -435,15 +435,15 @@ export const diaryMethods = {
 
         on('[data-diary-progress]', (e) => {
             e.stopPropagation();
-            this.openWorkoutTab(app, 'progress', { sub: 'overview' });
+            this.openWorkoutView(app, 'home', { scrollTo: '#workouts-progress' });
         });
         on('[data-diary-history]', (e) => {
             e.stopPropagation();
-            this.openWorkoutTab(app, 'progress', { sub: 'history' });
+            this.openWorkoutView(app, 'history');
         });
         on('[data-diary-all-templates]', (e) => {
             e.stopPropagation();
-            this.openWorkoutTab(app, 'templates');
+            this.openWorkoutView(app, 'templates');
         });
         on('[data-diary-create-template]', (e) => {
             e.stopPropagation();
@@ -453,7 +453,7 @@ export const diaryMethods = {
         on('[data-diary-template-open]', (e) => {
             e.stopPropagation();
             const id = parseInt(e.currentTarget.dataset.templateId, 10);
-            if (!isNaN(id)) this.openWorkoutTab(app, 'templates', { id });
+            if (!isNaN(id)) this.openWorkoutView(app, 'template', { id });
         });
         on('[data-diary-template-start]', (e) => {
             e.stopPropagation();
@@ -465,7 +465,7 @@ export const diaryMethods = {
         on('[data-diary-session-open]', (e) => {
             e.stopPropagation();
             const id = parseInt(e.currentTarget.dataset.sessionId, 10);
-            if (!isNaN(id)) this.openWorkoutTab(app, 'progress', { sub: 'history', id });
+            if (!isNaN(id)) this.openWorkoutView(app, 'history-detail', { id });
         });
         on('[data-diary-session-repeat]', (e) => {
             e.stopPropagation();

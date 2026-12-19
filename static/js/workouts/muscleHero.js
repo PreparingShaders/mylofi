@@ -224,6 +224,7 @@ export const muscleHeroMethods = {
                     <div id="muscle-selection" class="muscle-hero__selection" aria-live="polite"></div>
                     <div id="muscle-hero-insight" class="muscle-hero__insight"></div>
                 </div>
+                ${preloaded?.footerHtml ? `<div class="muscle-hero__footer">${preloaded.footerHtml}</div>` : ''}
             </div>
         `;
         const root = host.querySelector('[data-muscle-hero]');

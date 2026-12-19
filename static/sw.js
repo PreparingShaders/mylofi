@@ -91,6 +91,7 @@ const SHELL_ASSETS = [
     '/static/js/workouts/exerciseTargets.js',
     '/static/js/workouts/frame.js',
     '/static/js/workouts/history.js',
+    '/static/js/workouts/home.js',
     '/static/js/workouts/muscleExplorer.js',
     '/static/js/workouts/muscleHero.js',
     '/static/js/workouts/offline.js',

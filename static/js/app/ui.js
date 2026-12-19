@@ -197,6 +197,7 @@ export const uiMethods = {
         // a blink on every tab switch.
         const cancelLoading = Components.deferredLoading(container);
         try {
+            if (pageName !== 'workouts') Workouts.destroyHome?.();
             if (pageName === 'nutrition') await Nutrition.render(container, this);
             else if (pageName === 'workouts') await Workouts.render(container, this);
             else if (pageName === 'camera') await Camera.render(container, this);

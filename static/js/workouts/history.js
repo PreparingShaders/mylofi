@@ -58,6 +58,15 @@ const cardioTotals = (exercises) => {
 };
 
 export const historyMethods = {
+    renderHistorySkeleton() {
+        return `
+            <div class="space-y-3">
+                <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>
+                ${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>`).join('')}
+            </div>
+        `;
+    },
+
     async renderHistorySummary(container, app, period = 'all') {
         let stats = null;
         try {

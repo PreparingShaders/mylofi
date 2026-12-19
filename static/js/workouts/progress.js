@@ -1,9 +1,9 @@
 /**
- * «Прогресс» — period KPIs, the tonnage chart, records and per-exercise trends,
- * plus the history sub-mode that reuses the existing list/detail renderers.
+ * Progress blocks used by the workouts home and the two progress sub-screens
+ * (personal records and per-exercise progress).
  *
- * The tab is deliberately read-only: it never changes sessions, it only shows
- * what the endpoints already aggregate.
+ * The screens are read-only: they render what the existing endpoints already
+ * aggregate. Period state is shared through `progressPeriod`.
  */
 import { API } from '../api.js';
 import { Components } from '../components.js';
@@ -15,98 +15,6 @@ const PERIOD_TITLES = { week: 'Тоннаж за неделю', month: 'Тонн
 export const progressMethods = {
     progressPeriod: 'week',
     _progressData: null,
-
-    async renderProgressScreen(container, app) {
-        this.app = app;
-        this.stopWorkoutTimer();
-        const sub = ['history', 'muscles'].includes(this.route?.sub) ? this.route.sub : 'overview';
-        const initialHtml = sub === 'history'
-            ? this.renderHistorySkeleton()
-            : sub === 'muscles'
-                ? this.renderProgressSkeleton()
-                : this.renderProgressSkeleton();
-        const body = this.renderWorkoutFrame(container, app, 'progress', `
-            <div class="mb-4">${this.renderWorkoutSubTabs(sub)}</div>
-            <div id="progress-body">${initialHtml}</div>
-        `);
-        if (!body) return;
-        const host = container.querySelector('#progress-body');
-        if (!host) return;
-
-        if (sub === 'history') {
-            await this.renderHistory(host, app, { embedded: true, detailId: this.route?.id || null });
-            return;
-        }
-        if (sub === 'muscles') {
-            await this.renderMuscleExplorer(host, app);
-            return;
-        }
-        await this.renderProgressOverview(host, app);
-    },
-
-    renderHistorySkeleton() {
-        return `
-            <div class="space-y-3">
-                <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>
-                ${[1, 2, 3].map(() => `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>`).join('')}
-            </div>
-        `;
-    },
-
-    async renderProgressOverview(host, app) {
-        if (!host) return;
-        const period = this.progressPeriod || 'week';
-        host.innerHTML = `
-            <div class="mb-4">${this.renderPeriodTabs(period)}</div>
-            ${this.renderProgressSkeleton()}
-        `;
-        this.bindProgressPeriodTabs(host, app);
-
-        const token = app.state.tokens.access;
-        const [statsResult, tonnageResult, summaryResult, historyResult] = await Promise.allSettled([
-            API.get(`/workouts/history/stats?period=${period}`, token),
-            API.get(`/workouts/tonnage?period=${period}`, token),
-            API.get('/workouts/statistics', token),
-            API.get('/workouts/history?limit=50', token),
-        ]);
-
-        if (this.route?.tab !== 'progress' || this.route?.sub === 'history' || this.route?.sub === 'muscles') return;
-        if (this.progressPeriod !== period) return;
-        if (!host.isConnected) return;
-
-        const summary = statsResult.status === 'fulfilled' ? statsResult.value : null;
-        const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
-        const statistics = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
-        const history = historyResult.status === 'fulfilled' ? (historyResult.value?.sessions || []) : [];
-        const completed = history.filter(session => session.status === 'completed' || !session.status);
-
-        const records = (statistics?.personal_records || this.getPersonalRecords(completed))
-            .map(record => this.normalizePersonalRecord(record))
-            .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
-        const exerciseProgress = this.computeExerciseProgress(completed);
-
-        this._progressData = { summary, tonnage, statistics, completed, records, exerciseProgress, period };
-
-        host.innerHTML = `
-            <div class="mb-4">${this.renderPeriodTabs(period)}</div>
-            ${this.renderProgressKpis(summary, tonnage, period)}
-            ${this.renderProgressChart(tonnage, period)}
-            ${this.renderProgressRecords(records)}
-            ${this.renderExerciseProgressList(exerciseProgress)}
-        `;
-        this.bindProgressPeriodTabs(host, app);
-
-        host.querySelector('[data-progress-all-records]')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.renderPersonalRecords(host, app, records);
-        });
-        host.querySelectorAll('[data-progress-exercise]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.renderExerciseProgress(host, app, btn.dataset.exerciseName);
-            });
-        });
-    },
 
     renderPeriodTabs(active) {
         return `
@@ -120,25 +28,13 @@ export const progressMethods = {
         `;
     },
 
-    bindProgressPeriodTabs(host, app) {
-        host.querySelectorAll('[data-progress-period]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const next = btn.dataset.progressPeriod;
-                if (!next || next === this.progressPeriod) return;
-                this.progressPeriod = next;
-                this.renderProgressOverview(host, app);
-            });
-        });
-    },
-
     renderProgressKpis(summary, tonnage, period) {
         const workouts = Number(summary?.total_workouts || tonnage?.workouts_count || 0);
         const total = Number(summary?.total_tonnage_kg || tonnage?.total_tonnage_kg || 0);
         const duration = Number(summary?.total_duration_seconds || 0);
         const average = Number(summary?.avg_duration_seconds || 0);
         return `
-            <div class="grid grid-cols-2 gap-2">
+            <div class="workouts-summary__kpis">
                 <div class="workout-kpi-card">
                     <div class="workout-kpi-card__value">${workouts}</div>
                     <div class="workout-kpi-card__label">${Utils.pluralize(workouts, 'тренировка', 'тренировки', 'тренировок')}</div>
@@ -165,15 +61,15 @@ export const progressMethods = {
         const previous = Number(tonnage?.previous_total_tonnage_kg || 0);
         const hasSeries = (tonnage?.series || []).some(point => Number(point.tonnage_kg) > 0);
         return `
-            <section class="glass mt-4 rounded-2xl p-4" aria-labelledby="progress-chart-title">
+            <section class="glass workouts-chart-card" aria-labelledby="progress-chart-title">
                 <div class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 id="progress-chart-title" class="text-sm font-semibold text-surface-500 dark:text-surface-400">${PERIOD_TITLES[period] || PERIOD_TITLES.week}</h2>
-                        <p class="mt-1 text-2xl font-bold tabular-nums">${Utils.formatTonnage(total)}</p>
+                        <h3 id="progress-chart-title" class="workouts-chart-card__title">${PERIOD_TITLES[period] || PERIOD_TITLES.week}</h3>
+                        <p class="workouts-chart-card__total">${Utils.formatTonnage(total)}</p>
                     </div>
                     ${delta === null || delta === undefined
                         ? '<span class="text-[11px] text-surface-400">Нет сравнения</span>'
-                        : `<span class="rounded-lg px-2 py-1 text-[11px] font-semibold ${delta >= 0 ? 'bg-lime-500/10 text-lime-700 dark:text-lime-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'}">${delta >= 0 ? '+' : ''}${delta}%</span>`}
+                        : `<span class="workouts-chart-card__delta ${delta >= 0 ? 'is-up' : 'is-down'}">${delta >= 0 ? '+' : ''}${delta}%</span>`}
                 </div>
                 <div class="mt-3">
                     ${Components.tonnageLineChart(tonnage?.series || [], { emptyText: 'Нет данных за период' })}
@@ -187,18 +83,22 @@ export const progressMethods = {
         `;
     },
 
-    renderProgressRecords(records) {
+    renderProgressRecords(records, { limit = 3, showAll = true } = {}) {
+        const list = Array.isArray(records) ? records : [];
+        const visible = limit ? list.slice(0, limit) : list;
         return `
-            <section class="mt-5" aria-labelledby="progress-records-title">
-                <div class="mb-2 flex items-center justify-between gap-3">
-                    <h2 id="progress-records-title" class="text-sm font-semibold text-surface-500 dark:text-surface-400">Личные рекорды</h2>
-                    ${records.length > 3 ? '<button type="button" data-progress-all-records class="text-xs font-semibold text-lime-600 dark:text-lime-400">Все →</button>' : ''}
+            <section class="workouts-subsection" aria-labelledby="progress-records-title">
+                <div class="workouts-subsection__head">
+                    <h3 id="progress-records-title" class="workouts-subsection__title">Личные рекорды</h3>
+                    ${showAll && list.length > limit
+                        ? '<button type="button" data-progress-all-records class="workouts-link-btn">Все →</button>'
+                        : ''}
                 </div>
-                ${records.length === 0
-                    ? '<div class="glass rounded-2xl p-4 text-sm text-surface-500 dark:text-surface-400">Рекорды появятся после тренировок с весами.</div>'
+                ${list.length === 0
+                    ? '<div class="glass rounded-2xl px-3 py-3 text-xs text-surface-500 dark:text-surface-400">Рекорды появятся после тренировок с весами.</div>'
                     : `<div class="glass divide-y divide-surface-200/70 overflow-hidden rounded-2xl dark:divide-white/10">
-                        ${records.slice(0, 5).map(record => `
-                            <div class="flex items-center justify-between gap-3 p-3">
+                        ${visible.map(record => `
+                            <div class="flex items-center justify-between gap-3 px-3 py-2.5">
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-semibold">${this.escapeHtml(record.name)}</p>
                                     <p class="text-[11px] text-surface-500 dark:text-surface-400">${record.weight_kg} кг × ${record.reps}${record.date ? ` · ${Utils.formatRelativeDate(record.date)}` : ''}</p>
@@ -210,6 +110,41 @@ export const progressMethods = {
                             </div>
                         `).join('')}
                     </div>`}
+            </section>
+        `;
+    },
+
+    renderSummarySection({ summary = null, tonnage = null, period = 'week', freshRecord = null, loading = false } = {}) {
+        return `
+            <section id="workouts-summary" class="workouts-section workouts-section--summary" aria-labelledby="workouts-summary-title">
+                <div class="workouts-section__head">
+                    <h2 id="workouts-summary-title" class="workouts-section__title">Сводка</h2>
+                    ${this.renderPeriodTabs(period)}
+                </div>
+                ${freshRecord ? `
+                    <button type="button" data-diary-progress class="workouts-record-callout" title="Перейти к прогрессу">
+                        <span class="workouts-record-callout__eyebrow">Новый рекорд</span>
+                        <span class="workouts-record-callout__text">${this.escapeHtml(freshRecord.name)} · ${freshRecord.weight} кг × ${freshRecord.reps} <span class="opacity-70">≈${freshRecord.e1rm} кг</span></span>
+                    </button>
+                ` : ''}
+                ${loading
+                    ? `<div class="glass rounded-2xl p-3">${this.workoutSkeleton(3)}</div>`
+                    : this.renderProgressKpis(summary, tonnage, period)}
+            </section>
+        `;
+    },
+
+    renderProgressSection({ tonnage = null, period = 'week', records = [], exerciseProgress = [] } = {}) {
+        return `
+            <section id="workouts-progress" class="workouts-section workouts-section--progress" aria-labelledby="workouts-progress-title">
+                <div class="workouts-section__head">
+                    <h2 id="workouts-progress-title" class="workouts-section__title">Прогресс</h2>
+                </div>
+                <div id="home-progress-chart">${this.renderProgressChart(tonnage, period)}</div>
+                <div class="workouts-progress-grid">
+                    <div id="home-progress-records">${this.renderProgressRecords(records, { limit: 3 })}</div>
+                    <div id="home-progress-exercises">${this.renderExerciseProgressList(exerciseProgress)}</div>
+                </div>
             </section>
         `;
     },
@@ -270,14 +205,17 @@ export const progressMethods = {
     },
 
     renderExerciseProgressList(rows) {
+        const list = Array.isArray(rows) ? rows : [];
         return `
-            <section class="mt-5" aria-labelledby="progress-exercises-title">
-                <h2 id="progress-exercises-title" class="mb-2 text-sm font-semibold text-surface-500 dark:text-surface-400">Прогресс по упражнениям</h2>
-                ${rows.length === 0
-                    ? '<div class="glass rounded-2xl p-4 text-sm text-surface-500 dark:text-surface-400">Нужно хотя бы две тренировки с одним упражнением.</div>'
+            <section class="workouts-subsection" aria-labelledby="progress-exercises-title">
+                <div class="workouts-subsection__head">
+                    <h3 id="progress-exercises-title" class="workouts-subsection__title">Прогресс по упражнениям</h3>
+                </div>
+                ${list.length === 0
+                    ? '<div class="glass rounded-2xl px-3 py-3 text-xs text-surface-500 dark:text-surface-400">Нужно хотя бы две тренировки с одним упражнением.</div>'
                     : `<div class="glass divide-y divide-surface-200/70 overflow-hidden rounded-2xl dark:divide-white/10">
-                        ${rows.map(row => `
-                            <button type="button" class="flex w-full items-center gap-3 p-3 text-left" data-progress-exercise data-exercise-name="${this.escapeHtml(row.name)}">
+                        ${list.map(row => `
+                            <button type="button" class="flex w-full items-center gap-3 px-3 py-2.5 text-left" data-progress-exercise data-exercise-name="${this.escapeHtml(row.name)}">
                                 <span class="min-w-0 flex-1 truncate text-sm font-semibold">${this.escapeHtml(row.name)}</span>
                                 <span class="${row.delta > 0 ? 'text-lime-600 dark:text-lime-400' : row.delta < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-surface-400'}">
                                     ${this.renderMiniSpark(row.points)}
@@ -292,19 +230,69 @@ export const progressMethods = {
         `;
     },
 
-    async renderExerciseProgress(container, app, exerciseName) {
-        if (!exerciseName) return;
-        container.innerHTML = `
-            <button type="button" data-exercise-back class="mb-3 flex h-11 items-center gap-2 text-sm font-semibold text-surface-500 dark:text-surface-400">
-                <span aria-hidden="true">←</span> Прогресс
-            </button>
-            <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
-        `;
-        const back = () => app.openWorkoutRoute ? app.openWorkoutRoute({ view: 'home' }) : this.renderProgressScreen(container, app);
-        container.querySelector('[data-exercise-back]')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            back();
+    async renderPersonalRecords(container, app, records = null) {
+        this.app = app;
+        this.stopWorkoutTimer();
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: 'Личные рекорды',
+            backView: 'home',
+            body: `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>`,
         });
+        if (!body) return;
+
+        let source = records;
+        if (!source) {
+            if (Array.isArray(this._homeData?.records)) {
+                source = this._homeData.records;
+            } else {
+                try {
+                    const statistics = await API.get('/workouts/statistics', app.state.tokens.access);
+                    source = statistics?.personal_records;
+                } catch (error) {
+                    console.error('[Workouts] Personal records load error:', error);
+                }
+                if (!source) source = this.getPersonalRecords(this.recentSessions || []);
+            }
+        }
+        if (!body.isConnected) return;
+
+        const list = (source || [])
+            .map(record => this.normalizePersonalRecord(record))
+            .filter(record => record.e1rm > 0);
+
+        body.innerHTML = list.length === 0
+            ? '<div class="py-8 text-center text-sm text-surface-400">Рекордов пока нет. Завершите тренировку с весами.</div>'
+            : `<div class="space-y-2">
+                ${list.map(record => `
+                    <div class="glass flex items-center justify-between gap-3 rounded-2xl p-4">
+                        <div class="min-w-0 flex-1">
+                            <h3 class="truncate text-sm font-semibold" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</h3>
+                            <p class="mt-0.5 text-xs text-surface-500 dark:text-surface-400">
+                                ${record.weight_kg} кг × ${record.reps}${record.date ? ` · ${Utils.formatDate(record.date)}` : ''}
+                            </p>
+                        </div>
+                        <div class="flex-shrink-0 text-right">
+                            <p class="text-lg font-bold text-lime-600 dark:text-lime-400">≈${Math.round(record.e1rm)} кг</p>
+                            <p class="text-[11px] text-surface-400">на 1 повтор</p>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>`;
+        return body;
+    },
+
+    async renderExerciseProgress(container, app, exerciseName) {
+        this.app = app;
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: 'Прогресс упражнения',
+            backView: 'home',
+            body: `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>`,
+        });
+        if (!body) return;
+        if (!exerciseName) {
+            body.innerHTML = Components.errorState('Упражнение не выбрано');
+            return;
+        }
 
         let data = null;
         try {
@@ -312,23 +300,22 @@ export const progressMethods = {
         } catch (error) {
             console.error('[Workouts] Exercise progress load error:', error);
         }
-        if (!container.isConnected) return;
+        if (!body.isConnected) return;
 
         if (!data) {
-            container.innerHTML = Components.errorState('Не удалось загрузить прогресс упражнения', back);
-            container.querySelector('[data-retry]')?.addEventListener('click', () => back());
+            body.innerHTML = Components.errorState('Не удалось загрузить прогресс упражнения');
             return;
         }
+
+        const titleEl = container.querySelector('[data-subscreen-title]');
+        if (titleEl) titleEl.textContent = data.exercise_name || exerciseName;
 
         const e1rmSeries = data.e1rm_series || [];
         const volumeSeries = data.volume_series || [];
         const best = (data.best_sets || [])[0] || null;
         const alert = data.progression_alert;
 
-        container.innerHTML = `
-            <button type="button" data-exercise-back class="mb-3 flex h-11 items-center gap-2 text-sm font-semibold text-surface-500 dark:text-surface-400">
-                <span aria-hidden="true">←</span> Прогресс
-            </button>
+        body.innerHTML = `
             <div class="glass rounded-2xl p-4">
                 <h2 class="text-lg font-bold">${this.escapeHtml(data.exercise_name || exerciseName)}</h2>
                 <p class="mt-1 text-xs text-surface-500 dark:text-surface-400">
@@ -356,9 +343,6 @@ export const progressMethods = {
                 ${Components.sparkline(volumeSeries, 64, 'Тоннаж по упражнению (кг)')}
             </div>
         `;
-        container.querySelector('[data-exercise-back]')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            back();
-        });
+        return body;
     },
 };
