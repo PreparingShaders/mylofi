@@ -12854,14 +12854,35 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .body-map--loading { min-height: 200px; }
 
+.muscle-explorer {
+    min-width: 0;
+    max-width: 100%;
+}
 .muscle-explorer .body-map-svg-host {
     max-width: min(100%, 40vh, 400px);
     margin-inline: auto;
 }
 .muscle-explorer-grid {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
     align-items: start;
+    min-width: 0;
+}
+.muscle-explorer-grid > * {
+    min-width: 0;
+}
+.muscle-explorer .workout-period-tabs {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.muscle-explorer .workout-period-tab {
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 11px;
+    white-space: nowrap;
 }
 @media (min-width: 1024px) {
     .muscle-explorer-grid {
@@ -12938,14 +12959,21 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         flex: 0 0 auto;
         white-space: nowrap;
     }
-    .muscle-explorer .workout-period-tabs,
-    .muscle-explorer .workout-period-tab {
-        min-height: 36px;
+    .muscle-explorer .workout-period-tabs {
+        padding: 2px;
+        gap: 2px;
     }
     .muscle-explorer .workout-period-tab {
-        padding: 0 10px;
+        min-height: 34px;
+        padding: 0 6px;
         font-size: 11px;
         white-space: nowrap;
+    }
+}
+@media (max-width: 360px) {
+    .muscle-explorer .workout-period-tab {
+        padding: 0 4px;
+        font-size: 10px;
     }
 }
 @media (max-width: 380px) {
