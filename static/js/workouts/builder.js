@@ -757,7 +757,11 @@ export const builderMethods = {
                 const m = document.getElementById('template-modal');
                 if (m) m.remove();
                 app.showToast('Шаблон создан!', 'success');
-                await this.renderTemplatesScreen(app.elements.pageContent, app);
+                if (app.openWorkoutRoute) {
+                    await app.openWorkoutRoute({ view: 'templates' });
+                } else {
+                    await this.renderTemplatesScreen(app.elements.pageContent, app);
+                }
             } catch (err) {
                 app.showToast(err.message || 'Ошибка создания шаблона', 'error');
                 createBtn.disabled = false;

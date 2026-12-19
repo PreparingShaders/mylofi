@@ -7474,59 +7474,7 @@ html:not(.dark) .rpe-popover__option:hover {
     padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
-.workouts-sticky-head {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: rgba(250, 250, 250, 0.88);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    backdrop-filter: blur(14px) saturate(160%);
-    border-bottom: 1px solid rgba(24, 24, 27, 0.06);
-}
-.dark .workouts-sticky-head {
-    background: rgba(9, 9, 11, 0.82);
-    border-bottom-color: rgba(255, 255, 255, 0.07);
-}
-
 /* ---- Mode tabs --------------------------------------------------------- */
-.workouts-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 3px;
-    padding: 3px;
-    border-radius: 14px;
-    background: rgba(24, 24, 27, 0.06);
-}
-.dark .workouts-tabs {
-    background: rgba(255, 255, 255, 0.07);
-}
-.workouts-tab {
-    min-height: 44px;
-    border-radius: 11px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #52525b;
-    transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
-}
-.workouts-tab:hover {
-    color: #18181b;
-}
-.dark .workouts-tab {
-    color: #a1a1aa;
-}
-.dark .workouts-tab:hover {
-    color: #f4f4f5;
-}
-.workouts-tab[aria-selected="true"] {
-    background: #ffffff;
-    color: #18181b;
-    box-shadow: 0 1px 3px rgba(24, 24, 27, 0.14);
-}
-.dark .workouts-tab[aria-selected="true"] {
-    background: #27272a;
-    color: #fafafa;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-}
 
 /* ---- Progress sub-tabs ------------------------------------------------- */
 .workouts-subtabs {
@@ -7590,29 +7538,6 @@ html:not(.dark) .rpe-popover__option:hover {
 }
 
 /* ---- Diary: active session -------------------------------------------- */
-.diary-active-card,
-.diary-start-card {
-    display: block;
-    width: 100%;
-    padding: 16px;
-    border-radius: 18px;
-    text-align: left;
-    background: #ffffff;
-    border: 1px solid rgba(24, 24, 27, 0.08);
-    box-shadow: 0 6px 24px rgba(24, 24, 27, 0.07);
-}
-.dark .diary-active-card,
-.dark .diary-start-card {
-    background: rgba(24, 24, 27, 0.72);
-    border-color: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-}
-.diary-active-card {
-    border-left: 4px solid #84cc16;
-}
-.diary-active-card:active {
-    transform: scale(0.995);
-}
 .diary-timer {
     flex-shrink: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -7623,59 +7548,8 @@ html:not(.dark) .rpe-popover__option:hover {
 .dark .diary-timer {
     color: #bef264;
 }
-.diary-badge {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 999px;
-    padding: 2px 8px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    background: rgba(245, 158, 11, 0.16);
-    color: #b45309;
-}
-.dark .diary-badge {
-    color: #fcd34d;
-}
 
 /* ---- Diary: start card ------------------------------------------------ */
-.diary-primary-cta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 50px;
-    border-radius: 14px;
-    background: #84cc16;
-    color: #09090b;
-    font-size: 15px;
-    font-weight: 800;
-    box-shadow: 0 6px 20px rgba(132, 204, 22, 0.35);
-    transition: transform 0.15s ease, background-color 0.15s ease;
-}
-.diary-primary-cta:hover { background: #a3e635; }
-.diary-primary-cta:active { transform: scale(0.985); }
-
-.diary-secondary-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    padding: 0 12px;
-    border-radius: 12px;
-    border: 1px solid rgba(24, 24, 27, 0.1);
-    font-size: 12px;
-    font-weight: 700;
-    color: #3f3f46;
-    transition: background-color 0.15s ease;
-}
-.diary-secondary-btn:hover { background: rgba(24, 24, 27, 0.04); }
-.dark .diary-secondary-btn {
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #e4e4e7;
-}
-.dark .diary-secondary-btn:hover { background: rgba(255, 255, 255, 0.07); }
 
 .diary-start-btn {
     flex-shrink: 0;
@@ -7691,47 +7565,6 @@ html:not(.dark) .rpe-popover__option:hover {
 .diary-start-btn:active { transform: scale(0.97); }
 
 /* ---- Diary: week strip ------------------------------------------------ */
-.workouts-week-strip {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
-}
-.week-day {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    padding: 6px 0;
-    border-radius: 10px;
-    background: rgba(24, 24, 27, 0.04);
-}
-.dark .week-day {
-    background: rgba(255, 255, 255, 0.05);
-}
-.week-day__label {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #a1a1aa;
-}
-.week-day__dot {
-    font-size: 10px;
-    line-height: 1;
-    color: #d4d4d8;
-}
-.dark .week-day__dot { color: #3f3f46; }
-.week-day.has-workout {
-    background: rgba(132, 204, 22, 0.16);
-}
-.week-day.has-workout .week-day__dot { color: #65a30d; }
-.dark .week-day.has-workout { background: rgba(132, 204, 22, 0.16); }
-.dark .week-day.has-workout .week-day__dot { color: #bef264; }
-.week-day.is-today {
-    outline: 2px solid #84cc16;
-    outline-offset: -2px;
-}
-.week-day.is-future { opacity: 0.45; }
 
 /* ---- KPIs ------------------------------------------------------------- */
 .workout-kpi {
@@ -7789,19 +7622,6 @@ html:not(.dark) .rpe-popover__option:hover {
 .diary-recent-row {
     display: flex;
     align-items: stretch;
-}
-.diary-record-banner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    border-radius: 18px;
-    padding: 14px 16px;
-    background: rgba(132, 204, 22, 0.12);
-    border: 1px solid rgba(132, 204, 22, 0.35);
-}
-.dark .diary-record-banner {
-    background: rgba(132, 204, 22, 0.1);
-    border-color: rgba(132, 204, 22, 0.3);
 }
 
 /* ---- Templates -------------------------------------------------------- */
@@ -7985,64 +7805,8 @@ html:not(.dark) .rpe-popover__option:hover {
 .workouts-page .mt-3 { margin-top: 9px; }
 
 /* ---- Sticky header ------------------------------------------------------ */
-.workouts-page .workouts-sticky-head {
-    background: linear-gradient(180deg, rgba(250, 250, 250, 0.9), rgba(250, 250, 250, 0.64));
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
-    border-bottom: 1px solid var(--w-line-soft);
-    box-shadow: 0 18px 36px -32px rgba(24, 24, 27, 0.45);
-}
-.dark .workouts-page .workouts-sticky-head {
-    background: linear-gradient(180deg, rgba(12, 12, 14, 0.88), rgba(9, 9, 11, 0.62));
-    border-bottom-color: rgba(255, 255, 255, 0.06);
-    box-shadow: 0 18px 40px -32px rgba(0, 0, 0, 0.9);
-}
-.workouts-page .workouts-sticky-head > div:first-child {
-    padding: 11px 16px 5px;
-}
-.workouts-page .workouts-sticky-head > div:last-child {
-    padding: 0 16px 9px;
-}
-.workouts-page .workouts-sticky-head h1 {
-    font-size: 17px;
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -0.025em;
-}
 
 /* ---- Mode tabs ---------------------------------------------------------- */
-.workouts-page .workouts-tabs {
-    gap: 2px;
-    padding: 2px;
-    border-radius: 12px;
-    background: rgba(24, 24, 27, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.55);
-    box-shadow: inset 0 1px 3px rgba(24, 24, 27, 0.07), 0 1px 0 rgba(255, 255, 255, 0.65);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-}
-.dark .workouts-page .workouts-tabs {
-    background: rgba(255, 255, 255, 0.045);
-    border-color: rgba(255, 255, 255, 0.05);
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-.workouts-page .workouts-tab {
-    min-height: 38px;
-    border-radius: 9px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: -0.005em;
-}
-.workouts-page .workouts-tab[aria-selected="true"] {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.82));
-    color: #18181b;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 16px -10px rgba(24, 24, 27, 0.5);
-}
-.dark .workouts-page .workouts-tab[aria-selected="true"] {
-    background: linear-gradient(180deg, rgba(63, 63, 70, 0.92), rgba(39, 39, 42, 0.88));
-    color: #fafafa;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -12px rgba(0, 0, 0, 0.8);
-}
 
 /* ---- Progress sub-tabs and period switch ------------------------------- */
 .workouts-page .workouts-subtabs {
@@ -8117,14 +7881,6 @@ html:not(.dark) .rpe-popover__option:hover {
 .workouts-page .glass.p-3 { padding: 10px 11px; }
 
 /* ---- Section eyebrows --------------------------------------------------- */
-.workouts-page #workouts-body section h2[id$="-title"]:not(#diary-start-title),
-.workouts-page #workouts-body section h3[id$="-title"] {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.085em;
-    text-transform: uppercase;
-    color: var(--w-muted);
-}
 
 /* ---- KPI tiles ---------------------------------------------------------- */
 .workouts-page .workout-kpi {
@@ -8156,61 +7912,7 @@ html:not(.dark) .rpe-popover__option:hover {
 .workouts-page .workout-kpi-card__label { font-size: 10px; }
 
 /* ---- Diary: start and active cards ------------------------------------- */
-.workouts-page .diary-start-card,
-.workouts-page .diary-active-card {
-    padding: 14px;
-    border-radius: 16px;
-    background:
-        radial-gradient(120% 80% at 50% -20%, rgba(132, 204, 22, 0.12), transparent 55%),
-        linear-gradient(155deg, var(--w-glass-deep), var(--w-glass-b));
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    backdrop-filter: blur(22px) saturate(170%);
-    border: 1px solid var(--w-line-strong);
-    box-shadow: var(--w-shadow), var(--w-inset);
-}
-.dark .workouts-page .diary-start-card,
-.dark .workouts-page .diary-active-card {
-    background:
-        radial-gradient(120% 80% at 50% -20%, rgba(132, 204, 22, 0.09), transparent 55%),
-        linear-gradient(155deg, rgba(45, 45, 49, 0.62), rgba(16, 16, 18, 0.55));
-    border-color: rgba(255, 255, 255, 0.1);
-}
-.workouts-page .diary-active-card { border-left: 3px solid #84cc16; }
 .workouts-page .diary-timer { font-size: 12px; letter-spacing: 0.01em; }
-
-.workouts-page .diary-primary-cta {
-    min-height: 46px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #bef264 0%, #a3e635 38%, #84cc16 72%, #65a30d 100%);
-    color: #111407;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    box-shadow: 0 12px 26px -14px rgba(101, 163, 13, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(63, 98, 18, 0.35);
-}
-.workouts-page .diary-primary-cta:hover { background: linear-gradient(135deg, #d9f99d 0%, #bef264 38%, #a3e635 72%, #84cc16 100%); }
-.workouts-page .diary-primary-cta:active { transform: scale(0.985); }
-
-.workouts-page .diary-secondary-btn {
-    min-height: 38px;
-    padding: 0 10px;
-    border-radius: 10px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.28));
-    border: 1px solid var(--w-line);
-    font-size: 11px;
-    font-weight: 600;
-    color: #3f3f46;
-    box-shadow: var(--w-inset);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-}
-.dark .workouts-page .diary-secondary-btn {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025));
-    border-color: var(--w-line);
-    color: #e4e4e7;
-}
-.workouts-page .diary-secondary-btn:hover { background: rgba(24, 24, 27, 0.055); }
-.dark .workouts-page .diary-secondary-btn:hover { background: rgba(255, 255, 255, 0.08); }
 
 .workouts-page .diary-start-btn {
     height: 36px;
@@ -8225,104 +7927,8 @@ html:not(.dark) .rpe-popover__option:hover {
 .workouts-page .diary-start-btn:active { transform: scale(0.97); }
 
 /* ---- Diary: week strip and recent rows --------------------------------- */
-.workouts-page .week-day {
-    gap: 1px;
-    padding: 5px 0 6px;
-    border-radius: 9px;
-    background: rgba(24, 24, 27, 0.035);
-    border: 1px solid transparent;
-}
-.dark .workouts-page .week-day {
-    background: rgba(255, 255, 255, 0.04);
-}
-.workouts-page .week-day__label { font-size: 8.5px; letter-spacing: 0.06em; }
-.workouts-page .week-day__date {
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -0.01em;
-    color: #3f3f46;
-    font-variant-numeric: tabular-nums;
-}
-.dark .workouts-page .week-day__date { color: #e4e4e7; }
-.workouts-page .week-day__dot {
-    width: 4px;
-    height: 4px;
-    margin-top: 2px;
-    border-radius: 999px;
-    background: rgba(24, 24, 27, 0.16);
-}
-.dark .workouts-page .week-day__dot { background: rgba(255, 255, 255, 0.2); }
-.workouts-page .week-day.has-workout .week-day__dot { background: #65a30d; }
-.dark .workouts-page .week-day.has-workout .week-day__dot { background: #bef264; }
 
 /* ---- Diary: week comparison ------------------------------------------- */
-.workouts-page .workout-week-card { overflow: hidden; }
-.workouts-page .week-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-top: 10px;
-}
-.workouts-page .week-metric {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    align-items: center;
-    gap: 7px;
-}
-.workouts-page .week-metric__value {
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: -0.015em;
-    font-variant-numeric: tabular-nums;
-}
-.workouts-page .week-metric__empty {
-    font-size: 10.5px;
-    line-height: 1.35;
-    color: var(--w-muted);
-}
-.workouts-page .week-delta {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 7px;
-    border-radius: 999px;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1.3;
-    font-variant-numeric: tabular-nums;
-}
-.workouts-page .week-delta.is-up { background: rgba(132, 204, 22, 0.16); color: #4d7c0f; }
-.dark .workouts-page .week-delta.is-up { background: rgba(132, 204, 22, 0.14); color: #bef264; }
-.workouts-page .week-delta.is-down { background: rgba(244, 63, 94, 0.12); color: #be123c; }
-.dark .workouts-page .week-delta.is-down { background: rgba(244, 63, 94, 0.16); color: #fda4af; }
-.workouts-page .week-delta.is-flat { background: rgba(24, 24, 27, 0.06); color: var(--w-muted); }
-.dark .workouts-page .week-delta.is-flat { background: rgba(255, 255, 255, 0.06); color: #a1a1aa; }
-.workouts-page .week-caption {
-    margin-top: 2px;
-    font-size: 10px;
-    color: var(--w-muted);
-}
-.workouts-page .week-footer__link { flex-shrink: 0; }
-.workouts-page .week-day.has-workout {
-    background: linear-gradient(180deg, rgba(132, 204, 22, 0.15), rgba(132, 204, 22, 0.08));
-    border-color: rgba(132, 204, 22, 0.25);
-}
-.workouts-page .week-day.is-today {
-    outline: 1.5px solid #84cc16;
-    outline-offset: -1.5px;
-}
-.workouts-page .week-day.is-future { opacity: 0.55; }
-.workouts-page .week-day.is-future .week-day__dot { color: #a1a1aa; }
-.dark .workouts-page .week-day.is-future .week-day__dot { color: #52525b; }
-.workouts-page #diary-start-title {
-    font-size: 15.5px;
-    font-weight: 700;
-    line-height: 1.25;
-    letter-spacing: -0.015em;
-}
 .workouts-page [data-diary-session-repeat] {
     height: 38px;
     width: 38px;
@@ -8330,23 +7936,6 @@ html:not(.dark) .rpe-popover__option:hover {
     font-size: 15px;
 }
 .workouts-page .diary-recent-row > button:first-child { padding: 10px 12px; }
-
-.workouts-page .diary-record-banner {
-    padding: 12px 13px;
-    border-radius: 16px;
-    background:
-        radial-gradient(120% 100% at 0% 0%, rgba(132, 204, 22, 0.2), transparent 60%),
-        linear-gradient(150deg, rgba(132, 204, 22, 0.12), rgba(132, 204, 22, 0.04));
-    border: 1px solid rgba(132, 204, 22, 0.28);
-    box-shadow: var(--w-inset);
-    -webkit-backdrop-filter: blur(16px) saturate(150%);
-    backdrop-filter: blur(16px) saturate(150%);
-}
-.dark .workouts-page .diary-record-banner {
-    background:
-        radial-gradient(120% 100% at 0% 0%, rgba(132, 204, 22, 0.14), transparent 60%),
-        linear-gradient(150deg, rgba(132, 204, 22, 0.08), rgba(132, 204, 22, 0.03));
-}
 
 /* ---- Templates ---------------------------------------------------------- */
 .workouts-page .template-chip {

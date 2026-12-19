@@ -160,7 +160,8 @@ class TestOfflineWorkout:
 
         # ── Warm the exercise catalog cache while online ──────────────────
         await page.click('.nav-item[data-page="workouts"]')
-        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=15000)
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=15000)
+        await page.wait_for_selector('#page-content [data-diary-start]', timeout=15000)
         # API/DB are module-scoped, not on window - import them by URL.
         await page.evaluate(
             """async () => {
@@ -180,7 +181,9 @@ class TestOfflineWorkout:
         await page.context.set_offline(True)
         await page.wait_for_function("() => navigator.onLine === false")
 
-        await page.click('[data-diary-start-empty]')
+        await page.click('[data-diary-start]')
+        await page.wait_for_selector('#workout-start-sheet [data-start-empty]', timeout=10000)
+        await page.click('#workout-start-sheet [data-start-empty]')
         await page.wait_for_selector("#workout-container", timeout=10000)
 
         # Add an exercise from the cached catalog. The picker opens on muscle
@@ -213,7 +216,8 @@ class TestOfflineWorkout:
             else:
                 await confirm.first.click()
             await page.wait_for_timeout(400)
-        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=10000)
+        await page.wait_for_selector('#page-content [data-workouts-home]', timeout=10000)
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
 
         # The completed session must be persisted locally and a completion
         # request must be queued for later replay.

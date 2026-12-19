@@ -2,8 +2,8 @@
  * Workout entry point and the small pieces shared by the three modes: record
  * normalisation, the free-form start and the record list.
  *
- * The screens themselves live in ./diary.js, ./templates.js and ./progress.js;
- * all of them are mixed into the `Workouts` singleton.
+ * The screens themselves live in ./home.js, ./templates.js, ./history.js and
+ * ./progress.js; all of them are mixed into the `Workouts` singleton.
  */
 import { Utils } from '../utils.js';
 

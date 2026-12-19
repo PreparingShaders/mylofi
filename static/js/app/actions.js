@@ -612,7 +612,7 @@ export const actionMethods = {
             // A session created offline has no server id yet: close it locally and queue the request
             if (Workouts.completeLocalSession(this)) {
                 await Workouts.clearActiveSessionState(this);
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 return;
             }
 
@@ -653,7 +653,7 @@ export const actionMethods = {
                     // Use saved session reference since currentSession is now null
                     await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
                     this.showToast('Тренировка завершена! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                    await this.renderPage('workouts');
+                    await this.returnToWorkoutsHome();
                     return;
                 }
                 // Network failure: preserve local state, queue completion for retry, clear active session.
@@ -672,7 +672,7 @@ export const actionMethods = {
                         { offlineSessionKey: null }
                     );
                     this.showToast('Тренировка завершена локально! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                    await this.renderPage('workouts');
+                    await this.returnToWorkoutsHome();
                     return;
                 }
                 // 401/404 or other HTTP error: persist locally so data survives a
@@ -689,11 +689,11 @@ export const actionMethods = {
                     ? 'Тренировка не найдена на сервере.'
                     : (e?.message || 'Ошибка завершения тренировки');
                 this.showToast(msg, 'error');
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 return;
             }
 
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
         } finally {
             // Always release the guard and the button, whatever path was taken.
             this.state.completingWorkout = false;
@@ -779,7 +779,7 @@ export const actionMethods = {
         if (Workouts.cancelLocalSession(this)) {
             Workouts.clearActiveSessionState(this);
             this.state.workoutScreenDismissed = false;
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
             return;
         }
         // Defensive: local session key is not an integer — never send it to
@@ -789,7 +789,7 @@ export const actionMethods = {
             Workouts.markSessionCancelledLocally(sessionId);
             Workouts.clearActiveSessionState(this);
             this.showToast('Тренировка отменена', 'info');
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
             this.state.workoutScreenDismissed = false;
             return;
         }
@@ -803,7 +803,7 @@ export const actionMethods = {
                 await Workouts.markSessionCancelledLocally(sessionId);
                 Workouts.clearActiveSessionState(this);
                 this.showToast('Тренировка отменена', 'info');
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 this.state.workoutScreenDismissed = false;
                 return;
             }
@@ -811,5 +811,5 @@ export const actionMethods = {
             return;
         }
         this.state.workoutScreenDismissed = false;
-        await this.renderPage('workouts');
+        await this.returnToWorkoutsHome();
     },};

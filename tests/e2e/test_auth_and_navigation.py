@@ -405,16 +405,53 @@ class TestNavigation:
         assert await page.locator("#meal-carousel").count() > 0
 
     async def test_navigate_to_workouts_tab(self, page: Page):
-        """Test navigation to Workouts tab."""
+        """Test navigation to the redesigned Workouts home."""
         await login(page, "free_user@mylofi.test")
 
         await page.click('.nav-item[data-page="workouts"]')
         await page.wait_for_selector("#page-content")
 
-        # Check for workouts content (uses h2)
-        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=10000)
-        workouts_title = await page.locator('#page-content h1:has-text("Тренировки")').count()
-        assert workouts_title > 0
+        # The home is a single page: body-map hero on top, no legacy header/tabs.
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+        assert await page.locator('#page-content h1:has-text("Тренировки")').count() == 0
+        assert await page.locator('#page-content .workouts-tabs').count() == 0
+        assert await page.locator('#page-content [data-diary-start]').count() == 1
+        assert await page.locator('#page-content [data-week-strip]').count() == 1
+        for title in ("Сводка", "Прогресс", "Шаблоны", "Последние записи"):
+            assert await page.locator(f'.workouts-section__title:has-text("{title}")').count() == 1
+
+    async def test_workouts_legacy_hash_redirects(self, page: Page):
+        """Old deep links redirect to the new views without adding history entries."""
+        await login(page, "free_user@mylofi.test")
+        await page.click('.nav-item[data-page="workouts"]')
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        # Old muscles tab is now the hero on the home.
+        await page.evaluate("() => { location.hash = '#workouts/progress/muscles'; }")
+        await page.wait_for_function("() => location.hash === '#workouts'")
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        # Old progress scrolls to the progress section on the home.
+        await page.evaluate("() => { location.hash = '#statistics'; }")
+        await page.wait_for_function("() => location.hash === '#workouts'")
+        await page.wait_for_selector('#page-content #workouts-progress', timeout=10000)
+
+        # Old history and templates land on their new sub-screens with a back button.
+        await page.evaluate("() => { location.hash = '#history'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/history'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("История")', timeout=10000)
+        assert await page.locator('#page-content [data-workouts-back]').count() == 1
+        await page.click('#page-content [data-workouts-back]')
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        await page.evaluate("() => { location.hash = '#templates'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/templates'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("Шаблоны")', timeout=10000)
+
+        # Progress history deep link redirects to the history detail route.
+        await page.evaluate("() => { location.hash = '#workouts/progress/history/123'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/history/123'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("Тренировка")', timeout=10000)
 
     async def test_navigate_to_profile_tab(self, page: Page):
         """Test navigation to Profile tab."""

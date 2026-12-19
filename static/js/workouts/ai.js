@@ -557,7 +557,7 @@ export const aiMethods = {
                 Workouts.clearActiveSessionState(app);
                 await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
                 app.showToast(OFFLINE_COMPLETE_MESSAGE, 'info');
-                await app.renderPage('workouts');
+                await app.returnToWorkoutsHome();
                 app.state.completingWorkout = false;
                 resetButton();
                 return;
@@ -576,7 +576,7 @@ export const aiMethods = {
                     { offlineSessionKey: null }
                 );
                 app.showToast(OFFLINE_COMPLETE_MESSAGE, 'info');
-                await app.renderPage('workouts');
+                await app.returnToWorkoutsHome();
                 app.state.completingWorkout = false;
                 resetButton();
                 return;

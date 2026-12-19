@@ -215,7 +215,7 @@ export const workoutMethods = {
                 this.state.activeWorkout = null;
                 this.state.workoutScreenDismissed = false;
                 this.saveState();
-                this.renderPage('workouts');
+                this.returnToWorkoutsHome();
                 return;
             }
 

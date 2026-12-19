@@ -1,7 +1,7 @@
 # Редизайн вкладки «Тренировки»: карта тела как главный модуль
 
 > **Дата:** 2026-12-19  
-> **Статус:** согласовано 2026-12-19, готов к реализации (код ещё не изменён)  
+> **Статус:** реализовано 2026-12-19 (этапы 1–4, тесты и SW-кэш v114)  
 > **Область:** `static/js/workouts/*`, `static/js/app/ui.js`, `static/js/app.js`,
 > `static/js/app/actions.js`, `static/js/workouts.js`, `static/css/styles.css`,
 > `static/sw.js`, frontend/e2e-тесты  

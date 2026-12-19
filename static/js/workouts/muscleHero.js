@@ -138,11 +138,6 @@ export const muscleHeroMethods = {
         this._muscleHeroRun = (this._muscleHeroRun || 0) + 1;
     },
 
-    // Backwards-compatible alias used by older call sites.
-    destroyMuscleExplorer() {
-        this.destroyMuscleHero();
-    },
-
     closeMuscleHeroSheets() {
         if (this._muscleHeroSheetClose) {
             const close = this._muscleHeroSheetClose;

@@ -10,12 +10,10 @@ import { offlineMethods } from './workouts/offline.js';
 import { timerMethods } from './workouts/timer.js';
 import { screenMethods } from './workouts/screen.js';
 import { frameMethods } from './workouts/frame.js';
-import { diaryMethods } from './workouts/diary.js';
 import { templateMethods } from './workouts/templates.js';
 import { progressMethods } from './workouts/progress.js';
 import { dashboardMethods } from './workouts/dashboard.js';
 import { ExerciseCatalogStore } from './workouts/exerciseCatalogStore.js';
-import { muscleExplorerMethods } from './workouts/muscleExplorer.js';
 import { muscleHeroMethods } from './workouts/muscleHero.js';
 import { homeMethods } from './workouts/home.js';
 
@@ -264,11 +262,9 @@ Object.assign(
     timerMethods,
     screenMethods,
     frameMethods,
-    diaryMethods,
     templateMethods,
     progressMethods,
     dashboardMethods,
-    muscleExplorerMethods,
     muscleHeroMethods,
     homeMethods,
 );

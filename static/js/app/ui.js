@@ -109,6 +109,21 @@ export const uiMethods = {
         });
     },
 
+    /**
+     * Return to the workouts home after finishing/cancelling a session (or
+     * leaving the tracking screen). Resets any nested route and hash so the
+     * user always lands on the new single-page home.
+     */
+    async returnToWorkoutsHome() {
+        Workouts.setRoute({ view: 'home' });
+        this._pendingWorkoutScroll = null;
+        this.state.currentPage = 'workouts';
+        this.markPageActive('workouts');
+        this.saveState();
+        this.updateHash('workouts');
+        return this.renderPage('workouts');
+    },
+
     replaceHash(hash) {
         const clean = String(hash || '').replace(/^#/, '');
         if (window.location.hash.slice(1) !== clean) {

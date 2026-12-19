@@ -82,8 +82,7 @@ export const frameMethods = {
     renderWorkoutsSubscreen(container, app, { title = '', action = '', body = '', backView = 'home', backId = null } = {}) {
         // Drop any previous explorer map instance/listeners before replacing DOM.
         this.destroyHome?.();
-        if (this.destroyMuscleHero) this.destroyMuscleHero();
-        else this.destroyMuscleExplorer?.();
+        this.destroyMuscleHero?.();
         container.innerHTML = `
             <div class="workouts-page workouts-subscreen">
                 <div class="workouts-subscreen-head">
@@ -133,27 +132,6 @@ export const frameMethods = {
         `;
     },
 
-    renderDiarySkeleton() {
-        return `
-            <div class="space-y-5">
-                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(3)}</div>
-                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
-                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(2)}</div>
-            </div>
-        `;
-    },
-
-    renderProgressSkeleton() {
-        return `
-            <div class="space-y-4">
-                <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>
-                <div class="grid grid-cols-2 gap-2">
-                    ${Array.from({ length: 4 }, () => '<div class="glass rounded-2xl p-4"><div class="workout-skeleton">' + this.workoutSkeleton(2) + '</div></div>').join('')}
-                </div>
-                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
-            </div>
-        `;
-    },
 };
 
 function isRouteView(value) {
