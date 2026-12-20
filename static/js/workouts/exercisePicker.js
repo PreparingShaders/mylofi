@@ -182,38 +182,40 @@ export const ExercisePicker = {
             return '';
         };
 
-        const exerciseTileHtml = (ex, showGroup, matchedTarget = null) => {
+        const exerciseTileHtml = (ex, showGroup, matchedTarget = null, options = {}) => {
             const isSelected = this.selected.has(String(ex.id));
             const matchedRole = matchedTarget?.role || null;
-            const regionText = matchedTarget?.region
+            const regionText = matchedTarget?.region && !options.hideRegion
                 ? (meta.muscle_regions?.[matchedTarget.region]?.label || '')
                 : '';
-            const roleClass = matchedRole === 'primary'
-                ? 'bg-lime-500/15 text-lime-700 dark:text-lime-300'
-                : 'bg-sky-500/10 text-sky-600 dark:text-sky-300';
+            // One quiet meta line instead of a row of competing pills: role is
+            // the only accent, everything else is muted secondary context.
+            const metaParts = [];
+            if (matchedRole && !options.hideRole) {
+                metaParts.push(`<span class="ep-meta-role ep-meta-role--${matchedRole}">${roleLabel(matchedRole)}</span>`);
+            }
+            if (showGroup) metaParts.push(`<span>${groupLabel(ex.muscle_group)}</span>`);
+            metaParts.push(`<span>${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>`);
+            if (regionText) metaParts.push(`<span>${this.escapeHtml(regionText)}</span>`);
+            const metaHtml = metaParts.join('<span class="ep-meta-sep" aria-hidden="true">·</span>');
             return `
                 <button type="button"
                         data-ex-id="${ex.id}"
                         aria-pressed="${isSelected}"
-                        class="glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
-                    <div class="flex items-start gap-2">
+                        class="ep-exercise-card glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
+                    <div class="flex items-center gap-2">
                         <div class="flex-1 min-w-0">
-                            <div class="font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
-                            <div class="mt-1 flex flex-wrap items-center gap-1">
-                                ${matchedRole ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded ${roleClass}">${roleLabel(matchedRole)}</span>` : ''}
-                                ${showGroup ? `<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${groupLabel(ex.muscle_group)}</span>` : ''}
-                                <span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-lime-500/15 text-lime-600 dark:text-lime-300">${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>
-                                ${regionText ? `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-zinc-500/10 dark:bg-white/5 text-zinc-500 dark:text-zinc-400">${this.escapeHtml(regionText)}</span>` : ''}
-                            </div>
+                            <div class="ep-exercise-title font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
+                            ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
                         </div>
                         ${multi ? `
-                            <svg class="w-5 h-5 flex-shrink-0 mt-0.5 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <svg class="w-5 h-5 flex-shrink-0 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 ${isSelected
                                     ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>'
                                     : '<circle cx="12" cy="12" r="8" stroke-width="1.5"/><path stroke-linecap="round" stroke-width="1.5" d="M12 8v8M8 12h8"/>'}
                             </svg>
                         ` : `
-                            <span class="text-surface-400 dark:text-surface-500 flex-shrink-0 mt-0.5" aria-hidden="true">⇢</span>
+                            <span class="text-surface-400 dark:text-surface-500 flex-shrink-0" aria-hidden="true">⇢</span>
                         `}
                     </div>
                 </button>
@@ -231,12 +233,13 @@ export const ExercisePicker = {
             </div>
         `;
 
-        const gridHtml = (items, showGroup, targetOptions = null) => `
+        const gridHtml = (items, showGroup, targetOptions = null, options = {}) => `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 ${items.map((ex) => exerciseTileHtml(
                     ex,
                     showGroup,
-                    targetOptions ? getMatchedTarget(ex, targetOptions) : null
+                    targetOptions ? getMatchedTarget(ex, targetOptions) : null,
+                    options
                 )).join('')}
             </div>
         `;
@@ -326,11 +329,6 @@ export const ExercisePicker = {
                 return;
             }
             const targetActive = mapHasTarget();
-            const summary = mapTarget.region
-                ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
-                : mapTarget.group
-                    ? groupLabel(mapTarget.group)
-                    : 'Выберите мышцу';
             const regions = mapTarget.group
                 ? Object.entries(meta.muscle_regions || {})
                     .filter(([, entry]) => entry?.group === mapTarget.group)
@@ -342,50 +340,41 @@ export const ExercisePicker = {
                 ['primary', 'Основные'],
                 ['secondary', 'Вспомогательные'],
             ];
+            const chipClass = 'min-h-[30px] rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors';
+            const idleChip = `${chipClass} bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300`;
+            const groupActive = `${chipClass} bg-lime-500 text-zinc-950`;
+            const regionActive = `${chipClass} bg-zinc-900 text-white dark:bg-white dark:text-zinc-950`;
             sideEl.innerHTML = `
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex min-w-0 items-baseline gap-1">
-                        <span class="text-[9px] uppercase tracking-wider font-semibold text-surface-400">Выбрано</span>
-                        <span class="truncate text-xs font-bold leading-tight">${summary}</span>
-                    </div>
-                    ${targetActive ? `
-                        <button type="button" data-ep-target-reset
-                                class="flex-shrink-0 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10">
-                            Сбросить
-                        </button>
-                    ` : ''}
-                </div>
-                ${!targetActive ? '<div class="text-[10px] leading-tight text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
                 ${fatigueWarning ? `
-                    <div class="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-                        Эта группа недавно получала нагрузку — ориентируйтесь на самочувствие.
+                    <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700 dark:text-amber-300">
+                        Группа недавно нагружена — ориентируйтесь на самочувствие.
                     </div>
                 ` : ''}
-                <div class="space-y-1">
-                    <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Группы</div>
+                <div class="ep-filter-row">
+                    <span class="ep-filter-label text-surface-400 dark:text-surface-500">Группа</span>
                     <div class="ep-chip-row">
                         ${bodyGroupKeys().map((key) => `
                             <button type="button" data-ep-map-group="${this.escapeHtml(key)}"
                                     aria-pressed="${mapTarget.group === key}"
-                                    class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapTarget.group === key ? 'bg-lime-500 text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                    class="${mapTarget.group === key ? groupActive : idleChip}">
                                 ${groupLabel(key)}
                             </button>
                         `).join('')}
                     </div>
                 </div>
                 ${regions.length ? `
-                    <div class="space-y-1">
-                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Регионы</div>
+                    <div class="ep-filter-row">
+                        <span class="ep-filter-label text-surface-400 dark:text-surface-500">Регион</span>
                         <div class="ep-chip-row">
                             <button type="button" data-ep-map-region=""
                                     aria-pressed="${!mapTarget.region}"
-                                    class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${!mapTarget.region ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                    class="${!mapTarget.region ? regionActive : idleChip}">
                                 Вся группа
                             </button>
                             ${regions.map(([key, entry]) => `
                                 <button type="button" data-ep-map-region="${this.escapeHtml(key)}"
                                         aria-pressed="${mapTarget.region === key}"
-                                        class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapTarget.region === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                        class="${mapTarget.region === key ? regionActive : idleChip}">
                                     ${this.escapeHtml(entry?.label || key)}
                                 </button>
                             `).join('')}
@@ -393,20 +382,32 @@ export const ExercisePicker = {
                     </div>
                 ` : ''}
                 ${mapTarget.group ? `
-                    <div class="space-y-1">
-                        <div class="text-[10px] uppercase tracking-wider font-semibold text-surface-400">Роль цели</div>
+                    <div class="ep-filter-row">
+                        <span class="ep-filter-label text-surface-400 dark:text-surface-500">Роль</span>
                         <div class="ep-chip-row">
                             ${roleOptions.map(([key, label]) => `
                                 <button type="button" data-ep-role="${key}"
                                         aria-pressed="${mapRole === key}"
-                                        class="min-h-[36px] rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-colors ${mapRole === key ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300'}">
+                                        class="${mapRole === key ? regionActive : idleChip}">
                                     ${label}
                                 </button>
                             `).join('')}
                         </div>
                     </div>
                 ` : ''}
+                ${!targetActive ? '<div class="text-[10px] leading-tight text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
             `;
+            sideEl.querySelectorAll('.ep-chip-row').forEach((row) => {
+                const active = row.querySelector('[aria-pressed="true"]');
+                if (!active || row.scrollWidth <= row.clientWidth) return;
+                const rowRect = row.getBoundingClientRect();
+                const activeRect = active.getBoundingClientRect();
+                if (activeRect.left < rowRect.left) {
+                    row.scrollLeft -= rowRect.left - activeRect.left + 8;
+                } else if (activeRect.right > rowRect.right) {
+                    row.scrollLeft += activeRect.right - rowRect.right + 8;
+                }
+            });
             syncHeaderTitle();
             if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
         };
@@ -490,6 +491,12 @@ export const ExercisePicker = {
                 panel.classList.toggle('sm:max-w-md', !mapActive);
                 panel.classList.toggle('ep-panel--map', mapActive);
             }
+            const resetBtn = root.querySelector('#ep-map-reset');
+            resetBtn?.classList.toggle('hidden', !targetActive);
+            const mapHint = root.querySelector('#ep-map-hint');
+            if (mapHint) {
+                mapHint.style.display = (!mapActive || targetActive || narrow) ? 'none' : '';
+            }
             syncHeaderTitle();
             if (mapActive) {
                 ensureMap();
@@ -518,7 +525,10 @@ export const ExercisePicker = {
                 const targetActive = mapHasTarget();
                 const narrow = isNarrowViewport();
                 const searchExpanded = narrow && searchFocused;
-                const splitResults = narrow && targetActive && !needle && !searchExpanded;
+                const tileMetaOpts = {
+                    hideRegion: Boolean(mapTarget.region),
+                    hideRole: mapRole !== 'any',
+                };
                 if (needle) {
                     const baseItems = targetActive
                         ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
@@ -528,7 +538,7 @@ export const ExercisePicker = {
                     );
                     const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
                     html = matches.length
-                        ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true, targetOptions)}`
+                        ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, !targetActive, targetOptions, tileMetaOpts)}`
                         : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
                 } else if (searchExpanded) {
                     const items = targetActive
@@ -536,23 +546,16 @@ export const ExercisePicker = {
                         : exercises;
                     const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
                     html = items.length
-                        ? `${mapSplitHeaderHtml(items.length)}${gridHtml(items, true, targetOptions)}`
+                        ? `${mapSplitHeaderHtml(items.length)}${gridHtml(items, !targetActive, targetOptions, tileMetaOpts)}`
                         : `${mapSplitHeaderHtml(0)}${emptyHtml('Ничего не найдено')}`;
                 } else if (!targetActive) {
                     html = emptyHtml('Нажмите на мышцу на карте или выберите группу в списке');
                 } else {
                     const items = filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole });
-                    const summary = mapTarget.region
-                        ? `${groupLabel(mapTarget.group)} · ${regionLabel(mapTarget.region)}`
-                        : groupLabel(mapTarget.group);
-                    const header = splitResults
-                        ? mapSplitHeaderHtml(items.length)
-                        : viewHeaderHtml(summary, items.length);
-                    const emptyHeader = splitResults
-                        ? mapSplitHeaderHtml(0)
-                        : viewHeaderHtml(summary, 0);
+                    const header = mapSplitHeaderHtml(items.length);
+                    const emptyHeader = mapSplitHeaderHtml(0);
                     html = items.length
-                        ? `${header}${gridHtml(items, true, { ...mapTarget, role: mapRole })}`
+                        ? `${header}${gridHtml(items, false, { ...mapTarget, role: mapRole }, tileMetaOpts)}`
                         : `${emptyHeader}${emptyHtml('Для этой цели пока нет упражнений')}`;
                 }
             } else if (needle) {
@@ -683,7 +686,11 @@ export const ExercisePicker = {
                                         Сзади
                                     </button>
                                 </div>
-                                <span class="hidden text-[11px] text-surface-400 dark:text-surface-500 sm:inline">Нажмите на мышцу — откроется вся группа</span>
+                                <span id="ep-map-hint" class="hidden text-[11px] text-surface-400 dark:text-surface-500 sm:inline">Нажмите на мышцу</span>
+                                <button type="button" id="ep-map-reset" data-ep-target-reset
+                                        class="ep-map-reset flex-shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-semibold text-surface-500 hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-white/10 ${mapHasTarget() ? '' : 'hidden'}">
+                                    Сбросить
+                                </button>
                             </div>
                             <div id="ep-map-grid" class="grid gap-2 sm:gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
                                 <div id="ep-map-svg" class="min-w-0"></div>

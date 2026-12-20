@@ -12497,6 +12497,52 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     max-width: min(100%, 30vh, 230px);
     margin-inline: auto;
 }
+/* Picker map filters: inline tiny labels keep the controls compact instead
+   of three stacked heading rows. */
+#ep-map-side .ep-filter-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+#ep-map-side .ep-filter-row + .ep-filter-row { margin-top: 4px; }
+#ep-map-side .ep-filter-label {
+    flex: 0 0 46px;
+    padding-top: 8px;
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+#ep-map-side .ep-filter-row .ep-chip-row {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.ep-map-reset {
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+/* Exercise rows: one quiet metadata line (role · equipment · context) rather
+   than a row of neon pills on every card. */
+#ep-list .ep-exercise-card { padding: 10px 12px; }
+.ep-exercise-title { line-height: 1.25; }
+.ep-exercise-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 5px;
+    margin-top: 3px;
+    font-size: 10px;
+    line-height: 1.2;
+    font-weight: 550;
+    color: #71717a;
+}
+.dark .ep-exercise-meta { color: #a1a1aa; }
+.ep-meta-role { font-weight: 750; }
+.ep-meta-role--primary { color: #4d7c0f; }
+.dark .ep-meta-role--primary { color: #bef264; }
+.ep-meta-role--secondary { color: #0369a1; }
+.dark .ep-meta-role--secondary { color: #7dd3fc; }
+.ep-meta-sep { opacity: 0.55; }
 .ep-mode-tab {
     min-height: 34px !important;
     padding: 0 10px !important;
@@ -12620,21 +12666,26 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         gap: 0.2rem;
     }
     #ep-map-side .ep-chip-row > button {
-        min-height: 26px !important;
-        padding: 2px 6px !important;
-        border-radius: 8px !important;
-        font-size: 10px !important;
+        min-height: 25px !important;
+        padding: 2px 5px !important;
+        border-radius: 7px !important;
+        font-size: 9.5px !important;
         line-height: 1.1 !important;
     }
-    #ep-map-side .space-y-1 > :not([hidden]) ~ :not([hidden]) {
-        margin-top: 0.125rem;
+    #ep-map-side .ep-filter-row {
+        gap: 4px;
+    }
+    #ep-map-side .ep-filter-row + .ep-filter-row {
+        margin-top: 3px;
+    }
+    #ep-map-side .ep-filter-label {
+        flex-basis: 38px;
+        padding-top: 7px;
+        font-size: 8px;
+        letter-spacing: 0.04em;
     }
     #ep-map-side > :not([hidden]) ~ :not([hidden]) {
         margin-top: 0.3rem !important;
-    }
-    #ep-map-side .text-\[10px\].uppercase {
-        font-size: 9px !important;
-        line-height: 1.1 !important;
     }
     /* Compact exercise rows: more cards fit in the visible list. */
     #ep-list > * + * {
@@ -12651,13 +12702,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         font-size: 12px !important;
         line-height: 1.2 !important;
     }
-    #ep-list [data-ex-id] .mt-1 {
-        margin-top: 0.15rem !important;
-        gap: 0.2rem !important;
-    }
-    #ep-list [data-ex-id] .mt-1 .rounded {
-        padding: 1px 4px !important;
-        font-size: 8px !important;
+    #ep-list [data-ex-id] .ep-exercise-meta {
+        margin-top: 2px !important;
+        gap: 1px 4px !important;
+        font-size: 9px !important;
         line-height: 1.15 !important;
     }
     #ep-list [data-ex-id] svg {
@@ -12733,6 +12781,19 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         padding: 0 4px;
         font-size: 10px;
     }
+}
+@media (max-width: 480px) {
+    /* Narrow phones: keep each filter strip to one swipeable row so the
+       exercise list starts much higher on the screen. */
+    #ep-map-side .ep-chip-row {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 1px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    #ep-map-side .ep-chip-row::-webkit-scrollbar { display: none; }
+    #ep-map-side .ep-chip-row > button { flex: 0 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
     .body-map__group path { transition: none !important; }
