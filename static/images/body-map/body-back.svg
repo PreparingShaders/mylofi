@@ -12,9 +12,9 @@
       --bm-line: var(--bm-line-color, #b9bfc9);
       --bm-level-0: var(--bm-level-0-color, #3f4348);
       --bm-level-1: var(--bm-level-1-color, #1f5045);
-      --bm-level-2: var(--bm-level-2-color, #2f8a5f);
-      --bm-level-3: var(--bm-level-3-color, #d08228);
-      --bm-level-4: var(--bm-level-4-color, #d64b45);
+      --bm-level-2: var(--bm-level-2-color, #2c7c59);
+      --bm-level-3: var(--bm-level-3-color, #60b34f);
+      --bm-level-4: var(--bm-level-4-color, #b4ed4d);
       --bm-state-ready: var(--bm-state-ready-color, #2c7c59);
       --bm-state-recovering: var(--bm-state-recovering-color, #7c7a2c);
       --bm-state-fatigued: var(--bm-state-fatigued-color, #b26a2c);
@@ -24,36 +24,27 @@
       --bm-state-within_target: var(--bm-state-within-target-color, #3f4348);
       --bm-state-above_target: var(--bm-state-above-target-color, #7c5cc4);
       --bm-state-insufficient_data: var(--bm-state-insufficient-data-color, #4a4d52);
+      --bm-path-opacity: var(--bm-stroke-opacity, .2);
+      --bm-line-opacity: var(--bm-detail-opacity, .2);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     .body-map__base {
       fill: var(--bm-base);
       stroke: var(--bm-outline);
-      stroke-width: .7;
+      stroke-width: 1;
       stroke-linejoin: round;
     }
     .body-map__hair {
       fill: var(--bm-hair);
       stroke: var(--bm-outline);
-      stroke-width: .6;
+      stroke-width: .8;
       stroke-linejoin: round;
     }
     .body-map__soft {
       fill: var(--bm-soft);
       stroke: var(--bm-line);
-      stroke-opacity: .2;
-      stroke-width: .62;
-      stroke-linejoin: round;
-    }
-    .body-map__brow { fill: #3b3f46; }
-    .body-map__eye { fill: #42474f; }
-    .body-map__pupil { fill: #181a1f; }
-    .body-map__lip { fill: #2b2e34; }
-    .body-map__nose {
-      fill: none;
-      stroke: var(--bm-outline);
-      stroke-width: 1;
-      stroke-linecap: round;
+      stroke-opacity: var(--bm-path-opacity);
+      stroke-width: .72;
       stroke-linejoin: round;
     }
     .body-map__line {
@@ -62,7 +53,7 @@
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .2;
+      opacity: var(--bm-line-opacity);
     }
     .body-map__group {
       cursor: pointer;
@@ -71,8 +62,8 @@
     .body-map__group path {
       fill: var(--bm-level-0);
       stroke: var(--bm-line);
-      stroke-opacity: .2;
-      stroke-width: .62;
+      stroke-opacity: var(--bm-path-opacity);
+      stroke-width: .8;
       stroke-linejoin: round;
       transition: fill .25s ease;
     }
@@ -117,7 +108,7 @@
     }
     .body-map__group path.is-selected,
     .body-map__group path[data-selected="true"] {
-      stroke: var(--bm-select-color, #fafafa);
+      stroke: var(--bm-select-color, #a3e635);
       stroke-opacity: 1;
       stroke-width: 1.8;
       vector-effect: non-scaling-stroke;

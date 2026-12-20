@@ -12378,13 +12378,15 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
    for the standalone preview. */
 .body-map,
 .muscle-explorer {
-    --bm-base-color: #eceef2;
-    --bm-outline-color: #c7ccd6;
-    --bm-soft-color: #d9dde5;
-    --bm-hair-color: #dfe2e8;
-    --bm-detail-color: #b8bec9;
-    --bm-line-color: #3f4652;
-    --bm-level-0-color: #c9ced8;
+    --bm-base-color: #e7eaf1;
+    --bm-outline-color: #6f7a8d;
+    --bm-soft-color: #d3d8e2;
+    --bm-hair-color: #cfd5e0;
+    --bm-detail-color: #8b95a6;
+    --bm-line-color: #3b4453;
+    --bm-stroke-opacity: .55;
+    --bm-detail-opacity: .42;
+    --bm-level-0-color: #bcc4d1;
     --bm-level-1-color: #b7dccb;
     --bm-level-2-color: #6dbf8b;
     --bm-level-3-color: #e79a2e;
@@ -12403,11 +12405,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .dark .body-map,
 .dark .muscle-explorer {
     --bm-base-color: #25272b;
-    --bm-outline-color: #363b42;
+    --bm-outline-color: #4a515d;
     --bm-soft-color: #383c43;
     --bm-hair-color: #31353b;
     --bm-detail-color: #14161a;
-    --bm-line-color: #b9bfc9;
+    --bm-line-color: #c3c9d3;
+    --bm-stroke-opacity: .34;
+    --bm-detail-opacity: .24;
     --bm-level-0-color: #3f4348;
     --bm-level-1-color: #1f5045;
     --bm-level-2-color: #2f8a5f;

@@ -74,36 +74,27 @@ STYLE = """
       --bm-state-within_target: var(--bm-state-within-target-color, #3f4348);
       --bm-state-above_target: var(--bm-state-above-target-color, #7c5cc4);
       --bm-state-insufficient_data: var(--bm-state-insufficient-data-color, #4a4d52);
+      --bm-path-opacity: var(--bm-stroke-opacity, .2);
+      --bm-line-opacity: var(--bm-detail-opacity, .2);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     .body-map__base {
       fill: var(--bm-base);
       stroke: var(--bm-outline);
-      stroke-width: .7;
+      stroke-width: 1;
       stroke-linejoin: round;
     }
     .body-map__hair {
       fill: var(--bm-hair);
       stroke: var(--bm-outline);
-      stroke-width: .6;
+      stroke-width: .8;
       stroke-linejoin: round;
     }
     .body-map__soft {
       fill: var(--bm-soft);
       stroke: var(--bm-line);
-      stroke-opacity: .2;
-      stroke-width: .62;
-      stroke-linejoin: round;
-    }
-    .body-map__brow { fill: #3b3f46; }
-    .body-map__eye { fill: #42474f; }
-    .body-map__pupil { fill: #181a1f; }
-    .body-map__lip { fill: #2b2e34; }
-    .body-map__nose {
-      fill: none;
-      stroke: var(--bm-outline);
-      stroke-width: 1;
-      stroke-linecap: round;
+      stroke-opacity: var(--bm-path-opacity);
+      stroke-width: .72;
       stroke-linejoin: round;
     }
     .body-map__line {
@@ -112,7 +103,7 @@ STYLE = """
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .2;
+      opacity: var(--bm-line-opacity);
     }
     .body-map__group {
       cursor: pointer;
@@ -121,8 +112,8 @@ STYLE = """
     .body-map__group path {
       fill: var(--bm-level-0);
       stroke: var(--bm-line);
-      stroke-opacity: .2;
-      stroke-width: .62;
+      stroke-opacity: var(--bm-path-opacity);
+      stroke-width: .8;
       stroke-linejoin: round;
       transition: fill .25s ease;
     }
@@ -289,19 +280,6 @@ HAIR_BACK = [
     (260, 110), (258, 96), (255.5, 86),
 ]
 
-BROW_R = [(309, 83), (314, 79.5), (322, 78.5), (330, 81.5), (330.5, 84.5),
-          (322, 82.5), (315, 83.5), (310, 86)]
-EYE_R = [(311.5, 94.5), (315.5, 91.5), (322, 91), (326.5, 93.5), (322, 96), (316, 96.2)]
-PUPIL_R = (319.2, 93.4)
-NOSE_LINES = [
-    [(299.8, 91), (298.6, 100), (297, 108), (296.2, 112)],
-    [(296, 113.5), (297.5, 116), (301, 116.5)],
-    [(303, 113.5), (304.5, 115), (304, 116.5)],
-]
-LIP = [(289.5, 128), (295, 124.5), (300, 125.5), (305, 124.5), (310.5, 128),
-       (305.5, 131.5), (300, 132.5), (294.5, 131.5)]
-MOUTH_LINE = [(289.5, 128), (295, 128.5), (300, 129), (305, 128.5), (310.5, 128)]
-
 HAIR_LINES = [
     [(264, 40), (276, 30), (292, 25)],
     [(270, 48), (282, 38), (298, 32)],
@@ -348,25 +326,10 @@ def path_tag(d: str, region: str, side: str, indent: str = "      ") -> str:
 
 def base_detail_right(view: str) -> list[str]:
     lines: list[str] = []
+    # The mannequin face is intentionally featureless: stylised eyes, brows
+    # and lips read as uncanny at map scale, so the head relies on the clean
+    # silhouette and hair shape only.
     if view == "front":
-        lines.append(
-            f'    <path class="body-map__eye" d="{smooth_closed_path(EYE_R)}"/>'
-            f'<path class="body-map__eye" d="{smooth_closed_path(EYE_R)}"{MIRROR}/>'
-        )
-        lines.append(
-            f'    <circle class="body-map__pupil" cx="{PUPIL_R[0]}" cy="{PUPIL_R[1]}" r="2.1"/>'
-            f'<circle class="body-map__pupil" cx="{600 - PUPIL_R[0]}" cy="{PUPIL_R[1]}" r="2.1"/>'
-        )
-        lines.append(
-            f'    <path class="body-map__brow" d="{smooth_closed_path(BROW_R)}"/>'
-            f'<path class="body-map__brow" d="{smooth_closed_path(BROW_R)}"{MIRROR}/>'
-        )
-        for pts in NOSE_LINES:
-            d = open_path(pts)
-            lines.append(f'    <path class="body-map__nose" d="{d}"/>')
-        lip = smooth_closed_path(LIP)
-        lines.append(f'    <path class="body-map__lip" d="{lip}"/>')
-        lines.append(f'    <path class="body-map__line" d="{open_path(MOUTH_LINE)}"/>')
         hand = HAND_FRONT
         foot = FOOT_FRONT
     else:
