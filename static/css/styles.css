@@ -12492,31 +12492,103 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         justify-content: center;
     }
 }
+#ep-map-grid {
+    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+}
 #ep-map-svg {
     width: 100%;
-    max-width: min(100%, 30vh, 230px);
+    max-width: min(100%, 30vh, 220px);
     margin-inline: auto;
 }
-/* Picker map filters: inline tiny labels keep the controls compact instead
-   of three stacked heading rows. */
-#ep-map-side .ep-filter-row {
+/* Picker map pipeline: compact cascading dropdowns replace the block of
+   filter chips, freeing vertical room for a larger body map. */
+.ep-pipeline {
     display: flex;
-    align-items: flex-start;
-    gap: 6px;
+    flex-direction: column;
+    gap: 5px;
 }
-#ep-map-side .ep-filter-row + .ep-filter-row { margin-top: 4px; }
-#ep-map-side .ep-filter-label {
+.ep-pipeline-step {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.ep-pipeline-label {
     flex: 0 0 46px;
-    padding-top: 8px;
     font-size: 9px;
-    line-height: 1;
+    line-height: 1.1;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+    color: #71717a;
 }
-#ep-map-side .ep-filter-row .ep-chip-row {
+.dark .ep-pipeline-label { color: #a1a1aa; }
+.ep-select-wrap {
+    position: relative;
+    display: block;
     flex: 1 1 auto;
     min-width: 0;
+}
+.ep-select-wrap::after {
+    content: "";
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid #71717a;
+    border-bottom: 1.5px solid #71717a;
+    transform: translateY(-65%) rotate(45deg);
+    pointer-events: none;
+}
+.ep-select {
+    width: 100%;
+    min-height: 29px;
+    padding: 4px 24px 4px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    background: #f4f4f5;
+    color: #18181b;
+    /* index.html forces 16px on every select for iOS zoom; the pipeline is a
+       compact control, so it opts back into the smaller type explicitly. */
+    font-size: 11px !important;
+    font-weight: 650;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    appearance: none;
+    -webkit-appearance: none;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.dark .ep-select {
+    border-color: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f4f4f5;
+}
+.ep-select option {
+    background: #ffffff;
+    color: #18181b;
+}
+.dark .ep-select option {
+    background: #27272a;
+    color: #f4f4f5;
+}
+.ep-select:focus-visible {
+    outline: 2px solid #84cc16;
+    outline-offset: 1px;
+}
+.ep-fatigue-note {
+    margin-top: 6px;
+    font-size: 9.5px;
+    line-height: 1.25;
+    font-weight: 600;
+    color: #b45309;
+}
+.dark .ep-fatigue-note { color: #fcd34d; }
+.ep-pipeline-hint {
+    margin-top: 6px;
+    font-size: 10px;
+    line-height: 1.25;
+    color: #a1a1aa;
 }
 .ep-map-reset {
     transition: background-color 0.16s ease, color 0.16s ease;
@@ -12638,16 +12710,16 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         border-radius: 12px;
         font-size: 12px;
     }
-    /* Mobile map picker keeps the map + selected-muscle controls beside each
+    /* Mobile map picker keeps the larger map + compact pipeline beside each
        other, and scrolls only the exercise list below them. */
     #ep-map-grid {
-        grid-template-columns: 124px minmax(0, 1fr);
+        grid-template-columns: minmax(0, 164px) minmax(0, 1fr);
         gap: 0.5rem;
         align-items: start;
     }
     #ep-map-svg {
         width: 100%;
-        max-width: 124px;
+        max-width: 164px;
         margin: 0 auto;
     }
     #ep-map-pane > div:first-child button {
@@ -12658,31 +12730,25 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     #ep-map-side {
         min-width: 0;
     }
-    /* On mobile all groups/regions/roles are visible at once (wrapped chips,
-       no horizontal carousel). */
-    #ep-map-side .ep-chip-row {
-        flex-wrap: wrap;
-        overflow: visible;
-        gap: 0.2rem;
-    }
-    #ep-map-side .ep-chip-row > button {
-        min-height: 25px !important;
-        padding: 2px 5px !important;
-        border-radius: 7px !important;
-        font-size: 9.5px !important;
-        line-height: 1.1 !important;
-    }
-    #ep-map-side .ep-filter-row {
-        gap: 4px;
-    }
-    #ep-map-side .ep-filter-row + .ep-filter-row {
-        margin-top: 3px;
-    }
-    #ep-map-side .ep-filter-label {
-        flex-basis: 38px;
-        padding-top: 7px;
+    #ep-map-side .ep-pipeline { gap: 4px; }
+    #ep-map-side .ep-pipeline-step { gap: 4px; }
+    #ep-map-side .ep-pipeline-label {
+        flex-basis: 34px;
         font-size: 8px;
         letter-spacing: 0.04em;
+    }
+    #ep-map-side .ep-select {
+        min-height: 27px;
+        padding: 3px 18px 3px 6px;
+        border-radius: 7px;
+        font-size: 10px !important;
+        font-weight: 620;
+    }
+    #ep-map-side .ep-select-wrap::after { right: 5px; }
+    #ep-map-side .ep-fatigue-note,
+    #ep-map-side .ep-pipeline-hint {
+        margin-top: 4px;
+        font-size: 9px;
     }
     #ep-map-side > :not([hidden]) ~ :not([hidden]) {
         margin-top: 0.3rem !important;
@@ -12781,19 +12847,6 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         padding: 0 4px;
         font-size: 10px;
     }
-}
-@media (max-width: 480px) {
-    /* Narrow phones: keep each filter strip to one swipeable row so the
-       exercise list starts much higher on the screen. */
-    #ep-map-side .ep-chip-row {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        padding-bottom: 1px;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
-    #ep-map-side .ep-chip-row::-webkit-scrollbar { display: none; }
-    #ep-map-side .ep-chip-row > button { flex: 0 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
     .body-map__group path { transition: none !important; }

@@ -315,7 +315,7 @@ export const ExercisePicker = {
                 const raw = mapTarget.region
                     ? (meta.muscle_regions?.[mapTarget.region]?.label || mapTarget.region)
                     : (meta.muscle_groups?.[mapTarget.group] || mapTarget.group);
-                titleEl.textContent = `Упражнения: ${raw}`;
+                titleEl.textContent = raw;
             } else {
                 titleEl.textContent = baseTitle;
             }
@@ -340,74 +340,49 @@ export const ExercisePicker = {
                 ['primary', 'Основные'],
                 ['secondary', 'Вспомогательные'],
             ];
-            const chipClass = 'min-h-[30px] rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors';
-            const idleChip = `${chipClass} bg-zinc-100 text-surface-600 dark:bg-white/5 dark:text-surface-300`;
-            const groupActive = `${chipClass} bg-lime-500 text-zinc-950`;
-            const regionActive = `${chipClass} bg-zinc-900 text-white dark:bg-white dark:text-zinc-950`;
-            sideEl.innerHTML = `
-                ${fatigueWarning ? `
-                    <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700 dark:text-amber-300">
-                        Группа недавно нагружена — ориентируйтесь на самочувствие.
-                    </div>
-                ` : ''}
-                <div class="ep-filter-row">
-                    <span class="ep-filter-label text-surface-400 dark:text-surface-500">Группа</span>
-                    <div class="ep-chip-row">
-                        ${bodyGroupKeys().map((key) => `
-                            <button type="button" data-ep-map-group="${this.escapeHtml(key)}"
-                                    aria-pressed="${mapTarget.group === key}"
-                                    class="${mapTarget.group === key ? groupActive : idleChip}">
-                                ${groupLabel(key)}
-                            </button>
-                        `).join('')}
-                    </div>
-                </div>
-                ${regions.length ? `
-                    <div class="ep-filter-row">
-                        <span class="ep-filter-label text-surface-400 dark:text-surface-500">Регион</span>
-                        <div class="ep-chip-row">
-                            <button type="button" data-ep-map-region=""
-                                    aria-pressed="${!mapTarget.region}"
-                                    class="${!mapTarget.region ? regionActive : idleChip}">
-                                Вся группа
-                            </button>
-                            ${regions.map(([key, entry]) => `
-                                <button type="button" data-ep-map-region="${this.escapeHtml(key)}"
-                                        aria-pressed="${mapTarget.region === key}"
-                                        class="${mapTarget.region === key ? regionActive : idleChip}">
-                                    ${this.escapeHtml(entry?.label || key)}
-                                </button>
-                            `).join('')}
-                        </div>
-                    </div>
-                ` : ''}
-                ${mapTarget.group ? `
-                    <div class="ep-filter-row">
-                        <span class="ep-filter-label text-surface-400 dark:text-surface-500">Роль</span>
-                        <div class="ep-chip-row">
-                            ${roleOptions.map(([key, label]) => `
-                                <button type="button" data-ep-role="${key}"
-                                        aria-pressed="${mapRole === key}"
-                                        class="${mapRole === key ? regionActive : idleChip}">
-                                    ${label}
-                                </button>
-                            `).join('')}
-                        </div>
-                    </div>
-                ` : ''}
-                ${!targetActive ? '<div class="text-[10px] leading-tight text-surface-400 dark:text-surface-500">Нажмите на мышцу или выберите группу</div>' : ''}
+            // A small pipeline of dropdowns: each step replaces the previous
+            // row of chips, cascading group -> region -> role without taking
+            // vertical room away from the map and results.
+            const stepHtml = (label, control) => `
+                <label class="ep-pipeline-step">
+                    <span class="ep-pipeline-label">${label}</span>
+                    <span class="ep-select-wrap">${control}</span>
+                </label>
             `;
-            sideEl.querySelectorAll('.ep-chip-row').forEach((row) => {
-                const active = row.querySelector('[aria-pressed="true"]');
-                if (!active || row.scrollWidth <= row.clientWidth) return;
-                const rowRect = row.getBoundingClientRect();
-                const activeRect = active.getBoundingClientRect();
-                if (activeRect.left < rowRect.left) {
-                    row.scrollLeft -= rowRect.left - activeRect.left + 8;
-                } else if (activeRect.right > rowRect.right) {
-                    row.scrollLeft += activeRect.right - rowRect.right + 8;
-                }
-            });
+            const groupSelect = `
+                <select class="ep-select" data-ep-map-group-select aria-label="Группа мышц">
+                    <option value="" disabled ${!mapTarget.group ? 'selected' : ''}>Выберите группу</option>
+                    ${bodyGroupKeys().map((key) => `
+                        <option value="${this.escapeHtml(key)}" ${mapTarget.group === key ? 'selected' : ''}>${groupLabel(key)}</option>
+                    `).join('')}
+                </select>
+            `;
+            const regionSelect = regions.length ? `
+                <select class="ep-select" data-ep-map-region-select aria-label="Регион мышцы">
+                    <option value="" ${!mapTarget.region ? 'selected' : ''}>Вся группа</option>
+                    ${regions.map(([key, entry]) => `
+                        <option value="${this.escapeHtml(key)}" ${mapTarget.region === key ? 'selected' : ''}>${this.escapeHtml(entry?.label || key)}</option>
+                    `).join('')}
+                </select>
+            ` : '';
+            const roleSelect = mapTarget.group ? `
+                <select class="ep-select" data-ep-role-select aria-label="Роль цели">
+                    ${roleOptions.map(([key, label]) => `
+                        <option value="${key}" ${mapRole === key ? 'selected' : ''}>${label}</option>
+                    `).join('')}
+                </select>
+            ` : '';
+            sideEl.innerHTML = `
+                <div class="ep-pipeline">
+                    ${stepHtml('Группа', groupSelect)}
+                    ${regionSelect ? stepHtml('Регион', regionSelect) : ''}
+                    ${roleSelect ? stepHtml('Роль', roleSelect) : ''}
+                </div>
+                ${fatigueWarning ? `
+                    <div class="ep-fatigue-note">⚠ Группа недавно нагружена — берегите восстановление</div>
+                ` : ''}
+                ${!targetActive ? '<div class="ep-pipeline-hint">Нажмите на мышцу или выберите группу</div>' : ''}
+            `;
             syncHeaderTitle();
             if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
         };
@@ -692,7 +667,7 @@ export const ExercisePicker = {
                                     Сбросить
                                 </button>
                             </div>
-                            <div id="ep-map-grid" class="grid gap-2 sm:gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+                            <div id="ep-map-grid" class="grid gap-2 sm:gap-3">
                                 <div id="ep-map-svg" class="min-w-0"></div>
                                 <div id="ep-map-side" class="min-w-0 space-y-2 sm:space-y-3" aria-live="polite"></div>
                             </div>
@@ -772,39 +747,42 @@ export const ExercisePicker = {
                 syncMapViewButtons();
                 return;
             }
-            const groupBtn = e.target.closest('[data-ep-map-group]');
-            if (groupBtn) {
-                const group = groupBtn.dataset.epMapGroup;
-                mapTarget = { group, region: null };
-                updateMapSelection(`[data-ep-map-group="${group}"]`);
-                render();
-                resetListScroll();
-                return;
-            }
-            const regionBtn = e.target.closest('[data-ep-map-region]');
-            if (regionBtn) {
-                const region = regionBtn.dataset.epMapRegion || null;
-                const group = region
-                    ? (meta.muscle_regions?.[region]?.group || mapTarget.group)
-                    : mapTarget.group;
-                mapTarget = { group, region };
-                updateMapSelection(region ? `[data-ep-map-region="${region}"]` : '[data-ep-map-region=""]');
-                render();
-                resetListScroll();
-                return;
-            }
-            const roleBtn = e.target.closest('[data-ep-role]');
-            if (roleBtn) {
-                mapRole = roleBtn.dataset.epRole || 'any';
-                renderMapSide(`[data-ep-role="${mapRole}"]`);
-                render();
-                resetListScroll();
-                return;
-            }
             const resetBtn = e.target.closest('[data-ep-target-reset]');
             if (resetBtn) {
                 mapTarget = { group: null, region: null };
                 updateMapSelection();
+                render();
+                resetListScroll();
+            }
+        });
+
+        root.addEventListener('change', (e) => {
+            const groupSelect = e.target.closest('[data-ep-map-group-select]');
+            if (groupSelect) {
+                const group = groupSelect.value || null;
+                mapTarget = { group, region: null };
+                mapRole = 'any';
+                updateMapSelection('[data-ep-map-group-select]');
+                render();
+                resetListScroll();
+                return;
+            }
+            const regionSelect = e.target.closest('[data-ep-map-region-select]');
+            if (regionSelect) {
+                const region = regionSelect.value || null;
+                const group = region
+                    ? (meta.muscle_regions?.[region]?.group || mapTarget.group)
+                    : mapTarget.group;
+                mapTarget = { group, region };
+                updateMapSelection('[data-ep-map-region-select]');
+                render();
+                resetListScroll();
+                return;
+            }
+            const roleSelect = e.target.closest('[data-ep-role-select]');
+            if (roleSelect) {
+                mapRole = roleSelect.value || 'any';
+                renderMapSide('[data-ep-role-select]');
                 render();
                 resetListScroll();
             }
