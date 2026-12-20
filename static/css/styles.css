@@ -14201,7 +14201,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     height: var(--mh-tip-h, clamp(300px, 40dvh, 380px));
     max-height: none;
     margin: 0;
-    padding: 9px;
+    padding: 10px;
     border-radius: 16px;
     background: linear-gradient(165deg, #ffffff 0%, #f5f6f3 100%);
     border: 1px solid var(--mh-tip-border);
@@ -14264,18 +14264,18 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-title-wrap { min-width: 0; }
 .muscle-hero .muscle-hero__popover-kicker {
-    font-size: 8.5px;
+    font-size: 9.5px;
     font-weight: 750;
     line-height: 1.1;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.055em;
     text-transform: uppercase;
     color: var(--mh-tip-accent);
 }
 .muscle-hero .muscle-hero__popover-title {
     margin-top: 2px;
-    font-size: 13px;
+    font-size: 14.5px;
     font-weight: 750;
-    line-height: 1.2;
+    line-height: 1.22;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
 }
@@ -14283,14 +14283,14 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 23px;
+    height: 23px;
     padding: 0;
     border-radius: 8px;
     background: var(--mh-tip-soft);
     border: 1px solid var(--mh-tip-line);
     color: var(--mh-tip-muted);
-    font-size: 9px;
+    font-size: 10px;
     line-height: 1;
 }
 
@@ -14309,19 +14309,19 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     align-items: center;
     gap: 4px;
     max-width: 100%;
-    padding: 3px 7px;
+    padding: 3px 8px;
     border-radius: 999px;
     background: var(--mh-tip-soft);
-    font-size: 9.5px;
+    font-size: 10.5px;
     font-weight: 700;
-    line-height: 1.15;
+    line-height: 1.2;
     color: var(--mh-tip-ink);
 }
 .muscle-hero .muscle-hero__popover-pill::before {
     content: "";
     flex: 0 0 auto;
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 999px;
     background: currentColor;
     opacity: 0.75;
@@ -14345,14 +14345,14 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 5px;
+    gap: 4px;
     padding: 4px 0;
     border-bottom: 1px solid var(--mh-tip-line);
 }
 .muscle-hero .muscle-hero__popover-facts .muscle-hero__fact:last-child { border-bottom: none; }
 .muscle-hero .muscle-hero__fact-label {
     flex: 0 0 auto;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 600;
     line-height: 1.25;
     letter-spacing: 0.01em;
@@ -14360,7 +14360,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__fact-value {
     min-width: 0;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     line-height: 1.25;
     text-align: right;
@@ -14375,9 +14375,9 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .muscle-hero .muscle-hero__popover-exercises > span {
     display: block;
     margin-bottom: 4px;
-    font-size: 8px;
+    font-size: 9px;
     font-weight: 750;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.065em;
     text-transform: uppercase;
     color: var(--mh-tip-muted);
 }
@@ -14388,17 +14388,17 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-exercises li {
     position: relative;
-    padding-left: 8px;
-    font-size: 9.5px;
+    padding-left: 9px;
+    font-size: 10.5px;
     font-weight: 550;
-    line-height: 1.25;
+    line-height: 1.28;
     overflow-wrap: anywhere;
 }
 .muscle-hero .muscle-hero__popover-exercises li::before {
     content: "";
     position: absolute;
     left: 1px;
-    top: 0.52em;
+    top: 0.54em;
     width: 3px;
     height: 3px;
     border-radius: 999px;
@@ -14416,10 +14416,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
     width: 100%;
-    min-height: 31px;
+    min-height: 33px;
     padding: 0 6px;
-    border-radius: 9px;
-    font-size: 9.5px;
+    border-radius: 10px;
+    font-size: 10.5px;
     font-weight: 750;
     line-height: 1.15;
     white-space: nowrap;
@@ -14427,13 +14427,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
     width: 100%;
-    min-height: 26px;
+    min-height: 28px;
     padding: 0 6px;
-    border-radius: 8px;
+    border-radius: 9px;
     background: var(--mh-tip-soft);
     border: 1px solid var(--mh-tip-line);
     color: var(--mh-tip-ink);
-    font-size: 9.5px;
+    font-size: 10.5px;
     font-weight: 650;
 }
 
@@ -14443,21 +14443,21 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         padding: 12px;
         border-radius: 18px;
     }
-    .muscle-hero .muscle-hero__popover-kicker { font-size: 8.5px; }
-    .muscle-hero .muscle-hero__popover-title { font-size: 14px; }
-    .muscle-hero .muscle-hero__popover-close { width: 24px; height: 24px; font-size: 9px; }
-    .muscle-hero .muscle-hero__popover-body { margin-top: 9px; }
-    .muscle-hero .muscle-hero__popover-pill { padding: 4px 8px; font-size: 10px; }
-    .muscle-hero .muscle-hero__popover-facts { margin-top: 9px; }
-    .muscle-hero .muscle-hero__fact { padding: 5px 0; gap: 8px; }
-    .muscle-hero .muscle-hero__fact-label { font-size: 9.5px; }
-    .muscle-hero .muscle-hero__fact-value { font-size: 11px; }
+    .muscle-hero .muscle-hero__popover-kicker { font-size: 10px; }
+    .muscle-hero .muscle-hero__popover-title { font-size: 16.5px; }
+    .muscle-hero .muscle-hero__popover-close { width: 26px; height: 26px; font-size: 11px; }
+    .muscle-hero .muscle-hero__popover-body { margin-top: 10px; }
+    .muscle-hero .muscle-hero__popover-pill { padding: 5px 9px; font-size: 12px; }
+    .muscle-hero .muscle-hero__popover-facts { margin-top: 10px; }
+    .muscle-hero .muscle-hero__fact { padding: 4px 0; gap: 7px; }
+    .muscle-hero .muscle-hero__fact-label { font-size: 11.5px; }
+    .muscle-hero .muscle-hero__fact-value { font-size: 13px; }
     .muscle-hero .muscle-hero__popover-exercises { margin-top: 9px; padding-top: 8px; }
-    .muscle-hero .muscle-hero__popover-exercises > span { font-size: 8.5px; }
-    .muscle-hero .muscle-hero__popover-exercises li { font-size: 10.5px; }
-    .muscle-hero .muscle-hero__popover-actions { margin-top: 10px; padding-top: 9px; gap: 6px; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 36px; font-size: 11px; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { min-height: 28px; font-size: 10px; }
+    .muscle-hero .muscle-hero__popover-exercises > span { font-size: 10px; }
+    .muscle-hero .muscle-hero__popover-exercises li { font-size: 12.5px; }
+    .muscle-hero .muscle-hero__popover-actions { margin-top: 11px; padding-top: 10px; gap: 7px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 41px; font-size: 13px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { min-height: 33px; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
