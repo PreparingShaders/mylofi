@@ -12492,25 +12492,95 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         justify-content: center;
     }
 }
+/* Map chooser: a large centered silhouette + compact cascading selects.
+   With a target active the chooser closes and the list stays primary. */
+#ep-map-pane.hidden,
+#ep-map-compact.hidden,
+#ep-list.hidden { display: none !important; }
+#ep-map-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
 #ep-map-grid {
-    grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
 }
 #ep-map-svg {
     width: 100%;
-    max-width: min(100%, 30vh, 220px);
+    max-width: 240px;
     margin-inline: auto;
 }
-/* Picker map pipeline: compact cascading dropdowns replace the block of
-   filter chips, freeing vertical room for a larger body map. */
+.ep-chooser-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.ep-view-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(24, 24, 27, 0.05);
+}
+.dark .ep-view-switch { background: rgba(255, 255, 255, 0.05); }
+.ep-view-switch button {
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #71717a;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.1;
+}
+.dark .ep-view-switch button { color: #a1a1aa; }
+.ep-view-switch button.is-active {
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    border-color: rgba(132, 204, 22, 0.35);
+    color: #1a2e05;
+    box-shadow: 0 2px 8px -4px rgba(101, 163, 13, 0.6);
+}
+.ep-map-reset {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #71717a;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+.ep-map-reset:hover { background: rgba(24, 24, 27, 0.05); }
+.dark .ep-map-reset { color: #a1a1aa; }
+.dark .ep-map-reset:hover { background: rgba(255, 255, 255, 0.08); }
+.ep-chooser-apply {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #bef264 0%, #84cc16 100%);
+    color: #1a2e05;
+    font-size: 12.5px;
+    font-weight: 750;
+    box-shadow: 0 4px 14px -8px rgba(101, 163, 13, 0.7);
+    transition: filter 0.16s ease, transform 0.12s ease;
+}
+.ep-chooser-apply:active { transform: scale(0.99); }
+.ep-chooser-apply:hover { filter: brightness(1.04); }
+/* Cascading pipeline selects inside the map chooser. */
 .ep-pipeline {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
 }
 .ep-pipeline-step {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
 }
 .ep-pipeline-label {
@@ -12532,7 +12602,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .ep-select-wrap::after {
     content: "";
     position: absolute;
-    right: 8px;
+    right: 10px;
     top: 50%;
     width: 5px;
     height: 5px;
@@ -12543,16 +12613,16 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .ep-select {
     width: 100%;
-    min-height: 29px;
-    padding: 4px 24px 4px 8px;
-    border-radius: 8px;
+    min-height: 34px;
+    padding: 6px 28px 6px 10px;
+    border-radius: 10px;
     border: 1px solid rgba(24, 24, 27, 0.1);
     background: #f4f4f5;
     color: #18181b;
-    /* index.html forces 16px on every select for iOS zoom; the pipeline is a
-       compact control, so it opts back into the smaller type explicitly. */
-    font-size: 11px !important;
-    font-weight: 650;
+    /* index.html forces 16px on every select for iOS zoom; the chooser uses
+       compact readable type and opts back in explicitly. */
+    font-size: 12px !important;
+    font-weight: 600;
     line-height: 1.2;
     text-overflow: ellipsis;
     appearance: none;
@@ -12577,21 +12647,141 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     outline-offset: 1px;
 }
 .ep-fatigue-note {
-    margin-top: 6px;
-    font-size: 9.5px;
+    font-size: 10px;
     line-height: 1.25;
     font-weight: 600;
     color: #b45309;
 }
 .dark .ep-fatigue-note { color: #fcd34d; }
 .ep-pipeline-hint {
-    margin-top: 6px;
     font-size: 10px;
     line-height: 1.25;
     color: #a1a1aa;
 }
-.ep-map-reset {
+#ep-map-side > :not([hidden]) ~ :not([hidden]) { margin-top: 6px; }
+/* Compact target bar + role tabs shown above the exercise list when a
+   muscle target is active (chooser closed). */
+#ep-map-compact {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.ep-target-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.ep-target-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 11px;
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    background: rgba(24, 24, 27, 0.035);
+    color: #18181b;
+    text-align: left;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.dark .ep-target-bar {
+    border-color: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.05);
+    color: #fafafa;
+}
+.ep-target-bar:hover { border-color: rgba(132, 204, 22, 0.35); }
+.ep-target-bar__text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    text-align: left;
+}
+.ep-target-bar__group {
+    font-size: 9px;
+    font-weight: 650;
+    line-height: 1.1;
+    color: #71717a;
+    white-space: nowrap;
+}
+.dark .ep-target-bar__group { color: #a1a1aa; }
+.ep-target-bar__region {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+.ep-target-bar__action {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 700;
+    color: #4d7c0f;
+}
+.dark .ep-target-bar__action { color: #bef264; }
+.ep-target-clear {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    background: rgba(24, 24, 27, 0.035);
+    color: #71717a;
     transition: background-color 0.16s ease, color 0.16s ease;
+}
+.dark .ep-target-clear {
+    border-color: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.05);
+    color: #a1a1aa;
+}
+.ep-target-clear:hover { color: #dc2626; }
+.ep-role-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 11px;
+    background: rgba(24, 24, 27, 0.055);
+}
+.dark .ep-role-tabs { background: rgba(255, 255, 255, 0.06); }
+.ep-role-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 2px 5px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #71717a;
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1.1;
+    white-space: nowrap;
+    transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.dark .ep-role-tab { color: #a1a1aa; }
+.ep-role-tab b {
+    font-size: 9.5px;
+    font-weight: 700;
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+}
+.ep-role-tab.is-active {
+    background: #ffffff;
+    color: #18181b;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.dark .ep-role-tab.is-active {
+    background: #27272a;
+    color: #fafafa;
 }
 .ep-header-icon {
     display: grid;
@@ -12624,83 +12814,6 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     background: rgba(190, 242, 100, 0.16);
     color: #bef264;
 }
-/* Compact target summary under the filter pipeline: fills the right column
-   beside the body map with the numbers the user needs to choose a role. */
-.ep-target-card {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    padding: 10px 11px;
-    border-radius: 12px;
-    border: 1px solid rgba(24, 24, 27, 0.08);
-    background: linear-gradient(160deg, rgba(132, 204, 22, 0.09), rgba(24, 24, 27, 0.025));
-}
-.dark .ep-target-card {
-    border-color: rgba(255, 255, 255, 0.08);
-    background: linear-gradient(160deg, rgba(190, 242, 100, 0.08), rgba(255, 255, 255, 0.03));
-}
-.ep-target-count {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-}
-.ep-target-count strong {
-    font-size: 24px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -0.02em;
-    color: #4d7c0f;
-    font-variant-numeric: tabular-nums;
-}
-.dark .ep-target-count strong { color: #bef264; }
-.ep-target-count span {
-    font-size: 10.5px;
-    font-weight: 600;
-    color: #71717a;
-}
-.dark .ep-target-count span { color: #a1a1aa; }
-.ep-target-split {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    font-size: 9.5px;
-    line-height: 1.25;
-    color: #71717a;
-}
-.dark .ep-target-split { color: #a1a1aa; }
-.ep-target-split b {
-    font-weight: 750;
-    color: #3f3f46;
-}
-.dark .ep-target-split b { color: #e4e4e7; }
-.ep-target-stats {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding-top: 6px;
-    border-top: 1px solid rgba(24, 24, 27, 0.08);
-    font-size: 9.5px;
-    line-height: 1.25;
-}
-.dark .ep-target-stats { border-color: rgba(255, 255, 255, 0.08); }
-.ep-target-stats > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px;
-}
-.ep-target-stats span {
-    flex: 0 0 auto;
-    color: #71717a;
-}
-.dark .ep-target-stats span { color: #a1a1aa; }
-.ep-target-stats b {
-    min-width: 0;
-    font-weight: 650;
-    text-align: right;
-    color: #3f3f46;
-}
-.dark .ep-target-stats b { color: #e4e4e7; }
 /* Exercise rows: one quiet metadata line (role · equipment · context) rather
    than a row of neon pills on every card. */
 #ep-list .ep-exercise-card { padding: 10px 12px; }
@@ -12728,26 +12841,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     padding: 0 10px !important;
     font-size: 11px !important;
 }
-/* Compact horizontal chip strips for mobile pickers/explorer. */
-.ep-chip-row {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0.375rem;
-    overflow-x: auto;
-    padding-bottom: 2px;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-}
-.ep-chip-row::-webkit-scrollbar { display: none; }
-.ep-chip-row > button { flex: 0 0 auto; white-space: nowrap; }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
-@media (min-width: 640px) {
-    .ep-chip-row {
-        flex-wrap: wrap;
-        overflow: visible;
-    }
-}
 @media (max-width: 639px) {
     .muscle-explorer .body-map-svg-host {
         max-width: min(100%, 33vh, 280px);
@@ -12827,84 +12922,60 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         border-radius: 12px;
         font-size: 12px;
     }
-    /* Mobile map picker keeps the larger map + compact pipeline beside each
-       other, and scrolls only the exercise list below them. */
-    #ep-map-grid {
-        grid-template-columns: minmax(0, 156px) minmax(0, 1fr);
-        gap: 0.5rem;
-        align-items: start;
+    /* Mobile map chooser: big centered silhouette, selects below; compact
+       target bar replaces it once a muscle is active. */
+    .ep-chooser-head { margin-bottom: 2px; }
+    .ep-view-switch button {
+        min-height: 28px;
+        padding: 0 9px;
+        font-size: 10.5px;
     }
+    .ep-map-reset {
+        min-height: 28px;
+        padding: 4px 8px;
+        font-size: 10px;
+    }
+    #ep-map-pane {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    #ep-map-grid { gap: 8px; }
     #ep-map-svg {
         width: 100%;
-        max-width: 156px;
+        max-width: 220px;
         margin: 0 auto;
-    }
-    #ep-map-pane > div:first-child {
-        gap: 4px;
-    }
-    #ep-map-pane > div:first-child button {
-        min-height: 26px;
-        padding: 2px 8px;
-        border-radius: 8px;
-        font-size: 10px;
-        line-height: 1.1;
-    }
-    #ep-map-reset {
-        min-height: 26px;
-        padding: 2px 6px;
-        font-size: 10px;
     }
     #ep-map-side {
         min-width: 0;
     }
-    #ep-map-side .ep-pipeline { gap: 4px; }
-    #ep-map-side .ep-pipeline-step { gap: 4px; }
+    #ep-map-side .ep-pipeline { gap: 5px; }
+    #ep-map-side .ep-pipeline-step { gap: 6px; }
     #ep-map-side .ep-pipeline-label {
-        flex-basis: 34px;
-        font-size: 8px;
+        flex-basis: 40px;
+        font-size: 8.5px;
         letter-spacing: 0.04em;
     }
     #ep-map-side .ep-select {
-        min-height: 27px;
-        padding: 3px 15px 3px 5px;
-        border-radius: 7px;
-        font-size: 9.5px !important;
-        font-weight: 600;
+        min-height: 34px;
+        padding: 6px 24px 6px 9px;
+        border-radius: 9px;
+        font-size: 11.5px !important;
     }
-    #ep-map-side .ep-select-wrap::after { right: 4px; }
-    #ep-map-side {
-        display: flex;
-        flex-direction: column;
-        align-self: stretch;
-    }
-    #ep-map-side .ep-pipeline,
+    #ep-map-side .ep-select-wrap::after { right: 8px; }
     #ep-map-side .ep-fatigue-note,
     #ep-map-side .ep-pipeline-hint {
-        flex: 0 0 auto;
+        font-size: 9.5px;
     }
-    #ep-map-side .ep-fatigue-note,
-    #ep-map-side .ep-pipeline-hint {
-        margin-top: 4px;
-        font-size: 9px;
+    .ep-chooser-apply {
+        min-height: 40px;
+        font-size: 12px;
     }
-    #ep-map-side .ep-target-card {
-        flex: 1 1 auto;
-    }
-    #ep-map-side .ep-target-card .ep-target-stats {
-        margin-top: auto;
-    }
-    .ep-target-card {
-        gap: 5px;
-        padding: 8px 9px;
-        border-radius: 10px;
-    }
-    .ep-target-count strong { font-size: 21px; }
-    .ep-target-count span { font-size: 9.5px; }
-    .ep-target-split { font-size: 9px; gap: 1px 6px; }
-    .ep-target-stats { padding-top: 5px; font-size: 9px; gap: 2px; }
-    #ep-map-side > :not([hidden]) ~ :not([hidden]) {
-        margin-top: 0.3rem !important;
-    }
+    #ep-map-compact { gap: 6px; }
+    .ep-target-bar { min-height: 36px; padding: 6px 9px; }
+    .ep-target-bar__text { font-size: 11.5px; }
+    .ep-target-clear { width: 36px; height: 36px; }
+    .ep-role-tab { min-height: 29px; font-size: 10px; gap: 3px; }
     /* Compact exercise rows: more cards fit in the visible list. */
     #ep-list > * + * {
         margin-top: 0.35rem !important;
@@ -12930,26 +13001,6 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         width: 16px !important;
         height: 16px !important;
         margin-top: 0 !important;
-    }
-    #ep-content.ep-split-results {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        overflow: hidden;
-    }
-    #ep-content.ep-split-results > * {
-        margin-top: 0 !important;
-    }
-    #ep-content.ep-split-results #ep-map-pane {
-        flex: 0 0 auto;
-    }
-    #ep-content.ep-split-results #ep-list {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow-y: auto;
-        overflow-x: hidden;
-        padding-right: 2px;
-        padding-bottom: 0.25rem;
     }
     .muscle-explorer #muscle-legend {
         flex-wrap: nowrap;
