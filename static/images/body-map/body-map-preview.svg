@@ -11,9 +11,9 @@
       --bm-line: var(--bm-line-color, #b9bfc9);
       --bm-level-0: var(--bm-level-0-color, #3f4348);
       --bm-level-1: var(--bm-level-1-color, #1f5045);
-      --bm-level-2: var(--bm-level-2-color, #2c7c59);
-      --bm-level-3: var(--bm-level-3-color, #60b34f);
-      --bm-level-4: var(--bm-level-4-color, #b4ed4d);
+      --bm-level-2: var(--bm-level-2-color, #2f8a5f);
+      --bm-level-3: var(--bm-level-3-color, #d08228);
+      --bm-level-4: var(--bm-level-4-color, #d64b45);
       --bm-state-ready: var(--bm-state-ready-color, #2c7c59);
       --bm-state-recovering: var(--bm-state-recovering-color, #7c7a2c);
       --bm-state-fatigued: var(--bm-state-fatigued-color, #b26a2c);
@@ -116,7 +116,7 @@
     }
     .body-map__group path.is-selected,
     .body-map__group path[data-selected="true"] {
-      stroke: var(--bm-select-color, #a3e635);
+      stroke: var(--bm-select-color, #fafafa);
       stroke-opacity: 1;
       stroke-width: 1.8;
       vector-effect: non-scaling-stroke;
