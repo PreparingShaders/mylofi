@@ -62,6 +62,29 @@ export function createBodyMap(container, {
 
     const bindings = () => state.meta?.svg_region_bindings || {};
 
+    // Small muscle segments (e.g. fibularis, sternocleidomastoid) are only a
+    // few CSS pixels wide at phone sizes. Duplicate every region path into a
+    // transparent hit layer with a wide stroke halo so taps land reliably
+    // without changing the visual silhouette.
+    const addHitAreas = (svg) => {
+        if (!svg || svg.querySelector('.body-map__hits')) return;
+        const hitLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        hitLayer.setAttribute('class', 'body-map__hits');
+        hitLayer.setAttribute('aria-hidden', 'true');
+        svg.querySelectorAll('path[data-region]').forEach((pathEl) => {
+            const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            hit.setAttribute('d', pathEl.getAttribute('d') || '');
+            const transform = pathEl.getAttribute('transform');
+            if (transform) hit.setAttribute('transform', transform);
+            hit.setAttribute('data-region', pathEl.dataset.region);
+            if (pathEl.dataset.side) hit.setAttribute('data-side', pathEl.dataset.side);
+            hit.setAttribute('data-hit', 'true');
+            hit.setAttribute('class', 'body-map__hit');
+            hitLayer.appendChild(hit);
+        });
+        svg.appendChild(hitLayer);
+    };
+
     const isRegionSelected = (binding) => {
         if (!binding) return false;
         const { group, region } = state.selection;
@@ -211,6 +234,7 @@ export function createBodyMap(container, {
             if (state.destroyed || token !== state.renderToken) return;
             container.innerHTML = svgText;
             root = container.querySelector('svg');
+            addHitAreas(root);
             state.loaded = true;
             if (root) {
                 clickHandler = (event) => handlePathOrGroup(event);

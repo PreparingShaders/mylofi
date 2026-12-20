@@ -425,7 +425,7 @@ export const muscleHeroMethods = {
 
             let bodyLeft = Infinity;
             let bodyRight = -Infinity;
-            mapHost.querySelectorAll('path[data-region]').forEach((path) => {
+            mapHost.querySelectorAll('path[data-region]:not([data-hit])').forEach((path) => {
                 const rect = path.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) return;
                 const left = rect.left - colRect.left;

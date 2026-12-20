@@ -448,12 +448,17 @@ class TestNavigation:
                 const tipRect = tip.getBoundingClientRect();
                 const hostRect = host.getBoundingClientRect();
                 let bodyLeft = Infinity;
-                host.querySelectorAll('path[data-region]').forEach((p) => {
+                let bodyRight = -Infinity;
+                host.querySelectorAll('path[data-region]:not([data-hit])').forEach((p) => {
                     const r = p.getBoundingClientRect();
-                    if (r.width > 0) bodyLeft = Math.min(bodyLeft, r.left);
+                    if (r.width > 0) {
+                        bodyLeft = Math.min(bodyLeft, r.left);
+                        bodyRight = Math.max(bodyRight, r.right);
+                    }
                 });
                 return {
                     bodyLeft,
+                    bodyWidth: bodyRight - bodyLeft,
                     tipRight: tipRect.right,
                     tipHeight: tipRect.height,
                     mapHeight: hostRect.height,
@@ -463,8 +468,9 @@ class TestNavigation:
         )
         assert layout["open"] is True
         assert layout["tipRight"] <= layout["bodyLeft"]
-        assert layout["mapHeight"] >= 360
-        assert layout["tipHeight"] <= 381
+        assert layout["mapHeight"] >= 480
+        assert layout["tipHeight"] <= 441
+        assert layout["bodyWidth"] >= 150
 
         # Repeated tap on the same selected muscle removes the selection + overlay.
         await muscle_path.dispatch_event('click')

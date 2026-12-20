@@ -12442,6 +12442,15 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     aspect-ratio: 600 / 1000;
 }
 .body-map--loading { min-height: 200px; }
+/* Transparent tap halos duplicated over small muscle regions by bodyMap.js */
+.body-map__hit {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 24;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: all;
+}
 
 .muscle-explorer {
     min-width: 0;
@@ -14021,16 +14030,23 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
    Workouts hero v3: single-row toolbar, larger body map, in-map info overlay
    ============================================================================ */
 .muscle-hero {
-    /* Silhouette +20% vs the previous 300–380px map; tooltip keeps its old
-       fixed size while its internal type scale is slightly larger. */
-    --mh-map-h: clamp(360px, 48dvh, 456px);
-    --mh-tip-h: clamp(300px, 40dvh, 380px);
+    /* Taller map for comfortable muscle inspection and tapping; the tooltip
+       grows vertically with it while keeping its compact column width. */
+    --mh-map-h: clamp(400px, 60dvh, 560px);
+    --mh-tip-h: clamp(340px, 50dvh, 440px);
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
         "controls"
         "map";
     gap: 8px;
-    padding: 10px;
+    padding: 8px;
+}
+@media (max-width: 1023px) {
+    /* Let the hero use a few extra pixels of the phone width so the larger
+       silhouette still fits next to the tooltip. */
+    .workouts-home .muscle-hero {
+        margin-inline: -6px;
+    }
 }
 .muscle-hero .muscle-hero__controls {
     display: block;
