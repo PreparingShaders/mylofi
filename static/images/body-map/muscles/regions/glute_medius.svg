@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="320.4 405.6 71.9 75.3" data-kind="region" data-view="back" data-region="glute_medius" role="img" aria-labelledby="muscle-icon-region-glute_medius">
+  <title id="muscle-icon-region-glute_medius">Средняя ягодичная</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="glute_medius" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="glute_medius" d="M351.4 417.9C349.3 418.3 346.4 418.8 344.1 419.5C342.1 420.1 340.4 420.7 338.6 421.7C336.7 422.7 334.5 424.4 333.1 425.5C332.5 426 332.5 426.2 332.4 426.6C332.3 426.9 332.2 427.3 332.5 427.6C333.1 428.2 333.5 428.7 335.2 429.5C338.5 431.1 343.7 432.9 347.4 434.8C350.5 436.4 353 438.3 355.6 440.1C358.1 441.9 360.5 443.6 362.9 445.7C365.4 447.9 368.1 450.6 370.1 453C371.9 455.1 372.9 457 374.3 459.3C375.9 462 377.8 465.8 379.3 468.2C379.8 469 380.1 469.4 380.2 468.9C380.4 467.7 380.4 465.1 380.3 463.1C380.2 461.1 379.7 459.1 379.6 456.9C379.5 454.4 379.7 451.4 379.6 448.9C379.5 446.7 379.2 444.9 378.8 442.9C378.4 440.9 378 438.9 377.3 437C376.6 435.1 375.9 433.6 374.7 431.7C373.2 429.4 371.1 426.5 369.2 424.4C367.5 422.6 365.4 421.3 363.8 420.2C362.7 419.5 362.2 419.2 361.2 418.9C360.1 418.5 358.7 418.2 357.5 418C356.4 417.8 355.5 417.6 354.5 417.6C353.5 417.6 352.8 417.7 351.4 417.9Z"/>
+  </g>
+</svg>

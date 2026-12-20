@@ -11,6 +11,7 @@ import { DB } from '../db.js';
 import { TEMP_EXERCISE_ID_BASE, TEMP_SET_ID_BASE } from './constants.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
+import { exerciseMuscleIconsHtml, muscleIconThumbHtml } from './muscleIcon.js';
 
 export const builderMethods = {
     // Fullscreen builder sheet: the name/muscle-group block collapses out of the way
@@ -418,8 +419,13 @@ export const builderMethods = {
                 const isSelected = selected.includes(ex.id);
                 const groupLabel = meta.muscle_groups?.[ex.muscle_group] || ex.muscle_group;
                 const equipmentLabel = meta.equipment?.[ex.equipment] || ex.equipment;
+                const muscleIcons = exerciseMuscleIconsHtml(ex, meta, {
+                    limit: 2,
+                    className: 'ep-exercise-icons',
+                });
                 return `
                 <label class="flex items-center gap-3 p-3.5 cursor-pointer rounded-2xl border transition-all ${isSelected ? 'border-lime-500 bg-lime-500/10 dark:bg-lime-900/20' : 'glass hover:border-zinc-300 dark:hover:border-white/20'}">
+                    ${muscleIcons}
                     <div class="flex-1 min-w-0 text-left">
                         <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${this.escapeHtml(ex.name)}</div>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-left">
@@ -533,11 +539,13 @@ export const builderMethods = {
     showCreateExerciseModal(app, onCreated) {
         this.app = app;
         const token = app.state.tokens.access;
-        let meta = { muscle_groups: {}, equipment: {} };
+        let meta = { muscle_groups: {}, equipment: {}, muscle_regions: {}, muscle_icons: { groups: {}, regions: {} } };
+        // region key -> 'primary' | 'secondary'; empty means "whole group".
+        const selectedTargets = new Map();
 
         const html = `
             <div id="create-ex-modal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop pointer-events-auto">
-                <div class="glass-strong rounded-2xl p-6 mx-4 max-w-sm w-full">
+                <div class="glass-strong rounded-2xl p-6 mx-4 max-w-md w-full max-h-[90vh] overflow-y-auto">
                     <div class="flex justify-between items-center mb-4">
                         <h3 class="text-lg font-bold">Новое упражнение</h3>
                         <button data-action="close-build-workout" class="text-surface-500 hover:text-surface-900 dark:text-surface-400">✕</button>
@@ -547,6 +555,13 @@ export const builderMethods = {
                                 class="w-full px-3 py-2 text-sm glass-input rounded">
                         <select id="ce-group"
                                 class="w-full px-3 py-2 text-sm glass-input rounded"></select>
+                        <div id="ce-target-block" class="hidden">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="text-xs font-semibold text-surface-500 dark:text-surface-400">Мышцы-цели</span>
+                                <span class="text-[10px] text-surface-400 dark:text-surface-500">клик: основная → вспомогательная → выкл.</span>
+                            </div>
+                            <div id="ce-targets" class="grid grid-cols-2 gap-1.5"></div>
+                        </div>
                         <select id="ce-equipment"
                                 class="w-full px-3 py-2 text-sm glass-input rounded"></select>
                         <label class="flex items-center gap-2 text-sm">
@@ -569,6 +584,35 @@ export const builderMethods = {
         const groupEl = document.getElementById('ce-group');
         const equipEl = document.getElementById('ce-equipment');
         const saveBtn = document.getElementById('ce-save');
+        const targetBlock = document.getElementById('ce-target-block');
+        const targetsEl = document.getElementById('ce-targets');
+
+        const renderTargets = () => {
+            if (!targetBlock || !targetsEl) return;
+            const group = groupEl.value;
+            const regions = Object.entries(meta.muscle_regions || {})
+                .filter(([, entry]) => entry?.group === group);
+            if (!regions.length || !meta.muscle_icons?.regions) {
+                targetBlock.classList.add('hidden');
+                targetsEl.innerHTML = '';
+                return;
+            }
+            targetBlock.classList.remove('hidden');
+            targetsEl.innerHTML = regions.map(([region, entry]) => {
+                const role = selectedTargets.get(region) || '';
+                const icon = muscleIconThumbHtml(meta.muscle_icons?.regions?.[region] || null);
+                const roleLabel = role === 'primary' ? 'Осн.' : role === 'secondary' ? 'Всп.' : '';
+                return `
+                    <button type="button" data-ce-region="${this.escapeHtml(region)}"
+                            aria-pressed="${Boolean(role)}"
+                            class="ce-target-chip ${role ? `is-${role}` : ''}">
+                        ${icon}
+                        <span class="ce-target-chip__label">${this.escapeHtml(entry.label || region)}</span>
+                        <span class="ce-target-chip__role">${roleLabel}</span>
+                    </button>
+                `;
+            }).join('');
+        };
 
         const renderOptions = () => {
             groupEl.innerHTML = '';
@@ -585,12 +629,29 @@ export const builderMethods = {
                 opt.textContent = label;
                 equipEl.appendChild(opt);
             });
+            renderTargets();
         };
 
+        groupEl.addEventListener('change', () => {
+            selectedTargets.clear();
+            renderTargets();
+        });
+        targetsEl?.addEventListener('click', (event) => {
+            const chip = event.target.closest('[data-ce-region]');
+            if (!chip) return;
+            const region = chip.dataset.ceRegion;
+            const current = selectedTargets.get(region) || '';
+            const next = current === '' ? 'primary' : current === 'primary' ? 'secondary' : '';
+            if (next) selectedTargets.set(region, next);
+            else selectedTargets.delete(region);
+            renderTargets();
+        });
+
         saveBtn.addEventListener('click', async () => {
+            const group = groupEl.value;
             const payload = {
                 name: document.getElementById('ce-name').value.trim(),
-                muscle_group: groupEl.value,
+                muscle_group: group,
                 equipment: equipEl.value,
                 is_compound: document.getElementById('ce-compound').checked,
                 description: document.getElementById('ce-desc').value.trim() || undefined,
@@ -598,6 +659,18 @@ export const builderMethods = {
             if (!payload.name || !payload.muscle_group || !payload.equipment) {
                 app.showToast('Заполните название, группу мышц и снаряжение', 'error');
                 return;
+            }
+            if (selectedTargets.size && group !== 'full_body' && group !== 'cardio') {
+                const targets = [...selectedTargets.entries()].map(([region, role]) => ({
+                    muscle_group: group,
+                    region,
+                    role,
+                }));
+                if (!targets.some((target) => target.role === 'primary')) {
+                    app.showToast('Выберите хотя бы одну основную мышцу', 'error');
+                    return;
+                }
+                payload.targets = targets;
             }
             saveBtn.disabled = true;
             saveBtn.textContent = 'Сохраняю...';
@@ -654,6 +727,7 @@ export const builderMethods = {
                 <label class="flex items-center gap-2 p-2 cursor-pointer hover:bg-surface-100 dark:hover:bg-white/10 rounded">
                     <input type="checkbox" data-id="${ex.id}"
                            ${selected.includes(ex.id) ? 'checked' : ''}>
+                    ${exerciseMuscleIconsHtml(ex, meta, { limit: 2, className: 'ep-exercise-icons' })}
                     <div class="flex-1 min-w-0">
                         <div class="font-medium">${this.escapeHtml(ex.name)}</div>
                         <div class="text-xs text-surface-500 dark:text-surface-400">

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="344.3 678.4 57.2 144" data-kind="region" data-view="back" data-region="calves_lateralis" role="img" aria-labelledby="muscle-icon-region-calves_lateralis">
+  <title id="muscle-icon-region-calves_lateralis">Икроножная (латеральная головка)</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="calves_lateralis" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="gastrocnemius_lateralis" d="M369 690.4C368.7 690.5 368.2 690.7 367.9 691.3C367.3 692.3 367 692.9 366.3 695.3C364.8 700.5 362.7 707.8 361.4 714.1C360.1 720.3 359.3 727.1 358.5 732.9C357.9 737.7 357.5 741.7 357.1 745.9C356.7 749.9 356.4 753.5 356.3 757.5C356.2 761.7 356.2 766 356.3 770.3C356.5 774.7 356.7 779.5 357.2 783.5C357.6 786.8 358.4 789.6 359.1 792.3C359.7 794.5 360.1 796.1 360.9 798C361.7 800 362.8 802.2 363.8 804C364.6 805.5 365.3 806.7 366.3 807.7C367.2 808.6 368.3 809.4 369.3 809.9C370.2 810.3 371.2 810.5 372.2 810.4C373.3 810.3 374.6 809.9 375.7 809.2C376.9 808.4 378.2 807.1 379.1 806C379.9 805.2 380.2 804.7 380.8 803.5C381.8 801.6 383 799.1 384 796.8C385 794.4 386.1 791.6 386.9 789.2C387.6 787.1 387.9 785.6 388.3 783.4C388.8 780.9 389.2 777.8 389.4 775.1C389.6 772.6 389.8 771.2 389.5 767.9C389 762.7 388.2 755.8 387.2 749.6C386.1 743.1 384.6 736.1 383.1 729.8C381.7 724 379.9 718.3 378.4 713.3C377.1 709.1 376 705.7 374.7 702.1C373.5 698.7 372 695.1 370.8 692.5C370.3 691.3 370.1 691.2 369.7 690.8C369.5 690.5 369.3 690.3 369 690.4Z"/>
+  </g>
+</svg>

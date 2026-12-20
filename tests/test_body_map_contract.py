@@ -8,12 +8,16 @@ from xml.etree import ElementTree as ET
 
 from app.services.muscle_map import (
     BODY_MUSCLE_GROUPS,
+    GROUP_ICON_VIEW,
     GROUP_ONLY_SVG_REGIONS,
     MUSCLE_GROUPS,
     MUSCLE_REGIONS,
+    REGION_ICON_VIEW,
     SVG_REGION_BINDINGS,
     canonical_regions_for_group,
+    muscle_icons_payload,
     region_group,
+    registry_payload,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +26,7 @@ SVG_PATHS = {
     "front": ROOT / "static" / "images" / "body-map" / "body-front.svg",
     "back": ROOT / "static" / "images" / "body-map" / "body-back.svg",
 }
+MUSCLES_DIR = ROOT / "static" / "images" / "body-map" / "muscles"
 SVG_NS = "{http://www.w3.org/2000/svg}"
 
 
@@ -186,3 +191,113 @@ def test_unknown_slugs_are_rejected():
     assert 'path[data-level="4"]' in front
     assert 'path[data-state="high_fatigue"]' in front
     assert "vector-effect: non-scaling-stroke" in front
+
+
+def _assert_muscle_icon_svg(
+    path: Path,
+    *,
+    kind: str,
+    slug: str,
+    view: str,
+    allowed_regions: set[str],
+) -> None:
+    assert path.exists(), f"missing muscle icon: {path}"
+    text = path.read_text(encoding="utf-8")
+    assert "<script" not in text
+    assert "<image" not in text
+    root = ET.fromstring(text)
+    assert root.tag == f"{SVG_NS}svg"
+    assert f"muscle-icon--{kind}" in root.attrib.get("class", "")
+    assert root.attrib.get("data-kind") == kind
+    assert root.attrib.get("data-view") == view
+    scope_attr = "data-muscle" if kind == "group" else "data-region"
+    assert root.attrib.get(scope_attr) == slug
+    view_box = [float(part) for part in root.attrib["viewBox"].split()]
+    assert len(view_box) == 4
+    assert view_box[2] > 0 and view_box[3] > 0
+    assert root.find(f"{SVG_NS}title") is not None
+
+    # Isolated icon: only right-half muscle paths, no body base, no mirroring.
+    paths = list(root.iter(f"{SVG_NS}path"))
+    assert paths, f"icon has no paths: {slug}"
+    for path_el in paths:
+        region = path_el.attrib["data-region"]
+        assert region in allowed_regions, f"{slug}: unexpected region {region}"
+        assert "transform" not in path_el.attrib
+
+    groups = [elem for elem in root.iter(f"{SVG_NS}g") if elem.attrib.get(scope_attr) == slug]
+    assert groups
+    assert not any(
+        "body-map__base" in elem.attrib.get("class", "")
+        for elem in root.iter(f"{SVG_NS}path")
+    )
+
+
+def test_every_body_group_has_an_isolated_icon():
+    groups_dir = MUSCLES_DIR / "groups"
+    assert groups_dir.is_dir()
+    generated = {p.name for p in groups_dir.glob("*.svg")}
+    assert generated == {f"{slug}.svg" for slug in BODY_MUSCLE_GROUPS}
+    assert set(GROUP_ICON_VIEW) == set(BODY_MUSCLE_GROUPS)
+
+    geometry = json.loads(GEOMETRY_PATH.read_text(encoding="utf-8"))
+    for slug in BODY_MUSCLE_GROUPS:
+        view = GROUP_ICON_VIEW[slug]
+        allowed = {
+            region
+            for region, _polys in geometry[view]["groups"][slug]
+        }
+        _assert_muscle_icon_svg(
+            groups_dir / f"{slug}.svg",
+            kind="group",
+            slug=slug,
+            view=view,
+            allowed_regions=allowed,
+        )
+
+
+def test_every_canonical_muscle_has_an_isolated_icon():
+    regions_dir = MUSCLES_DIR / "regions"
+    assert regions_dir.is_dir()
+    generated = {p.name for p in regions_dir.glob("*.svg")}
+    assert generated == {f"{region}.svg" for region in MUSCLE_REGIONS}
+    assert set(REGION_ICON_VIEW) == set(MUSCLE_REGIONS)
+
+    for region, entry in MUSCLE_REGIONS.items():
+        view = REGION_ICON_VIEW[region]
+        allowed = set(entry["svg_regions"])
+        _assert_muscle_icon_svg(
+            regions_dir / f"{region}.svg",
+            kind="region",
+            slug=region,
+            view=view,
+            allowed_regions=allowed,
+        )
+
+
+def test_muscle_icons_payload_matches_generated_files():
+    payload = muscle_icons_payload()
+    registry = registry_payload()
+    assert registry["muscle_icons"] == payload
+
+    assert set(payload["groups"]) == set(BODY_MUSCLE_GROUPS)
+    assert set(payload["regions"]) == set(MUSCLE_REGIONS)
+    assert "full_body" not in payload["groups"]
+    assert "cardio" not in payload["groups"]
+
+    for slug, icon in payload["groups"].items():
+        assert icon["label"] == MUSCLE_GROUPS[slug]
+        assert icon["group"] == slug and icon["region"] is None
+        assert icon["kind"] == "group"
+        assert icon["view"] == GROUP_ICON_VIEW[slug]
+        assert icon["src"] == f"/static/images/body-map/muscles/groups/{slug}.svg"
+        assert (ROOT / icon["src"].lstrip("/")).is_file()
+
+    for region, icon in payload["regions"].items():
+        assert icon["label"] == MUSCLE_REGIONS[region]["label"]
+        assert icon["group"] == MUSCLE_REGIONS[region]["group"]
+        assert icon["region"] == region
+        assert icon["kind"] == "region"
+        assert icon["view"] == REGION_ICON_VIEW[region]
+        assert icon["src"] == f"/static/images/body-map/muscles/regions/{region}.svg"
+        assert (ROOT / icon["src"].lstrip("/")).is_file()

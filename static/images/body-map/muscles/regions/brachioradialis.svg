@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="415.8 321.6 52.2 131" data-kind="region" data-view="front" data-region="brachioradialis" role="img" aria-labelledby="muscle-icon-region-brachioradialis">
+  <title id="muscle-icon-region-brachioradialis">Плечелучевая мышца</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="brachioradialis" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="forearm_brachioradialis" d="M441.3 333.6C440.8 333.7 440.4 334 439.8 335.2C438.4 337.9 436.8 341.6 435.4 345.3C433.8 349.4 431.9 354.1 430.7 358.6C429.4 363.2 428.4 368.1 427.9 372.6C427.4 376.7 427.6 380.2 427.8 384.5C428.1 389.3 428.6 395.2 429.4 399.9C430 403.7 431.1 406.8 432.1 410C433.1 412.9 434.3 415.6 435.4 418.2C436.5 420.6 437.2 422.1 438.7 424.9C440.9 428.9 444.3 434.8 446.5 438.5C447.3 439.8 447.3 439.7 447.7 440.1C448 440.4 448.4 440.6 448.7 440.6C449 440.6 449.3 440.4 449.5 440.2C449.8 439.9 449.9 439.7 450.1 439.1C450.4 438.1 450.7 437.7 450.9 435.5C451.3 430.8 451.2 425.8 451.9 418.3C452.9 407 454.9 389.9 455.9 379.1C456.3 374.8 456.2 375.1 456 372.8C455.8 370 455.5 366.8 454.8 363.6C454 360.2 453 356.9 451.5 353C449.6 348.2 446.5 341.7 444.5 337.5C443.6 335.5 443.2 335.2 442.6 334.4C442.2 333.9 441.7 333.5 441.3 333.6Z"/>
+  </g>
+</svg>

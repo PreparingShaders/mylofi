@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="376.4 242.5 52.5 127.8" data-kind="region" data-view="back" data-region="triceps_long" role="img" aria-labelledby="muscle-icon-region-triceps_long">
+  <title id="muscle-icon-region-triceps_long">Трицепс (длинная головка)</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="triceps_long" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="triceps_long" d="M399.6 254.5C399.1 254.7 398.7 255.1 398.4 255.8C398 256.7 398.1 256.1 397.5 259.3C395.5 269.4 392.7 285.6 390.7 295.7C389.7 301.1 389 303 388.5 305.9C388.2 307.7 388.1 307.8 388.4 309.7C389 313.2 389.9 317.9 391.3 322.1C392.9 326.7 395.4 332.2 397.4 336.3C398.9 339.3 400.2 340.9 401.9 343.2C403.6 345.6 405.7 348.4 407.6 350.5C409.1 352.3 410.7 353.6 412.1 354.9C413.3 356 414.6 357.1 415.6 357.8C416.1 358.2 416.6 358.5 416.8 358.3C417 358.1 417.2 357.9 416.9 356.5C416 352.3 413.9 346.3 413 341.4C412.1 336.7 411.6 332 411.5 327.7C411.4 324.1 411.8 321.2 412.3 317.7C412.9 313.7 414.3 308.8 414.8 305.1C415.1 302.5 415.1 301.1 414.7 298.9C414.3 296.4 413.3 294.8 412.5 291C411.1 284.7 409.5 275.1 408.2 268.8C407.4 264.8 406.7 262.5 406 260.1C405.6 258.7 405.3 258.3 404.8 257.5C404.4 256.8 403.9 256.3 403.3 255.8C402.8 255.3 402.1 254.9 401.5 254.7C400.9 254.5 400.1 254.3 399.6 254.5Z"/>
+  </g>
+</svg>

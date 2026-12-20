@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="291.8 324.4 59.6 125.7" data-kind="region" data-view="back" data-region="erectors" role="img" aria-labelledby="muscle-icon-region-erectors">
+  <title id="muscle-icon-region-erectors">Разгибатели спины</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="erectors" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="erectors" d="M306.4 336.4C306.2 336.5 305.9 336.7 305.8 337.1C305.6 337.6 305.6 337.7 305.4 339C304.9 342.3 304 346.4 303.8 351.1C303.5 357.3 303.7 365.9 303.8 371.8C303.9 375.4 304.4 374.7 304.5 379.5C304.7 390.4 304.7 407.8 304.5 418.8C304.4 424.6 303.9 426.6 303.8 429.7C303.8 431.5 303.9 432.3 304.1 433.5C304.3 434.6 304.6 435.9 305 436.7C305.3 437.3 305.7 437.6 306.2 437.8C306.7 438 307.4 438.1 308.1 438.1C308.9 438.1 310 437.9 310.8 437.6C311.7 437.3 311.8 437.5 313.2 436.2C316.8 432.8 322.1 426.9 325.8 423.4C328.1 421.2 329.3 420.4 331.3 419.1C333.4 417.7 336.6 416.7 338.3 415.4C339.2 414.7 339.2 414.3 339.3 413.2C339.5 411.3 339.5 409 339.4 406.2C339.2 402.6 339 397.7 338.3 394C337.7 390.8 336.7 388.3 335.5 385.6C334.3 382.7 333 380.2 331 377.2C328.6 373.5 325.1 369.5 322.4 365.6C319.8 361.8 317 357.7 314.9 354.3C313.4 351.9 312.7 350.7 311.7 348.3C310.4 345.3 309 340.8 307.8 338C307.3 336.9 307 336.9 306.7 336.5C306.6 336.3 306.5 336.3 306.4 336.4Z"/>
+  </g>
+</svg>

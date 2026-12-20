@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="440.5 365.6 37.8 126.4" data-kind="region" data-view="front" data-region="forearm_extensors" role="img" aria-labelledby="muscle-icon-region-forearm_extensors">
+  <title id="muscle-icon-region-forearm_extensors">Разгибатели предплечья</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="forearm_extensors" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="forearm_extensors" d="M458.2 377.6C457.9 377.6 457.6 378.2 457.5 379.4C457.3 382 457.8 384.3 457.4 388.9C456.7 396.8 454.9 409 454 417C453.5 422 453.4 424.3 453.2 427.9C453.1 431.4 453.2 435.2 453.1 438.2C453 440.4 452.6 441.3 452.5 443.6C452.4 446.8 452.3 450.8 452.6 454.7C452.9 459.1 453.5 464.2 454.1 468.5C454.6 472.2 455.1 476.1 455.9 478.7C456.2 479.8 456.7 479.6 457.4 479.7C458.3 479.9 459.5 479.5 460.6 479.5C461.9 479.6 463.6 480 464.7 480C465.4 480 465.8 479.8 466.1 479.4C466.4 479 466.5 479.1 466.3 477.6C465.8 473.2 464.5 467.2 463.9 461.9C463.2 456.6 462.6 453.2 462.4 445.7C462.1 433.7 462.8 415.7 462.3 403.5C462 395.3 460.8 389.7 460.1 384.4C459.7 381.6 459.5 380.7 459.1 379.3C458.9 378.4 458.5 377.6 458.2 377.6Z"/>
+  </g>
+</svg>

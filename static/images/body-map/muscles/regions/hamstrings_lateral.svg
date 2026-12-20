@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="367.8 513.1 37.3 124.5" data-kind="region" data-view="back" data-region="hamstrings_lateral" role="img" aria-labelledby="muscle-icon-region-hamstrings_lateral">
+  <title id="muscle-icon-region-hamstrings_lateral">Бицепс бедра (латеральная часть)</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="hamstrings_lateral" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="hamstrings_lateral" d="M385.3 525.1C385.1 525 384.9 525.2 384.7 525.7C384.3 526.7 383.9 527.7 383.5 529.6C382.8 532.9 381.8 537.9 381.2 541.4C380.7 544.1 380.4 544.7 380.3 548.2C380.1 554.6 380.3 564.8 380.2 571.2C380.1 574.5 379.6 573.8 379.8 577.3C380.3 584.7 381.7 596.3 382.3 604.1C382.7 609.6 382.2 613.8 382.7 617.4C383 619.4 383.7 619.9 384.5 621.1C385.5 622.5 387 624.2 388.1 625.3C388.5 625.7 388.7 625.7 388.9 625.6C389.1 625.5 389.3 625.4 389.4 624.9C389.7 624 389.8 623.8 390.1 621.4C390.8 615.3 391.9 605.5 392.4 599.3C392.7 595.8 392.4 594.5 392.5 592.2C392.6 590.1 393 588.9 393.1 586C393.2 581.3 393.2 574.4 393.1 569.3C393 565 392.8 562.3 392.3 557.7C391.6 551.7 390.5 543.4 389.3 537.5C388.5 533.1 387.2 529.7 386.3 526.8C385.9 525.6 385.6 525.3 385.3 525.1Z"/>
+  </g>
+</svg>

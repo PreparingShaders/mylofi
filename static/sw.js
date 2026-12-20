@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v136';
-const RUNTIME_CACHE = 'mylofi-runtime-v136';
-const CATALOG_CACHE = 'mylofi-catalog-v136';
+const SHELL_CACHE = 'mylofi-shell-v137';
+const RUNTIME_CACHE = 'mylofi-runtime-v137';
+const CATALOG_CACHE = 'mylofi-catalog-v137';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -79,6 +79,47 @@ const SHELL_ASSETS = [
     '/static/js/utils.js',
     '/static/images/body-map/body-front.svg',
     '/static/images/body-map/body-back.svg',
+    '/static/images/body-map/muscles/groups/abs.svg',
+    '/static/images/body-map/muscles/groups/back.svg',
+    '/static/images/body-map/muscles/groups/biceps.svg',
+    '/static/images/body-map/muscles/groups/calves.svg',
+    '/static/images/body-map/muscles/groups/chest.svg',
+    '/static/images/body-map/muscles/groups/forearms.svg',
+    '/static/images/body-map/muscles/groups/glutes.svg',
+    '/static/images/body-map/muscles/groups/hamstrings.svg',
+    '/static/images/body-map/muscles/groups/quadriceps.svg',
+    '/static/images/body-map/muscles/groups/shoulders.svg',
+    '/static/images/body-map/muscles/groups/triceps.svg',
+    '/static/images/body-map/muscles/regions/adductors.svg',
+    '/static/images/body-map/muscles/regions/biceps.svg',
+    '/static/images/body-map/muscles/regions/brachioradialis.svg',
+    '/static/images/body-map/muscles/regions/calves_lateralis.svg',
+    '/static/images/body-map/muscles/regions/calves_medialis.svg',
+    '/static/images/body-map/muscles/regions/chest_pectoral.svg',
+    '/static/images/body-map/muscles/regions/deltoid_anterior.svg',
+    '/static/images/body-map/muscles/regions/deltoid_lateral.svg',
+    '/static/images/body-map/muscles/regions/deltoid_posterior.svg',
+    '/static/images/body-map/muscles/regions/erectors.svg',
+    '/static/images/body-map/muscles/regions/fibularis.svg',
+    '/static/images/body-map/muscles/regions/forearm_extensors.svg',
+    '/static/images/body-map/muscles/regions/forearm_flexors.svg',
+    '/static/images/body-map/muscles/regions/glute_maximus.svg',
+    '/static/images/body-map/muscles/regions/glute_medius.svg',
+    '/static/images/body-map/muscles/regions/hamstrings_lateral.svg',
+    '/static/images/body-map/muscles/regions/hamstrings_medial.svg',
+    '/static/images/body-map/muscles/regions/hamstrings_mid.svg',
+    '/static/images/body-map/muscles/regions/lats.svg',
+    '/static/images/body-map/muscles/regions/obliques.svg',
+    '/static/images/body-map/muscles/regions/quadriceps_lateralis.svg',
+    '/static/images/body-map/muscles/regions/quadriceps_medialis.svg',
+    '/static/images/body-map/muscles/regions/quadriceps_rectus.svg',
+    '/static/images/body-map/muscles/regions/rectus_abdominis.svg',
+    '/static/images/body-map/muscles/regions/serratus.svg',
+    '/static/images/body-map/muscles/regions/soleus.svg',
+    '/static/images/body-map/muscles/regions/teres_major.svg',
+    '/static/images/body-map/muscles/regions/trapezius.svg',
+    '/static/images/body-map/muscles/regions/triceps_lateral.svg',
+    '/static/images/body-map/muscles/regions/triceps_long.svg',
     '/static/js/workouts.js',
     '/static/js/workouts/ai.js',
     '/static/js/workouts/bodyMap.js',
@@ -92,6 +133,7 @@ const SHELL_ASSETS = [
     '/static/js/workouts/history.js',
     '/static/js/workouts/home.js',
     '/static/js/workouts/muscleHero.js',
+    '/static/js/workouts/muscleIcon.js',
     '/static/js/workouts/offline.js',
     '/static/js/workouts/progress.js',
     '/static/js/workouts/screen.js',

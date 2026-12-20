@@ -13,6 +13,7 @@ Run from the app directory (`mylofi/`):
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -23,18 +24,21 @@ HERE = Path(__file__).resolve().parent
 OUT_DIR = HERE.parent / "static" / "images" / "body-map"
 GEOMETRY = json.loads((HERE / "body_map_geometry.json").read_text(encoding="utf-8"))
 
+
+def _load_muscle_map():
+    """Load the dependency-free registry module without importing the app."""
+    path = HERE.parent / "app" / "services" / "muscle_map.py"
+    spec = importlib.util.spec_from_file_location("_mylofi_muscle_map", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+MUSCLE_MAP = _load_muscle_map()
+
 MUSCLE_LABELS = {
-    "chest": "Грудь",
-    "shoulders": "Плечи",
-    "biceps": "Бицепсы",
-    "forearms": "Предплечья",
-    "abs": "Пресс",
-    "quadriceps": "Квадрицепсы",
-    "calves": "Икры",
-    "back": "Спина",
-    "triceps": "Трицепсы",
-    "glutes": "Ягодицы",
-    "hamstrings": "Бицепсы бедра",
+    slug: MUSCLE_MAP.MUSCLE_GROUPS[slug] for slug in MUSCLE_MAP.BODY_MUSCLE_GROUPS
 }
 
 # Sample loads for the preview sheet only.
@@ -460,6 +464,133 @@ def build_preview() -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Standalone isolated muscle icons
+# ---------------------------------------------------------------------------
+
+ICON_PADDING = 12.0
+
+
+def _group_shapes(view: str, slug: str) -> list[tuple[str, list[list[float]]]]:
+    shapes: list[tuple[str, list[list[float]]]] = []
+    for region, polys in GEOMETRY[view]["groups"].get(slug, []):
+        for pts in polys:
+            shapes.append((region, pts))
+    return shapes
+
+
+def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]]:
+    entry = MUSCLE_MAP.MUSCLE_REGIONS[region]
+    allowed = set(entry["svg_regions"])
+    shapes: list[tuple[str, list[list[float]]]] = []
+    for geom_region, polys in GEOMETRY[view]["groups"].get(entry["group"], []):
+        if geom_region not in allowed:
+            continue
+        for pts in polys:
+            shapes.append((geom_region, pts))
+    return shapes
+
+
+def build_muscle_icon_svg(
+    *,
+    slug: str,
+    label: str,
+    kind: str,
+    view: str,
+    shapes: list[tuple[str, list[list[float]]]],
+) -> str:
+    """Isolated muscle/group icon: paths only, tight viewBox, no body base."""
+    paths: list[str] = []
+    xs: list[float] = []
+    ys: list[float] = []
+    for region, pts in shapes:
+        d = smooth_closed_path(pts)
+        if not d:
+            continue
+        xs.extend(float(p[0]) for p in pts)
+        ys.extend(float(p[1]) for p in pts)
+        paths.append(f'      <path data-region="{region}" d="{d}"/>')
+    if not paths or not xs or not ys:
+        raise ValueError(f"no geometry for {kind} icon: {slug} ({view})")
+
+    min_x = min(xs) - ICON_PADDING
+    min_y = min(ys) - ICON_PADDING
+    width = max(xs) - min(xs) + 2 * ICON_PADDING
+    height = max(ys) - min(ys) + 2 * ICON_PADDING
+    view_box = f"{_fmt(min_x)} {_fmt(min_y)} {_fmt(width)} {_fmt(height)}"
+    title_id = f"muscle-icon-{kind}-{slug}"
+    scope_attr = "data-muscle" if kind == "group" else "data-region"
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'class="muscle-icon muscle-icon--{kind}" viewBox="{view_box}" '
+        f'data-kind="{kind}" data-view="{view}" {scope_attr}="{slug}" '
+        f'role="img" aria-labelledby="{title_id}">\n'
+        f'  <title id="{title_id}">{escape(label)}</title>\n'
+        "  <style>\n"
+        "    .muscle-icon__shape path {\n"
+        "      fill: var(--mi-fill, #3f4348);\n"
+        "      stroke: var(--mi-stroke, #f4f4f5);\n"
+        "      stroke-width: 1.1;\n"
+        "      stroke-linecap: round;\n"
+        "      stroke-linejoin: round;\n"
+        "      vector-effect: non-scaling-stroke;\n"
+        "    }\n"
+        "  </style>\n"
+        f'  <g class="muscle-icon__shape" {scope_attr}="{slug}" '
+        'fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" '
+        'stroke-linecap="round" stroke-linejoin="round">\n'
+        + "\n".join(paths)
+        + "\n  </g>\n"
+        "</svg>\n"
+    )
+
+
+def write_muscle_icons() -> list[Path]:
+    groups_dir = OUT_DIR / "muscles" / "groups"
+    regions_dir = OUT_DIR / "muscles" / "regions"
+    groups_dir.mkdir(parents=True, exist_ok=True)
+    regions_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    expected_groups: set[str] = set()
+    expected_regions: set[str] = set()
+
+    for slug in MUSCLE_MAP.BODY_MUSCLE_GROUPS:
+        view = MUSCLE_MAP.GROUP_ICON_VIEW[slug]
+        svg = build_muscle_icon_svg(
+            slug=slug,
+            label=MUSCLE_LABELS[slug],
+            kind="group",
+            view=view,
+            shapes=_group_shapes(view, slug),
+        )
+        path = groups_dir / f"{slug}.svg"
+        path.write_text(svg, encoding="utf-8")
+        written.append(path)
+        expected_groups.add(path.name)
+
+    for region, entry in MUSCLE_MAP.MUSCLE_REGIONS.items():
+        view = MUSCLE_MAP.REGION_ICON_VIEW[region]
+        svg = build_muscle_icon_svg(
+            slug=region,
+            label=entry["label"],
+            kind="region",
+            view=view,
+            shapes=_region_shapes(view, region),
+        )
+        path = regions_dir / f"{region}.svg"
+        path.write_text(svg, encoding="utf-8")
+        written.append(path)
+        expected_regions.add(path.name)
+
+    # Drop files for removed groups/regions so the folder always mirrors the registry.
+    for directory, expected in ((groups_dir, expected_groups), (regions_dir, expected_regions)):
+        for existing in directory.glob("*.svg"):
+            if existing.name not in expected:
+                existing.unlink()
+
+    return written
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "body-front.svg").write_text(build_svg("front"), encoding="utf-8")
@@ -468,6 +599,10 @@ def main() -> None:
     for name in ("body-front.svg", "body-back.svg", "body-map-preview.svg"):
         path = OUT_DIR / name
         print(f"wrote {path} ({path.stat().st_size} bytes)")
+    icons = write_muscle_icons()
+    groups_count = len(MUSCLE_MAP.BODY_MUSCLE_GROUPS)
+    regions_count = len(MUSCLE_MAP.MUSCLE_REGIONS)
+    print(f"wrote {len(icons)} muscle icons ({groups_count} groups, {regions_count} regions)")
 
 
 if __name__ == "__main__":

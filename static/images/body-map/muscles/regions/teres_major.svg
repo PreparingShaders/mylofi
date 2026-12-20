@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-icon muscle-icon--region" viewBox="296.9 267.5 105.9 73.5" data-kind="region" data-view="back" data-region="teres_major" role="img" aria-labelledby="muscle-icon-region-teres_major">
+  <title id="muscle-icon-region-teres_major">Большая круглая мышца</title>
+  <style>
+    .muscle-icon__shape path {
+      fill: var(--mi-fill, #3f4348);
+      stroke: var(--mi-stroke, #f4f4f5);
+      stroke-width: 1.1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+  </style>
+  <g class="muscle-icon__shape" data-region="teres_major" fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+      <path data-region="teres_major" d="M390.8 280.7C390.9 280 390.8 280 390.7 279.8C390.6 279.6 390.6 279.5 390.4 279.5C390.1 279.5 389.8 279.4 389.2 279.7C387.9 280.3 386.5 281.3 384.7 282.1C382.4 283.1 379.7 284.2 377.1 285C374.5 285.8 371.5 286.5 369 287C367 287.4 365.3 287.5 363.6 287.6C362.2 287.7 361.3 287.7 359.6 287.4C357 287 353.4 286.4 350.7 285.7C348.5 285.1 346.9 284.4 345 283.6C343 282.8 340.8 281.4 339.1 280.8C338.1 280.4 337.6 280.4 337 280.6C336.4 280.9 336.2 281 335.5 282.3C334 285.1 332.3 289.5 330.5 292.9C328.8 296.2 327.2 299.1 324.9 302.6C322.2 306.9 318.3 312.5 315.5 316.4C313.7 318.9 312.4 320.1 311.3 321.8C310.5 323 310.1 323.9 309.7 325C309.3 326.1 309.1 327.5 308.9 328.5C308.8 328.9 308.5 329.2 308.9 329C310.1 328.3 311.2 327 313.7 325.6C318.1 323.2 324.4 319.9 329.8 317.5C335.1 315.2 340.5 313.8 345.8 311.5C351.2 309.1 356.4 305.9 361.8 303.5C367.1 301.2 372.9 299.3 377.8 297.5C381.7 296 385.1 294.7 388.2 293.6C388.7 293.4 388.4 293.9 388.5 293.6C388.8 292.3 389.2 290.7 389.5 288.8C389.9 286.4 390.5 283 390.8 280.7Z"/>
+  </g>
+</svg>
