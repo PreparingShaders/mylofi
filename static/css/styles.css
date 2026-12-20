@@ -14151,497 +14151,319 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     line-height: 1.2;
 }
 
-.muscle-hero .muscle-hero__popover {
-    position: absolute;
-    top: 6px;
-    left: 4px;
-    right: 4px;
-    z-index: 6;
-    max-height: calc(var(--mh-map-h) - 16px);
-    overflow-y: auto;
-    padding: 10px;
-    border-radius: 15px;
-    background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(246, 246, 248, 0.92));
-    border: 1px solid rgba(132, 204, 22, 0.3);
-    box-shadow: 0 18px 38px -20px rgba(24, 24, 27, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    backdrop-filter: blur(18px) saturate(160%);
-    color: #18181b;
-    animation: muscle-popover-in 0.16s ease-out;
-}
-.dark .muscle-hero .muscle-hero__popover {
-    background: linear-gradient(155deg, rgba(39, 39, 42, 0.95), rgba(20, 20, 23, 0.93));
-    border-color: rgba(190, 242, 100, 0.22);
-    box-shadow: 0 20px 44px -20px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-    color: #fafafa;
-}
-.muscle-hero .muscle-hero__popover[hidden] { display: none; }
-@keyframes muscle-popover-in {
-    from { opacity: 0; transform: translateY(-4px) scale(0.985); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.muscle-hero .muscle-hero__popover-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-}
-.muscle-hero .muscle-hero__popover-title-wrap { min-width: 0; }
-.muscle-hero .muscle-hero__popover-title {
-    font-size: 13px;
-    font-weight: 750;
-    line-height: 1.25;
-    letter-spacing: -0.01em;
-}
-.muscle-hero .muscle-hero__popover-subtitle {
-    margin-top: 1px;
-    font-size: 10px;
-    line-height: 1.3;
-    color: #71717a;
-}
-.dark .muscle-hero .muscle-hero__popover-subtitle { color: #a1a1aa; }
-.muscle-hero .muscle-hero__popover-close {
-    flex-shrink: 0;
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    background: rgba(24, 24, 27, 0.05);
-    border: 1px solid rgba(24, 24, 27, 0.07);
-    font-size: 10px;
-    color: #71717a;
-}
-.dark .muscle-hero .muscle-hero__popover-close {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.08);
-    color: #d4d4d8;
-}
-.muscle-hero .muscle-hero__popover-facts {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px;
-    margin-top: 8px;
-}
-.muscle-hero .muscle-hero__fact {
-    min-width: 0;
-    padding: 6px 7px;
-    border-radius: 10px;
-    background: rgba(24, 24, 27, 0.04);
-    border: 1px solid rgba(24, 24, 27, 0.05);
-}
-.dark .muscle-hero .muscle-hero__fact {
-    background: rgba(255, 255, 255, 0.045);
-    border-color: rgba(255, 255, 255, 0.055);
-}
-.muscle-hero .muscle-hero__fact-label {
-    display: block;
-    font-size: 8px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: #71717a;
-}
-.dark .muscle-hero .muscle-hero__fact-label { color: #a1a1aa; }
-.muscle-hero .muscle-hero__fact-value {
-    display: block;
-    margin-top: 1px;
-    font-size: 10px;
-    font-weight: 650;
-    line-height: 1.25;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.muscle-hero .muscle-hero__popover-exercises {
-    margin-top: 7px;
-    font-size: 9.5px;
-    line-height: 1.35;
-    color: #52525b;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.dark .muscle-hero .muscle-hero__popover-exercises { color: #d4d4d8; }
-.muscle-hero .muscle-hero__popover-exercises > span {
-    font-weight: 700;
-    color: #4d7c0f;
-}
-.dark .muscle-hero .muscle-hero__popover-exercises > span { color: #bef264; }
-.muscle-hero .muscle-hero__popover-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 8px;
-}
-.muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
-    flex: 1 1 auto;
-    min-height: 34px;
-    width: auto;
-    padding: 0 10px;
-    font-size: 11px;
-}
-.muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
-    flex: 0 0 auto;
-    min-height: 34px;
-    padding: 0 11px;
-    background: rgba(24, 24, 27, 0.05);
-    color: #3f3f46;
-}
-.dark .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
-    background: rgba(255, 255, 255, 0.07);
-    color: #e4e4e7;
-}
-@media (min-width: 1024px) {
-    .muscle-hero {
-        --mh-map-h: min(380px, 46dvh);
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            "controls"
-            "map";
-        padding: 14px;
-    }
-    .muscle-hero .muscle-hero__mode-row .workout-period-tabs {
-        max-width: 360px;
-    }
-    .muscle-hero .muscle-hero__popover {
-        left: 0;
-        right: 0;
-        width: min(100% - 16px, 420px);
-        margin-inline: auto;
-    }
+/* ============================================================================
+   Workouts hero: muscle tooltip
+   Silhouette always parks left; the vertical tooltip opens on the right.
+   ============================================================================ */
+.muscle-hero .muscle-hero__map {
+    transform-origin: 50% 50%;
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
 }
 
-/* ============================================================================
-   Workouts hero: compact anchored tooltip (does not cover the body silhouette)
-   ============================================================================ */
 .muscle-hero .muscle-hero__popover {
-    --mh-tip-bg: #f7f7f9;
-    --mh-tip-border: rgba(132, 204, 22, 0.32);
-    left: auto;
-    right: auto;
-    width: clamp(108px, 30vw, 132px);
+    --mh-tip-ink: #18181b;
+    --mh-tip-muted: #71717a;
+    --mh-tip-line: rgba(24, 24, 27, 0.07);
+    --mh-tip-soft: rgba(24, 24, 27, 0.045);
+    --mh-tip-accent: #4d7c0f;
+    --mh-tip-border: rgba(24, 24, 27, 0.08);
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    width: clamp(140px, 42vw, 176px);
     max-height: none;
-    overflow: visible;
-    padding: 8px;
-    border-radius: 12px;
-    background: linear-gradient(155deg, rgba(255, 255, 255, 0.98), rgba(246, 246, 248, 0.96));
-    border-color: var(--mh-tip-border);
-    box-shadow: 0 12px 26px -16px rgba(24, 24, 27, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.85);
     margin: 0;
+    padding: 9px;
+    border-radius: 16px;
+    background: linear-gradient(165deg, #ffffff 0%, #f5f6f3 100%);
+    border: 1px solid var(--mh-tip-border);
+    box-shadow:
+        0 18px 32px -22px rgba(24, 24, 27, 0.55),
+        0 2px 6px -3px rgba(24, 24, 27, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    color: var(--mh-tip-ink);
+    opacity: 0;
+    transform: translateX(-14px) scale(0.97);
+    transition:
+        opacity 0.24s ease,
+        transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
 }
 .dark .muscle-hero .muscle-hero__popover {
-    --mh-tip-bg: #242428;
-    --mh-tip-border: rgba(190, 242, 100, 0.24);
-    background: linear-gradient(155deg, rgba(40, 40, 44, 0.98), rgba(24, 24, 27, 0.97));
-    border-color: var(--mh-tip-border);
+    --mh-tip-ink: #fafafa;
+    --mh-tip-muted: #a1a1aa;
+    --mh-tip-line: rgba(255, 255, 255, 0.08);
+    --mh-tip-soft: rgba(255, 255, 255, 0.06);
+    --mh-tip-accent: #bef264;
+    --mh-tip-border: rgba(190, 242, 100, 0.18);
+    background: linear-gradient(165deg, #32323a 0%, #232328 55%, #1c1c20 100%);
+    box-shadow:
+        0 20px 36px -22px rgba(0, 0, 0, 0.8),
+        0 2px 6px -3px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
+.muscle-hero .muscle-hero__popover.is-open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+.muscle-hero .muscle-hero__popover[hidden] { display: none; }
+
 .muscle-hero .muscle-hero__popover-arrow {
     position: absolute;
     top: var(--arrow-y, 50%);
+    left: -5px;
     width: 9px;
     height: 9px;
-    background: var(--mh-tip-bg);
+    background: #ffffff;
     border: 1px solid var(--mh-tip-border);
+    border-right: none;
+    border-top: none;
     transform: translateY(-50%) rotate(45deg);
     pointer-events: none;
 }
-.muscle-hero .muscle-hero__popover[data-side="left"] .muscle-hero__popover-arrow {
-    right: -5px;
-    border-left: none;
-    border-bottom: none;
+.dark .muscle-hero .muscle-hero__popover-arrow {
+    background: #2c2c33;
+    border-color: var(--mh-tip-border);
 }
-.muscle-hero .muscle-hero__popover[data-side="right"] .muscle-hero__popover-arrow {
-    left: -5px;
-    border-right: none;
-    border-top: none;
-}
+
 .muscle-hero .muscle-hero__popover-head {
-    gap: 4px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+.muscle-hero .muscle-hero__popover-title-wrap { min-width: 0; }
+.muscle-hero .muscle-hero__popover-kicker {
+    font-size: 7.5px;
+    font-weight: 750;
+    line-height: 1.1;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--mh-tip-accent);
 }
 .muscle-hero .muscle-hero__popover-title {
-    font-size: 10.5px;
+    margin-top: 2px;
+    font-size: 12px;
     font-weight: 750;
     line-height: 1.2;
-}
-.muscle-hero .muscle-hero__popover-subtitle {
-    margin-top: 1px;
-    font-size: 8.5px;
-    line-height: 1.25;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
 }
 .muscle-hero .muscle-hero__popover-close {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
     width: 20px;
     height: 20px;
+    padding: 0;
     border-radius: 7px;
+    background: var(--mh-tip-soft);
+    border: 1px solid var(--mh-tip-line);
+    color: var(--mh-tip-muted);
     font-size: 8px;
+    line-height: 1;
 }
+
+.muscle-hero .muscle-hero__popover-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-top: 7px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+.muscle-hero .muscle-hero__popover-body::-webkit-scrollbar { display: none; }
+
+.muscle-hero .muscle-hero__popover-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: var(--mh-tip-soft);
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--mh-tip-ink);
+}
+.muscle-hero .muscle-hero__popover-pill::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.75;
+}
+.muscle-hero .muscle-hero__popover-pill[data-tone="ok"] { background: rgba(132, 204, 22, 0.14); color: #3f6212; }
+.muscle-hero .muscle-hero__popover-pill[data-tone="warn"] { background: rgba(245, 158, 11, 0.16); color: #92400e; }
+.muscle-hero .muscle-hero__popover-pill[data-tone="bad"] { background: rgba(244, 63, 94, 0.13); color: #9f1239; }
+.muscle-hero .muscle-hero__popover-pill[data-tone="accent"] { background: rgba(132, 204, 22, 0.14); color: #3f6212; }
+.muscle-hero .muscle-hero__popover-pill[data-tone="muted"] { color: var(--mh-tip-muted); }
+.dark .muscle-hero .muscle-hero__popover-pill[data-tone="ok"],
+.dark .muscle-hero .muscle-hero__popover-pill[data-tone="accent"] { background: rgba(190, 242, 100, 0.14); color: #d9f99d; }
+.dark .muscle-hero .muscle-hero__popover-pill[data-tone="warn"] { background: rgba(251, 191, 36, 0.15); color: #fcd34d; }
+.dark .muscle-hero .muscle-hero__popover-pill[data-tone="bad"] { background: rgba(251, 113, 133, 0.15); color: #fda4af; }
+
 .muscle-hero .muscle-hero__popover-facts {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    margin-top: 6px;
+    margin-top: 7px;
 }
 .muscle-hero .muscle-hero__fact {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 4px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    min-width: 0;
+    gap: 5px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--mh-tip-line);
 }
+.muscle-hero .muscle-hero__popover-facts .muscle-hero__fact:last-child { border-bottom: none; }
 .muscle-hero .muscle-hero__fact-label {
-    flex-shrink: 0;
-    font-size: 7.5px;
-    letter-spacing: 0.04em;
+    flex: 0 0 auto;
+    font-size: 8px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    color: var(--mh-tip-muted);
 }
 .muscle-hero .muscle-hero__fact-value {
-    margin-top: 0;
     min-width: 0;
-    font-size: 8.5px;
+    font-size: 9px;
+    font-weight: 700;
     line-height: 1.25;
     text-align: right;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.muscle-hero .muscle-hero__popover-exercises {
-    margin-top: 5px;
-    padding-top: 5px;
-    border-top: 1px solid rgba(24, 24, 27, 0.07);
-    font-size: 8px;
-    line-height: 1.3;
-    -webkit-line-clamp: 3;
-}
-.dark .muscle-hero .muscle-hero__popover-exercises {
-    border-top-color: rgba(255, 255, 255, 0.08);
-}
-.muscle-hero .muscle-hero__popover-exercises > span {
-    display: block;
-    font-size: 7.5px;
-    margin-bottom: 1px;
-}
-.muscle-hero .muscle-hero__popover-actions {
-    gap: 4px;
-    margin-top: 6px;
-}
-.muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
-    min-height: 28px;
-    padding: 0 6px;
-    font-size: 9px;
-    border-radius: 8px;
-    white-space: nowrap;
-}
-.muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
-    width: 28px;
-    min-height: 28px;
-    padding: 0;
-    font-size: 12px;
-    line-height: 1;
-    border-radius: 8px;
-}
-@media (min-width: 1024px) {
-    .muscle-hero .muscle-hero__popover {
-        left: auto;
-        right: auto;
-        width: 168px;
-        margin: 0;
-        padding: 10px;
-    }
-    .muscle-hero .muscle-hero__popover-title { font-size: 12px; }
-    .muscle-hero .muscle-hero__popover-subtitle { font-size: 9.5px; }
-    .muscle-hero .muscle-hero__fact-label { font-size: 8px; }
-    .muscle-hero .muscle-hero__fact-value { font-size: 9.5px; }
-    .muscle-hero .muscle-hero__popover-exercises { font-size: 9px; -webkit-line-clamp: 4; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 30px; font-size: 10px; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { width: 30px; min-height: 30px; }
-}
-.muscle-hero .muscle-hero__fact {
-    align-items: flex-start;
-}
-.muscle-hero .muscle-hero__fact-value {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
     overflow-wrap: anywhere;
 }
 
-/* ============================================================================
-   Workouts hero: vertical side tooltip opposite the tapped muscle
-   ============================================================================ */
-.muscle-hero #muscle-map-host {
-    transition: transform 0.22s ease;
-}
-.muscle-hero .muscle-hero__popover {
-    left: auto;
-    right: auto;
-    margin: 0;
-    width: clamp(146px, 40vw, 184px);
-    max-height: none;
-    overflow: visible;
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    border-radius: 14px;
-}
-.muscle-hero .muscle-hero__popover[data-side="right"] .muscle-hero__popover-arrow {
-    left: -5px;
-    right: auto;
-    border-right: none;
-    border-top: none;
-    border-left: 1px solid var(--mh-tip-border);
-    border-bottom: 1px solid var(--mh-tip-border);
-}
-.muscle-hero .muscle-hero__popover[data-side="left"] .muscle-hero__popover-arrow {
-    right: -5px;
-    left: auto;
-    border-left: none;
-    border-bottom: none;
-    border-right: 1px solid var(--mh-tip-border);
-    border-top: 1px solid var(--mh-tip-border);
-}
-.muscle-hero .muscle-hero__popover-head {
-    gap: 6px;
-}
-.muscle-hero .muscle-hero__popover-title {
-    font-size: 11.5px;
-    line-height: 1.22;
-}
-.muscle-hero .muscle-hero__popover-subtitle {
-    font-size: 9px;
-    line-height: 1.3;
-    -webkit-line-clamp: 3;
-}
-.muscle-hero .muscle-hero__popover-close {
-    width: 22px;
-    height: 22px;
-    border-radius: 7px;
-    font-size: 8.5px;
-}
-.muscle-hero .muscle-hero__popover-facts {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    margin-top: 8px;
-    border-top: 1px solid rgba(24, 24, 27, 0.07);
-}
-.dark .muscle-hero .muscle-hero__popover-facts {
-    border-top-color: rgba(255, 255, 255, 0.08);
-}
-.muscle-hero .muscle-hero__fact {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 4px 0;
-    border-bottom: 1px solid rgba(24, 24, 27, 0.06);
-}
-.dark .muscle-hero .muscle-hero__fact {
-    border-bottom-color: rgba(255, 255, 255, 0.065);
-}
-.muscle-hero .muscle-hero__fact-label {
-    font-size: 8px;
-    letter-spacing: 0.04em;
-}
-.muscle-hero .muscle-hero__fact-value {
-    font-size: 9.5px;
-    line-height: 1.25;
-    text-align: right;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
 .muscle-hero .muscle-hero__popover-exercises {
-    display: block;
-    margin-top: 8px;
-    padding-top: 0;
-    border-top: none;
-    -webkit-line-clamp: unset;
-    font-size: 9px;
-    line-height: 1.35;
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid var(--mh-tip-line);
 }
 .muscle-hero .muscle-hero__popover-exercises > span {
     display: block;
-    margin-bottom: 3px;
-    font-size: 7.5px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+    font-size: 7px;
+    font-weight: 750;
+    letter-spacing: 0.07em;
     text-transform: uppercase;
-    color: #4d7c0f;
+    color: var(--mh-tip-muted);
 }
-.dark .muscle-hero .muscle-hero__popover-exercises > span { color: #bef264; }
 .muscle-hero .muscle-hero__popover-exercises ul {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
 }
 .muscle-hero .muscle-hero__popover-exercises li {
     position: relative;
     padding-left: 8px;
+    font-size: 8.5px;
+    font-weight: 550;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
 }
 .muscle-hero .muscle-hero__popover-exercises li::before {
     content: "";
     position: absolute;
     left: 1px;
-    top: 0.55em;
+    top: 0.52em;
     width: 3px;
     height: 3px;
     border-radius: 999px;
-    background: currentColor;
-    opacity: 0.55;
+    background: var(--mh-tip-accent);
 }
+
 .muscle-hero .muscle-hero__popover-actions {
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: 5px;
-    margin-top: auto;
-    padding-top: 8px;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--mh-tip-line);
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
     width: 100%;
-    min-height: 34px;
-    padding: 0 8px;
-    font-size: 9.5px;
-    line-height: 1.2;
+    min-height: 30px;
+    padding: 0 6px;
     border-radius: 9px;
-    white-space: normal;
+    font-size: 9px;
+    font-weight: 750;
+    line-height: 1.15;
+    white-space: nowrap;
+    letter-spacing: -0.01em;
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
     width: 100%;
-    min-height: 28px;
-    padding: 0 8px;
-    font-size: 9px;
-    border-radius: 9px;
-}
-@media (min-width: 1024px) {
-    .muscle-hero .muscle-hero__popover {
-        left: auto;
-        right: auto;
-        width: 204px;
-        margin: 0;
-        padding: 12px;
-    }
-    .muscle-hero .muscle-hero__popover-title { font-size: 13px; }
-    .muscle-hero .muscle-hero__popover-subtitle { font-size: 10px; }
-    .muscle-hero .muscle-hero__fact-label { font-size: 8.5px; }
-    .muscle-hero .muscle-hero__fact-value { font-size: 10.5px; }
-    .muscle-hero .muscle-hero__popover-exercises { font-size: 10px; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 36px; font-size: 10.5px; }
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { min-height: 30px; font-size: 10px; }
+    min-height: 24px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: var(--mh-tip-soft);
+    border: 1px solid var(--mh-tip-line);
+    color: var(--mh-tip-ink);
+    font-size: 8.5px;
+    font-weight: 650;
 }
 
-.muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
-    white-space: nowrap;
-    padding: 0 4px;
-    font-size: 9px;
-}
 @media (min-width: 1024px) {
-    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
-        padding: 0 8px;
-        font-size: 10px;
+    .muscle-hero .muscle-hero__popover {
+        width: 208px;
+        padding: 12px;
+        border-radius: 18px;
+    }
+    .muscle-hero .muscle-hero__popover-kicker { font-size: 8.5px; }
+    .muscle-hero .muscle-hero__popover-title { font-size: 14px; }
+    .muscle-hero .muscle-hero__popover-close { width: 24px; height: 24px; font-size: 9px; }
+    .muscle-hero .muscle-hero__popover-body { margin-top: 9px; }
+    .muscle-hero .muscle-hero__popover-pill { padding: 4px 8px; font-size: 10px; }
+    .muscle-hero .muscle-hero__popover-facts { margin-top: 9px; }
+    .muscle-hero .muscle-hero__fact { padding: 5px 0; gap: 8px; }
+    .muscle-hero .muscle-hero__fact-label { font-size: 9.5px; }
+    .muscle-hero .muscle-hero__fact-value { font-size: 11px; }
+    .muscle-hero .muscle-hero__popover-exercises { margin-top: 9px; padding-top: 8px; }
+    .muscle-hero .muscle-hero__popover-exercises > span { font-size: 8.5px; }
+    .muscle-hero .muscle-hero__popover-exercises li { font-size: 10.5px; }
+    .muscle-hero .muscle-hero__popover-actions { margin-top: 10px; padding-top: 9px; gap: 6px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn { min-height: 36px; font-size: 11px; }
+    .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn { min-height: 28px; font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .muscle-hero .muscle-hero__map,
+    .muscle-hero .muscle-hero__popover {
+        transition-duration: 0.01ms;
+    }
+}
+
+@media (max-width: 400px) {
+    .muscle-hero .muscle-hero__mode-row {
+        gap: 6px;
+    }
+    .muscle-hero .muscle-hero__mode-row .workout-period-tabs {
+        gap: 1px;
+        padding: 2px;
+    }
+    .muscle-hero .muscle-hero__mode-row .workout-period-tab {
+        padding: 0 5px;
+        font-size: 8.5px;
+        letter-spacing: -0.01em;
+    }
+    .muscle-hero .muscle-hero__mode-row .muscle-hero__view-switch {
+        width: 80px;
+    }
+    .muscle-hero .muscle-hero__view-switch button {
+        font-size: 8px;
+    }
+    .muscle-hero .muscle-hero__info-btn {
+        width: 28px;
+        height: 28px;
     }
 }

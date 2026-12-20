@@ -138,6 +138,9 @@ export const muscleHeroMethods = {
             }
             if (this._muscleHeroState) this._muscleHeroState.map = null;
         }
+        if (this._muscleHeroState?.closeTimer) {
+            clearTimeout(this._muscleHeroState.closeTimer);
+        }
         this._muscleHeroState = null;
         this._muscleHeroRun = (this._muscleHeroRun || 0) + 1;
     },
@@ -233,7 +236,7 @@ export const muscleHeroMethods = {
             mode: this._muscleHeroState?.mode || 'load',
             view: this._muscleHeroState?.view || 'front',
             selected: { group: null, region: null },
-            tooltipSide: null,
+            closeTimer: null,
             map: null,
             runId,
             app,
@@ -309,157 +312,219 @@ export const muscleHeroMethods = {
             return rows.map(ex => ex.name).filter(Boolean);
         };
 
-        const renderPopover = () => {
-            const panel = root.querySelector('#muscle-hero-popover');
-            if (!panel) return;
-            const { group, region } = state.selected;
-            if (!group) {
-                panel.hidden = true;
-                panel.innerHTML = '';
-                panel.removeAttribute('data-side');
-                const mapHost = root.querySelector('#muscle-map-host');
-                if (mapHost) mapHost.style.transform = '';
-                return;
+        const popoverTone = (group, region) => {
+            if (!state.data || state.analyticsError) return 'muted';
+            const groupData = state.data.groups?.[group] || {};
+            if (state.mode === 'recovery') {
+                const status = groupData.recovery_status;
+                if (status === 'ready') return 'ok';
+                if (status === 'recovering') return 'warn';
+                if (status === 'fatigued' || status === 'high_fatigue') return 'bad';
+                return 'muted';
             }
-            panel.hidden = false;
-            const title = region ? regionLabel(region) : groupLabel(group);
-            const subtitle = region ? groupLabel(group) : 'Группа мышц';
+            if (state.mode === 'balance') {
+                const regionData = region ? (state.data.regions?.[region] || {}) : null;
+                const status = region
+                    ? (regionData?.balance_status || 'insufficient_data')
+                    : (groupData.volume_status || 'no_data');
+                if (status === 'within_target') return 'ok';
+                if (status === 'below_target' || status === 'above_target') return 'warn';
+                return 'muted';
+            }
+            return 'accent';
+        };
+
+        const buildPopoverHtml = () => {
+            const { group, region } = state.selected;
             const groupData = state.data?.groups?.[group] || {};
             const regionData = region ? (state.data?.regions?.[region] || {}) : null;
             const tooltipData = regionData || groupData;
+            const title = region ? regionLabel(region) : groupLabel(group);
+            const kicker = region ? groupLabel(group) : 'Группа мышц';
+            const tone = popoverTone(group, region);
+            const pill = selectionMetric(group, region);
+            const sessions = groupData.sessions_7d || 0;
+            const sessionsLabel = `${sessions} ${Utils.pluralize(sessions, 'тренировка', 'тренировки', 'тренировок')}`;
 
             const facts = [];
             if (!state.data || state.analyticsError) {
                 facts.push(['Данные', 'Недоступны']);
             } else if (state.mode === 'recovery') {
-                facts.push(['Статус', recoveryLabel(groupData.recovery_status)]);
                 facts.push(['Усталость', `${fmtNumber(groupData.fatigue_score)}%`]);
                 facts.push(['Восстановление', `${fmtNumber(groupData.recovery_pct)}%`]);
+                facts.push(['Тренировок', sessionsLabel]);
             } else if (state.mode === 'balance') {
-                const status = region
-                    ? (regionData?.balance_status || 'insufficient_data')
-                    : (groupData.volume_status || 'no_data');
-                facts.push(['Статус', balanceLabel(status)]);
-                facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
                 const target = tooltipData?.target_weekly || null;
+                facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
                 facts.push(['Ориентир', target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх.` : '—']);
+                facts.push(['Тренировок', sessionsLabel]);
             } else {
                 facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
-                facts.push(['За 7 дней', `${groupData.sessions_7d || 0} ${Utils.pluralize(groupData.sessions_7d || 0, 'тренировка', 'тренировки', 'тренировок')}`]);
+                facts.push(['Тренировок', sessionsLabel]);
                 facts.push(['Последняя', groupData.last_trained_at ? Utils.formatRelativeDate(groupData.last_trained_at) : '—']);
             }
             const exercises = usefulExercises(group, region);
-            panel.innerHTML = `
+
+            return `
                 <span class="muscle-hero__popover-arrow" aria-hidden="true"></span>
                 <div class="muscle-hero__popover-head">
                     <div class="muscle-hero__popover-title-wrap">
+                        <p class="muscle-hero__popover-kicker">${e(kicker)}</p>
                         <p class="muscle-hero__popover-title">${e(title)}</p>
-                        <p class="muscle-hero__popover-subtitle">${e(subtitle)} · ${e(selectionMetric(group, region))}</p>
                     </div>
                     <button type="button" data-muscle-close class="muscle-hero__popover-close" aria-label="Закрыть">✕</button>
                 </div>
-                <div class="muscle-hero__popover-facts">
-                    ${facts.map(([label, value]) => `
-                        <div class="muscle-hero__fact">
-                            <span class="muscle-hero__fact-label">${e(label)}</span>
-                            <span class="muscle-hero__fact-value">${e(value)}</span>
-                        </div>
-                    `).join('')}
-                </div>
-                ${exercises.length ? `
-                    <div class="muscle-hero__popover-exercises">
-                        <span>Полезные упражнения</span>
-                        <ul>
-                            ${exercises.map(name => `<li>${e(name)}</li>`).join('')}
-                        </ul>
+                <div class="muscle-hero__popover-body">
+                    <span class="muscle-hero__popover-pill" data-tone="${e(tone)}">${e(pill)}</span>
+                    <div class="muscle-hero__popover-facts">
+                        ${facts.map(([label, value]) => `
+                            <div class="muscle-hero__fact">
+                                <span class="muscle-hero__fact-label">${e(label)}</span>
+                                <span class="muscle-hero__fact-value">${e(value)}</span>
+                            </div>
+                        `).join('')}
                     </div>
-                ` : ''}
+                    ${exercises.length ? `
+                        <div class="muscle-hero__popover-exercises">
+                            <span>Полезные упражнения</span>
+                            <ul>
+                                ${exercises.map(name => `<li>${e(name)}</li>`).join('')}
+                            </ul>
+                        </div>
+                    ` : ''}
+                </div>
                 <div class="muscle-hero__popover-actions">
                     <button type="button" data-muscle-find class="muscle-hero__find-btn" aria-label="Подобрать упражнения">Подобрать упражнения</button>
                     <button type="button" data-muscle-details class="muscle-hero__details-btn" aria-label="Детали">Детали</button>
                 </div>
             `;
-            positionPopover(panel);
         };
 
-        const positionPopover = (panel) => {
+        /**
+         * The silhouette always parks on the left half of the card and the
+         * tooltip always opens on the right, so the pair never swaps sides.
+         * The map is measured at its resting position and then shifted/scaled
+         * with a single transform, which the CSS animates.
+         */
+        const positionPopover = (panel, options = {}) => {
+            const animate = options.animate === true;
             const mapHost = root.querySelector('#muscle-map-host');
             const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || !mapHost || !mapcol || panel.hidden) return;
 
-            // Measure relative to the map host itself so an in-flight shift
-            // transition cannot distort the silhouette bounds.
+            // Measure at the resting position so repeated taps and in-flight
+            // transitions never skew the silhouette bounds.
+            mapHost.style.transition = 'none';
+            mapHost.style.transform = 'none';
+
             const colRect = mapcol.getBoundingClientRect();
             const mapRect = mapHost.getBoundingClientRect();
-            const mapHeight = mapRect.height;
+            const colW = colRect.width;
+            const mapH = mapRect.height;
             const mapTop = mapRect.top - colRect.top;
 
             let bodyLeft = Infinity;
             let bodyRight = -Infinity;
-            mapHost.querySelectorAll('path[data-region]').forEach(path => {
+            mapHost.querySelectorAll('path[data-region]').forEach((path) => {
                 const rect = path.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) return;
-                const left = rect.left - mapRect.left;
-                const right = rect.right - mapRect.left;
+                const left = rect.left - colRect.left;
+                const right = left + rect.width;
                 if (left < bodyLeft) bodyLeft = left;
                 if (right > bodyRight) bodyRight = right;
             });
             if (!Number.isFinite(bodyLeft) || !Number.isFinite(bodyRight)) {
-                bodyLeft = mapRect.width * 0.35;
-                bodyRight = mapRect.width * 0.65;
+                bodyLeft = mapRect.left - colRect.left + mapRect.width * 0.3;
+                bodyRight = bodyLeft + mapRect.width * 0.4;
             }
-            // The host spans the full map column, so local X equals column X.
-            const bodyCenter = (bodyLeft + bodyRight) / 2;
 
             const selected = [...mapHost.querySelectorAll('path.is-selected')];
-            let anchorY = mapTop + mapHeight / 2;
+            let anchorY = mapTop + mapH / 2;
             if (selected.length) {
-                let minTop = Infinity;
-                let maxBottom = -Infinity;
-                selected.forEach(path => {
-                    const r = path.getBoundingClientRect();
-                    minTop = Math.min(minTop, r.top);
-                    maxBottom = Math.max(maxBottom, r.bottom);
+                let top = Infinity;
+                let bottom = -Infinity;
+                selected.forEach((path) => {
+                    const rect = path.getBoundingClientRect();
+                    top = Math.min(top, rect.top - colRect.top);
+                    bottom = Math.max(bottom, rect.top - colRect.top + rect.height);
                 });
-                anchorY = (minTop + maxBottom) / 2 - colRect.top;
+                anchorY = (top + bottom) / 2;
             }
 
-            // Tooltip always opens on the opposite side of the tapped area.
-            let side = state.tooltipSide;
-            if (!side) {
-                let anchorX = bodyCenter;
-                if (selected.length) {
-                    anchorX = selected.reduce((sum, path) => {
-                        const r = path.getBoundingClientRect();
-                        return sum + (r.left + r.width / 2 - mapRect.left);
-                    }, 0) / selected.length;
-                }
-                side = anchorX >= bodyCenter ? 'left' : 'right';
-            }
-            panel.dataset.side = side;
-
-            const edge = 3;
-            const gap = 8;
+            const edge = 2;
+            const gap = 10;
             const tipW = panel.offsetWidth;
-            const mapColWidth = colRect.width;
             const bodyW = Math.max(1, bodyRight - bodyLeft);
-            const totalW = bodyW + gap + tipW;
-            const groupLeft = Math.max(edge, (mapColWidth - totalW) / 2);
-            const bodyTargetLeft = side === 'right'
-                ? groupLeft
-                : groupLeft + tipW + gap;
-            const shift = bodyTargetLeft - bodyLeft;
-            mapHost.style.transform = `translateX(${Math.round(shift)}px)`;
+            // Room left for the silhouette when the tooltip sits on the right.
+            const bodyRoom = Math.max(52, colW - edge * 2 - gap - tipW);
+            const scale = Math.min(1, Math.max(0.56, bodyRoom / bodyW));
+            const scaledBodyW = bodyW * scale;
+            // Keep the silhouette on the left and the tooltip on the right,
+            // centring the pair (the direction never flips).
+            const groupLeft = Math.max(edge, (colW - (scaledBodyW + gap + tipW)) / 2);
+            const tipLeft = groupLeft + scaledBodyW + gap;
+            const hostCenter = mapRect.left - colRect.left + mapRect.width / 2;
+            const bodyCenter = (bodyLeft + bodyRight) / 2;
+            const targetCenter = groupLeft + scaledBodyW / 2;
+            const shift = targetCenter - (hostCenter + (bodyCenter - hostCenter) * scale);
+            const transform = `translate3d(${Math.round(shift)}px, 0, 0) scale(${scale.toFixed(3)})`;
 
-            const tipLeft = side === 'right'
-                ? groupLeft + bodyW + gap
-                : groupLeft;
-            panel.style.left = `${Math.round(Math.max(edge, Math.min(mapColWidth - tipW - edge, tipLeft)))}px`;
-            panel.style.top = `${Math.round(mapTop + 4)}px`;
-            panel.style.height = `${Math.max(120, Math.round(mapHeight - 8))}px`;
+            panel.style.left = `${Math.round(tipLeft)}px`;
+            panel.style.top = `${Math.round(mapTop)}px`;
+            panel.style.height = `${Math.round(mapH)}px`;
+            panel.dataset.side = 'right';
 
-            const arrowY = Math.max(16, Math.min(mapHeight - 24, anchorY - (mapTop + 4)));
-            panel.style.setProperty('--arrow-y', `${Math.round(arrowY)}px`);
+            const centerY = mapTop + mapH / 2;
+            const arrowY = centerY + (anchorY - centerY) * scale - mapTop;
+            panel.style.setProperty(
+                '--arrow-y',
+                `${Math.round(Math.max(18, Math.min(mapH - 18, arrowY)))}px`,
+            );
+
+            if (animate) {
+                // Re-enable the transition so the silhouette glides left.
+                void mapHost.offsetWidth;
+                mapHost.style.transition = '';
+                mapHost.style.transform = transform;
+            } else {
+                mapHost.style.transform = transform;
+                void mapHost.offsetWidth;
+                mapHost.style.transition = '';
+            }
+        };
+
+        const hidePopover = () => {
+            const panel = root.querySelector('#muscle-hero-popover');
+            const mapHost = root.querySelector('#muscle-map-host');
+            if (!panel || panel.hidden) return;
+            clearTimeout(state.closeTimer);
+            panel.classList.remove('is-open');
+            if (mapHost) mapHost.style.transform = '';
+            state.closeTimer = setTimeout(() => {
+                if (panel.classList.contains('is-open')) return;
+                panel.hidden = true;
+                panel.innerHTML = '';
+                panel.removeAttribute('data-side');
+            }, 280);
+        };
+
+        const renderPopover = () => {
+            const panel = root.querySelector('#muscle-hero-popover');
+            if (!panel) return;
+            if (!state.selected.group) {
+                hidePopover();
+                return;
+            }
+            const wasOpen = !panel.hidden && panel.classList.contains('is-open');
+            clearTimeout(state.closeTimer);
+            panel.hidden = false;
+            panel.innerHTML = buildPopoverHtml();
+            if (wasOpen) {
+                positionPopover(panel, { animate: false });
+                return;
+            }
+            positionPopover(panel, { animate: true });
+            requestAnimationFrame(() => panel.classList.add('is-open'));
         };
 
         const insightText = (insight) => {
@@ -765,7 +830,6 @@ export const muscleHeroMethods = {
 
         const clearSelection = () => {
             state.selected = { group: null, region: null };
-            state.tooltipSide = null;
             state.map?.select({ group: null, region: null }).catch(() => {});
             renderPopover();
         };
@@ -860,11 +924,6 @@ export const muscleHeroMethods = {
                         return;
                     }
                     state.selected = next;
-                    state.tooltipSide = payload.side === 'left'
-                        ? 'right'
-                        : payload.side === 'right'
-                            ? 'left'
-                            : null;
                     renderPopover();
                 },
             });
@@ -878,7 +937,7 @@ export const muscleHeroMethods = {
 
         state.resizeHandler = () => {
             const panel = root.querySelector('#muscle-hero-popover');
-            if (panel && !panel.hidden) positionPopover(panel);
+            if (panel && !panel.hidden) positionPopover(panel, { animate: false });
         };
         window.addEventListener('resize', state.resizeHandler);
 

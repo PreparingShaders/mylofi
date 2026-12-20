@@ -439,6 +439,24 @@ class TestNavigation:
         assert "подобрать" in overlay_text
         assert "упражнения" in overlay_text
 
+        # The silhouette always parks left of the tooltip, whichever side was tapped.
+        await page.wait_for_timeout(650)  # let the slide/scale transition settle
+        layout = await page.evaluate(
+            """() => {
+                const host = document.querySelector('#page-content #muscle-map-host');
+                const tip = document.querySelector('#page-content #muscle-hero-popover');
+                const tipRect = tip.getBoundingClientRect();
+                let bodyRight = -Infinity;
+                host.querySelectorAll('path[data-region]').forEach((p) => {
+                    const r = p.getBoundingClientRect();
+                    if (r.width > 0) bodyRight = Math.max(bodyRight, r.right);
+                });
+                return { bodyRight, tipLeft: tipRect.left, open: tip.classList.contains('is-open') };
+            }"""
+        )
+        assert layout["open"] is True
+        assert layout["tipLeft"] >= layout["bodyRight"]
+
         # Repeated tap on the same selected muscle removes the selection + overlay.
         await muscle_path.dispatch_event('click')
         await page.wait_for_selector('#page-content #muscle-hero-popover', state='hidden', timeout=5000)
