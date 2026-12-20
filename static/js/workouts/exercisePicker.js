@@ -86,6 +86,7 @@ export const ExercisePicker = {
         let muscleMapData = null;
         let muscleMapRequested = false;
         let searchFocused = false;
+        let searchOpen = false;
         let searchBlurTimer = null;
         let syncVisualViewport = null;
 
@@ -308,17 +309,13 @@ export const ExercisePicker = {
             if (listEl) listEl.scrollTop = 0;
         };
 
+        const compactBaseTitle = baseTitle.startsWith('Упражнения:') ? 'Упражнения' : baseTitle;
         const syncHeaderTitle = () => {
             const titleEl = root?.querySelector('#ep-title');
             if (!titleEl) return;
-            if (mode === 'map' && mapHasTarget()) {
-                const raw = mapTarget.region
-                    ? (meta.muscle_regions?.[mapTarget.region]?.label || mapTarget.region)
-                    : (meta.muscle_groups?.[mapTarget.group] || mapTarget.group);
-                titleEl.textContent = raw;
-            } else {
-                titleEl.textContent = baseTitle;
-            }
+            // The selected group/region is shown in the pipeline below, so the
+            // header stays a short single line and never truncates.
+            titleEl.textContent = compactBaseTitle;
         };
 
         const renderMapSide = (focusSelector = null) => {
@@ -372,6 +369,44 @@ export const ExercisePicker = {
                     `).join('')}
                 </select>
             ` : '';
+            const groupData = muscleMapData?.groups?.[mapTarget.group] || null;
+            const recoveryText = {
+                ready: 'Восстановлена',
+                recovering: 'Восстанавливается',
+                fatigued: 'Утомлена',
+                high_fatigue: 'Высокая усталость',
+            }[groupData?.recovery_status] || '';
+            const fmtNum = (value) => {
+                const num = Number(value);
+                if (!Number.isFinite(num)) return '0';
+                return Number.isInteger(num) ? String(num) : num.toFixed(1).replace('.', ',');
+            };
+            let targetCard = '';
+            if (targetActive) {
+                const matching = filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole });
+                const allForTarget = filterExercisesByTarget(exercises, { ...mapTarget, role: 'any' });
+                const primaryCount = filterExercisesByTarget(allForTarget, { ...mapTarget, role: 'primary' }).length;
+                const secondaryCount = Math.max(0, allForTarget.length - primaryCount);
+                const countWord = countLabel(matching.length).replace(/^\d+\s*/, '');
+                targetCard = `
+                    <div class="ep-target-card">
+                        <div class="ep-target-count">
+                            <strong>${matching.length}</strong>
+                            <span>${countWord}</span>
+                        </div>
+                        <div class="ep-target-split">
+                            <span><b>${primaryCount}</b> основных</span>
+                            <span><b>${secondaryCount}</b> вспомогательных</span>
+                        </div>
+                        ${groupData ? `
+                            <div class="ep-target-stats">
+                                <div><span>Стимул за 7 дней</span><b>${fmtNum(groupData.stimulus_sets_7d)} подх.</b></div>
+                                ${recoveryText ? `<div><span>Восстановление</span><b>${recoveryText}</b></div>` : ''}
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }
             sideEl.innerHTML = `
                 <div class="ep-pipeline">
                     ${stepHtml('Группа', groupSelect)}
@@ -381,6 +416,7 @@ export const ExercisePicker = {
                 ${fatigueWarning ? `
                     <div class="ep-fatigue-note">⚠ Группа недавно нагружена — берегите восстановление</div>
                 ` : ''}
+                ${targetCard}
                 ${!targetActive ? '<div class="ep-pipeline-hint">Нажмите на мышцу или выберите группу</div>' : ''}
             `;
             syncHeaderTitle();
@@ -471,6 +507,13 @@ export const ExercisePicker = {
             const mapHint = root.querySelector('#ep-map-hint');
             if (mapHint) {
                 mapHint.style.display = (!mapActive || targetActive || narrow) ? 'none' : '';
+            }
+            const searchRow = root.querySelector('#ep-search-row');
+            searchRow?.classList.toggle('hidden', !searchOpen);
+            const searchToggleBtn = root.querySelector('#ep-search-toggle');
+            if (searchToggleBtn) {
+                searchToggleBtn.classList.toggle('is-active', searchOpen || Boolean(needle));
+                searchToggleBtn.setAttribute('aria-expanded', String(searchOpen));
             }
             syncHeaderTitle();
             if (mapActive) {
@@ -627,8 +670,16 @@ export const ExercisePicker = {
                     <div id="ep-grabber" class="w-12 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2 mb-1 flex-shrink-0"></div>
                     <div id="ep-header" class="px-4 pb-2 flex-shrink-0 flex items-center gap-2">
                         <div class="min-w-0 flex-1">
-                            <h3 id="ep-title" class="text-base font-bold truncate">${this.escapeHtml(title)}</h3>
+                            <h3 id="ep-title" class="text-base font-bold truncate">${this.escapeHtml(compactBaseTitle)}</h3>
                         </div>
+                        <button type="button" id="ep-search-toggle"
+                                aria-label="Поиск упражнений" aria-expanded="false"
+                                class="ep-header-icon flex-shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="11" cy="11" r="7" stroke-width="1.8"/>
+                                <path stroke-linecap="round" stroke-width="1.8" d="M16.5 16.5L21 21"/>
+                            </svg>
+                        </button>
                         <div class="workouts-subtabs flex-shrink-0" role="tablist" aria-label="Режим выбора">
                             <button type="button" role="tab" data-ep-mode="groups" aria-pressed="${mode === 'groups'}"
                                     class="workouts-subtab ep-mode-tab ${mode === 'groups' ? 'is-active' : ''}">Группы</button>
@@ -639,7 +690,7 @@ export const ExercisePicker = {
                                 aria-label="Закрыть"
                                 class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 hover:bg-zinc-200 dark:hover:bg-white/10 transition-colors">✕</button>
                     </div>
-                    <div id="ep-search-row" class="px-4 pb-2 flex-shrink-0">
+                    <div id="ep-search-row" class="px-4 pb-2 flex-shrink-0 hidden">
                         <div class="relative">
                             <input id="ep-search" type="text" inputmode="search" enterkeyhint="search" placeholder="Поиск по всем упражнениям..."
                                    aria-label="Поиск упражнения"
@@ -715,9 +766,10 @@ export const ExercisePicker = {
             const searchEl = root.querySelector('#ep-search');
             if (searchEl) searchEl.value = '';
             root.querySelector('#ep-search-clear')?.classList.add('hidden');
+            searchOpen = false;
+            searchFocused = false;
             mapInstance?.select({ group: null, region: null }).catch(() => {});
             render();
-            searchEl?.focus();
         });
 
         root.querySelector('#ep-select-btn')?.addEventListener('click', () => {
@@ -791,12 +843,28 @@ export const ExercisePicker = {
         const listEl = root.querySelector('#ep-list');
         const searchEl = root.querySelector('#ep-search');
         const clearBtn = root.querySelector('#ep-search-clear');
+        const searchToggle = root.querySelector('#ep-search-toggle');
 
         const clearSearch = () => {
             search = '';
             if (searchEl) searchEl.value = '';
             clearBtn?.classList.add('hidden');
         };
+
+        const setSearchOpen = (open) => {
+            if (!open) {
+                clearTimeout(searchTimer);
+                clearSearch();
+                searchOpen = false;
+                searchFocused = false;
+                render();
+                return;
+            }
+            searchOpen = true;
+            render();
+            requestAnimationFrame(() => searchEl?.focus());
+        };
+        searchToggle?.addEventListener('click', () => setSearchOpen(!searchOpen));
 
         listEl?.addEventListener('click', (e) => {
             const backBtn = e.target.closest('[data-ep-back]');
@@ -873,9 +941,6 @@ export const ExercisePicker = {
                 panel.classList.remove('scale-95', 'opacity-0');
                 panel.classList.add('scale-100', 'opacity-100');
             }
-            // Don't autofocus search on phones: the on-screen keyboard would
-            // open immediately and hide the body map / exercise list.
-            if (searchEl && !isNarrowViewport()) searchEl.focus();
         });
 
         render();
