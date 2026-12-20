@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -140,6 +139,30 @@ def test_soleus_spans_both_views_and_side_is_visual_only():
             if path.attrib.get("data-region") == "soleus"
         }
         assert sides == {"left", "right"}
+
+
+def test_every_canonical_region_is_drawn_in_the_generated_svgs():
+    drawn = set()
+    for view in SVG_PATHS:
+        drawn.update(_svg_path_regions(view))
+
+    for region, entry in MUSCLE_REGIONS.items():
+        for slug in entry["svg_regions"]:
+            assert slug in drawn, f"{region}: {slug} отсутствует в SVG"
+        binding = entry["svg_regions"][0]
+        assert SVG_REGION_BINDINGS[binding]["region"] == region
+
+    # Regions that used to have no primary exercise are physically drawn too.
+    for slug in (
+        "teres_major",
+        "serratus_1",
+        "serratus_2",
+        "serratus_3",
+        "forearm_brachioradialis",
+        "forearm_brachioradialis_back",
+        "fibularis",
+    ):
+        assert slug in drawn
 
 
 def test_unknown_slugs_are_rejected():
