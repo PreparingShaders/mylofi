@@ -14021,7 +14021,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
    Workouts hero v3: single-row toolbar, larger body map, in-map info overlay
    ============================================================================ */
 .muscle-hero {
-    --mh-map-h: clamp(300px, 40dvh, 380px);
+    /* Silhouette +20% vs the previous 300–380px map; tooltip keeps its old
+       fixed size while its internal type scale is slightly larger. */
+    --mh-map-h: clamp(360px, 48dvh, 456px);
+    --mh-tip-h: clamp(300px, 40dvh, 380px);
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
         "controls"
@@ -14153,7 +14156,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 /* ============================================================================
    Workouts hero: muscle tooltip
-   Silhouette always parks left; the vertical tooltip opens on the right.
+   The vertical tooltip opens on the left; the silhouette parks on the right.
    ============================================================================ */
 .muscle-hero .muscle-hero__map {
     transform-origin: 50% 50%;
@@ -14175,6 +14178,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     display: flex;
     flex-direction: column;
     width: clamp(140px, 42vw, 176px);
+    height: var(--mh-tip-h, clamp(300px, 40dvh, 380px));
     max-height: none;
     margin: 0;
     padding: 9px;
@@ -14187,7 +14191,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         inset 0 1px 0 rgba(255, 255, 255, 0.9);
     color: var(--mh-tip-ink);
     opacity: 0;
-    transform: translateX(-14px) scale(0.97);
+    transform: translateX(14px) scale(0.97);
     transition:
         opacity 0.24s ease,
         transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
@@ -14216,13 +14220,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .muscle-hero .muscle-hero__popover-arrow {
     position: absolute;
     top: var(--arrow-y, 50%);
-    left: -5px;
+    right: -5px;
     width: 9px;
     height: 9px;
     background: #ffffff;
     border: 1px solid var(--mh-tip-border);
-    border-right: none;
-    border-top: none;
+    border-left: none;
+    border-bottom: none;
     transform: translateY(-50%) rotate(45deg);
     pointer-events: none;
 }
@@ -14240,16 +14244,16 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-title-wrap { min-width: 0; }
 .muscle-hero .muscle-hero__popover-kicker {
-    font-size: 7.5px;
+    font-size: 8.5px;
     font-weight: 750;
     line-height: 1.1;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--mh-tip-accent);
 }
 .muscle-hero .muscle-hero__popover-title {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 750;
     line-height: 1.2;
     letter-spacing: -0.01em;
@@ -14259,14 +14263,14 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     padding: 0;
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--mh-tip-soft);
     border: 1px solid var(--mh-tip-line);
     color: var(--mh-tip-muted);
-    font-size: 8px;
+    font-size: 9px;
     line-height: 1;
 }
 
@@ -14285,10 +14289,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     align-items: center;
     gap: 4px;
     max-width: 100%;
-    padding: 3px 6px;
+    padding: 3px 7px;
     border-radius: 999px;
     background: var(--mh-tip-soft);
-    font-size: 8.5px;
+    font-size: 9.5px;
     font-weight: 700;
     line-height: 1.15;
     color: var(--mh-tip-ink);
@@ -14328,7 +14332,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .muscle-hero .muscle-hero__popover-facts .muscle-hero__fact:last-child { border-bottom: none; }
 .muscle-hero .muscle-hero__fact-label {
     flex: 0 0 auto;
-    font-size: 8px;
+    font-size: 9px;
     font-weight: 600;
     line-height: 1.25;
     letter-spacing: 0.01em;
@@ -14336,7 +14340,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__fact-value {
     min-width: 0;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
     line-height: 1.25;
     text-align: right;
@@ -14351,7 +14355,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .muscle-hero .muscle-hero__popover-exercises > span {
     display: block;
     margin-bottom: 4px;
-    font-size: 7px;
+    font-size: 8px;
     font-weight: 750;
     letter-spacing: 0.07em;
     text-transform: uppercase;
@@ -14365,7 +14369,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .muscle-hero .muscle-hero__popover-exercises li {
     position: relative;
     padding-left: 8px;
-    font-size: 8.5px;
+    font-size: 9.5px;
     font-weight: 550;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -14392,10 +14396,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__find-btn {
     width: 100%;
-    min-height: 30px;
+    min-height: 31px;
     padding: 0 6px;
     border-radius: 9px;
-    font-size: 9px;
+    font-size: 9.5px;
     font-weight: 750;
     line-height: 1.15;
     white-space: nowrap;
@@ -14403,13 +14407,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 }
 .muscle-hero .muscle-hero__popover-actions .muscle-hero__details-btn {
     width: 100%;
-    min-height: 24px;
+    min-height: 26px;
     padding: 0 6px;
     border-radius: 8px;
     background: var(--mh-tip-soft);
     border: 1px solid var(--mh-tip-line);
     color: var(--mh-tip-ink);
-    font-size: 8.5px;
+    font-size: 9.5px;
     font-weight: 650;
 }
 

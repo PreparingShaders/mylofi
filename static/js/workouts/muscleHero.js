@@ -401,8 +401,8 @@ export const muscleHeroMethods = {
         };
 
         /**
-         * The silhouette always parks on the left half of the card and the
-         * tooltip always opens on the right, so the pair never swaps sides.
+         * The tooltip always opens on the left half of the card and the
+         * silhouette always parks on the right, so the pair never swaps sides.
          * The map is measured at its resting position and then shifted/scaled
          * with a single transform, which the CSS animates.
          */
@@ -454,35 +454,37 @@ export const muscleHeroMethods = {
             const edge = 2;
             const gap = 10;
             const tipW = panel.offsetWidth;
+            const tipH = panel.offsetHeight;
             const bodyW = Math.max(1, bodyRight - bodyLeft);
-            // Room left for the silhouette when the tooltip sits on the right.
+            // Room right for the silhouette when the tooltip sits on the left.
             const bodyRoom = Math.max(52, colW - edge * 2 - gap - tipW);
             const scale = Math.min(1, Math.max(0.56, bodyRoom / bodyW));
             const scaledBodyW = bodyW * scale;
-            // Keep the silhouette on the left and the tooltip on the right,
+            // Keep the tooltip on the left and the silhouette on the right,
             // centring the pair (the direction never flips).
-            const groupLeft = Math.max(edge, (colW - (scaledBodyW + gap + tipW)) / 2);
-            const tipLeft = groupLeft + scaledBodyW + gap;
+            const groupLeft = Math.max(edge, (colW - (tipW + gap + scaledBodyW)) / 2);
+            const tipLeft = groupLeft;
+            const bodyLeftTarget = tipLeft + tipW + gap;
             const hostCenter = mapRect.left - colRect.left + mapRect.width / 2;
             const bodyCenter = (bodyLeft + bodyRight) / 2;
-            const targetCenter = groupLeft + scaledBodyW / 2;
+            const targetCenter = bodyLeftTarget + scaledBodyW / 2;
             const shift = targetCenter - (hostCenter + (bodyCenter - hostCenter) * scale);
             const transform = `translate3d(${Math.round(shift)}px, 0, 0) scale(${scale.toFixed(3)})`;
 
+            const tipTop = mapTop + Math.max(0, (mapH - tipH) / 2);
             panel.style.left = `${Math.round(tipLeft)}px`;
-            panel.style.top = `${Math.round(mapTop)}px`;
-            panel.style.height = `${Math.round(mapH)}px`;
-            panel.dataset.side = 'right';
+            panel.style.top = `${Math.round(tipTop)}px`;
+            panel.dataset.side = 'left';
 
             const centerY = mapTop + mapH / 2;
-            const arrowY = centerY + (anchorY - centerY) * scale - mapTop;
+            const arrowY = centerY + (anchorY - centerY) * scale - tipTop;
             panel.style.setProperty(
                 '--arrow-y',
-                `${Math.round(Math.max(18, Math.min(mapH - 18, arrowY)))}px`,
+                `${Math.round(Math.max(18, Math.min(tipH - 18, arrowY)))}px`,
             );
 
             if (animate) {
-                // Re-enable the transition so the silhouette glides left.
+                // Re-enable the transition so the silhouette glides right.
                 void mapHost.offsetWidth;
                 mapHost.style.transition = '';
                 mapHost.style.transform = transform;
