@@ -285,21 +285,61 @@ def _t(region: str, role: str = "primary") -> dict:
     return {"muscle_group": entry["group"], "region": region, "role": role}
 
 
+# Reusable target presets shared by the DDX catalog expansion below.
+_CHEST_PRESS = [
+    ("chest_pectoral", "primary"),
+    ("deltoid_anterior", "secondary"),
+    ("triceps_lateral", "secondary"),
+]
+_PUSH_UP = _CHEST_PRESS + [("serratus", "secondary")]
+_LAT_PULL = [
+    ("lats", "primary"),
+    ("teres_major", "secondary"),
+    ("biceps", "secondary"),
+    ("trapezius", "secondary"),
+]
+_ROW = [
+    ("lats", "primary"),
+    ("teres_major", "secondary"),
+    ("trapezius", "secondary"),
+    ("biceps", "secondary"),
+]
+_SHOULDER_PRESS = [
+    ("deltoid_anterior", "primary"),
+    ("deltoid_lateral", "secondary"),
+    ("triceps_long", "secondary"),
+    ("serratus", "secondary"),
+]
+_REAR_DELT = [
+    ("deltoid_posterior", "primary"),
+    ("teres_major", "secondary"),
+    ("trapezius", "secondary"),
+]
+_TRICEPS_EXTENSION = [
+    ("triceps_lateral", "primary"),
+    ("triceps_long", "secondary"),
+]
+_QUAD_COMPOUND = [
+    ("quadriceps_rectus", "primary"),
+    ("quadriceps_lateralis", "primary"),
+    ("glute_maximus", "secondary"),
+]
+
 _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     # Chest compounds
-    "Жим штанги лежа": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим гантелей лежа": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим гантелей на наклонной скамье": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим в тренажере на грудь": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим в Хаммере на грудь": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим в Хаммере на наклонной скамье (вверх)": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим лежа в Смите": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим штанги на наклонной скамье": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Отжимания от пола": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Отжимания на брусьях": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Отжимания от скамьи с акцентом на грудь": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Горизонтальный жим в тренажере": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим в рычажном тренажере на грудь": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
+    "Жим штанги лежа": _CHEST_PRESS,
+    "Жим гантелей лежа": _CHEST_PRESS,
+    "Жим гантелей на наклонной скамье": _CHEST_PRESS,
+    "Жим в тренажере на грудь": _CHEST_PRESS,
+    "Жим в Хаммере на грудь": _CHEST_PRESS,
+    "Жим в Хаммере на наклонной скамье (вверх)": _CHEST_PRESS,
+    "Жим лежа в Смите": _CHEST_PRESS,
+    "Жим штанги на наклонной скамье": _CHEST_PRESS,
+    "Отжимания от пола": _PUSH_UP,
+    "Отжимания на брусьях": _PUSH_UP,
+    "Отжимания от скамьи с акцентом на грудь": _PUSH_UP,
+    "Горизонтальный жим в тренажере": _CHEST_PRESS,
+    "Жим в рычажном тренажере на грудь": _CHEST_PRESS,
     "Сведение рук в тренажере «Пек-дек»": [("chest_pectoral", "primary")],
     "Кроссовер (сведение рук на блоке)": [("chest_pectoral", "primary")],
     "Разведение гантели лежа": [("chest_pectoral", "primary")],
@@ -312,23 +352,23 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Трастеры со штангой": [("quadriceps_rectus", "primary"), ("glute_maximus", "primary"), ("deltoid_anterior", "secondary")],
     "Турецкий подъём": [("obliques", "primary"), ("deltoid_anterior", "primary"), ("glute_maximus", "primary")],
     # Back
-    "Подтягивания": [("lats", "primary"), ("biceps", "secondary"), ("forearm_flexors", "secondary"), ("deltoid_posterior", "secondary")],
-    "Подтягивания обратным хватом": [("lats", "primary"), ("biceps", "secondary"), ("forearm_flexors", "secondary")],
-    "Тяга верхнего блока к груди": [("lats", "primary"), ("biceps", "secondary"), ("trapezius", "secondary")],
-    "Тяга вертикальная в тренажере": [("lats", "primary"), ("biceps", "secondary"), ("trapezius", "secondary")],
-    "Тяга горизонтального блока к поясу": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Тяга штанги в наклоне": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Тяга гантели одной рукой": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Тяга в тренажере с упором в грудь": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Тяга рычажная в Хаммере": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Тяга Т-грифа с упором в грудь": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Австралийские подтягивания (тяга в наклоне на перекладине)": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
-    "Пуловер на верхнем блоке": [("lats", "primary"), ("chest_pectoral", "secondary")],
+    "Подтягивания": [("lats", "primary"), ("teres_major", "secondary"), ("biceps", "secondary"), ("forearm_flexors", "secondary"), ("deltoid_posterior", "secondary")],
+    "Подтягивания обратным хватом": [("lats", "primary"), ("teres_major", "secondary"), ("biceps", "secondary"), ("forearm_flexors", "secondary")],
+    "Тяга верхнего блока к груди": _LAT_PULL,
+    "Тяга вертикальная в тренажере": _LAT_PULL,
+    "Тяга горизонтального блока к поясу": _ROW,
+    "Тяга штанги в наклоне": _ROW,
+    "Тяга гантели одной рукой": _ROW,
+    "Тяга в тренажере с упором в грудь": _ROW,
+    "Тяга рычажная в Хаммере": _ROW,
+    "Тяга Т-грифа с упором в грудь": _ROW,
+    "Австралийские подтягивания (тяга в наклоне на перекладине)": _ROW,
+    "Пуловер на верхнем блоке": [("lats", "primary"), ("teres_major", "secondary"), ("serratus", "secondary"), ("chest_pectoral", "secondary")],
     "Гиперэкстензия": [("erectors", "primary"), ("glute_maximus", "secondary"), ("hamstrings_mid", "secondary")],
     "Становая тяга с гирей": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
     "Становая тяга со штангой": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
     "Становая тяга сумо со штангой": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
-    "Тяга резинки в наклоне": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
+    "Тяга резинки в наклоне": _ROW,
     # Legs
     "Приседания со штангой": [("quadriceps_rectus", "primary"), ("quadriceps_lateralis", "primary"), ("quadriceps_medialis", "primary"), ("glute_maximus", "secondary"), ("hamstrings_mid", "secondary")],
     "Приседания в Смите": [("quadriceps_rectus", "primary"), ("quadriceps_lateralis", "primary"), ("glute_maximus", "secondary")],
@@ -366,21 +406,21 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Отведение бедра с резинкой": [("glute_medius", "primary")],
     "Махи ногой назад на нижнем блоке": [("glute_maximus", "primary")],
     "Отведение бедра в кроссовере в сторону": [("glute_medius", "primary")],
-    "Подъемы на носки стоя в тренажере": [("calves_medialis", "primary"), ("soleus", "secondary")],
-    "Подъемы на носки в Смите": [("calves_medialis", "primary"), ("soleus", "secondary")],
-    "Подъемы на носки сидя в тренажере": [("soleus", "primary")],
-    "Подъемы на носки с гантелями": [("calves_medialis", "primary"), ("calves_lateralis", "primary")],
+    "Подъемы на носки стоя в тренажере": [("calves_medialis", "primary"), ("calves_lateralis", "primary"), ("soleus", "secondary")],
+    "Подъемы на носки в Смите": [("calves_medialis", "primary"), ("calves_lateralis", "primary"), ("soleus", "secondary")],
+    "Подъемы на носки сидя в тренажере": [("soleus", "primary"), ("calves_medialis", "secondary")],
+    "Подъемы на носки с гантелями": [("calves_medialis", "primary"), ("calves_lateralis", "primary"), ("soleus", "secondary")],
     # Shoulders
-    "Армейский жим стоя": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
-    "Жим гантелей сидя": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
-    "Жим в Хаммере на плечи": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
-    "Жим Арнольда с гантелями": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
+    "Армейский жим стоя": _SHOULDER_PRESS,
+    "Жим гантелей сидя": _SHOULDER_PRESS,
+    "Жим в Хаммере на плечи": _SHOULDER_PRESS,
+    "Жим Арнольда с гантелями": _SHOULDER_PRESS,
     "Махи гантелями в стороны": [("deltoid_lateral", "primary")],
     "Махи в кроссовере в стороны": [("deltoid_lateral", "primary")],
     "Махи гантелями в наклоне (задняя дельта)": [("deltoid_posterior", "primary")],
-    "Обратный пек-дек (на заднюю дельту) в тренажере": [("deltoid_posterior", "primary")],
-    "Тяга к лицу на верхнем блоке": [("deltoid_posterior", "primary"), ("deltoid_lateral", "secondary"), ("trapezius", "secondary")],
-    "Тяга резинки к лицу": [("deltoid_posterior", "primary"), ("deltoid_lateral", "secondary"), ("trapezius", "secondary")],
+    "Обратный пек-дек (на заднюю дельту) в тренажере": _REAR_DELT,
+    "Тяга к лицу на верхнем блоке": [("deltoid_posterior", "primary"), ("teres_major", "secondary"), ("deltoid_lateral", "secondary"), ("trapezius", "secondary")],
+    "Тяга резинки к лицу": [("deltoid_posterior", "primary"), ("teres_major", "secondary"), ("deltoid_lateral", "secondary"), ("trapezius", "secondary")],
     "Протяжка со штангой к подбородку": [("deltoid_lateral", "primary"), ("trapezius", "secondary")],
     "Шраги с гантелями стоя": [("trapezius", "primary")],
     "Шраги со штангой стоя": [("trapezius", "primary")],
@@ -404,8 +444,8 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Скручивания на полу": [("rectus_abdominis", "primary")],
     "Подъем ног в висе": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
     "Скручивания на блоке «Молитва»": [("rectus_abdominis", "primary")],
-    "Планка": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
-    "Боковая планка": [("obliques", "primary"), ("rectus_abdominis", "secondary")],
+    "Планка": [("rectus_abdominis", "primary"), ("obliques", "secondary"), ("serratus", "secondary")],
+    "Боковая планка": [("obliques", "primary"), ("rectus_abdominis", "secondary"), ("serratus", "secondary")],
     "Подъем коленей в висе на перекладине": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
     "Русский твист с блином": [("obliques", "primary"), ("rectus_abdominis", "secondary")],
     "Подъем прямых ног лежа на полу": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
@@ -463,6 +503,264 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
 }
 
 
+# DDX Fitness expansion shipped in migration 037. Kept separate from the
+# legacy overrides so the curated batch is easy to audit and extend.
+_DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
+    # Chest
+    "Жим от груди в тренажёре с независимыми рычагами": _CHEST_PRESS,
+    "Жим лёжа в тренажёре с независимыми рычагами": _CHEST_PRESS,
+    "Жим сидя в тренажёре «Широкая грудь»": _CHEST_PRESS,
+    "Отжимания на брусьях в гравитроне": _CHEST_PRESS,
+    "Отжимания с ногами на скамье": _PUSH_UP,
+    "Жим гантелей на наклонной скамье обратным хватом": _CHEST_PRESS,
+    # Back
+    "Вертикальная тяга в тренажере": _LAT_PULL,
+    "Тяга верхнего блока в тренажёре с независимыми рычагами": _LAT_PULL,
+    "Гребная тяга в тренажёре с независимыми рычагами": _ROW,
+    "Тяга Т-грифа в рычажном тренажёре с упором в грудь": _ROW,
+    "Тяга на верхнюю часть спины в тренажёре с упором в грудь": _ROW,
+    "Подтягивания в гравитроне": [
+        ("lats", "primary"),
+        ("teres_major", "secondary"),
+        ("biceps", "secondary"),
+        ("forearm_flexors", "secondary"),
+        ("trapezius", "secondary"),
+    ],
+    "Тяга верхнего блока за голову": _LAT_PULL,
+    "Тяга к лицу широким хватом на верхнем блоке": [
+        ("teres_major", "primary"),
+        ("lats", "primary"),
+        ("deltoid_posterior", "secondary"),
+        ("trapezius", "secondary"),
+    ],
+    "Пуловер в кроссовере стоя": [
+        ("lats", "primary"),
+        ("teres_major", "secondary"),
+        ("serratus", "secondary"),
+        ("chest_pectoral", "secondary"),
+    ],
+    "Гиперэкстензия на скамье ГХД": [
+        ("erectors", "primary"),
+        ("glute_maximus", "secondary"),
+        ("hamstrings_mid", "secondary"),
+    ],
+    # Shoulders
+    "Жим от плеч в тренажёре": _SHOULDER_PRESS,
+    "Жим в тренажёре с независимыми рычагами на плечи": _SHOULDER_PRESS,
+    "Махи в тренажёре «Дельта-машина»": [("deltoid_lateral", "primary")],
+    "Разведения рук в тренажёре «Баттерфляй» на заднюю дельту": _REAR_DELT,
+    "Армейский жим сидя со штангой": _SHOULDER_PRESS + [("trapezius", "secondary")],
+    "Махи гантелями в стороны сидя": [("deltoid_lateral", "primary")],
+    "Обратные разведения в кроссовере": _REAR_DELT,
+    # Biceps
+    "Сгибания рук в тренажёре «Бицепс сидя»": [("biceps", "primary")],
+    "Сгибания рук в кроссовере с нижнего блока": [("biceps", "primary")],
+    "Сгибания рук с канатом «Молот» на нижнем блоке": [
+        ("biceps", "primary"),
+        ("brachioradialis", "secondary"),
+    ],
+    "Сгибания рук с гантелями сидя на наклонной скамье": [
+        ("biceps", "primary"),
+        ("brachioradialis", "secondary"),
+    ],
+    # Triceps
+    "Отжимания в тренажёре «Отжимания сидя»": [
+        ("triceps_lateral", "primary"),
+        ("triceps_long", "secondary"),
+        ("chest_pectoral", "secondary"),
+    ],
+    "Разгибания рук в тренажёре «Разгибание предплечья»": _TRICEPS_EXTENSION,
+    "Разгибания рук в тренажёре «Разгибание рук»": _TRICEPS_EXTENSION,
+    "Разгибания рук из-за головы с канатом на верхнем блоке": [
+        ("triceps_long", "primary"),
+        ("triceps_lateral", "secondary"),
+    ],
+    "Отжимания от скамьи сзади": [
+        ("triceps_lateral", "primary"),
+        ("triceps_long", "secondary"),
+        ("chest_pectoral", "secondary"),
+    ],
+    "Разгибания рук в наклоне с гантелью": _TRICEPS_EXTENSION,
+    # Forearms
+    "Обратные сгибания рук со штангой": [
+        ("brachioradialis", "primary"),
+        ("biceps", "secondary"),
+        ("forearm_extensors", "secondary"),
+    ],
+    "Обратные сгибания рук с гантелями": [
+        ("brachioradialis", "primary"),
+        ("biceps", "secondary"),
+        ("forearm_extensors", "secondary"),
+    ],
+    "Сгибания рук обратным хватом на скамье Скотта": [
+        ("brachioradialis", "primary"),
+        ("biceps", "secondary"),
+        ("forearm_flexors", "secondary"),
+    ],
+    "Сгибания запястий с гантелями сидя на скамье": [
+        ("forearm_flexors", "primary"),
+        ("brachioradialis", "secondary"),
+    ],
+    "Разгибания запястий с гантелями сидя на скамье": [("forearm_extensors", "primary")],
+    "Сгибания запястий на нижнем блоке": [("forearm_flexors", "primary")],
+    "Разгибания запястий на нижнем блоке": [("forearm_extensors", "primary")],
+    "Удержание гантелей стоя": [
+        ("forearm_flexors", "primary"),
+        ("brachioradialis", "secondary"),
+    ],
+    # Abs / core
+    "Скручивания в тренажёре «Пресс-машина»": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+    ],
+    "Скручивания на регулируемой скамье для пресса": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+    ],
+    "Подъём коленей в упоре на тренажёре": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+    ],
+    "Скручивания на ролике для пресса": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+        ("serratus", "secondary"),
+    ],
+    "Отжимания с протракцией лопаток": [
+        ("serratus", "primary"),
+        ("chest_pectoral", "secondary"),
+        ("triceps_lateral", "secondary"),
+    ],
+    "Планка с протракцией лопаток": [
+        ("serratus", "primary"),
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+    ],
+    "Жим Паллофа на блоке": [
+        ("obliques", "primary"),
+        ("rectus_abdominis", "secondary"),
+        ("serratus", "secondary"),
+    ],
+    "Дровосек на блоке": [
+        ("obliques", "primary"),
+        ("rectus_abdominis", "secondary"),
+        ("deltoid_anterior", "secondary"),
+    ],
+    "Планка в подвесных петлях": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+        ("serratus", "secondary"),
+    ],
+    "Подъём ног в висе на брусьях": [
+        ("rectus_abdominis", "primary"),
+        ("obliques", "secondary"),
+    ],
+    # Quadriceps
+    "Приседания в машине для приседаний": [
+        ("quadriceps_rectus", "primary"),
+        ("quadriceps_lateralis", "primary"),
+        ("quadriceps_medialis", "primary"),
+        ("glute_maximus", "secondary"),
+    ],
+    "Жим ногами в тренажёре с независимыми рычагами": _QUAD_COMPOUND,
+    # Hamstrings
+    "Румынская тяга на одной ноге с гантелью": [
+        ("hamstrings_mid", "primary"),
+        ("glute_maximus", "primary"),
+        ("erectors", "secondary"),
+    ],
+    "Сгибание ног лёжа одной ногой в тренажёре": [
+        ("hamstrings_medial", "primary"),
+        ("hamstrings_lateral", "primary"),
+        ("hamstrings_mid", "secondary"),
+    ],
+    # Glutes
+    "Ягодичный мост в тренажёре": [
+        ("glute_maximus", "primary"),
+        ("hamstrings_mid", "secondary"),
+        ("quadriceps_rectus", "secondary"),
+    ],
+    "Разгибание бедра стоя в тренажёре": [
+        ("glute_maximus", "primary"),
+        ("hamstrings_mid", "secondary"),
+    ],
+    "Отведение бедра назад в тренажёре": [
+        ("glute_maximus", "primary"),
+        ("hamstrings_mid", "secondary"),
+    ],
+    "Мах ногой назад в универсальном тренажёре для бёдер": [
+        ("glute_maximus", "primary"),
+        ("glute_medius", "secondary"),
+        ("hamstrings_mid", "secondary"),
+    ],
+    "Отведение ноги в сторону в универсальном тренажёре для бёдер": [
+        ("glute_medius", "primary"),
+        ("glute_maximus", "secondary"),
+    ],
+    "Махи ногой в сторону на нижнем блоке": [("glute_medius", "primary")],
+    "Обратная гиперэкстензия на скамье ГХД": [
+        ("glute_maximus", "primary"),
+        ("hamstrings_mid", "primary"),
+        ("erectors", "secondary"),
+    ],
+    "Ягодичный мостик с резинкой": [
+        ("glute_maximus", "primary"),
+        ("glute_medius", "secondary"),
+    ],
+    # Calves
+    "Подъёмы на носки с разведёнными наружу носками": [
+        ("calves_lateralis", "primary"),
+        ("fibularis", "secondary"),
+        ("soleus", "secondary"),
+    ],
+    "Подъёмы на носки с носками внутрь": [
+        ("calves_medialis", "primary"),
+        ("soleus", "secondary"),
+    ],
+    "Подъёмы на носки одной ногой с гантелью": [
+        ("calves_medialis", "primary"),
+        ("calves_lateralis", "secondary"),
+        ("soleus", "secondary"),
+    ],
+    "Жим ногами носками": [
+        ("calves_medialis", "primary"),
+        ("soleus", "secondary"),
+    ],
+    "Разведение стоп с резинкой наружу": [("fibularis", "primary")],
+    "Подъёмы на носки сидя с отягощением": [("soleus", "primary")],
+    # Full body
+    "Бёрпи с гантелями": [
+        ("quadriceps_rectus", "primary"),
+        ("glute_maximus", "primary"),
+        ("chest_pectoral", "secondary"),
+        ("deltoid_anterior", "secondary"),
+    ],
+    "Трастеры с гирей": [
+        ("quadriceps_rectus", "primary"),
+        ("glute_maximus", "primary"),
+        ("deltoid_anterior", "secondary"),
+        ("triceps_lateral", "secondary"),
+    ],
+    "Выпады с гантелями и жимом над головой": [
+        ("quadriceps_rectus", "primary"),
+        ("glute_maximus", "primary"),
+        ("deltoid_anterior", "secondary"),
+        ("triceps_long", "secondary"),
+    ],
+    "Медвежья походка": [
+        ("quadriceps_rectus", "primary"),
+        ("deltoid_anterior", "primary"),
+        ("rectus_abdominis", "secondary"),
+        ("serratus", "secondary"),
+    ],
+    "Фермерская прогулка с гирями": [
+        ("forearm_flexors", "primary"),
+        ("trapezius", "primary"),
+        ("erectors", "secondary"),
+    ],
+}
+
+
 _DEFAULT_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "chest": [("chest_pectoral", "primary")],
     "back": [("lats", "primary")],
@@ -492,7 +790,11 @@ def _build_exercise_overrides() -> dict[str, list[dict]]:
     for name, group in known_groups.items():
         if group == "cardio":
             continue
-        regions = _CUSTOM_TARGET_REGIONS.get(name) or _DEFAULT_TARGET_REGIONS.get(group)
+        regions = (
+            _DDX_TARGET_REGIONS.get(name)
+            or _CUSTOM_TARGET_REGIONS.get(name)
+            or _DEFAULT_TARGET_REGIONS.get(group)
+        )
         if not regions:
             continue
         overrides[name] = [_t(region, role) for region, role in regions]

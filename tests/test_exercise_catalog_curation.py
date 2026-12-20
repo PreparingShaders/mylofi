@@ -17,6 +17,8 @@ from app.models import ExerciseCatalog
 from app.services.exercise_data import (
     ALL_RENAMES,
     CURATED_EXERCISE_SEED,
+    DDX_CARDIO_EXERCISES,
+    DDX_STRENGTH_EXERCISES,
     DEPRECATED_EXERCISES,
     EXERCISE_SEED,
     NEW_BASE_EXERCISES,
@@ -38,9 +40,11 @@ def test_curated_catalog_is_consistent() -> None:
     assert len(EXERCISE_SEED) == 174
     assert len(DEPRECATED_EXERCISES) == 69
     assert len(NEW_BASE_EXERCISES) == 15
-    assert len(curated_names) == 134
-    assert len(set(curated_names)) == 134
+    assert len(curated_names) == 217
+    assert len(set(curated_names)) == 217
 
+    assert len(DDX_STRENGTH_EXERCISES) == 73
+    assert len(DDX_CARDIO_EXERCISES) == 10
     assert not (set(curated_names) & set(DEPRECATED_EXERCISES))
     # The archive names are renamed too: no old deprecated name should stay in
     # the database after the seed, and every new name must be unique.
@@ -178,7 +182,7 @@ async def test_seed_is_idempotent_archives_and_renames(db_session, normal_user, 
             ExerciseCatalog.user_id.is_(None)
         )
     )
-    assert total_global == 134 + 69
+    assert total_global == 217 + 69
 
     still_archived = await db_session.scalar(
         select(func.count()).select_from(ExerciseCatalog).where(

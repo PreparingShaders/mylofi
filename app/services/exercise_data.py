@@ -28,6 +28,13 @@ EQUIPMENT: Dict[str, str] = {
     "stair_climber": "Степпер",
     "jump_rope": "Скакалка",
     "outdoor": "Улица",
+    "plate_loaded": "Тренажёр с блинами",
+    "assisted_machine": "Гравитрон",
+    "ab_wheel": "Ролик для пресса",
+    "suspension": "Подвесные петли",
+    "air_bike": "Аэробайк",
+    "ski_erg": "Лыжный тренажёр",
+    "skillmill": "Инерционная дорожка",
 }
 
 EXERCISE_SEED: List[dict] = [
@@ -371,8 +378,9 @@ NEW_BASE_EXERCISES: List[dict] = [
 # 028 without touching the frozen EXERCISE_SEED.
 DURATION_ONLY_EXERCISES: List[str] = ["Планка", "Боковая планка"]
 
-# Cardio rows are added in PR-4, together with the UI that can display them.
-# Time-only equipment has no distance field; everything else stores both.
+# Cardio rows shipped with migration 028. Frozen here because that migration
+# imports this list directly; later DDX cardio additions live in
+# ``DDX_CARDIO_EXERCISES`` below.
 CARDIO_EXERCISES: List[dict] = [
     {"name": "Бег на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
     {"name": "Ходьба на дорожке", "muscle_group": "cardio", "equipment": "treadmill", "is_compound": False, "exercise_type": "duration_distance"},
@@ -391,6 +399,119 @@ CARDIO_EXERCISES: List[dict] = [
 ]
 
 
+# --- DDX Fitness expansion (migration 037) ---------------------------------
+# Equipment and stations present in DDX clubs: the Technogym/Matrix strength
+# lines, plate-loaded "independent levers", cable stations, free-weight racks
+# and benches, the functional zone (TRX, kettlebells, plyo boxes, GHD), plus
+# the cardio Skill line (Skillmill, air bike, SkiErg) and horizontal bike.
+#
+# Names stay vendor-neutral (Russian only) so the catalog does not date itself
+# with a single equipment generation. Targets live in exercise_muscles.py.
+DDX_STRENGTH_EXERCISES: List[dict] = [
+    # Грудь
+    {"name": "Жим от груди в тренажёре с независимыми рычагами", "muscle_group": "chest", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Жим лёжа в тренажёре с независимыми рычагами", "muscle_group": "chest", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Жим сидя в тренажёре «Широкая грудь»", "muscle_group": "chest", "equipment": "machine", "is_compound": True},
+    {"name": "Отжимания на брусьях в гравитроне", "muscle_group": "chest", "equipment": "assisted_machine", "is_compound": True},
+    {"name": "Отжимания с ногами на скамье", "muscle_group": "chest", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Жим гантелей на наклонной скамье обратным хватом", "muscle_group": "chest", "equipment": "dumbbell", "is_compound": True},
+    # Спина
+    {"name": "Тяга верхнего блока в тренажёре с независимыми рычагами", "muscle_group": "back", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Гребная тяга в тренажёре с независимыми рычагами", "muscle_group": "back", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Тяга Т-грифа в рычажном тренажёре с упором в грудь", "muscle_group": "back", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Тяга на верхнюю часть спины в тренажёре с упором в грудь", "muscle_group": "back", "equipment": "machine", "is_compound": True},
+    {"name": "Подтягивания в гравитроне", "muscle_group": "back", "equipment": "assisted_machine", "is_compound": True},
+    {"name": "Тяга верхнего блока за голову", "muscle_group": "back", "equipment": "cable", "is_compound": True},
+    {"name": "Тяга к лицу широким хватом на верхнем блоке", "muscle_group": "back", "equipment": "cable", "is_compound": False},
+    {"name": "Пуловер в кроссовере стоя", "muscle_group": "back", "equipment": "cable", "is_compound": False},
+    {"name": "Гиперэкстензия на скамье ГХД", "muscle_group": "back", "equipment": "bodyweight", "is_compound": False},
+    # Плечи
+    {"name": "Жим от плеч в тренажёре", "muscle_group": "shoulders", "equipment": "machine", "is_compound": True},
+    {"name": "Жим в тренажёре с независимыми рычагами на плечи", "muscle_group": "shoulders", "equipment": "plate_loaded", "is_compound": True},
+    {"name": "Махи в тренажёре «Дельта-машина»", "muscle_group": "shoulders", "equipment": "machine", "is_compound": False},
+    {"name": "Разведения рук в тренажёре «Баттерфляй» на заднюю дельту", "muscle_group": "shoulders", "equipment": "machine", "is_compound": False},
+    {"name": "Армейский жим сидя со штангой", "muscle_group": "shoulders", "equipment": "barbell", "is_compound": True},
+    {"name": "Махи гантелями в стороны сидя", "muscle_group": "shoulders", "equipment": "dumbbell", "is_compound": False},
+    {"name": "Обратные разведения в кроссовере", "muscle_group": "shoulders", "equipment": "cable", "is_compound": False},
+    # Бицепс
+    {"name": "Сгибания рук в тренажёре «Бицепс сидя»", "muscle_group": "biceps", "equipment": "machine", "is_compound": False},
+    {"name": "Сгибания рук в кроссовере с нижнего блока", "muscle_group": "biceps", "equipment": "cable", "is_compound": False},
+    {"name": "Сгибания рук с канатом «Молот» на нижнем блоке", "muscle_group": "biceps", "equipment": "cable", "is_compound": False},
+    {"name": "Сгибания рук с гантелями сидя на наклонной скамье", "muscle_group": "biceps", "equipment": "dumbbell", "is_compound": False},
+    # Трицепс
+    {"name": "Отжимания в тренажёре «Отжимания сидя»", "muscle_group": "triceps", "equipment": "machine", "is_compound": True},
+    {"name": "Разгибания рук в тренажёре «Разгибание предплечья»", "muscle_group": "triceps", "equipment": "machine", "is_compound": False},
+    {"name": "Разгибания рук в тренажёре «Разгибание рук»", "muscle_group": "triceps", "equipment": "machine", "is_compound": False},
+    {"name": "Разгибания рук из-за головы с канатом на верхнем блоке", "muscle_group": "triceps", "equipment": "cable", "is_compound": False},
+    {"name": "Отжимания от скамьи сзади", "muscle_group": "triceps", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Разгибания рук в наклоне с гантелью", "muscle_group": "triceps", "equipment": "dumbbell", "is_compound": False},
+    # Предплечья
+    {"name": "Обратные сгибания рук со штангой", "muscle_group": "forearms", "equipment": "barbell", "is_compound": False},
+    {"name": "Обратные сгибания рук с гантелями", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
+    {"name": "Сгибания рук обратным хватом на скамье Скотта", "muscle_group": "forearms", "equipment": "ez_bar", "is_compound": False},
+    {"name": "Сгибания запястий с гантелями сидя на скамье", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
+    {"name": "Разгибания запястий с гантелями сидя на скамье", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
+    {"name": "Сгибания запястий на нижнем блоке", "muscle_group": "forearms", "equipment": "cable", "is_compound": False},
+    {"name": "Разгибания запястий на нижнем блоке", "muscle_group": "forearms", "equipment": "cable", "is_compound": False},
+    {"name": "Удержание гантелей стоя", "muscle_group": "forearms", "equipment": "dumbbell", "is_compound": False},
+    # Пресс и кор
+    {"name": "Скручивания в тренажёре «Пресс-машина»", "muscle_group": "abs", "equipment": "machine", "is_compound": False},
+    {"name": "Скручивания на регулируемой скамье для пресса", "muscle_group": "abs", "equipment": "machine", "is_compound": False},
+    {"name": "Подъём коленей в упоре на тренажёре", "muscle_group": "abs", "equipment": "machine", "is_compound": True},
+    {"name": "Скручивания на ролике для пресса", "muscle_group": "abs", "equipment": "ab_wheel", "is_compound": False},
+    {"name": "Отжимания с протракцией лопаток", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Планка с протракцией лопаток", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Жим Паллофа на блоке", "muscle_group": "abs", "equipment": "cable", "is_compound": False},
+    {"name": "Дровосек на блоке", "muscle_group": "abs", "equipment": "cable", "is_compound": False},
+    {"name": "Планка в подвесных петлях", "muscle_group": "abs", "equipment": "suspension", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Подъём ног в висе на брусьях", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": True},
+    # Квадрицепсы
+    {"name": "Приседания в машине для приседаний", "muscle_group": "quadriceps", "equipment": "machine", "is_compound": True},
+    {"name": "Жим ногами в тренажёре с независимыми рычагами", "muscle_group": "quadriceps", "equipment": "plate_loaded", "is_compound": True},
+    # Бицепс бедра
+    {"name": "Румынская тяга на одной ноге с гантелью", "muscle_group": "hamstrings", "equipment": "dumbbell", "is_compound": True},
+    {"name": "Сгибание ног лёжа одной ногой в тренажёре", "muscle_group": "hamstrings", "equipment": "machine", "is_compound": False},
+    # Ягодицы
+    {"name": "Ягодичный мост в тренажёре", "muscle_group": "glutes", "equipment": "machine", "is_compound": True},
+    {"name": "Разгибание бедра стоя в тренажёре", "muscle_group": "glutes", "equipment": "machine", "is_compound": False},
+    {"name": "Отведение бедра назад в тренажёре", "muscle_group": "glutes", "equipment": "machine", "is_compound": False},
+    {"name": "Мах ногой назад в универсальном тренажёре для бёдер", "muscle_group": "glutes", "equipment": "machine", "is_compound": False},
+    {"name": "Отведение ноги в сторону в универсальном тренажёре для бёдер", "muscle_group": "glutes", "equipment": "machine", "is_compound": False},
+    {"name": "Махи ногой в сторону на нижнем блоке", "muscle_group": "glutes", "equipment": "cable", "is_compound": False},
+    {"name": "Обратная гиперэкстензия на скамье ГХД", "muscle_group": "glutes", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Ягодичный мостик с резинкой", "muscle_group": "glutes", "equipment": "resistance_band", "is_compound": False},
+    # Икры
+    {"name": "Подъёмы на носки с разведёнными наружу носками", "muscle_group": "calves", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Подъёмы на носки с носками внутрь", "muscle_group": "calves", "equipment": "bodyweight", "is_compound": False},
+    {"name": "Подъёмы на носки одной ногой с гантелью", "muscle_group": "calves", "equipment": "dumbbell", "is_compound": False},
+    {"name": "Жим ногами носками", "muscle_group": "calves", "equipment": "machine", "is_compound": False},
+    {"name": "Разведение стоп с резинкой наружу", "muscle_group": "calves", "equipment": "resistance_band", "is_compound": False},
+    {"name": "Подъёмы на носки сидя с отягощением", "muscle_group": "calves", "equipment": "weight", "is_compound": False},
+    # Полное тело
+    {"name": "Бёрпи с гантелями", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
+    {"name": "Трастеры с гирей", "muscle_group": "full_body", "equipment": "kettlebell", "is_compound": True},
+    {"name": "Выпады с гантелями и жимом над головой", "muscle_group": "full_body", "equipment": "dumbbell", "is_compound": True},
+    {"name": "Медвежья походка", "muscle_group": "full_body", "equipment": "bodyweight", "is_compound": True},
+    {"name": "Фермерская прогулка с гирями", "muscle_group": "full_body", "equipment": "kettlebell", "is_compound": True},
+]
+
+# Cardio equipment from the DDX cardio zone and Skill line. Distance-capable
+# machines use duration_distance; step mill intervals and ladder work are
+# duration_only like the original cardio block.
+DDX_CARDIO_EXERCISES: List[dict] = [
+    {"name": "Интервалы на инерционной дорожке", "muscle_group": "cardio", "equipment": "skillmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Ходьба в горку на инерционной дорожке", "muscle_group": "cardio", "equipment": "skillmill", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Лыжный тренажёр", "muscle_group": "cardio", "equipment": "ski_erg", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на лыжном тренажёре", "muscle_group": "cardio", "equipment": "ski_erg", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Езда на аэробайке", "muscle_group": "cardio", "equipment": "air_bike", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на аэробайке", "muscle_group": "cardio", "equipment": "air_bike", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Езда на горизонтальном велотренажёре", "muscle_group": "cardio", "equipment": "bike", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на эллиптическом тренажёре", "muscle_group": "cardio", "equipment": "elliptical", "is_compound": False, "exercise_type": "duration_distance"},
+    {"name": "Интервалы на степпере", "muscle_group": "cardio", "equipment": "stair_climber", "is_compound": False, "exercise_type": "duration_only"},
+    {"name": "Ходьба по лестнице на степпере", "muscle_group": "cardio", "equipment": "stair_climber", "is_compound": False, "exercise_type": "duration_only"},
+]
+
+
 def _with_exercise_type(item: dict) -> dict:
     if item.get("exercise_type"):
         return item
@@ -399,9 +520,16 @@ def _with_exercise_type(item: dict) -> dict:
 
 
 # What the runtime seed and the UI consider active. EXERCISE_SEED stays
-# untouched because migrations 019/020 import it.
-CURATED_EXERCISE_SEED: List[dict] = [
-    _with_exercise_type({**item, "name": ALL_RENAMES.get(item["name"], item["name"])})
-    for item in EXERCISE_SEED
-    if item["name"] not in DEPRECATED_EXERCISES
-] + [_with_exercise_type(item) for item in NEW_BASE_EXERCISES] + CARDIO_EXERCISES
+# untouched because migrations 019/020 import it; CARDIO_EXERCISES stays
+# untouched for migration 028.
+CURATED_EXERCISE_SEED: List[dict] = (
+    [
+        _with_exercise_type({**item, "name": ALL_RENAMES.get(item["name"], item["name"])})
+        for item in EXERCISE_SEED
+        if item["name"] not in DEPRECATED_EXERCISES
+    ]
+    + [_with_exercise_type(item) for item in NEW_BASE_EXERCISES]
+    + CARDIO_EXERCISES
+    + [_with_exercise_type(item) for item in DDX_STRENGTH_EXERCISES]
+    + DDX_CARDIO_EXERCISES
+)

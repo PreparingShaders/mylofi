@@ -32,7 +32,15 @@ import {
 // stored units; the row shows minutes and kilometres, so every conversion lives
 // here instead of being spread across the render and event code.
 const CARDIO_TYPES = new Set(['duration_only', 'duration_distance']);
-const RESISTANCE_EQUIPMENT = new Set(['bike', 'elliptical', 'rower', 'stair_climber']);
+const RESISTANCE_EQUIPMENT = new Set([
+    'bike',
+    'elliptical',
+    'rower',
+    'stair_climber',
+    'air_bike',
+    'ski_erg',
+    'skillmill',
+]);
 
 const isCardioExercise = (exercise) => CARDIO_TYPES.has(exercise?.exercise_type || '');
 

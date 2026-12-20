@@ -25,6 +25,8 @@ from app.schemas import (
 from app.services.exercise_data import (
     ALL_RENAMES,
     CURATED_EXERCISE_SEED,
+    DDX_CARDIO_EXERCISES,
+    DDX_STRENGTH_EXERCISES,
     DEPRECATED_EXERCISES,
 )
 from app.services.exercise_muscles import (
@@ -355,6 +357,9 @@ def test_overrides_cover_all_curated_global_non_cardio_exercises():
     }
     archived = {ALL_RENAMES.get(name, name) for name in DEPRECATED_EXERCISES}
     assert set(EXERCISE_MUSCLE_OVERRIDES) == active | archived
+    ddx_names = {item["name"] for item in DDX_STRENGTH_EXERCISES}
+    assert ddx_names <= active
+    assert ddx_names <= set(EXERCISE_MUSCLE_OVERRIDES)
     groups = {item["name"]: item["muscle_group"] for item in CURATED_EXERCISE_SEED}
 
     for name, targets in EXERCISE_MUSCLE_OVERRIDES.items():
@@ -475,3 +480,131 @@ async def test_seed_syncs_global_targets_idempotently_and_keeps_personal(
     assert personal_targets.fetchall() == [
         ("chest", "chest_pectoral", "primary")
     ]
+
+
+def test_every_muscle_region_has_a_primary_target_in_active_catalog():
+    active_names = {
+        item["name"]
+        for item in CURATED_EXERCISE_SEED
+        if item["muscle_group"] != "cardio"
+    }
+    covered = {
+        target["region"]
+        for name in active_names
+        for target in EXERCISE_MUSCLE_OVERRIDES[name]
+        if target["role"] == "primary"
+    }
+    assert set(MUSCLE_REGIONS) <= covered
+
+
+def test_ddx_rows_cover_former_gaps():
+    assert "Тяга к лицу широким хватом на верхнем блоке" in EXERCISE_MUSCLE_OVERRIDES
+    assert "Отжимания с протракцией лопаток" in EXERCISE_MUSCLE_OVERRIDES
+    assert "Обратные сгибания рук со штангой" in EXERCISE_MUSCLE_OVERRIDES
+    assert "Разведение стоп с резинкой наружу" in EXERCISE_MUSCLE_OVERRIDES
+    fibularis = [
+        name
+        for name, targets in EXERCISE_MUSCLE_OVERRIDES.items()
+        if any(t["region"] == "fibularis" and t["role"] == "primary" for t in targets)
+    ]
+    assert fibularis == ["Разведение стоп с резинкой наружу"]
+
+
+def test_migration_037_inserts_ddx_catalog_and_syncs_targets():
+    spec = importlib.util.spec_from_file_location(
+        "migration_037",
+        ROOT / "alembic" / "versions" / "037_ddx_exercise_catalog.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    engine = create_engine("sqlite:///:memory:")
+    conn = engine.connect()
+    trans = conn.begin()
+    try:
+        conn.execute(text(
+            "CREATE TABLE exercise_catalog (id INTEGER PRIMARY KEY, user_id INTEGER, "
+            "name VARCHAR(255), muscle_group VARCHAR(50), equipment VARCHAR(50), "
+            "is_compound BOOLEAN, exercise_type VARCHAR(32), is_active BOOLEAN, "
+            "created_at DATETIME, updated_at DATETIME)"
+        ))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX ux_exercise_catalog_global_name "
+            "ON exercise_catalog (name) WHERE user_id IS NULL"
+        ))
+        conn.execute(text(
+            "CREATE TABLE exercise_muscle_targets (id INTEGER PRIMARY KEY, "
+            "exercise_id INTEGER NOT NULL, muscle_group VARCHAR(50) NOT NULL, "
+            "region VARCHAR(64), role VARCHAR(16) NOT NULL, "
+            "created_at DATETIME, updated_at DATETIME)"
+        ))
+        conn.execute(text(
+            "INSERT INTO exercise_catalog "
+            "(id, user_id, name, muscle_group, equipment, is_compound, exercise_type, "
+            "is_active, created_at, updated_at) VALUES "
+            "(1, NULL, 'Жим штанги лежа', 'chest', 'barbell', 1, 'weight_reps', 1, "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), "
+            "(2, NULL, 'Бег на дорожке', 'cardio', 'treadmill', 0, 'duration_distance', "
+            "1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text(
+            "INSERT INTO exercise_muscle_targets "
+            "(exercise_id, muscle_group, region, role, created_at, updated_at) VALUES "
+            "(1, 'chest', NULL, 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), "
+            "(2, 'chest', 'chest_pectoral', 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        ))
+
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            module.upgrade()
+
+        total = conn.execute(text(
+            "SELECT count(*) FROM exercise_catalog WHERE user_id IS NULL AND is_active"
+        )).scalar()
+        assert total == 2 + len(DDX_STRENGTH_EXERCISES) + len(DDX_CARDIO_EXERCISES)
+
+        bench_targets = conn.execute(text(
+            "SELECT region, role FROM exercise_muscle_targets WHERE exercise_id = 1 ORDER BY region"
+        )).fetchall()
+        assert ("chest_pectoral", "primary") in bench_targets
+        assert ("deltoid_anterior", "secondary") in bench_targets
+        assert all(region is not None for region, _ in bench_targets)
+
+        cardio_targets = conn.execute(text(
+            "SELECT count(*) FROM exercise_muscle_targets WHERE exercise_id = 2"
+        )).scalar()
+        assert cardio_targets == 0
+
+        ddx_id, ddx_group = conn.execute(text(
+            "SELECT id, muscle_group FROM exercise_catalog WHERE user_id IS NULL "
+            "AND name = 'Разведение стоп с резинкой наружу'"
+        )).fetchone()
+        assert ddx_group == "calves"
+        regions = {row[0] for row in conn.execute(text(
+            "SELECT region FROM exercise_muscle_targets WHERE exercise_id = :id"
+        ), {"id": ddx_id})}
+        assert regions == {"fibularis"}
+
+        # Idempotent: a second upgrade leaves the same rows and target count.
+        target_count = conn.execute(text(
+            "SELECT count(*) FROM exercise_muscle_targets"
+        )).scalar()
+        with Operations.context(ctx):
+            module.upgrade()
+        assert conn.execute(text(
+            "SELECT count(*) FROM exercise_catalog WHERE user_id IS NULL AND is_active"
+        )).scalar() == total
+        assert conn.execute(text(
+            "SELECT count(*) FROM exercise_muscle_targets"
+        )).scalar() == target_count
+
+        with Operations.context(ctx):
+            module.downgrade()
+        archived = conn.execute(text(
+            "SELECT count(*) FROM exercise_catalog WHERE user_id IS NULL "
+            "AND is_active = false"
+        )).scalar()
+        assert archived == len(DDX_STRENGTH_EXERCISES) + len(DDX_CARDIO_EXERCISES)
+    finally:
+        trans.rollback()
+        conn.close()
