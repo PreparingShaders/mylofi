@@ -12397,9 +12397,9 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     --bm-state-high-fatigue-color: #d65c5c;
     --bm-state-no-data-color: #c9ced8;
     --bm-state-below-target-color: #d6a93b;
-    --bm-state-within-target-color: #b9bfca;
+    --bm-state-within-target-color: #6dbf8b;
     --bm-state-above-target-color: #a88be0;
-    --bm-state-insufficient-data-color: #d2d6de;
+    --bm-state-insufficient-data-color: #aab2c0;
     --bm-select-color: #18181b;
 }
 .dark .body-map,
@@ -12423,9 +12423,9 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     --bm-state-high-fatigue-color: #c94848;
     --bm-state-no-data-color: #3f4348;
     --bm-state-below-target-color: #c29a2c;
-    --bm-state-within-target-color: #42464d;
+    --bm-state-within-target-color: #2c7c59;
     --bm-state-above-target-color: #8f6ee0;
-    --bm-state-insufficient-data-color: #4a4d52;
+    --bm-state-insufficient-data-color: #5a5f68;
     --bm-select-color: #fafafa;
 }
 /* Keep the SVG's intrinsic 600:1000 aspect ratio while capping its footprint:
@@ -12994,9 +12994,9 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         margin-top: 0 !important;
     }
     .muscle-explorer #muscle-legend {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        padding-bottom: 2px;
+        flex-wrap: wrap;
+        overflow-x: visible;
+        padding-bottom: 0;
         scrollbar-width: none;
     }
     .muscle-explorer #muscle-legend::-webkit-scrollbar { display: none; }

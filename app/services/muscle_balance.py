@@ -42,7 +42,11 @@ DOMINANCE_BELOW_COUNT_MIN = 3
 
 
 def target_range(subject: str) -> Optional[dict]:
-    ranges = REGION_WEEKLY_TARGETS if subject in MUSCLE_REGIONS else WEEKLY_TARGETS
+    # "biceps" is both a body group and a canonical region slug; the group
+    # target must win so the group never loses its weekly range. Region-only
+    # subjects (deltoid_*, rectus_abdominis, obliques) are not in WEEKLY_TARGETS
+    # and fall through to REGION_WEEKLY_TARGETS.
+    ranges = WEEKLY_TARGETS if subject in WEEKLY_TARGETS else REGION_WEEKLY_TARGETS
     value = ranges.get(subject)
     if not value:
         return None

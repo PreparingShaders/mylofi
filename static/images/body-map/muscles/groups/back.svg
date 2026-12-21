@@ -20,9 +20,9 @@
       --bm-state-high_fatigue: var(--bm-state-high-fatigue-color, #b23b3b);
       --bm-state-no_data: var(--bm-state-no-data-color, #3f4348);
       --bm-state-below_target: var(--bm-state-below-target-color, #b48a2c);
-      --bm-state-within_target: var(--bm-state-within-target-color, #3f4348);
+      --bm-state-within_target: var(--bm-state-within-target-color, #2c7c59);
       --bm-state-above_target: var(--bm-state-above-target-color, #7c5cc4);
-      --bm-state-insufficient_data: var(--bm-state-insufficient-data-color, #4a4d52);
+      --bm-state-insufficient_data: var(--bm-state-insufficient-data-color, #5a5f68);
       --bm-path-opacity: var(--bm-stroke-opacity, .2);
       --bm-line-opacity: var(--bm-detail-opacity, .2);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

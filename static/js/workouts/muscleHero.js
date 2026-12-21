@@ -22,7 +22,7 @@ const MODE_TITLES = {
 const MODE_DESCRIPTIONS = {
     load: 'Стимул мышц по завершённым рабочим подходам за скользящие 7 дней',
     recovery: 'Оценка остаточной усталости на текущий момент, а не медицинский диагноз',
-    balance: 'Сравнение объёма за 7 дней с настраиваемым недельным ориентиром',
+    balance: 'Сравнение объёма за 7 дней с недельным ориентиром',
 };
 
 export const RECOVERY_LABELS = {
@@ -286,6 +286,24 @@ export const muscleHeroMethods = {
             }).join('');
         };
 
+        const isTrackedRegion = (region) => Boolean(
+            region && state.meta?.muscle_regions?.[region]?.balance_tracked
+        );
+
+        const balanceStatusFor = (group, region) => {
+            if (!state.data || state.analyticsError) return 'no_data';
+            if (isTrackedRegion(region)) {
+                return state.data.regions?.[region]?.balance_status || 'insufficient_data';
+            }
+            return state.data.groups?.[group]?.volume_status || 'no_data';
+        };
+
+        const balanceMetricFor = (group, region) => {
+            if (!state.data || state.analyticsError) return {};
+            if (isTrackedRegion(region)) return state.data.regions?.[region] || {};
+            return state.data.groups?.[group] || {};
+        };
+
         const selectionMetric = (group, region) => {
             if (!state.data || state.analyticsError) return 'Нет данных';
             const groupData = state.data.groups?.[group] || {};
@@ -294,10 +312,7 @@ export const muscleHeroMethods = {
                 return recoveryLabel(groupData.recovery_status);
             }
             if (state.mode === 'balance') {
-                const status = region
-                    ? (regionData?.balance_status || 'insufficient_data')
-                    : (groupData.volume_status || 'no_data');
-                return balanceLabel(status);
+                return balanceLabel(balanceStatusFor(group, region));
             }
             const metric = region ? regionData : groupData;
             return `${fmtNumber(metric?.stimulus_sets_7d)} подх. за 7 дн.`;
@@ -323,10 +338,7 @@ export const muscleHeroMethods = {
                 return 'muted';
             }
             if (state.mode === 'balance') {
-                const regionData = region ? (state.data.regions?.[region] || {}) : null;
-                const status = region
-                    ? (regionData?.balance_status || 'insufficient_data')
-                    : (groupData.volume_status || 'no_data');
+                const status = balanceStatusFor(group, region);
                 if (status === 'within_target') return 'ok';
                 if (status === 'below_target' || status === 'above_target') return 'warn';
                 return 'muted';
@@ -350,13 +362,18 @@ export const muscleHeroMethods = {
             if (!state.data || state.analyticsError) {
                 facts.push(['Данные', 'Недоступны']);
             } else if (state.mode === 'recovery') {
-                facts.push(['Усталость', `${fmtNumber(groupData.fatigue_score)}%`]);
-                facts.push(['Восстановление', `${fmtNumber(groupData.recovery_pct)}%`]);
+                // Recovery is only estimated per parent group in the MVP.
+                const scope = region ? ' группы' : '';
+                facts.push([`Усталость${scope}`, `${fmtNumber(groupData.fatigue_score)}%`]);
+                facts.push([`Восстановление${scope}`, `${fmtNumber(groupData.recovery_pct)}%`]);
                 facts.push(['Тренировок', sessionsLabel]);
             } else if (state.mode === 'balance') {
-                const target = tooltipData?.target_weekly || null;
-                facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
-                facts.push(['Ориентир', target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх.` : '—']);
+                const tracked = isTrackedRegion(region);
+                const metric = balanceMetricFor(group, region);
+                const target = metric?.target_weekly || null;
+                const scope = region && !tracked ? ' группы' : '';
+                facts.push([`Стимул${scope}`, `${fmtNumber(metric?.stimulus_sets_7d)} подх.`]);
+                facts.push([`Ориентир${scope}`, target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх.` : '—']);
                 facts.push(['Тренировок', sessionsLabel]);
             } else {
                 facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
@@ -580,35 +597,37 @@ export const muscleHeroMethods = {
                 rows.push(['Восстановление', `${fmtNumber(groupData.recovery_pct)}%`, true]);
                 if (groupData.sessions_7d != null) rows.push(['Тренировок за 7 дней', String(groupData.sessions_7d || 0), true]);
             } else if (state.mode === 'balance') {
-                const metric = region ? regionData : groupData;
-                const status = region ? (regionData?.balance_status || 'insufficient_data') : (groupData.volume_status || 'no_data');
+                const tracked = isTrackedRegion(region);
+                const metric = balanceMetricFor(group, region);
+                const status = balanceStatusFor(group, region);
                 const target = metric?.target_weekly || null;
                 rows.push([
-                    region ? 'Баланс региона' : 'Баланс группы',
+                    tracked ? 'Баланс региона' : 'Баланс группы',
                     `<span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass(status)}">${e(balanceLabel(status))}</span>`,
                     true,
                 ]);
-                rows.push(['Стимул за 7 дней', `${fmtNumber(metric?.stimulus_sets_7d)} подх.`, true]);
-                if (region) {
-                    rows.push([
-                        'Ориентир',
-                        target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх./нед` : 'не отслеживается',
-                        true,
-                    ]);
+                if (region && !tracked) {
+                    rows.push(['Область', `${regionLabel(region)} · баланс по группе`, true]);
+                    rows.push(['Стимул области за 7 дней', `${fmtNumber(regionData?.stimulus_sets_7d)} подх.`, true]);
+                }
+                rows.push([
+                    region && !tracked ? 'Стимул группы за 7 дней' : 'Стимул за 7 дней',
+                    `${fmtNumber(metric?.stimulus_sets_7d)} подх.`,
+                    true,
+                ]);
+                rows.push([
+                    'Ориентир',
+                    target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх./нед` : '—',
+                    true,
+                ]);
+                if (tracked) {
                     rows.push([
                         'Покрытие регионов группы',
                         `${Math.round(Number(groupData.regional_coverage || 0) * 100)}%`,
                         true,
                     ]);
-                } else {
-                    rows.push([
-                        'Ориентир',
-                        target ? `${fmtNumber(target.min)}–${fmtNumber(target.max)} подх./нед` : '—',
-                        true,
-                    ]);
-                    if (groupData.ramp_rate != null) {
-                        rows.push(['Рост к базовому', `×${fmtNumber(groupData.ramp_rate)}`, true]);
-                    }
+                } else if (!region && groupData.ramp_rate != null) {
+                    rows.push(['Рост к базовому', `×${fmtNumber(groupData.ramp_rate)}`, true]);
                 }
             } else {
                 const metric = region ? regionData : groupData;

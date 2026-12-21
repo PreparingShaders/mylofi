@@ -256,6 +256,29 @@ async def test_high_volume_with_good_recovery_is_not_an_error(db_session, normal
 
 
 @pytest.mark.asyncio
+async def test_biceps_group_keeps_group_target_despite_region_slug_collision(db_session, normal_user):
+    biceps = await _catalog(
+        db_session,
+        _name("Biceps curl"),
+        "biceps",
+        [("biceps", "biceps", "primary")],
+    )
+    await _session(db_session, normal_user.id, NOW - timedelta(days=35), [])
+    await _session(
+        db_session,
+        normal_user.id,
+        NOW - timedelta(hours=2),
+        [{"ex": biceps, "sets": 2}],
+    )
+    data = await build_muscle_map(db_session, normal_user.id, now=NOW)
+    group = data["groups"]["biceps"]
+    assert group["target_weekly"] == {"min": 6.0, "max": 12.0}
+    assert group["volume_status"] == "below_target"
+    assert data["regions"]["biceps"]["target_weekly"] is None
+    assert data["regions"]["biceps"]["balance_status"] == "insufficient_data"
+
+
+@pytest.mark.asyncio
 async def test_untracked_regions_have_no_target_and_region_balance_fallback(db_session, normal_user):
     chest = await _catalog(
         db_session,

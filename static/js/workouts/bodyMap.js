@@ -166,10 +166,14 @@ export function createBodyMap(container, {
                         const regionMeta = state.meta?.muscle_regions?.[canonicalRegion];
                         const regionMetric = regions[canonicalRegion];
                         if (regionMeta?.balance_tracked && regionMetric) {
-                            status = regionMetric.balance_status || null;
+                            // Tracked regions keep their own balance conclusion
+                            // (including insufficient_data) so the map matches the
+                            // region tooltip instead of borrowing the group status.
+                            status = regionMetric.balance_status || 'insufficient_data';
                         }
                     }
-                    if (!status || status === 'insufficient_data') {
+                    if (!status) {
+                        // Untracked regions inherit the parent group's weekly balance.
                         status = groups[group]?.volume_status || 'insufficient_data';
                     }
                     pathEl.setAttribute('data-state', status || 'insufficient_data');
