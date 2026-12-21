@@ -113,7 +113,7 @@ def bench_exercise_factory():
             _name(prefix),
             "chest",
             [
-                ("chest", "chest_pectoral", "primary"),
+                ("chest", "chest_sternocostal", "primary"),
                 ("shoulders", "deltoid_anterior", "secondary"),
                 ("triceps", "triceps_lateral", "secondary"),
             ],
@@ -177,7 +177,7 @@ async def test_primary_and_secondary_in_same_subject_do_not_duplicate_set(db_ses
         _name("Mixed role"),
         "chest",
         [
-            ("chest", "chest_pectoral", "primary"),
+            ("chest", "chest_sternocostal", "primary"),
             ("chest", None, "secondary"),
         ],
     )
@@ -298,8 +298,8 @@ async def test_personal_global_duplicate_does_not_double_count_and_ambiguity_is_
 
     # Two global rows normalize to the same name: must stay ambiguous.
     base = f"Ambiguous{uuid.uuid4().hex[:6]}"
-    await _catalog(db_session, f"{base}  Ex", "chest", [("chest", "chest_pectoral", "primary")])
-    await _catalog(db_session, f"{base.lower()} ex", "chest", [("chest", "chest_pectoral", "primary")])
+    await _catalog(db_session, f"{base}  Ex", "chest", [("chest", "chest_sternocostal", "primary")])
+    await _catalog(db_session, f"{base.lower()} ex", "chest", [("chest", "chest_sternocostal", "primary")])
     await _session(
         db_session,
         normal_user.id,
@@ -342,7 +342,7 @@ async def test_resolver_order_snapshot_catalog_id_legacy_name_notes_unmapped(
         db_session,
         _name("Catalog lift"),
         "chest",
-        [("chest", "chest_pectoral", "primary")],
+        [("chest", "chest_sternocostal", "primary")],
     )
     await _session(
         db_session,
@@ -482,5 +482,5 @@ async def test_api_endpoint_returns_all_groups_regions_and_meta(db_session, norm
     meta = meta_response.json()
     assert meta["muscle_regions"]
     assert meta["svg_region_bindings"]
-    assert meta["registry_version"] == 1
+    assert meta["registry_version"] == 2
     assert meta["body_muscle_groups"] == list(BODY_MUSCLE_GROUPS)

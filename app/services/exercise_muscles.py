@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import ExerciseCatalog, ExerciseMuscleTarget
-from app.services.muscle_map import MUSCLE_REGIONS, is_body_group
+from app.services.muscle_map import MUSCLE_REGIONS, is_body_group, normalize_region_key
 
 SNAPSHOT_VERSION = 1
 VALID_ROLES = ("primary", "secondary")
@@ -40,7 +40,7 @@ def validate_targets(raw_targets: Iterable, *, muscle_group: Optional[str] = Non
         if role not in VALID_ROLES:
             raise ValueError("Роль цели мышцы должна быть primary или secondary")
         raw_group = _field(raw, "muscle_group")
-        region = _field(raw, "region") or None
+        region = normalize_region_key(_field(raw, "region") or None)
         if region:
             entry = MUSCLE_REGIONS.get(region)
             if entry is None:
@@ -85,7 +85,7 @@ def targets_from_orm(exercise: ExerciseCatalog | None) -> List[dict]:
     result: List[dict] = []
     for target in raw:
         group = getattr(target, "muscle_group", None)
-        region = getattr(target, "region", None)
+        region = normalize_region_key(getattr(target, "region", None))
         role = getattr(target, "role", None)
         if not is_body_group(group):
             continue
@@ -113,7 +113,7 @@ def serialize_targets_json(targets: Iterable) -> Optional[str]:
     normalized: List[dict] = []
     for raw in targets or []:
         group = _field(raw, "muscle_group")
-        region = _field(raw, "region") or None
+        region = normalize_region_key(_field(raw, "region") or None)
         role = _field(raw, "role")
         if not is_body_group(group) or role not in VALID_ROLES:
             continue
@@ -152,7 +152,7 @@ def parse_targets_snapshot(raw: Optional[str]) -> Optional[List[dict]]:
         if not isinstance(item, dict):
             return None
         group = item.get("muscle_group")
-        region = item.get("region") or None
+        region = normalize_region_key(item.get("region") or None)
         role = item.get("role")
         if not is_body_group(group) or role not in VALID_ROLES:
             return None
@@ -286,12 +286,43 @@ def _t(region: str, role: str = "primary") -> dict:
 
 
 # Reusable target presets shared by the DDX catalog expansion below.
-_CHEST_PRESS = [
-    ("chest_pectoral", "primary"),
+_CHEST_FLAT = [
+    ("chest_sternocostal", "primary"),
+    ("chest_clavicular", "secondary"),
+    ("chest_abdominal", "secondary"),
     ("deltoid_anterior", "secondary"),
     ("triceps_lateral", "secondary"),
 ]
-_PUSH_UP = _CHEST_PRESS + [("serratus", "secondary")]
+_CHEST_INCLINE = [
+    ("chest_clavicular", "primary"),
+    ("chest_sternocostal", "secondary"),
+    ("deltoid_anterior", "secondary"),
+    ("triceps_lateral", "secondary"),
+]
+_CHEST_DECLINE = [
+    ("chest_abdominal", "primary"),
+    ("chest_sternocostal", "secondary"),
+    ("deltoid_anterior", "secondary"),
+    ("triceps_lateral", "secondary"),
+]
+_CHEST_FLY = [
+    ("chest_sternocostal", "primary"),
+    ("chest_clavicular", "secondary"),
+    ("chest_abdominal", "secondary"),
+]
+_CHEST_FLY_UPPER = [
+    ("chest_clavicular", "primary"),
+    ("chest_sternocostal", "secondary"),
+]
+_CHEST_FLY_LOWER = [
+    ("chest_abdominal", "primary"),
+    ("chest_sternocostal", "secondary"),
+]
+_CHEST_PRESS = _CHEST_FLAT
+_PUSH_UP = _CHEST_FLAT + [("serratus", "secondary")]
+_PUSH_UP_INCLINE = _CHEST_INCLINE + [("serratus", "secondary")]
+_PUSH_UP_DECLINE = _CHEST_DECLINE + [("serratus", "secondary")]
+_DIPS = _CHEST_DECLINE + [("serratus", "secondary")]
 _LAT_PULL = [
     ("lats", "primary"),
     ("teres_major", "secondary"),
@@ -375,28 +406,28 @@ _DEADLIFT_STRAIGHT_LEG = [
 
 _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     # Chest compounds
-    "Жим штанги лежа": _CHEST_PRESS,
-    "Жим гантелей лежа": _CHEST_PRESS,
-    "Жим гантелей на наклонной скамье": _CHEST_PRESS,
-    "Жим в тренажере на грудь": _CHEST_PRESS,
-    "Жим в Хаммере на грудь": _CHEST_PRESS,
-    "Жим в Хаммере на наклонной скамье (вверх)": _CHEST_PRESS,
-    "Жим лежа в Смите": _CHEST_PRESS,
-    "Жим штанги на наклонной скамье": _CHEST_PRESS,
+    "Жим штанги лежа": _CHEST_FLAT,
+    "Жим гантелей лежа": _CHEST_FLAT,
+    "Жим гантелей на наклонной скамье": _CHEST_INCLINE,
+    "Жим в тренажере на грудь": _CHEST_FLAT,
+    "Жим в Хаммере на грудь": _CHEST_FLAT,
+    "Жим в Хаммере на наклонной скамье (вверх)": _CHEST_INCLINE,
+    "Жим лежа в Смите": _CHEST_FLAT,
+    "Жим штанги на наклонной скамье": _CHEST_INCLINE,
     "Отжимания от пола": _PUSH_UP,
-    "Отжимания на брусьях": _PUSH_UP,
-    "Отжимания от скамьи с акцентом на грудь": _PUSH_UP,
-    "Горизонтальный жим в тренажере": _CHEST_PRESS,
-    "Жим в рычажном тренажере на грудь": _CHEST_PRESS,
-    "Сведение рук в тренажере «Пек-дек»": [("chest_pectoral", "primary")],
-    "Кроссовер (сведение рук на блоке)": [("chest_pectoral", "primary")],
-    "Разведение гантели лежа": [("chest_pectoral", "primary")],
+    "Отжимания на брусьях": _DIPS,
+    "Отжимания от скамьи с акцентом на грудь": _PUSH_UP_INCLINE,
+    "Горизонтальный жим в тренажере": _CHEST_FLAT,
+    "Жим в рычажном тренажере на грудь": _CHEST_FLAT,
+    "Сведение рук в тренажере «Пек-дек»": _CHEST_FLY,
+    "Кроссовер (сведение рук на блоке)": _CHEST_FLY,
+    "Разведение гантели лежа": _CHEST_FLY,
     # Full body
-    "Бёрпи": [("quadriceps_rectus", "primary"), ("glute_maximus", "primary"), ("chest_pectoral", "secondary"), ("deltoid_anterior", "secondary")],
+    "Бёрпи": [("quadriceps_rectus", "primary"), ("glute_maximus", "primary"), ("chest_sternocostal", "secondary"), ("deltoid_anterior", "secondary")],
     "Трастеры с гантелями": [("quadriceps_rectus", "primary"), ("glute_maximus", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
     "Мах гирей": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("deltoid_anterior", "secondary"), ("forearm_flexors", "secondary")],
     "Фермерская прогулка с гантелями": [("forearm_flexors", "primary"), ("trapezius", "primary"), ("erectors", "secondary")],
-    "Манмейкеры": [("quadriceps_rectus", "primary"), ("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
+    "Манмейкеры": [("quadriceps_rectus", "primary")] + _CHEST_FLAT,
     "Трастеры со штангой": [("quadriceps_rectus", "primary"), ("glute_maximus", "primary"), ("deltoid_anterior", "secondary")],
     "Турецкий подъём": [("obliques", "primary"), ("deltoid_anterior", "primary"), ("glute_maximus", "primary")],
     # Back
@@ -411,7 +442,7 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Тяга рычажная в Хаммере": _ROW,
     "Тяга Т-грифа с упором в грудь": _ROW,
     "Австралийские подтягивания (тяга в наклоне на перекладине)": _ROW,
-    "Пуловер на верхнем блоке": [("lats", "primary"), ("teres_major", "secondary"), ("serratus", "secondary"), ("chest_pectoral", "secondary")],
+    "Пуловер на верхнем блоке": [("lats", "primary"), ("teres_major", "secondary"), ("serratus", "secondary"), ("chest_sternocostal", "secondary")],
     "Гиперэкстензия": [("erectors", "primary"), ("glute_maximus", "secondary"), ("hamstrings_mid", "secondary")],
     "Становая тяга с гирей": _DEADLIFT_CONVENTIONAL,
     "Становая тяга со штангой": _DEADLIFT_CONVENTIONAL,
@@ -483,9 +514,9 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Французский жим со штангой лежа": [("triceps_long", "primary"), ("triceps_lateral", "secondary")],
     "Французский жим с изогнутым грифом": [("triceps_long", "primary"), ("triceps_lateral", "secondary")],
     "Разгибания рук из-за головы с гантелью": [("triceps_long", "primary"), ("triceps_lateral", "secondary")],
-    "Жим лежа узким хватом": [("triceps_lateral", "primary"), ("triceps_long", "secondary"), ("chest_pectoral", "secondary")],
+    "Жим лежа узким хватом": [("triceps_lateral", "primary"), ("triceps_long", "secondary"), ("chest_sternocostal", "secondary")],
     "Разгибания рук с прямым грифом на верхнем блоке": [("triceps_lateral", "primary"), ("triceps_long", "secondary")],
-    "Отжимания на брусьях с акцентом на трицепс": [("triceps_lateral", "primary"), ("triceps_long", "secondary"), ("chest_pectoral", "secondary")],
+    "Отжимания на брусьях с акцентом на трицепс": [("triceps_lateral", "primary"), ("triceps_long", "secondary"), ("chest_abdominal", "secondary")],
     "Сгибания запястий со штангой сидя (предплечья)": [("forearm_flexors", "primary")],
     "Разгибания запястий со штангой сидя (предплечья)": [("forearm_extensors", "primary")],
     # Abs / core
@@ -506,7 +537,7 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Скалолаз": [("rectus_abdominis", "primary"), ("obliques", "secondary"), ("quadriceps_rectus", "secondary")],
     # Archived global rows that still appear in old history
     "Боковые скручивания на полу": [("obliques", "primary"), ("rectus_abdominis", "secondary")],
-    "Жим Свена (сдавливание блина перед грудью)": [("chest_pectoral", "primary")],
+    "Жим Свена (сдавливание блина перед грудью)": _CHEST_FLY,
     "Махи гантелями перед собой": [("deltoid_anterior", "primary")],
     "Подъем передней дельты в наклоне с гантелями": [("deltoid_posterior", "primary")],
     "Подъем рук перед собой в кроссовере": [("deltoid_anterior", "primary")],
@@ -515,9 +546,9 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Махи в кроссовере одной рукой в стороны": [("deltoid_lateral", "primary")],
     "Шраги в Смите": [("trapezius", "primary")],
     "Шраги с гантелями сидя": [("trapezius", "primary")],
-    "Пуловер на верхнем блоке с прямой рукоятью": [("lats", "primary"), ("chest_pectoral", "secondary")],
-    "Пуловер на нижнем блоке": [("lats", "primary"), ("chest_pectoral", "secondary")],
-    "Пуловер с гантелью лежа на скамье": [("lats", "primary"), ("chest_pectoral", "secondary")],
+    "Пуловер на верхнем блоке с прямой рукоятью": [("lats", "primary"), ("chest_sternocostal", "secondary")],
+    "Пуловер на нижнем блоке": [("lats", "primary"), ("chest_sternocostal", "secondary")],
+    "Пуловер с гантелью лежа на скамье": [("lats", "primary"), ("chest_sternocostal", "secondary")],
     "Обратная гиперэкстензия": [("erectors", "primary"), ("glute_maximus", "secondary")],
     "Мертвая тяга со штангой": _DEADLIFT_STRAIGHT_LEG,
     "Становая тяга на прямых ногах": _DEADLIFT_STRAIGHT_LEG,
@@ -529,16 +560,16 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Подъем туловища на римском стуле": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
     "Ножницы на полу": [("rectus_abdominis", "primary"), ("obliques", "secondary")],
     "Скручивания на наклонной скамье": [("rectus_abdominis", "primary")],
-    "Сведение рук в кроссовере стоя": [("chest_pectoral", "primary")],
-    "Сведение рук в тренажере «Баттерфляй»": [("chest_pectoral", "primary")],
-    "Сведения в кроссовере сверху вниз (на низ груди)": [("chest_pectoral", "primary")],
-    "Сведения в кроссовере снизу вверх (на верх груди)": [("chest_pectoral", "primary")],
-    "Разведение гантели на наклонной скамье": [("chest_pectoral", "primary")],
-    "Разведение рук с резинкой": [("chest_pectoral", "primary")],
-    "Отжимания на брусьях широким хватом с акцентом на грудь": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим гантелей на горизонтальной скамье с нейтральным хватом": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим на наклонной скамье в Смите": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
-    "Жим в тренажере наклонный": [("chest_pectoral", "primary"), ("deltoid_anterior", "secondary"), ("triceps_lateral", "secondary")],
+    "Сведение рук в кроссовере стоя": _CHEST_FLY,
+    "Сведение рук в тренажере «Баттерфляй»": _CHEST_FLY,
+    "Сведения в кроссовере сверху вниз (на низ груди)": _CHEST_FLY_LOWER,
+    "Сведения в кроссовере снизу вверх (на верх груди)": _CHEST_FLY_UPPER,
+    "Разведение гантели на наклонной скамье": _CHEST_FLY_UPPER,
+    "Разведение рук с резинкой": _CHEST_FLY,
+    "Отжимания на брусьях широким хватом с акцентом на грудь": _CHEST_DECLINE,
+    "Жим гантелей на горизонтальной скамье с нейтральным хватом": _CHEST_FLAT,
+    "Жим на наклонной скамье в Смите": _CHEST_INCLINE,
+    "Жим в тренажере наклонный": _CHEST_INCLINE,
     "Тяга Т-грифа в тренажере": [("lats", "primary"), ("trapezius", "secondary"), ("biceps", "secondary")],
     "Тяга вертикальная в Хаммере": [("lats", "primary"), ("biceps", "secondary"), ("trapezius", "secondary")],
     "Тяга верхнего блока обратным хватом": [("lats", "primary"), ("biceps", "secondary")],
@@ -555,12 +586,12 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
 # legacy overrides so the curated batch is easy to audit and extend.
 _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     # Chest
-    "Жим от груди в тренажёре с независимыми рычагами": _CHEST_PRESS,
-    "Жим лёжа в тренажёре с независимыми рычагами": _CHEST_PRESS,
-    "Жим сидя в тренажёре «Широкая грудь»": _CHEST_PRESS,
-    "Отжимания на брусьях в гравитроне": _CHEST_PRESS,
-    "Отжимания с ногами на скамье": _PUSH_UP,
-    "Жим гантелей на наклонной скамье обратным хватом": _CHEST_PRESS,
+    "Жим от груди в тренажёре с независимыми рычагами": _CHEST_FLAT,
+    "Жим лёжа в тренажёре с независимыми рычагами": _CHEST_FLAT,
+    "Жим сидя в тренажёре «Широкая грудь»": _CHEST_FLAT,
+    "Отжимания на брусьях в гравитроне": _DIPS,
+    "Отжимания с ногами на скамье": _PUSH_UP_DECLINE,
+    "Жим гантелей на наклонной скамье обратным хватом": _CHEST_INCLINE,
     # Back
     "Вертикальная тяга в тренажере": _LAT_PULL,
     "Тяга верхнего блока в тренажёре с независимыми рычагами": _LAT_PULL,
@@ -585,7 +616,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
         ("lats", "primary"),
         ("teres_major", "secondary"),
         ("serratus", "secondary"),
-        ("chest_pectoral", "secondary"),
+        ("chest_sternocostal", "secondary"),
     ],
     "Гиперэкстензия на скамье ГХД": [
         ("erectors", "primary"),
@@ -615,7 +646,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Отжимания в тренажёре «Отжимания сидя»": [
         ("triceps_lateral", "primary"),
         ("triceps_long", "secondary"),
-        ("chest_pectoral", "secondary"),
+        ("chest_sternocostal", "secondary"),
     ],
     "Разгибания рук в тренажёре «Разгибание предплечья»": _TRICEPS_EXTENSION,
     "Разгибания рук в тренажёре «Разгибание рук»": _TRICEPS_EXTENSION,
@@ -626,7 +657,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Отжимания от скамьи сзади": [
         ("triceps_lateral", "primary"),
         ("triceps_long", "secondary"),
-        ("chest_pectoral", "secondary"),
+        ("chest_abdominal", "secondary"),
     ],
     "Разгибания рук в наклоне с гантелью": _TRICEPS_EXTENSION,
     # Forearms
@@ -676,7 +707,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     ],
     "Отжимания с протракцией лопаток": [
         ("serratus", "primary"),
-        ("chest_pectoral", "secondary"),
+        ("chest_sternocostal", "secondary"),
         ("triceps_lateral", "secondary"),
     ],
     "Планка с протракцией лопаток": [
@@ -776,7 +807,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Бёрпи с гантелями": [
         ("quadriceps_rectus", "primary"),
         ("glute_maximus", "primary"),
-        ("chest_pectoral", "secondary"),
+        ("chest_sternocostal", "secondary"),
         ("deltoid_anterior", "secondary"),
     ],
     "Трастеры с гирей": [
@@ -806,7 +837,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
 
 
 _DEFAULT_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
-    "chest": [("chest_pectoral", "primary")],
+    "chest": _CHEST_FLY,
     "back": [("lats", "primary")],
     "shoulders": [("deltoid_anterior", "primary")],
     "biceps": [("biceps", "primary")],

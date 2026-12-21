@@ -300,7 +300,7 @@ Targets шаблона не дублируем: при запуске созда
 {
   "version": 1,
   "targets": [
-    {"muscle_group": "chest", "region": "chest_pectoral", "role": "primary"},
+    {"muscle_group": "chest", "region": "chest_sternocostal", "role": "primary"},
     {"muscle_group": "shoulders", "region": "deltoid_anterior", "role": "secondary"},
     {"muscle_group": "triceps", "region": "triceps_lateral", "role": "secondary"}
   ]
@@ -433,7 +433,7 @@ class ExerciseMuscleTargetIn(BaseModel):
 ```json
 {
   "muscle_targets": [
-    {"muscle_group": "chest", "region": "chest_pectoral", "role": "primary"},
+    {"muscle_group": "chest", "region": "chest_sternocostal", "role": "primary"},
     {"muscle_group": "shoulders", "region": "deltoid_anterior", "role": "secondary"}
   ]
 }

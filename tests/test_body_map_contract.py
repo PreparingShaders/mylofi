@@ -328,3 +328,38 @@ def test_muscle_icons_payload_matches_generated_files():
         assert icon["view"] == REGION_ICON_VIEW[region]
         assert icon["src"] == f"/static/images/body-map/muscles/regions/{region}.svg"
         assert (ROOT / icon["src"].lstrip("/")).is_file()
+
+
+def test_chest_is_split_into_three_heads_in_registry_and_geometry():
+    chest_regions = {
+        key for key, entry in MUSCLE_REGIONS.items()
+        if entry["group"] == "chest"
+    }
+    assert chest_regions == {
+        "chest_clavicular",
+        "chest_sternocostal",
+        "chest_abdominal",
+    }
+    for geometry_file in (GEOMETRY_PATH, ROOT / "scripts" / "body_map_geometry_female.json"):
+        geometry = json.loads(geometry_file.read_text(encoding="utf-8"))
+        chest_geometry = {
+            region
+            for slug, regions in geometry["front"]["groups"].items()
+            if slug == "chest"
+            for region, _polys in regions
+        }
+        assert chest_geometry == chest_regions
+    for view in SVG_PATHS:
+        root = _read_svg(view)
+        for path in root.iter(f"{SVG_NS}path"):
+            assert path.attrib.get("data-region") != "chest_pectoral"
+    for suffix in ("", "-female"):
+        front = ET.fromstring(
+            (SVG_PATHS["front"].parent / f"body-front{suffix}.svg").read_text(encoding="utf-8")
+        )
+        chest_regions_in_svg = {
+            path.attrib["data-region"]
+            for path in front.iter(f"{SVG_NS}path")
+            if path.attrib.get("data-region", "").startswith("chest_")
+        }
+        assert chest_regions_in_svg == chest_regions

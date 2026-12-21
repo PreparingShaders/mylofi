@@ -186,13 +186,13 @@ async def test_create_and_update_targets_service_rules(db_session, normal_user, 
             muscle_group="chest",
             equipment="bodyweight",
             targets=[
-                ExerciseMuscleTargetIn(muscle_group="chest", region="chest_pectoral", role="primary"),
+                ExerciseMuscleTargetIn(muscle_group="chest", region="chest_sternocostal", role="primary"),
                 ExerciseMuscleTargetIn(muscle_group="shoulders", region="deltoid_anterior", role="secondary"),
             ],
         ),
     )
     assert {(t.muscle_group, t.region, t.role) for t in created.muscle_targets} == {
-        ("chest", "chest_pectoral", "primary"),
+        ("chest", "chest_sternocostal", "primary"),
         ("shoulders", "deltoid_anterior", "secondary"),
     }
 
@@ -260,14 +260,14 @@ async def test_create_default_group_target_and_full_body_cardio_rules(db_session
             name=_name("Bad full body"),
             muscle_group="full_body",
             equipment="bodyweight",
-            targets=[ExerciseMuscleTargetIn(muscle_group="chest", region="chest_pectoral", role="primary")],
+            targets=[ExerciseMuscleTargetIn(muscle_group="chest", region="chest_sternocostal", role="primary")],
         )
     with pytest.raises(ValidationError):
         ExerciseCatalogCreate(
             name=_name("Bad cardio"),
             muscle_group="cardio",
             equipment="treadmill",
-            targets=[ExerciseMuscleTargetIn(muscle_group="chest", region="chest_pectoral", role="primary")],
+            targets=[ExerciseMuscleTargetIn(muscle_group="chest", region="chest_sternocostal", role="primary")],
         )
     with pytest.raises(ValidationError):
         ExerciseMuscleTargetIn(muscle_group="chest", region="deltoid_anterior")
@@ -315,7 +315,7 @@ async def test_catalog_id_ownership_and_snapshot_immutability(db_session, normal
             muscle_group="chest",
             equipment="bodyweight",
             targets=[
-                ExerciseMuscleTargetIn(muscle_group="chest", region="chest_pectoral", role="primary"),
+                ExerciseMuscleTargetIn(muscle_group="chest", region="chest_sternocostal", role="primary"),
                 ExerciseMuscleTargetIn(muscle_group="triceps", region="triceps_lateral", role="secondary"),
             ],
         ),
@@ -332,7 +332,7 @@ async def test_catalog_id_ownership_and_snapshot_immutability(db_session, normal
     assert exercise.catalog_id == own.id
     snapshot = parse_targets_snapshot(exercise.muscle_targets_json)
     assert snapshot == [
-        {"muscle_group": "chest", "region": "chest_pectoral", "role": "primary"},
+        {"muscle_group": "chest", "region": "chest_sternocostal", "role": "primary"},
         {"muscle_group": "triceps", "region": "triceps_lateral", "role": "secondary"},
     ]
 
@@ -377,12 +377,17 @@ def test_overrides_cover_all_curated_global_non_cardio_exercises():
             assert len({t["muscle_group"] for t in targets}) >= 2
 
     bench = EXERCISE_MUSCLE_OVERRIDES["Жим штанги лежа"]
-    assert ("chest", "chest_pectoral", "primary") in {
-        (t["muscle_group"], t["region"], t["role"]) for t in bench
-    }
-    assert ("shoulders", "deltoid_anterior", "secondary") in {
-        (t["muscle_group"], t["region"], t["role"]) for t in bench
-    }
+    bench_set = {(t["muscle_group"], t["region"], t["role"]) for t in bench}
+    assert ("chest", "chest_sternocostal", "primary") in bench_set
+    assert ("chest", "chest_clavicular", "secondary") in bench_set
+    assert ("chest", "chest_abdominal", "secondary") in bench_set
+    assert ("shoulders", "deltoid_anterior", "secondary") in bench_set
+    incline = EXERCISE_MUSCLE_OVERRIDES["Жим штанги на наклонной скамье"]
+    incline_set = {(t["muscle_group"], t["region"], t["role"]) for t in incline}
+    assert ("chest", "chest_clavicular", "primary") in incline_set
+    dips = EXERCISE_MUSCLE_OVERRIDES["Отжимания на брусьях"]
+    dips_set = {(t["muscle_group"], t["region"], t["role"]) for t in dips}
+    assert ("chest", "chest_abdominal", "primary") in dips_set
     lateral = EXERCISE_MUSCLE_OVERRIDES["Махи гантелями в стороны"]
     assert [(t["muscle_group"], t["region"], t["role"]) for t in lateral] == [
         ("shoulders", "deltoid_lateral", "primary")
@@ -407,7 +412,7 @@ async def test_seed_syncs_global_targets_idempotently_and_keeps_personal(
         muscle_targets=[
             ExerciseMuscleTarget(
                 muscle_group="chest",
-                region="chest_pectoral",
+                region="chest_sternocostal",
                 role="primary",
             )
         ],
@@ -430,7 +435,7 @@ async def test_seed_syncs_global_targets_idempotently_and_keeps_personal(
         targets_by_name.setdefault(name, []).append((target_group, region, role))
 
     bench = {(t[0], t[1], t[2]) for t in targets_by_name["Жим штанги лежа"]}
-    assert ("chest", "chest_pectoral", "primary") in bench
+    assert ("chest", "chest_sternocostal", "primary") in bench
     assert ("shoulders", "deltoid_anterior", "secondary") in bench
 
     # full_body gets explicit multi-group targets; cardio has none.
@@ -478,7 +483,7 @@ async def test_seed_syncs_global_targets_idempotently_and_keeps_personal(
         {"id": personal.id},
     )
     assert personal_targets.fetchall() == [
-        ("chest", "chest_pectoral", "primary")
+        ("chest", "chest_sternocostal", "primary")
     ]
 
 
@@ -551,7 +556,7 @@ def test_migration_037_inserts_ddx_catalog_and_syncs_targets():
             "INSERT INTO exercise_muscle_targets "
             "(exercise_id, muscle_group, region, role, created_at, updated_at) VALUES "
             "(1, 'chest', NULL, 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), "
-            "(2, 'chest', 'chest_pectoral', 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            "(2, 'chest', 'chest_sternocostal', 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
         ))
 
         ctx = MigrationContext.configure(conn)
@@ -566,7 +571,7 @@ def test_migration_037_inserts_ddx_catalog_and_syncs_targets():
         bench_targets = conn.execute(text(
             "SELECT region, role FROM exercise_muscle_targets WHERE exercise_id = 1 ORDER BY region"
         )).fetchall()
-        assert ("chest_pectoral", "primary") in bench_targets
+        assert ("chest_sternocostal", "primary") in bench_targets
         assert ("deltoid_anterior", "secondary") in bench_targets
         assert all(region is not None for region, _ in bench_targets)
 
@@ -605,6 +610,134 @@ def test_migration_037_inserts_ddx_catalog_and_syncs_targets():
             "AND is_active = false"
         )).scalar()
         assert archived == len(DDX_STRENGTH_EXERCISES) + len(DDX_CARDIO_EXERCISES)
+    finally:
+        trans.rollback()
+        conn.close()
+
+
+def test_legacy_chest_region_alias_is_normalized():
+    from app.services.muscle_map import normalize_region_key
+    from app.schemas import ExerciseMuscleTargetIn
+
+    assert normalize_region_key("chest_pectoral") == "chest_sternocostal"
+    target = ExerciseMuscleTargetIn(muscle_group="chest", region="chest_pectoral", role="primary")
+    assert target.region == "chest_sternocostal"
+    legacy_snapshot = (
+        '{"version":1,"targets":['
+        '{"muscle_group":"chest","region":"chest_pectoral","role":"primary"},'
+        '{"muscle_group":"shoulders","region":"deltoid_anterior","role":"secondary"}]}'
+    )
+    assert parse_targets_snapshot(legacy_snapshot) == [
+        {"muscle_group": "chest", "region": "chest_sternocostal", "role": "primary"},
+        {"muscle_group": "shoulders", "region": "deltoid_anterior", "role": "secondary"},
+    ]
+
+
+def test_migration_040_splits_legacy_chest_targets_and_snapshots():
+    spec = importlib.util.spec_from_file_location(
+        "migration_040",
+        ROOT / "alembic" / "versions" / "040_chest_three_heads.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    engine = create_engine("sqlite:///:memory:")
+    conn = engine.connect()
+    trans = conn.begin()
+    try:
+        conn.execute(text(
+            "CREATE TABLE exercise_catalog (id INTEGER PRIMARY KEY, user_id INTEGER, "
+            "name VARCHAR(255), muscle_group VARCHAR(50), equipment VARCHAR(50), "
+            "is_compound BOOLEAN, exercise_type VARCHAR(32), is_active BOOLEAN, "
+            "created_at DATETIME, updated_at DATETIME)"
+        ))
+        conn.execute(text(
+            "CREATE TABLE exercise_muscle_targets (id INTEGER PRIMARY KEY, "
+            "exercise_id INTEGER NOT NULL, muscle_group VARCHAR(50) NOT NULL, "
+            "region VARCHAR(64), role VARCHAR(16) NOT NULL, "
+            "created_at DATETIME, updated_at DATETIME)"
+        ))
+        conn.execute(text(
+            "CREATE TABLE workout_session_exercises (id INTEGER PRIMARY KEY, "
+            "muscle_targets_json TEXT)"
+        ))
+        conn.execute(text(
+            "INSERT INTO exercise_catalog "
+            "(id, user_id, name, muscle_group, equipment, is_compound, exercise_type, "
+            "is_active, created_at, updated_at) VALUES "
+            "(1, NULL, 'Жим штанги лежа', 'chest', 'barbell', 1, 'weight_reps', 1, "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), "
+            "(2, 7, 'Личный жим', 'chest', 'barbell', 1, 'weight_reps', 1, "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text(
+            "INSERT INTO exercise_muscle_targets "
+            "(id, exercise_id, muscle_group, region, role, created_at, updated_at) VALUES "
+            "(1, 1, 'chest', 'chest_pectoral', 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP), "
+            "(2, 2, 'chest', 'chest_pectoral', 'primary', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text(
+            "INSERT INTO workout_session_exercises (id, muscle_targets_json) VALUES "
+            "(1, :payload)"
+        ), {
+            "payload": (
+                '{"version":1,"targets":['
+                '{"muscle_group":"chest","region":"chest_pectoral","role":"primary"},'
+                '{"muscle_group":"shoulders","region":"deltoid_anterior","role":"secondary"}]}'
+            )
+        })
+
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            module.upgrade()
+
+        bench_targets = {
+            (region, role)
+            for region, role in conn.execute(text(
+                "SELECT region, role FROM exercise_muscle_targets WHERE exercise_id = 1"
+            ))
+        }
+        assert ("chest_sternocostal", "primary") in bench_targets
+        assert ("chest_clavicular", "secondary") in bench_targets
+        assert ("chest_abdominal", "secondary") in bench_targets
+        assert ("deltoid_anterior", "secondary") in bench_targets
+
+        personal = conn.execute(text(
+            "SELECT region FROM exercise_muscle_targets WHERE exercise_id = 2"
+        )).scalar()
+        assert personal == "chest_sternocostal"
+        assert conn.execute(text(
+            "SELECT count(*) FROM exercise_muscle_targets WHERE region = 'chest_pectoral'"
+        )).scalar() == 0
+
+        snapshot = conn.execute(text(
+            "SELECT muscle_targets_json FROM workout_session_exercises WHERE id = 1"
+        )).scalar()
+        assert "chest_pectoral" not in snapshot
+        assert '"region":"chest_sternocostal"' in snapshot
+
+        # Idempotent upgrade.
+        with Operations.context(ctx):
+            module.upgrade()
+        assert conn.execute(text(
+            "SELECT count(*) FROM exercise_muscle_targets WHERE region = 'chest_pectoral'"
+        )).scalar() == 0
+
+        with Operations.context(ctx):
+            module.downgrade()
+        downgraded = [row[0] for row in conn.execute(text(
+            "SELECT region FROM exercise_muscle_targets WHERE exercise_id = 1"
+        ))]
+        assert downgraded.count("chest_pectoral") == 1
+        assert "chest_sternocostal" not in downgraded
+        personal_down = conn.execute(text(
+            "SELECT region FROM exercise_muscle_targets WHERE exercise_id = 2"
+        )).scalar()
+        assert personal_down == "chest_pectoral"
+        snapshot = conn.execute(text(
+            "SELECT muscle_targets_json FROM workout_session_exercises WHERE id = 1"
+        )).scalar()
+        assert snapshot.count('"region":"chest_pectoral"') == 1
     finally:
         trans.rollback()
         conn.close()

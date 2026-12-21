@@ -96,7 +96,7 @@ async def _chest_row(db_session, user_id=None):
         db_session,
         _name("Recovery chest"),
         "chest",
-        [("chest", "chest_pectoral", "primary")],
+        [("chest", "chest_sternocostal", "primary")],
         user_id=user_id,
     )
 

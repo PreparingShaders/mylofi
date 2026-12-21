@@ -194,7 +194,7 @@ async def test_tiny_baseline_does_not_create_infinite_volume_spike(db_session, n
         db_session,
         _name("Chest spike test"),
         "chest",
-        [("chest", "chest_pectoral", "primary")],
+        [("chest", "chest_sternocostal", "primary")],
     )
     await _session(db_session, normal_user.id, NOW - timedelta(days=35), [])
     await _session(
@@ -224,7 +224,7 @@ async def test_high_volume_with_good_recovery_is_not_an_error(db_session, normal
         db_session,
         _name("Chest high volume"),
         "chest",
-        [("chest", "chest_pectoral", "primary")],
+        [("chest", "chest_sternocostal", "primary")],
     )
     await _session(db_session, normal_user.id, NOW - timedelta(days=35), [])
     await _session(
@@ -284,7 +284,7 @@ async def test_untracked_regions_have_no_target_and_region_balance_fallback(db_s
         db_session,
         _name("Chest regional test"),
         "chest",
-        [("chest", "chest_pectoral", "primary")],
+        [("chest", "chest_sternocostal", "primary")],
     )
     await _session(
         db_session,
@@ -293,8 +293,8 @@ async def test_untracked_regions_have_no_target_and_region_balance_fallback(db_s
         [{"ex": chest, "sets": 4}],
     )
     data = await build_muscle_map(db_session, normal_user.id, now=NOW)
-    assert data["regions"]["chest_pectoral"]["target_weekly"] is None
-    assert data["regions"]["chest_pectoral"]["balance_status"] == "insufficient_data"
+    assert data["regions"]["chest_sternocostal"]["target_weekly"] is None
+    assert data["regions"]["chest_sternocostal"]["balance_status"] == "insufficient_data"
     assert data["regions"]["deltoid_anterior"]["target_weekly"] == {"min": 4.0, "max": 10.0}
     assert data["groups"]["chest"]["target_weekly"] == {"min": 8.0, "max": 16.0}
     assert data["groups"]["abs"]["target_weekly"] == {"min": 4.0, "max": 10.0}

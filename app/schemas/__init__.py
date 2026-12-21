@@ -1037,11 +1037,13 @@ class ExerciseMuscleTargetIn(BaseModel):
     def validate_target(self):
         registry = _muscle_map()
         if self.region:
-            entry = registry.MUSCLE_REGIONS.get(self.region)
+            region = registry.normalize_region_key(self.region)
+            entry = registry.MUSCLE_REGIONS.get(region)
             if entry is None:
                 raise ValueError(f"Неизвестный регион мышцы: {self.region}")
             if self.muscle_group and self.muscle_group != entry["group"]:
                 raise ValueError("Регион не принадлежит указанной группе мышц")
+            self.region = region
             self.muscle_group = entry["group"]
         else:
             if not self.muscle_group or not registry.is_body_group(self.muscle_group):

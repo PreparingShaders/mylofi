@@ -12,7 +12,18 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-MUSCLE_REGISTRY_VERSION = 1
+MUSCLE_REGISTRY_VERSION = 2
+
+# Old single-region chest slug from registry v1. Kept only for backward
+# compatibility with persisted snapshots and legacy API clients; new data must
+# use the three pectoralis-major heads below.
+LEGACY_REGION_ALIASES: Dict[str, str] = {"chest_pectoral": "chest_sternocostal"}
+
+
+def normalize_region_key(region: str | None) -> str | None:
+    if not region:
+        return region
+    return LEGACY_REGION_ALIASES.get(region, region)
 
 # Catalog groups: 11 body areas + full_body + cardio.
 MUSCLE_GROUPS: Dict[str, str] = {
@@ -88,7 +99,9 @@ GROUP_ICON_VIEW: Dict[str, str] = {
 }
 
 REGION_ICON_VIEW: Dict[str, str] = {
-    "chest_pectoral": "front",
+    "chest_clavicular": "front",
+    "chest_sternocostal": "front",
+    "chest_abdominal": "front",
     "trapezius": "back",
     "lats": "back",
     "erectors": "back",
@@ -123,11 +136,24 @@ REGION_ICON_VIEW: Dict[str, str] = {
 # Canonical anatomical regions. A canonical region belongs to exactly one body
 # group and may combine several geometric SVG paths (e.g. four ab segments).
 MUSCLE_REGIONS: Dict[str, dict] = {
-    # Chest
-    "chest_pectoral": {
+    # Chest — pectoralis major split into clavicular, sternocostal and
+    # abdominal heads (upper / middle / lower).
+    "chest_clavicular": {
         "group": "chest",
-        "label": "Большая грудная",
-        "svg_regions": ("chest_pectoral",),
+        "label": "Верхний пучок груди (ключичный)",
+        "svg_regions": ("chest_clavicular",),
+        "balance_tracked": False,
+    },
+    "chest_sternocostal": {
+        "group": "chest",
+        "label": "Средний пучок груди (грудино-рёберный)",
+        "svg_regions": ("chest_sternocostal",),
+        "balance_tracked": False,
+    },
+    "chest_abdominal": {
+        "group": "chest",
+        "label": "Нижний пучок груди (брюшной)",
+        "svg_regions": ("chest_abdominal",),
         "balance_tracked": False,
     },
     # Back
