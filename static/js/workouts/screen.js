@@ -10,6 +10,7 @@ import { API } from '../api.js';
 import { Components, escapeHtml } from '../components.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
+import { resolveBodyMapGender } from './bodyMapGender.js';
 import {
     buildRestPlan,
     getComboNextExerciseId,
@@ -1169,10 +1170,11 @@ ${allCards.join('')}
     async preloadMuscleZoneSvgs(session) {
         this._zoneSvgCache = this._zoneSvgCache || new Map();
         const meta = this.catalogMeta || {};
+        const gender = resolveBodyMapGender(this.app);
         const sources = new Set();
         for (const exercise of session?.exercises || []) {
             const targets = this.getExerciseTargets(exercise);
-            const entry = zoneEntryForExercise({ ...exercise, muscle_targets: targets }, meta);
+            const entry = zoneEntryForExercise({ ...exercise, muscle_targets: targets }, meta, { gender });
             if (entry?.src && !this._zoneSvgCache.has(entry.src)) sources.add(entry.src);
         }
         if (!sources.size) return;
@@ -1240,9 +1242,10 @@ ${allCards.join('')}
 
     getExerciseMuscleThumbHtml(exercise, { inlineSvg = true } = {}) {
         const meta = this.catalogMeta || {};
+        const gender = resolveBodyMapGender(this.app);
         const targets = this.getExerciseTargets(exercise);
         const probe = { ...exercise, muscle_targets: targets };
-        const entry = zoneEntryForExercise(probe, meta);
+        const entry = zoneEntryForExercise(probe, meta, { gender });
         if (!entry) return '';
         const primaryTargets = targets.filter((t) => (t?.role || 'primary') === 'primary');
         const secondaryTargets = targets.filter((t) => t?.role === 'secondary');

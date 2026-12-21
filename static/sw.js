@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v166';
-const RUNTIME_CACHE = 'mylofi-runtime-v166';
-const CATALOG_CACHE = 'mylofi-catalog-v166';
+const SHELL_CACHE = 'mylofi-shell-v167';
+const RUNTIME_CACHE = 'mylofi-runtime-v167';
+const CATALOG_CACHE = 'mylofi-catalog-v167';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -79,6 +79,8 @@ const SHELL_ASSETS = [
     '/static/js/utils.js',
     '/static/images/body-map/body-front.svg',
     '/static/images/body-map/body-back.svg',
+    '/static/images/body-map/body-front-female.svg',
+    '/static/images/body-map/body-back-female.svg',
     '/static/images/body-map/muscles/groups/abs.svg',
     '/static/images/body-map/muscles/groups/back.svg',
     '/static/images/body-map/muscles/groups/biceps.svg',
@@ -122,6 +124,49 @@ const SHELL_ASSETS = [
     '/static/images/body-map/muscles/regions/trapezius.svg',
     '/static/images/body-map/muscles/regions/triceps_lateral.svg',
     '/static/images/body-map/muscles/regions/triceps_long.svg',
+    '/static/images/body-map/muscles/female/groups/abs.svg',
+    '/static/images/body-map/muscles/female/groups/back.svg',
+    '/static/images/body-map/muscles/female/groups/biceps.svg',
+    '/static/images/body-map/muscles/female/groups/calves.svg',
+    '/static/images/body-map/muscles/female/groups/chest.svg',
+    '/static/images/body-map/muscles/female/groups/forearms.svg',
+    '/static/images/body-map/muscles/female/groups/glutes.svg',
+    '/static/images/body-map/muscles/female/groups/hamstrings.svg',
+    '/static/images/body-map/muscles/female/groups/quadriceps.svg',
+    '/static/images/body-map/muscles/female/groups/shoulders.svg',
+    '/static/images/body-map/muscles/female/groups/triceps.svg',
+    '/static/images/body-map/muscles/female/regions/adductors.svg',
+    '/static/images/body-map/muscles/female/regions/biceps.svg',
+    '/static/images/body-map/muscles/female/regions/brachioradialis.svg',
+    '/static/images/body-map/muscles/female/regions/calves_lateralis.svg',
+    '/static/images/body-map/muscles/female/regions/calves_medialis.svg',
+    '/static/images/body-map/muscles/female/regions/chest_abdominal.svg',
+    '/static/images/body-map/muscles/female/regions/chest_clavicular.svg',
+    '/static/images/body-map/muscles/female/regions/chest_sternocostal.svg',
+    '/static/images/body-map/muscles/female/regions/deltoid_anterior.svg',
+    '/static/images/body-map/muscles/female/regions/deltoid_lateral.svg',
+    '/static/images/body-map/muscles/female/regions/deltoid_posterior.svg',
+    '/static/images/body-map/muscles/female/regions/erectors.svg',
+    '/static/images/body-map/muscles/female/regions/fibularis.svg',
+    '/static/images/body-map/muscles/female/regions/forearm_extensors.svg',
+    '/static/images/body-map/muscles/female/regions/forearm_flexors.svg',
+    '/static/images/body-map/muscles/female/regions/glute_maximus.svg',
+    '/static/images/body-map/muscles/female/regions/glute_medius.svg',
+    '/static/images/body-map/muscles/female/regions/hamstrings_lateral.svg',
+    '/static/images/body-map/muscles/female/regions/hamstrings_medial.svg',
+    '/static/images/body-map/muscles/female/regions/hamstrings_mid.svg',
+    '/static/images/body-map/muscles/female/regions/lats.svg',
+    '/static/images/body-map/muscles/female/regions/obliques.svg',
+    '/static/images/body-map/muscles/female/regions/quadriceps_lateralis.svg',
+    '/static/images/body-map/muscles/female/regions/quadriceps_medialis.svg',
+    '/static/images/body-map/muscles/female/regions/quadriceps_rectus.svg',
+    '/static/images/body-map/muscles/female/regions/rectus_abdominis.svg',
+    '/static/images/body-map/muscles/female/regions/serratus.svg',
+    '/static/images/body-map/muscles/female/regions/soleus.svg',
+    '/static/images/body-map/muscles/female/regions/teres_major.svg',
+    '/static/images/body-map/muscles/female/regions/trapezius.svg',
+    '/static/images/body-map/muscles/female/regions/triceps_lateral.svg',
+    '/static/images/body-map/muscles/female/regions/triceps_long.svg',
     '/static/js/workouts.js',
     '/static/js/workouts/ai.js',
     '/static/js/workouts/active/changes.js',
@@ -131,6 +176,7 @@ const SHELL_ASSETS = [
     '/static/js/workouts/active/restTimerStore.js',
     '/static/js/workouts/active/setSequence.js',
     '/static/js/workouts/bodyMap.js',
+    '/static/js/workouts/bodyMapGender.js',
     '/static/js/workouts/builder.js',
     '/static/js/workouts/constants.js',
     '/static/js/workouts/dashboard.js',

@@ -5,9 +5,10 @@
  * isolated muscle shapes.
  *
  * Metadata comes from `/workouts/exercises/meta`
- * (`muscle_icons.groups` / `muscle_icons.regions`). No DOM or API access lives
- * here.
+ * (`muscle_icons.groups` / `muscle_icons.regions`, plus the female variants in
+ * `muscle_icons_female`). No DOM or API access lives here.
  */
+import { normalizeBodyMapGender } from './bodyMapGender.js';
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -18,8 +19,14 @@ function escapeHtml(value) {
         .replaceAll("'", '&#39;');
 }
 
-export function muscleZoneEntry(target, meta) {
-    const zones = meta?.muscle_icons;
+export function muscleIconsForGender(meta, gender = 'male') {
+    const model = normalizeBodyMapGender(gender);
+    if (model === 'female' && meta?.muscle_icons_female) return meta.muscle_icons_female;
+    return meta?.muscle_icons || null;
+}
+
+export function muscleZoneEntry(target, meta, gender = 'male') {
+    const zones = muscleIconsForGender(meta, gender);
     if (!zones || !target) return null;
     const region = target.region || null;
     const group = target.muscle_group || null;
@@ -28,10 +35,11 @@ export function muscleZoneEntry(target, meta) {
     return null;
 }
 
-export function zoneEntryForExercise(exercise, meta, { matchedTarget = null } = {}) {
-    if (!exercise || !meta?.muscle_icons) return null;
+export function zoneEntryForExercise(exercise, meta, { matchedTarget = null, gender = 'male' } = {}) {
+    const zones = muscleIconsForGender(meta, gender);
+    if (!exercise || !zones) return null;
     if (matchedTarget) {
-        const matched = muscleZoneEntry(matchedTarget, meta);
+        const matched = muscleZoneEntry(matchedTarget, meta, gender);
         if (matched) {
             return {
                 ...matched,
@@ -46,12 +54,12 @@ export function zoneEntryForExercise(exercise, meta, { matchedTarget = null } = 
         return 0;
     });
     for (const target of ranked) {
-        const entry = muscleZoneEntry(target, meta);
+        const entry = muscleZoneEntry(target, meta, gender);
         if (entry) {
             return { ...entry, role: target?.role === 'secondary' ? 'secondary' : 'primary' };
         }
     }
-    const fallback = meta.muscle_icons.groups?.[exercise.muscle_group];
+    const fallback = zones.groups?.[exercise.muscle_group];
     return fallback ? { ...fallback, role: 'primary' } : null;
 }
 
@@ -80,10 +88,10 @@ function sanitizeZoneSvg(text) {
         .replace('<svg ', '<svg aria-hidden="true" focusable="false" ');
 }
 
-export async function preloadMuscleZoneSvgs(exercises, meta) {
+export async function preloadMuscleZoneSvgs(exercises, meta, gender = 'male') {
     const sources = new Set();
     for (const exercise of exercises || []) {
-        const entry = zoneEntryForExercise(exercise, meta);
+        const entry = zoneEntryForExercise(exercise, meta, { gender });
         if (entry?.src && !zoneSvgCache.has(entry.src) && !zoneSvgPending.has(entry.src)) {
             sources.add(entry.src);
         }
@@ -147,8 +155,8 @@ function decorateZoneSvg(svg, targets, meta) {
     return output;
 }
 
-export function exerciseZonePreviewHtml(exercise, meta, { matchedTarget = null, className = '' } = {}) {
-    const entry = zoneEntryForExercise(exercise, meta, { matchedTarget });
+export function exerciseZonePreviewHtml(exercise, meta, { matchedTarget = null, className = '', gender = 'male' } = {}) {
+    const entry = zoneEntryForExercise(exercise, meta, { matchedTarget, gender });
     if (!entry) return '';
     const targets = Array.isArray(exercise?.muscle_targets) ? exercise.muscle_targets : [];
     const svgTemplate = zoneSvgCache.get(entry.src);

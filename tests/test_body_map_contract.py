@@ -363,3 +363,18 @@ def test_chest_is_split_into_three_heads_in_registry_and_geometry():
             if path.attrib.get("data-region", "").startswith("chest_")
         }
         assert chest_regions_in_svg == chest_regions
+
+
+def test_female_muscle_zone_previews_match_payload():
+    payload = muscle_icons_payload("female")
+    assert set(payload["groups"]) == set(BODY_MUSCLE_GROUPS)
+    assert set(payload["regions"]) == set(MUSCLE_REGIONS)
+    for icon in list(payload["groups"].values()) + list(payload["regions"].values()):
+        assert "/muscles/female/" in icon["src"]
+        assert (ROOT / icon["src"].lstrip("/")).is_file()
+    # Font/background are the same body map; the chest already has three heads.
+    chest = payload["regions"]["chest_sternocostal"]
+    svg_text = (ROOT / chest["src"].lstrip("/")).read_text(encoding="utf-8")
+    assert 'data-region="chest_sternocostal"' in svg_text
+    assert 'data-region="chest_clavicular"' in svg_text
+    assert 'data-region="chest_abdominal"' in svg_text

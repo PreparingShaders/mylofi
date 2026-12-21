@@ -6,23 +6,28 @@
  * canonical selection events through `onSelect`.
  */
 
+import { normalizeBodyMapGender } from './bodyMapGender.js';
+
 const svgPromises = new Map();
 
-function loadSvg(view) {
+function loadSvg(view, gender = 'male') {
     const key = view === 'back' ? 'back' : 'front';
-    if (!svgPromises.has(key)) {
-        const request = fetch(`/static/images/body-map/body-${key}.svg`)
+    const model = normalizeBodyMapGender(gender);
+    const cacheKey = `${model}:${key}`;
+    if (!svgPromises.has(cacheKey)) {
+        const suffix = model === 'female' ? '-female' : '';
+        const request = fetch(`/static/images/body-map/body-${key}${suffix}.svg`)
             .then((response) => {
                 if (!response.ok) throw new Error(`Body map SVG failed: ${response.status}`);
                 return response.text();
             })
             .catch((error) => {
-                svgPromises.delete(key);
+                svgPromises.delete(cacheKey);
                 throw error;
             });
-        svgPromises.set(key, request);
+        svgPromises.set(cacheKey, request);
     }
-    return svgPromises.get(key);
+    return svgPromises.get(cacheKey);
 }
 
 export function createBodyMap(container, {
@@ -30,6 +35,7 @@ export function createBodyMap(container, {
     view = 'front',
     mode = 'load',
     intent = 'explore',
+    gender = 'male',
     onSelect = null,
 } = {}) {
     if (!container) {
@@ -38,6 +44,7 @@ export function createBodyMap(container, {
 
     const state = {
         meta: meta || {},
+        gender: normalizeBodyMapGender(gender),
         view: view === 'back' ? 'back' : 'front',
         mode: ['load', 'recovery', 'balance'].includes(mode) ? mode : 'load',
         intent: intent === 'pick' ? 'pick' : 'explore',
@@ -50,6 +57,7 @@ export function createBodyMap(container, {
     };
 
     container.classList.add('body-map-svg-host');
+    container.dataset.bodyMapGender = state.gender;
     container.innerHTML = '<div class="body-map--loading flex min-h-[280px] items-center justify-center text-xs text-surface-400">Загрузка карты…</div>';
 
     let root = null;
@@ -234,7 +242,7 @@ export function createBodyMap(container, {
         const token = ++state.renderToken;
         const requestedView = state.view;
         try {
-            const svgText = await loadSvg(requestedView);
+            const svgText = await loadSvg(requestedView, state.gender);
             if (state.destroyed || token !== state.renderToken) return;
             container.innerHTML = svgText;
             root = container.querySelector('svg');
@@ -246,7 +254,10 @@ export function createBodyMap(container, {
                 root.addEventListener('click', clickHandler);
                 root.addEventListener('keydown', keydownHandler);
                 const currentView = requestedView;
-                if (root.dataset) root.dataset.view = currentView;
+                if (root.dataset) {
+                    root.dataset.view = currentView;
+                    root.dataset.gender = state.gender;
+                }
                 applyMetrics();
                 applySelection();
             }
@@ -281,6 +292,20 @@ export function createBodyMap(container, {
             return state.view;
         },
 
+        async setGender(nextGender) {
+            const model = normalizeBodyMapGender(nextGender);
+            if (state.gender === model && state.loaded) return;
+            state.gender = model;
+            container.dataset.bodyMapGender = model;
+            if (container.classList.contains('body-map-svg-host')) {
+                await render();
+            }
+        },
+
+        getGender() {
+            return state.gender;
+        },
+
         setMode(nextMode) {
             if (!['load', 'recovery', 'balance'].includes(nextMode)) return;
             state.mode = nextMode;
@@ -305,7 +330,7 @@ export function createBodyMap(container, {
                 // A canonical region (or group) may live on the other body view
                 // (e.g. the posterior deltoid). Switch once if it is missing here.
                 const otherView = state.view === 'front' ? 'back' : 'front';
-                await loadSvg(otherView)
+                await loadSvg(otherView, state.gender)
                     .then((text) => {
                         const present = region
                             ? text.includes(`data-region="${region}"`) || text.includes(`"${region}"`)

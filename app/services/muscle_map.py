@@ -81,6 +81,7 @@ LOAD_LEVEL_THRESHOLDS: Tuple[float, float, float] = (4.0, 8.0, 12.0)
 # by scripts/generate_body_map_svg.py into
 # static/images/body-map/muscles/{groups,regions}/<slug>.svg.
 MUSCLE_ICON_DIR = "/static/images/body-map/muscles"
+MUSCLE_ICON_DIR_FEMALE = "/static/images/body-map/muscles/female"
 
 # Views from which each standalone icon is cut. Dual-view groups/regions pick
 # the view where the muscle is most recognisable.
@@ -416,15 +417,19 @@ def load_level(stimulus_sets: float) -> int:
     return 4
 
 
-def group_icon_src(slug: str) -> str:
-    return f"{MUSCLE_ICON_DIR}/groups/{slug}.svg"
+def _icon_base_dir(gender: str = "male") -> str:
+    return MUSCLE_ICON_DIR_FEMALE if gender == "female" else MUSCLE_ICON_DIR
 
 
-def region_icon_src(slug: str) -> str:
-    return f"{MUSCLE_ICON_DIR}/regions/{slug}.svg"
+def group_icon_src(slug: str, gender: str = "male") -> str:
+    return f"{_icon_base_dir(gender)}/groups/{slug}.svg"
 
 
-def muscle_icons_payload() -> dict:
+def region_icon_src(slug: str, gender: str = "male") -> str:
+    return f"{_icon_base_dir(gender)}/regions/{slug}.svg"
+
+
+def muscle_icons_payload(gender: str = "male") -> dict:
     """Mini body-map zone previews for the exercise UI."""
     return {
         "groups": {
@@ -432,7 +437,7 @@ def muscle_icons_payload() -> dict:
                 "label": MUSCLE_GROUPS[slug],
                 "group": slug,
                 "region": None,
-                "src": group_icon_src(slug),
+                "src": group_icon_src(slug, gender=gender),
                 "view": GROUP_ICON_VIEW[slug],
                 "kind": "group",
             }
@@ -443,7 +448,7 @@ def muscle_icons_payload() -> dict:
                 "label": entry["label"],
                 "group": entry["group"],
                 "region": key,
-                "src": region_icon_src(key),
+                "src": region_icon_src(key, gender=gender),
                 "view": REGION_ICON_VIEW[key],
                 "kind": "region",
             }
@@ -471,5 +476,6 @@ def registry_payload() -> dict:
             slug: dict(entry) for slug, entry in SVG_REGION_BINDINGS.items()
         },
         "muscle_icons": muscle_icons_payload(),
+        "muscle_icons_female": muscle_icons_payload("female"),
         "registry_version": MUSCLE_REGISTRY_VERSION,
     }

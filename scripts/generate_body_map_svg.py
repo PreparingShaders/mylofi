@@ -517,19 +517,23 @@ ZONE_STYLE = """
 """
 
 
-def _group_shapes(view: str, slug: str) -> list[tuple[str, list[list[float]]]]:
+def _group_shapes(
+    view: str, slug: str, gender: str = "male"
+) -> list[tuple[str, list[list[float]]]]:
     shapes: list[tuple[str, list[list[float]]]] = []
-    for region, polys in GEOMETRY[view]["groups"].get(slug, []):
+    for region, polys in _geometry(gender)[view]["groups"].get(slug, []):
         for pts in polys:
             shapes.append((region, pts))
     return shapes
 
 
-def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]]:
+def _region_shapes(
+    view: str, region: str, gender: str = "male"
+) -> list[tuple[str, list[list[float]]]]:
     entry = MUSCLE_MAP.MUSCLE_REGIONS[region]
     allowed = set(entry["svg_regions"])
     shapes: list[tuple[str, list[list[float]]]] = []
-    for geom_region, polys in GEOMETRY[view]["groups"].get(entry["group"], []):
+    for geom_region, polys in _geometry(gender)[view]["groups"].get(entry["group"], []):
         if geom_region not in allowed:
             continue
         for pts in polys:
@@ -538,9 +542,11 @@ def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]
 
 
 ZONE_VIEW_ASPECT = 0.625  # tall card thumbnail (e.g. 68×104)
-# The full silhouette spans x≈128..472. Keeping at least this width shows
-# both arms instead of clipping them, while still zooming into the target.
-ZONE_MIN_VIEW_WIDTH = 360.0
+# Zoom around the highlighted muscle instead of always fitting the full arm
+# span: on a small card thumbnail a whole-body view made narrow regions (for
+# example one pectoral head) almost invisible.
+ZONE_MIN_VIEW_WIDTH = 140.0
+ZONE_PADDING_FACTOR = 1.25
 
 
 def _shapes_bbox(
@@ -560,12 +566,11 @@ def _shapes_bbox(
 def _zone_viewbox_values(
     shapes: list[tuple[str, list[list[float]]]],
 ) -> tuple[float, float, float, float]:
-    """Zoom around the highlighted zone without clipping the silhouette.
+    """Zoom around the highlighted zone while keeping some body context.
 
-    The frame is centred on the target but never narrower than
-    ``ZONE_MIN_VIEW_WIDTH``: the full silhouette (~343 units wide, both arms
-    included) stays visible while the target remains large enough to read on
-    the card thumbnail.
+    The frame is centred on the target with a small padding and only falls back
+    to ``ZONE_MIN_VIEW_WIDTH`` for very tiny zones, so a region stays readable
+    on the card thumbnail instead of becoming a speck inside a full-body shot.
     """
     min_x, min_y, max_x, max_y = _shapes_bbox(shapes)
     bbox_w = max_x - min_x
@@ -574,8 +579,8 @@ def _zone_viewbox_values(
     center_y = (min_y + max_y) / 2
 
     view_w = max(
-        bbox_w * 1.5,
-        bbox_h * 1.5 * ZONE_VIEW_ASPECT,
+        bbox_w * ZONE_PADDING_FACTOR,
+        bbox_h * ZONE_PADDING_FACTOR * ZONE_VIEW_ASPECT,
         ZONE_MIN_VIEW_WIDTH,
     )
     view_h = view_w / ZONE_VIEW_ASPECT
@@ -609,8 +614,9 @@ def _group_visible(
     view: str,
     slug: str,
     view_box: tuple[float, float, float, float],
+    gender: str = "male",
 ) -> bool:
-    shapes = _group_shapes(view, slug)
+    shapes = _group_shapes(view, slug, gender=gender)
     if not shapes:
         return False
     return _bbox_intersects(_shapes_bbox(shapes), view_box)
@@ -623,6 +629,7 @@ def build_zone_muscles(
     slug: str,
     target_regions: set[str],
     view_box: tuple[float, float, float, float],
+    gender: str = "male",
 ) -> str:
     """Full-detail muscle layer cropped to the zone.
 
@@ -630,12 +637,14 @@ def build_zone_muscles(
     muscle contours and neighbouring detail instead of a simplified mannequin.
     Groups fully outside the crop are omitted to keep the generated asset small.
     """
-    data = GEOMETRY[view]
+    data = _geometry(gender)[view]
     order = FRONT_ORDER if view == "front" else BACK_ORDER
     lines = ['  <g class="body-map__muscles">']
     for group_slug in order:
         is_target_group = kind == "group" and group_slug == slug
-        if not is_target_group and not _group_visible(view, group_slug, view_box):
+        if not is_target_group and not _group_visible(
+            view, group_slug, view_box, gender=gender
+        ):
             continue
         regions_list = data["groups"][group_slug]
         label = escape(MUSCLE_LABELS[group_slug])
@@ -680,6 +689,7 @@ def build_muscle_zone_svg(
     kind: str,
     view: str,
     shapes: list[tuple[str, list[list[float]]]],
+    gender: str = "male",
 ) -> str:
     """Body-map preview cropped to one highlighted group/region."""
     if not shapes:
@@ -701,7 +711,7 @@ def build_muscle_zone_svg(
         + STYLE
         + ZONE_STYLE
         + "  </style>\n"
-        + build_base(view)
+        + build_base(view, gender=gender)
         + "\n"
         + build_zone_muscles(
             view=view,
@@ -709,14 +719,18 @@ def build_muscle_zone_svg(
             slug=slug,
             target_regions=target_regions,
             view_box=view_box,
+            gender=gender,
         )
         + "\n</svg>\n"
     )
 
 
-def write_muscle_zones() -> list[Path]:
-    groups_dir = OUT_DIR / "muscles" / "groups"
-    regions_dir = OUT_DIR / "muscles" / "regions"
+def write_muscle_zones(gender: str = "male") -> list[Path]:
+    base_dir = OUT_DIR / "muscles"
+    if gender == "female":
+        base_dir = base_dir / "female"
+    groups_dir = base_dir / "groups"
+    regions_dir = base_dir / "regions"
     groups_dir.mkdir(parents=True, exist_ok=True)
     regions_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -730,7 +744,8 @@ def write_muscle_zones() -> list[Path]:
             label=MUSCLE_LABELS[slug],
             kind="group",
             view=view,
-            shapes=_group_shapes(view, slug),
+            shapes=_group_shapes(view, slug, gender=gender),
+            gender=gender,
         )
         path = groups_dir / f"{slug}.svg"
         path.write_text(svg, encoding="utf-8")
@@ -744,7 +759,8 @@ def write_muscle_zones() -> list[Path]:
             label=entry["label"],
             kind="region",
             view=view,
-            shapes=_region_shapes(view, region),
+            shapes=_region_shapes(view, region, gender=gender),
+            gender=gender,
         )
         path = regions_dir / f"{region}.svg"
         path.write_text(svg, encoding="utf-8")
@@ -758,7 +774,6 @@ def write_muscle_zones() -> list[Path]:
                 existing.unlink()
 
     return written
-
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -776,9 +791,13 @@ def main() -> None:
         path = OUT_DIR / name
         print(f"wrote {path} ({path.stat().st_size} bytes)")
     zones = write_muscle_zones()
+    zones_female = write_muscle_zones(gender="female")
     groups_count = len(MUSCLE_MAP.BODY_MUSCLE_GROUPS)
     regions_count = len(MUSCLE_MAP.MUSCLE_REGIONS)
-    print(f"wrote {len(zones)} muscle zone previews ({groups_count} groups, {regions_count} regions)")
+    print(
+        f"wrote {len(zones)} male and {len(zones_female)} female muscle zone previews "
+        f"({groups_count} groups, {regions_count} regions)"
+    )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import { API } from '../api.js';
 import { Utils } from '../utils.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
+import { resolveBodyMapGender } from './bodyMapGender.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { filterExercisesByTarget } from './exerciseTargets.js';
 
@@ -955,6 +956,7 @@ export const muscleHeroMethods = {
                 view: state.view,
                 mode: state.mode,
                 intent: 'explore',
+                gender: resolveBodyMapGender(state.app),
                 onSelect: (payload) => {
                     if (!payload) return;
                     const next = {

@@ -301,7 +301,12 @@ export const anthroMethods = {
         if (submit) submit.disabled = true;
 
         try {
-            await API.patch('/users/me/anthropometrics', payload, this.app.state.tokens.access);
+            const saved = await API.patch('/users/me/anthropometrics', payload, this.app.state.tokens.access);
+            if (saved?.user) {
+                this.user = saved.user;
+                this.app.state.user = saved.user;
+                this.app.saveTokens?.();
+            }
 
             this.closeAnthropometricsModal();
             this.app.showToast(

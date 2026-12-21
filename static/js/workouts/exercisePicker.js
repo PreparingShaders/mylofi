@@ -13,6 +13,7 @@
 import { API } from '../api.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
+import { resolveBodyMapGender } from './bodyMapGender.js';
 import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
 import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
@@ -51,6 +52,7 @@ export const ExercisePicker = {
 
         this.app = app;
         this.multi = multi;
+        const mapGender = resolveBodyMapGender(app);
         const replaceExercise = replaceContext?.exercise || null;
         const replaceMode = Boolean(replaceExercise);
         let showAllReplace = false;
@@ -295,6 +297,7 @@ export const ExercisePicker = {
             const zonePreview = exerciseZonePreviewHtml(ex, meta, {
                 matchedTarget,
                 className: 'ep-exercise-zone',
+                gender: mapGender,
             });
             let replaceWarning = '';
             if (replaceMode && !isRecommendedReplace(ex)) {
@@ -514,6 +517,7 @@ export const ExercisePicker = {
                 view: mapView,
                 mode: 'load',
                 intent: 'pick',
+                gender: mapGender,
                 onSelect: handleMapSelect,
             });
             if (mapHasTarget()) {
@@ -1063,7 +1067,7 @@ export const ExercisePicker = {
         });
 
         render();
-        zonePreloadPromise = preloadMuscleZoneSvgs(exercises, meta);
+        zonePreloadPromise = preloadMuscleZoneSvgs(exercises, meta, mapGender);
         zonePreloadPromise
             .then(() => { if (!this._closed) render(); })
             .catch(() => {});
