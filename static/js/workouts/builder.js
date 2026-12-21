@@ -12,6 +12,14 @@ import { Components } from '../components.js';
 import { TEMP_EXERCISE_ID_BASE, TEMP_SET_ID_BASE, LOCAL_SESSION_PLACEHOLDER, OFFLINE_START_MESSAGE } from './constants.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
+import { createBodyMap } from './bodyMap.js';
+import { resolveBodyMapGender } from './bodyMapGender.js';
+import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import {
+    computeDraftMuscleLoad,
+    draftExerciseGroupLabels,
+    formatStimulusSets,
+} from './builderMuscleLoad.js';
 
 let workoutBuilderHost = null;
 
@@ -50,8 +58,42 @@ function isCardioType(type) {
     return (type || 'weight_reps') !== 'weight_reps';
 }
 
+let builderHeartSvgPromise = null;
+function loadBuilderHeartSvg() {
+    if (!builderHeartSvgPromise) {
+        builderHeartSvgPromise = fetch('/static/images/body-map/heart.svg')
+            .then((response) => {
+                if (!response.ok) throw new Error(`Heart SVG failed: ${response.status}`);
+                return response.text();
+            })
+            .catch((error) => {
+                builderHeartSvgPromise = null;
+                throw error;
+            });
+    }
+    return builderHeartSvgPromise;
+}
+
+function formatCardioMinutes(value) {
+    const number = Math.max(0, Number(value) || 0);
+    if (Math.abs(number - Math.round(number)) < 0.05) return String(Math.round(number));
+    return number.toFixed(1).replace('.', ',');
+}
+
 export const builderMethods = {
+    _destroyBuilderMap() {
+        if (this._builderDragCleanup) {
+            try { this._builderDragCleanup(); } catch (error) { /* ignore */ }
+            this._builderDragCleanup = null;
+        }
+        if (this._builderMap) {
+            try { this._builderMap.destroy(); } catch (error) { /* ignore */ }
+            this._builderMap = null;
+        }
+    },
+
     closeBuildModal() {
+        this._destroyBuilderMap();
         const m = document.getElementById('build-modal');
         if (m) m.remove();
         const dm = document.getElementById('builder-destination-sheet');
@@ -293,6 +335,8 @@ export const builderMethods = {
         }
         const catalogById = new Map((catalog || []).map((item) => [Number(item.id), item]));
         const catalogByName = new Map((catalog || []).map((item) => [String(item.name || '').trim().toLowerCase(), item]));
+        this._builderMeta = meta || {};
+        this._builderCatalog = catalog || [];
 
         let activeSessionRef = options.activeSession || null;
         if (!activeSessionRef && ['create', 'add-to-active'].includes(context)) {
@@ -445,18 +489,432 @@ export const builderMethods = {
     // Configuration screen
     // ------------------------------------------------------------------
     renderConfigurationScreen(app, draft, options = {}) {
+        this._destroyBuilderMap();
         this.openBuildShell();
         const sheet = document.getElementById('bw-sheet');
         if (!sheet) return;
+
+        const meta = this._builderMeta || {};
+        const catalog = this._builderCatalog || [];
+        const gender = resolveBodyMapGender(app);
         const activeSession = options.activeSessionRef || null;
         const hasActive = Boolean(activeSession);
         const context = draft.context;
         const offline = !isOnline(app);
-
         const isAddToCurrent = context === 'add-to-active' || (context === 'create' && hasActive);
         const showSave = ['create', 'repeat', 'from-last', 'program-day', 'edit-template'].includes(context);
+        const canStartNow = context !== 'program-day' && context !== 'edit-template' && !isAddToCurrent;
+        let loadMap = null;
+        let loadView = this._builderLoadView === 'back' ? 'back' : 'front';
+
+        const targetsFor = (ex) => {
+            const catalogRow = this.catalogRowForDraftExercise(ex, catalog);
+            const targets = Array.isArray(ex?.muscleTargets) && ex.muscleTargets.length
+                ? ex.muscleTargets
+                : (Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : []);
+            return { catalogRow, targets };
+        };
+
+        const zoneProbe = (ex) => {
+            const { catalogRow, targets } = targetsFor(ex);
+            return {
+                ...ex,
+                muscle_group: ex.muscleGroup || catalogRow?.muscle_group || null,
+                muscle_targets: targets,
+            };
+        };
+
+        const exerciseZoneHtml = (ex, index) => {
+            const html = exerciseZonePreviewHtml(zoneProbe(ex), meta, {
+                gender,
+                className: 'builder-ex-zone',
+            });
+            return `<span class="builder-ex-card__zone" data-builder-zone="${index}" aria-hidden="true">${html}</span>`;
+        };
+
+        const refreshZones = () => {
+            sheet.querySelectorAll('[data-builder-zone]').forEach((host) => {
+                const idx = parseInt(host.dataset.builderZone, 10);
+                const ex = draft.exercises[idx];
+                if (!ex) return;
+                host.innerHTML = exerciseZonePreviewHtml(zoneProbe(ex), meta, {
+                    gender,
+                    className: 'builder-ex-zone',
+                });
+            });
+        };
+
+        const zoneToken = (this._builderZoneToken = (this._builderZoneToken || 0) + 1);
+        preloadMuscleZoneSvgs(
+            draft.exercises.map((ex) => zoneProbe(ex)),
+            meta,
+            gender,
+        ).then(() => {
+            if (zoneToken !== this._builderZoneToken || !sheet.isConnected) return;
+            refreshZones();
+        }).catch(() => {});
+
+        const renderLoadSummary = (load) => {
+            const cardio = load.cardio || {};
+            const cardioActive = Number(cardio.exercises_count || 0) > 0
+                || Number(cardio.minutes || 0) > 0;
+            if (!load.summary.length && !cardioActive) {
+                return '<div class="builder-load-empty">Добавьте силовые упражнения или кардио — нагрузка появится здесь и будет обновляться по мере настройки.</div>';
+            }
+            const rows = [];
+            if (cardioActive) {
+                const level = Math.max(0, Math.min(4, Number(cardio.load_level) || 0));
+                rows.push(`
+                    <div class="builder-load-row builder-load-row--cardio">
+                        <span class="builder-load-row__dot builder-load-row__dot--${level}"></span>
+                        <span class="builder-load-row__name">Кардио</span>
+                        <span class="builder-load-row__sets">${formatCardioMinutes(cardio.minutes)} мин</span>
+                    </div>
+                `);
+            }
+            rows.push(...load.summary.map((item) => `
+                <div class="builder-load-row">
+                    <span class="builder-load-row__dot builder-load-row__dot--${item.level}"></span>
+                    <span class="builder-load-row__name">${this.escapeHtml(item.label)}</span>
+                    <span class="builder-load-row__sets">${formatStimulusSets(item.stimulusSets)} подх.</span>
+                </div>
+            `));
+            if (!load.summary.length) {
+                rows.push('<div class="builder-load-empty">Добавьте силовые упражнения, чтобы увидеть нагрузку на мышцы.</div>');
+            }
+            return rows.join('');
+        };
+
+        const mountBuilderHeartSvg = () => {
+            const icon = sheet.querySelector('[data-builder-cardio-icon]');
+            if (!icon) return;
+            loadBuilderHeartSvg().then((svgText) => {
+                if (!icon.isConnected) return;
+                icon.innerHTML = svgText;
+                const svg = icon.querySelector('svg');
+                if (svg) {
+                    svg.setAttribute('aria-hidden', 'true');
+                    svg.setAttribute('width', '46');
+                    svg.setAttribute('height', '66');
+                }
+            }).catch((error) => {
+                console.error('[WorkoutBuilder] Heart SVG load failed:', error);
+            });
+        };
+
+        const updateCardioPreview = (cardio) => {
+            const el = sheet.querySelector('[data-builder-cardio]');
+            if (!el) return;
+            const minutes = Math.max(0, Number(cardio?.minutes) || 0);
+            const level = Math.max(0, Math.min(4, Number(cardio?.load_level) || 0));
+            el.dataset.mode = 'load';
+            el.dataset.level = String(level);
+            const valueEl = el.querySelector('[data-builder-cardio-value]');
+            if (valueEl) valueEl.textContent = `${formatCardioMinutes(minutes)} мин`;
+            el.setAttribute(
+                'aria-label',
+                `Кардио: ${formatCardioMinutes(minutes)} мин за тренировку, уровень ${level} из 4`,
+            );
+        };
+
+        const updateLoadPreview = () => {
+            const load = computeDraftMuscleLoad(draft.exercises, meta);
+            if (loadMap) {
+                try {
+                    loadMap.setMetrics(load.groups, load.regions, {
+                        muscles: load.cardio?.muscles || {},
+                    });
+                } catch (error) {
+                    console.warn('[WorkoutBuilder] Failed to update load map:', error);
+                }
+            }
+            updateCardioPreview(load.cardio);
+            const summaryEl = sheet.querySelector('#builder-load-summary');
+            if (summaryEl) summaryEl.innerHTML = renderLoadSummary(load);
+        };
+
+        const initLoadMap = () => {
+            const host = sheet.querySelector('#builder-load-map');
+            if (!host) return;
+            loadMap = null;
+            try {
+                loadMap = createBodyMap(host, {
+                    meta,
+                    view: loadView,
+                    mode: 'load',
+                    gender,
+                    intent: 'explore',
+                });
+                this._builderMap = loadMap;
+            } catch (error) {
+                console.warn('[WorkoutBuilder] Load map init failed:', error);
+                host.innerHTML = '';
+            }
+            mountBuilderHeartSvg();
+            updateLoadPreview();
+        };
+
+        const renderCard = (ex, i, total) => {
+            const cardio = isCardioType(ex.exerciseType);
+            const hasDistance = ex.exerciseType === 'duration_distance';
+            const durationMinutes = Number(ex.targetDurationSeconds) > 0
+                ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
+                : '';
+            const distanceKm = Number(ex.targetDistanceM) > 0
+                ? Number((Number(ex.targetDistanceM) / 1000).toFixed(2))
+                : '';
+            const { catalogRow } = targetsFor(ex);
+            const groups = draftExerciseGroupLabels(ex, meta, catalogRow);
+            const primaryLabels = groups.primaryLabels.length
+                ? groups.primaryLabels
+                : groups.secondaryLabels;
+            const onlySecondary = !groups.primaryLabels.length && groups.secondaryLabels.length > 0;
+            const badges = primaryLabels.map((label) => (
+                `<span class="builder-ex-card__badge${onlySecondary ? ' builder-ex-card__badge--muted' : ''}">${this.escapeHtml(label)}</span>`
+            )).join('');
+            const metaTitle = [
+                groups.primaryLabels.join(', '),
+                groups.secondaryLabels.length ? `Синергисты: ${groups.secondaryLabels.join(', ')}` : '',
+            ].filter(Boolean).join(' · ');
+            const safeName = this.escapeHtml(ex.name);
+            const fieldsHtml = cardio ? `
+                <label class="builder-ex-card__field">
+                    <span class="builder-ex-card__label">Время, мин</span>
+                    <input type="number" inputmode="decimal" step="0.5" min="0" value="${durationMinutes}"
+                           class="builder-ex-input glass-input cfg-duration" aria-label="Время, мин: ${safeName}">
+                </label>
+                ${hasDistance ? `
+                <label class="builder-ex-card__field">
+                    <span class="builder-ex-card__label">Дистанция, км</span>
+                    <input type="number" inputmode="decimal" step="0.01" min="0" value="${distanceKm}"
+                           class="builder-ex-input glass-input cfg-distance" aria-label="Дистанция, км: ${safeName}">
+                </label>` : ''}` : `
+                <label class="builder-ex-card__field">
+                    <span class="builder-ex-card__label">Подходы</span>
+                    <input type="number" inputmode="numeric" min="1" max="10" value="${ex.targetSets}"
+                           class="builder-ex-input glass-input cfg-sets" aria-label="Подходы: ${safeName}">
+                </label>
+                <label class="builder-ex-card__field">
+                    <span class="builder-ex-card__label">Повт.</span>
+                    <input type="number" inputmode="numeric" min="1" max="50" value="${ex.targetReps}"
+                           class="builder-ex-input glass-input cfg-reps" aria-label="Повторения: ${safeName}">
+                </label>
+                <label class="builder-ex-card__field">
+                    <span class="builder-ex-card__label">Отдых, с</span>
+                    <input type="number" inputmode="numeric" min="0" max="300" value="${ex.restSeconds}"
+                           class="builder-ex-input glass-input cfg-rest" aria-label="Отдых, секунд: ${safeName}">
+                </label>`;
+
+            return `
+                <div class="builder-ex-card" data-draft-index="${i}">
+                    <div class="builder-ex-card__head">
+                        <button type="button" class="builder-ex-drag" data-builder-drag-handle
+                                aria-label="Перетащить упражнение «${safeName}»" title="Потяните, чтобы изменить порядок">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/>
+                            </svg>
+                        </button>
+                        <span class="builder-ex-card__num" aria-hidden="true">${i + 1}</span>
+                        ${exerciseZoneHtml(ex, i)}
+                        <div class="builder-ex-card__title">
+                            <h4 class="builder-ex-card__name">${safeName}</h4>
+                            ${(badges || groups.equipmentLabel) ? `
+                                <div class="builder-ex-card__meta" title="${this.escapeHtml(metaTitle)}">
+                                    ${badges}
+                                    ${groups.equipmentLabel ? `<span class="builder-ex-card__equip">${this.escapeHtml(groups.equipmentLabel)}</span>` : ''}
+                                </div>
+                            ` : ''}
+                        </div>
+                        <button type="button" data-builder-action="remove-exercise" data-index="${i}"
+                                class="builder-ex-card__remove" aria-label="Убрать упражнение «${safeName}»">✕</button>
+                    </div>
+                    <div class="builder-ex-card__fields grid ${cardio && hasDistance ? 'grid-cols-3' : (cardio ? 'grid-cols-2' : 'grid-cols-3')} gap-2">
+                        ${fieldsHtml}
+                    </div>
+                    <div class="builder-ex-card__foot">
+                        <div class="builder-ex-reorder" role="group" aria-label="Порядок упражнения «${safeName}»">
+                            <button type="button" data-builder-action="move-up" data-index="${i}"
+                                    aria-label="Переместить «${safeName}» выше" ${i === 0 ? 'disabled' : ''}>↑</button>
+                            <button type="button" data-builder-action="move-down" data-index="${i}"
+                                    aria-label="Переместить «${safeName}» ниже" ${i === total - 1 ? 'disabled' : ''}>↓</button>
+                        </div>
+                        <span class="builder-ex-card__hint">${total > 1 ? 'Потяните за ручку, чтобы изменить порядок' : 'Порядок упражнений'}</span>
+                    </div>
+                </div>
+            `;
+        };
+
+        const syncFromDom = () => {
+            const nameInput = document.getElementById('bw-draft-name');
+            if (nameInput) draft.name = nameInput.value;
+            const parseClamped = (raw, fallback, min, max) => {
+                if (raw === null || raw === undefined || String(raw).trim() === '') return fallback;
+                const value = parseInt(raw, 10);
+                if (!Number.isFinite(value)) return fallback;
+                return Math.max(min, Math.min(max, value));
+            };
+            sheet.querySelectorAll('[data-draft-index]').forEach((card) => {
+                const idx = parseInt(card.dataset.draftIndex, 10);
+                const ex = draft.exercises[idx];
+                if (!ex) return;
+                ex.targetSets = parseClamped(card.querySelector('.cfg-sets')?.value, ex.targetSets, 1, 10);
+                if (isCardioType(ex.exerciseType)) {
+                    const rawMinutes = card.querySelector('.cfg-duration')?.value;
+                    const minutes = rawMinutes === null || rawMinutes === undefined || String(rawMinutes).trim() === ''
+                        ? null
+                        : toFloatOrNull(rawMinutes);
+                    ex.targetDurationSeconds = minutes && minutes > 0 ? Math.round(minutes * 60) : null;
+                    const rawKm = card.querySelector('.cfg-distance')?.value;
+                    const km = rawKm === null || rawKm === undefined || String(rawKm).trim() === ''
+                        ? null
+                        : toFloatOrNull(rawKm);
+                    ex.targetDistanceM = km && km > 0 ? Math.round(km * 1000) : null;
+                } else {
+                    ex.targetReps = parseClamped(card.querySelector('.cfg-reps')?.value, ex.targetReps, 1, 50);
+                    ex.restSeconds = parseClamped(card.querySelector('.cfg-rest')?.value, ex.restSeconds, 0, 300);
+                }
+            });
+        };
+
+        const syncChangedInput = (input, card) => {
+            const idx = parseInt(card?.dataset?.draftIndex, 10);
+            const ex = draft.exercises[idx];
+            if (!ex) return;
+            if (input.classList.contains('cfg-sets')) input.value = ex.targetSets;
+            else if (input.classList.contains('cfg-reps')) input.value = ex.targetReps;
+            else if (input.classList.contains('cfg-rest')) input.value = ex.restSeconds;
+            else if (input.classList.contains('cfg-duration')) {
+                input.value = Number(ex.targetDurationSeconds) > 0
+                    ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
+                    : '';
+            } else if (input.classList.contains('cfg-distance')) {
+                input.value = Number(ex.targetDistanceM) > 0
+                    ? Number((Number(ex.targetDistanceM) / 1000).toFixed(2))
+                    : '';
+            }
+        };
+
+        const bindDragReorder = (list, scrollHost) => {
+            if (!list) return;
+            list.addEventListener('pointerdown', (event) => {
+                if (event.button != null && event.button !== 0) return;
+                const handle = event.target.closest('[data-builder-drag-handle]');
+                if (!handle) return;
+                const card = handle.closest('.builder-ex-card');
+                if (!card) return;
+                event.preventDefault();
+                startDrag(card, event);
+            });
+
+            const startDrag = (card, event) => {
+                if (!card || !list.contains(card)) return;
+                if (this._builderDragCleanup) this._builderDragCleanup();
+                const rect = card.getBoundingClientRect();
+                const offsetY = event.clientY - rect.top;
+                const placeholder = document.createElement('div');
+                placeholder.className = 'builder-ex-placeholder';
+                placeholder.style.height = `${rect.height}px`;
+                list.insertBefore(placeholder, card);
+                card.classList.add('is-dragging');
+                card.style.position = 'fixed';
+                card.style.left = `${rect.left}px`;
+                card.style.top = `${rect.top}px`;
+                card.style.width = `${rect.width}px`;
+                card.style.pointerEvents = 'none';
+                card.style.zIndex = '1000';
+                document.body.style.userSelect = 'none';
+                const addButton = list.querySelector('[data-builder-action="add-exercise"]');
+                let autoScrollFrame = null;
+
+                const autoScroll = () => {
+                    if (!card.isConnected || !scrollHost) {
+                        autoScrollFrame = null;
+                        return;
+                    }
+                    const hostRect = scrollHost.getBoundingClientRect();
+                    const pointerY = Number(card.dataset.pointerY) || 0;
+                    let delta = 0;
+                    if (pointerY < hostRect.top + 56) delta = -10;
+                    else if (pointerY > hostRect.bottom - 56) delta = 10;
+                    if (delta) {
+                        scrollHost.scrollTop += delta;
+                        autoScrollFrame = requestAnimationFrame(autoScroll);
+                    } else {
+                        autoScrollFrame = null;
+                    }
+                };
+
+                const onMove = (e) => {
+                    const pointerY = e.clientY;
+                    card.style.top = `${pointerY - offsetY}px`;
+                    card.dataset.pointerY = String(pointerY);
+                    const candidates = [...list.querySelectorAll('.builder-ex-card:not(.is-dragging)')];
+                    let inserted = false;
+                    for (const candidate of candidates) {
+                        const box = candidate.getBoundingClientRect();
+                        if (pointerY < box.top + box.height / 2) {
+                            if (placeholder.nextElementSibling !== candidate) {
+                                list.insertBefore(placeholder, candidate);
+                            }
+                            inserted = true;
+                            break;
+                        }
+                    }
+                    if (!inserted) {
+                        if (addButton) {
+                            if (placeholder.nextElementSibling !== addButton) {
+                                list.insertBefore(placeholder, addButton);
+                            }
+                        } else if (placeholder !== list.lastElementChild) {
+                            list.appendChild(placeholder);
+                        }
+                    }
+                    if (!autoScrollFrame) autoScrollFrame = requestAnimationFrame(autoScroll);
+                };
+
+                const cleanup = () => {
+                    if (autoScrollFrame) cancelAnimationFrame(autoScrollFrame);
+                    autoScrollFrame = null;
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onFinish);
+                    window.removeEventListener('pointercancel', onFinish);
+                    document.body.style.userSelect = '';
+                    if (this._builderDragCleanup === cleanup) this._builderDragCleanup = null;
+                };
+
+                const onFinish = () => {
+                    cleanup();
+                    card.classList.remove('is-dragging');
+                    card.style.position = '';
+                    card.style.left = '';
+                    card.style.top = '';
+                    card.style.width = '';
+                    card.style.pointerEvents = '';
+                    card.style.zIndex = '';
+                    placeholder.parentNode?.insertBefore(card, placeholder);
+                    placeholder.remove();
+                    const order = [...list.querySelectorAll('.builder-ex-card')]
+                        .map((el) => parseInt(el.dataset.draftIndex, 10))
+                        .filter(Number.isFinite);
+                    syncFromDom();
+                    draft.exercises = order.map((idx) => draft.exercises[idx]).filter(Boolean);
+                    renderHtml();
+                };
+
+                window.addEventListener('pointermove', onMove, { passive: true });
+                window.addEventListener('pointerup', onFinish);
+                window.addEventListener('pointercancel', onFinish);
+                this._builderDragCleanup = cleanup;
+            };
+        };
 
         const renderHtml = () => {
+            if (this._builderDragCleanup) this._builderDragCleanup();
+            const scrollHostBefore = sheet.querySelector('#builder-config-scroll');
+            const prevScrollTop = scrollHostBefore ? scrollHostBefore.scrollTop : 0;
+            this._destroyBuilderMap();
+            loadMap = null;
+
             const headerTitle = context === 'edit-template'
                 ? 'Редактировать шаблон'
                 : context === 'program-day'
@@ -467,56 +925,7 @@ export const builderMethods = {
                 : context === 'program-day'
                     ? 'День плана'
                     : 'Тренировка';
-            const cards = draft.exercises.map((ex, i) => {
-                const cardio = isCardioType(ex.exerciseType);
-                const hasDistance = ex.exerciseType === 'duration_distance';
-                const durationMinutes = Number(ex.targetDurationSeconds) > 0
-                    ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
-                    : '';
-                const distanceKm = Number(ex.targetDistanceM) > 0
-                    ? Number((Number(ex.targetDistanceM) / 1000).toFixed(2))
-                    : '';
-                return `
-                    <div class="glass p-3.5 rounded-2xl flex items-center justify-between gap-3" data-draft-index="${i}">
-                        <div class="flex-1 min-w-0">
-                            <div class="flex items-center justify-between gap-2 mb-2">
-                                <h4 class="font-bold truncate text-sm">${this.escapeHtml(ex.name)}</h4>
-                                <button type="button" data-builder-action="remove-exercise" data-index="${i}"
-                                        class="w-7 h-7 rounded-lg bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-xs flex-shrink-0"
-                                        aria-label="Убрать упражнение">✕</button>
-                            </div>
-                            <div class="grid ${cardio && hasDistance ? 'grid-cols-3' : (cardio ? 'grid-cols-2' : 'grid-cols-3')} gap-2">
-                                <div>
-                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Подходы</label>
-                                    <input type="number" inputmode="numeric" min="1" max="10" value="${ex.targetSets}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-sets">
-                                </div>
-                                ${cardio ? `
-                                <div>
-                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Время, мин</label>
-                                    <input type="number" inputmode="decimal" step="0.5" min="0" value="${durationMinutes}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-duration">
-                                </div>
-                                ${hasDistance ? `
-                                <div>
-                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Дистанция, км</label>
-                                    <input type="number" inputmode="decimal" step="0.01" min="0" value="${distanceKm}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-distance">
-                                </div>` : ''}` : `
-                                <div>
-                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Повт.</label>
-                                    <input type="number" inputmode="numeric" min="1" max="50" value="${ex.targetReps}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-reps">
-                                </div>
-                                <div>
-                                    <label class="text-[10px] uppercase tracking-wider text-surface-500 font-semibold">Отдых, с</label>
-                                    <input type="number" inputmode="numeric" min="0" max="300" value="${ex.restSeconds}" class="w-full px-2.5 py-2 text-sm glass-input rounded-xl cfg-rest">
-                                </div>`}
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-1.5 flex-shrink-0">
-                            <button type="button" data-builder-action="move-up" data-index="${i}" aria-label="Выше" class="px-3 py-2 glass rounded-xl text-sm font-bold hover:bg-surface-300 dark:hover:bg-white/10 transition-colors">▲</button>
-                            <button type="button" data-builder-action="move-down" data-index="${i}" aria-label="Ниже" class="px-3 py-2 glass rounded-xl text-sm font-bold hover:bg-surface-300 dark:hover:bg-white/10 transition-colors">▼</button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
+            const cards = draft.exercises.map((ex, i) => renderCard(ex, i, draft.exercises.length)).join('');
 
             const saveDisabled = offline;
             const footerButtons = [];
@@ -527,7 +936,7 @@ export const builderMethods = {
                 }
             } else if (context === 'edit-template') {
                 footerButtons.push(`<button type="button" data-builder-action="save-edit" class="flex-1 py-3 bg-lime-500 text-zinc-950 font-bold text-sm rounded-2xl shadow-md btn-press">Сохранить изменения</button>`);
-                footerButtons.push(`<button type="button" data-builder-action="save-edit-start" ${offline ? '' : ''} class="flex-1 py-3 glass rounded-2xl text-sm font-semibold">Сохранить и начать</button>`);
+                footerButtons.push(`<button type="button" data-builder-action="save-edit-start" class="flex-1 py-3 glass rounded-2xl text-sm font-semibold">Сохранить и начать</button>`);
             } else if (context === 'program-day') {
                 footerButtons.push(`<button type="button" data-builder-action="save-day" ${saveDisabled ? 'disabled' : ''} class="flex-1 py-3 bg-lime-500 text-zinc-950 font-bold text-sm rounded-2xl shadow-md btn-press ${saveDisabled ? 'opacity-40' : ''}">Сохранить день</button>`);
                 footerButtons.push(`<button type="button" data-builder-action="save-day-next" ${saveDisabled ? 'disabled' : ''} class="flex-1 py-3 glass rounded-2xl text-sm font-semibold ${saveDisabled ? 'opacity-40' : ''}">+ Следующий день</button>`);
@@ -546,7 +955,7 @@ export const builderMethods = {
                         <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">${headerSubtitle}</div>
                         <h3 class="text-base font-bold truncate">${headerTitle}</h3>
                     </div>
-                    <button type="button" data-action="close-build-workout" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
+                    <button type="button" data-action="close-build-workout" aria-label="Закрыть" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
                 </div>
                 ${hasActive && context !== 'program-day' && context !== 'edit-template' ? `
                     <div class="mx-4 mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
@@ -564,43 +973,57 @@ export const builderMethods = {
                            placeholder="Например: Тренировка A"
                            class="mt-1 w-full px-3 py-2.5 text-sm glass-input rounded-xl font-medium">
                 </div>
-                <div class="flex-1 min-h-0 overflow-y-auto px-4 py-2 space-y-2" id="builder-config-list">
-                    ${cards || `
-                        <div class="rounded-2xl border border-dashed border-zinc-200 dark:border-white/10 p-5 text-center">
-                            <p class="text-sm font-semibold">Пока нет упражнений</p>
-                            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Добавьте первое упражнение, чтобы собрать тренировку.</p>
+                <div class="flex-1 min-h-0 overflow-y-auto px-4 py-2 space-y-3" id="builder-config-scroll">
+                    <section class="builder-load-card" aria-label="Предполагаемая нагрузка на мышцы">
+                        <div class="builder-load-card__head">
+                            <div class="min-w-0">
+                                <div class="builder-load-card__eyebrow">Предполагаемая нагрузка</div>
+                                <h4 class="builder-load-card__title">Мышцы в этой тренировке</h4>
+                            </div>
+                            <div class="builder-load-view" role="group" aria-label="Сторона тела">
+                                <button type="button" data-builder-view="front" aria-pressed="${loadView === 'front'}">Спереди</button>
+                                <button type="button" data-builder-view="back" aria-pressed="${loadView === 'back'}">Сзади</button>
+                            </div>
                         </div>
-                    `}
-                    <button type="button" data-builder-action="add-exercise" class="w-full py-3 rounded-2xl border border-dashed border-zinc-300 dark:border-white/15 text-sm font-semibold text-zinc-600 dark:text-zinc-300">
-                        + Добавить упражнение
-                    </button>
+                        <div class="builder-load-card__body">
+                            <div id="builder-load-map" class="builder-load-map"></div>
+                            <div class="builder-load-cardio" data-builder-cardio
+                                 data-mode="load" data-level="0" role="group"
+                                 aria-label="Кардио: 0 мин за тренировку, уровень 0 из 4">
+                                <span class="builder-load-cardio__icon" data-builder-cardio-icon aria-hidden="true"></span>
+                                <span class="builder-load-cardio__value" data-builder-cardio-value>0 мин</span>
+                            </div>
+                            <div id="builder-load-summary" class="builder-load-summary"></div>
+                        </div>
+                        <div class="builder-load-legend" aria-hidden="true">
+                            <span><i class="builder-load-dot builder-load-dot--0"></i>0 — нет</span>
+                            <span><i class="builder-load-dot builder-load-dot--1"></i>1 — мало</span>
+                            <span><i class="builder-load-dot builder-load-dot--2"></i>2 — средне</span>
+                            <span><i class="builder-load-dot builder-load-dot--3"></i>3 — много</span>
+                            <span><i class="builder-load-dot builder-load-dot--4"></i>4 — макс</span>
+                        </div>
+                    </section>
+                    <div class="space-y-2" id="builder-config-list">
+                        ${cards || `
+                            <div class="rounded-2xl border border-dashed border-zinc-200 dark:border-white/10 p-5 text-center">
+                                <p class="text-sm font-semibold">Пока нет упражнений</p>
+                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Добавьте первое упражнение, чтобы собрать тренировку.</p>
+                            </div>
+                        `}
+                        <button type="button" data-builder-action="add-exercise" class="w-full py-3 rounded-2xl border border-dashed border-zinc-300 dark:border-white/15 text-sm font-semibold text-zinc-600 dark:text-zinc-300">
+                            + Добавить упражнение
+                        </button>
+                    </div>
                 </div>
                 <div class="sticky bottom-0 p-4 border-t border-zinc-200 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex gap-2 flex-shrink-0 drum-sheet-safe">
                     ${footerButtons.join('')}
                 </div>
             `;
             bindConfigEvents();
-        };
-
-        const syncFromDom = () => {
-            const nameInput = document.getElementById('bw-draft-name');
-            if (nameInput) draft.name = nameInput.value.trim();
-            sheet.querySelectorAll('[data-draft-index]').forEach((card) => {
-                const idx = parseInt(card.dataset.draftIndex, 10);
-                const ex = draft.exercises[idx];
-                if (!ex) return;
-                const sets = toInt(card.querySelector('.cfg-sets')?.value, isCardioType(ex.exerciseType) ? 1 : 3);
-                ex.targetSets = Math.max(1, Math.min(10, sets));
-                if (isCardioType(ex.exerciseType)) {
-                    const minutes = toFloatOrNull(card.querySelector('.cfg-duration')?.value);
-                    ex.targetDurationSeconds = minutes && minutes > 0 ? Math.round(minutes * 60) : null;
-                    const km = toFloatOrNull(card.querySelector('.cfg-distance')?.value);
-                    ex.targetDistanceM = km && km > 0 ? Math.round(km * 1000) : null;
-                } else {
-                    ex.targetReps = Math.max(1, Math.min(50, toInt(card.querySelector('.cfg-reps')?.value, 10)));
-                    ex.restSeconds = Math.max(0, Math.min(300, toInt(card.querySelector('.cfg-rest')?.value, 90)));
-                }
-            });
+            initLoadMap();
+            refreshZones();
+            const scrollHostAfter = sheet.querySelector('#builder-config-scroll');
+            if (scrollHostAfter) scrollHostAfter.scrollTop = prevScrollTop;
         };
 
         const setBusy = (busy, activeAction) => {
@@ -798,11 +1221,36 @@ export const builderMethods = {
             });
             const nameInput = document.getElementById('bw-draft-name');
             nameInput?.addEventListener('input', () => { draft.name = nameInput.value; });
+            sheet.querySelectorAll('[data-builder-view]').forEach((btn) => {
+                btn.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const nextView = btn.dataset.builderView === 'back' ? 'back' : 'front';
+                    loadView = nextView;
+                    this._builderLoadView = nextView;
+                    sheet.querySelectorAll('[data-builder-view]').forEach((other) => {
+                        other.setAttribute('aria-pressed', String(other.dataset.builderView === nextView));
+                    });
+                    loadMap?.setView?.(nextView);
+                });
+            });
+            sheet.querySelectorAll('.builder-ex-card input').forEach((input) => {
+                input.addEventListener('input', () => {
+                    syncFromDom();
+                    updateLoadPreview();
+                });
+                input.addEventListener('change', () => {
+                    syncFromDom();
+                    syncChangedInput(input, input.closest('.builder-ex-card'));
+                    updateLoadPreview();
+                });
+            });
             sheet.querySelector('[data-action="close-build-workout"]')?.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
                 this.closeBuildModal();
             });
+            bindDragReorder(sheet.querySelector('#builder-config-list'), sheet.querySelector('#builder-config-scroll'));
         };
 
         renderHtml();

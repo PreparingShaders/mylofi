@@ -302,6 +302,8 @@
     "MealResponse",
     "MealStatus",
     "MealUpdate",
+    "MuscleMapCardio",
+    "MuscleMapCardioMuscle",
     "MuscleMapGroup",
     "MuscleMapInsight",
     "MuscleMapOverall",

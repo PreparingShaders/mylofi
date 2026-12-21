@@ -17208,3 +17208,729 @@ html:not(.dark) #workout-container .exercise-track-circle:not(.add).complete {
     stroke-width: 1.1 !important;
     filter: drop-shadow(0 0 1.5px rgba(132, 204, 22, 0.35));
 }
+
+/* ============ Workout builder: live muscle load + sortable cards ======== */
+.builder-load-card {
+    --builder-level-0: #bcc4d1;
+    --builder-level-1: #b7dccb;
+    --builder-level-2: #6dbf8b;
+    --builder-level-3: #e79a2e;
+    --builder-level-4: #d9483d;
+    border-radius: 20px;
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    background: rgba(24, 24, 27, 0.025);
+    padding: 12px;
+}
+.dark .builder-load-card {
+    --builder-level-0: #3f4348;
+    --builder-level-1: #1f5045;
+    --builder-level-2: #2f8a5f;
+    --builder-level-3: #d08228;
+    --builder-level-4: #d64b45;
+    border-color: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.035);
+}
+.builder-load-card__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+.builder-load-card__eyebrow {
+    font-size: 10px;
+    line-height: 1.2;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .builder-load-card__eyebrow { color: #a1a1aa; }
+.builder-load-card__title {
+    margin: 2px 0 0;
+    font-size: 14px;
+    line-height: 1.2;
+    font-weight: 800;
+}
+.builder-load-view {
+    display: inline-flex;
+    flex: 0 0 auto;
+    padding: 2px;
+    border-radius: 11px;
+    background: rgba(24, 24, 27, 0.06);
+}
+.dark .builder-load-view { background: rgba(255, 255, 255, 0.07); }
+.builder-load-view button {
+    min-height: 30px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.65;
+}
+.builder-load-view button[aria-pressed="true"] {
+    background: #fff;
+    opacity: 1;
+    box-shadow: 0 1px 4px rgba(24, 24, 27, 0.12);
+}
+.dark .builder-load-view button[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.14);
+}
+.builder-load-card__body {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: 8px;
+}
+.builder-load-map {
+    flex: 0 0 112px;
+    width: 112px;
+    min-width: 112px;
+    pointer-events: none;
+    user-select: none;
+}
+.builder-load-map.body-map-svg-host {
+    align-items: center;
+    min-height: 186px;
+}
+.builder-load-map svg {
+    width: 100%;
+    height: auto;
+    max-height: 196px;
+    pointer-events: none;
+}
+.builder-load-map .body-map__hit { display: none; }
+.builder-load-map .body-map--loading {
+    min-height: 186px;
+    font-size: 10px;
+}
+.builder-load-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 196px;
+    overflow-y: auto;
+    padding-right: 2px;
+    align-self: center;
+}
+.builder-load-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.25;
+}
+.builder-load-row__dot {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: var(--builder-level-0);
+}
+.builder-load-row__dot--0 { background: var(--builder-level-0); }
+.builder-load-row__dot--1 { background: var(--builder-level-1); }
+.builder-load-row__dot--2 { background: var(--builder-level-2); }
+.builder-load-row__dot--3 { background: var(--builder-level-3); }
+.builder-load-row__dot--4 { background: var(--builder-level-4); }
+.builder-load-row__name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.builder-load-row__sets {
+    flex: 0 0 auto;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.62;
+    white-space: nowrap;
+}
+.builder-load-empty {
+    align-self: center;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #71717a;
+}
+.dark .builder-load-empty { color: #a1a1aa; }
+.builder-load-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 10px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+    font-size: 9.5px;
+    font-weight: 600;
+    opacity: 0.72;
+}
+.dark .builder-load-legend { border-top-color: rgba(255, 255, 255, 0.08); }
+.builder-load-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+.builder-load-dot {
+    width: 8px;
+    height: 8px;
+    display: inline-block;
+    border-radius: 999px;
+    background: var(--builder-level-0);
+}
+.builder-load-dot--0 { background: var(--builder-level-0); }
+.builder-load-dot--1 { background: var(--builder-level-1); }
+.builder-load-dot--2 { background: var(--builder-level-2); }
+.builder-load-dot--3 { background: var(--builder-level-3); }
+.builder-load-dot--4 { background: var(--builder-level-4); }
+
+.builder-ex-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 20px;
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    background: rgba(24, 24, 27, 0.025);
+    touch-action: pan-y;
+}
+.dark .builder-ex-card {
+    border-color: rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.035);
+}
+.builder-ex-card.is-dragging {
+    opacity: 0.96;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.3);
+    touch-action: none;
+}
+.builder-ex-placeholder {
+    border-radius: 20px;
+    border: 2px dashed rgba(132, 204, 22, 0.45);
+    background: rgba(132, 204, 22, 0.07);
+}
+.builder-ex-card__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+.builder-ex-drag {
+    flex: 0 0 auto;
+    width: 26px;
+    min-height: 44px;
+    margin-left: -4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.55;
+    cursor: grab;
+    touch-action: none;
+}
+.builder-ex-drag svg { width: 18px; height: 18px; }
+.builder-ex-drag:active { cursor: grabbing; }
+.builder-ex-card__num {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    margin-top: 2px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(132, 204, 22, 0.16);
+    color: #3f6212;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.dark .builder-ex-card__num {
+    background: rgba(190, 242, 100, 0.14);
+    color: #bef264;
+}
+.builder-ex-card__zone {
+    flex: 0 0 auto;
+    display: inline-flex;
+}
+.builder-ex-card__zone .exercise-zone-preview { display: inline-flex; }
+.builder-ex-card__zone .muscle-zone-thumb {
+    width: 40px;
+    height: 60px;
+    padding: 2px;
+    border-radius: 11px;
+}
+.builder-ex-card__zone .muscle-zone-thumb > svg { width: 100%; height: 100%; }
+.builder-ex-card__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.builder-ex-card__name {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.25;
+    font-weight: 800;
+    letter-spacing: -0.005em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.builder-ex-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+    font-size: 10.5px;
+    line-height: 1.25;
+}
+.builder-ex-card__badge {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(132, 204, 22, 0.14);
+    color: #3f6212;
+    font-weight: 700;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.dark .builder-ex-card__badge {
+    background: rgba(190, 242, 100, 0.12);
+    color: #bef264;
+}
+.builder-ex-card__badge--muted {
+    background: rgba(113, 113, 122, 0.12);
+    color: #52525b;
+}
+.dark .builder-ex-card__badge--muted {
+    background: rgba(255, 255, 255, 0.08);
+    color: #d4d4d8;
+}
+.builder-ex-card__equip {
+    min-width: 0;
+    font-weight: 600;
+    opacity: 0.62;
+    overflow-wrap: anywhere;
+}
+.builder-ex-card__remove {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 10px;
+    background: rgba(24, 24, 27, 0.06);
+    color: #71717a;
+    font-size: 12px;
+    line-height: 1;
+}
+.dark .builder-ex-card__remove {
+    background: rgba(255, 255, 255, 0.07);
+    color: #a1a1aa;
+}
+.builder-ex-card__fields {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+.builder-ex-card__field {
+    display: block;
+    min-width: 0;
+}
+.builder-ex-card__label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 9.5px;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .builder-ex-card__label { color: #a1a1aa; }
+.builder-ex-input {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.builder-ex-card__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+.builder-ex-reorder {
+    display: inline-flex;
+    flex: 0 0 auto;
+    gap: 6px;
+}
+.builder-ex-reorder button {
+    min-width: 40px;
+    min-height: 36px;
+    border-radius: 11px;
+    border: 1px solid rgba(24, 24, 27, 0.1);
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1;
+}
+.dark .builder-ex-reorder button { border-color: rgba(255, 255, 255, 0.1); }
+.builder-ex-reorder button:disabled { opacity: 0.28; }
+.builder-ex-card__hint {
+    min-width: 0;
+    font-size: 10px;
+    line-height: 1.3;
+    text-align: right;
+    opacity: 0.55;
+}
+
+/* ============================================================================
+   Workouts hero: heart / cardio element
+   Sits at the top-right of the map column, right under the front/back switch.
+   Uses the same 0..4 load palette and recovery/balance state colours as the
+   body map; the SVG paths inherit --heart-* custom properties from the button.
+   ============================================================================ */
+.muscle-hero .muscle-hero__mapcol {
+    position: relative;
+}
+.muscle-hero .muscle-hero__cardio {
+    --heart-base: var(--bm-level-0-color);
+    --heart-shadow: #0b0d11;
+    --heart-light: #f4f4f5;
+    --heart-detail: #fafafa;
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 72px;
+    padding: 4px 2px 4px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    color: #52525b;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s ease, transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.muscle-hero .muscle-hero__cardio:active {
+    transform: scale(0.95);
+}
+.muscle-hero .muscle-hero__cardio:focus-visible {
+    outline: 2px solid var(--bm-select-color, #a3e635);
+    outline-offset: 2px;
+}
+.muscle-hero .muscle-hero__cardio[data-mode="load"][data-level="0"] { --heart-base: var(--bm-level-0-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="load"][data-level="1"] { --heart-base: var(--bm-level-1-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="load"][data-level="2"] { --heart-base: var(--bm-level-2-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="load"][data-level="3"] { --heart-base: var(--bm-level-3-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="load"][data-level="4"] { --heart-base: var(--bm-level-4-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="recovery"] { --heart-base: var(--bm-state-no-data-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="balance"][data-state="below_target"] { --heart-base: var(--bm-state-below-target-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="balance"][data-state="within_target"] { --heart-base: var(--bm-state-within-target-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="balance"][data-state="above_target"] { --heart-base: var(--bm-state-above-target-color); }
+.muscle-hero .muscle-hero__cardio[data-mode="balance"][data-state="insufficient_data"],
+.muscle-hero .muscle-hero__cardio[data-mode="balance"][data-state="no_data"] { --heart-base: var(--bm-state-insufficient-data-color); }
+.muscle-hero .muscle-hero__cardio-icon {
+    display: block;
+    width: 54px;
+    height: 77px;
+}
+.muscle-hero .muscle-hero__cardio-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.22));
+    transition: filter 0.2s ease;
+}
+.muscle-hero .muscle-hero__cardio-value {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(24, 24, 27, 0.06);
+    font-size: 9.5px;
+    font-weight: 750;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: #52525b;
+    white-space: nowrap;
+}
+.dark .muscle-hero .muscle-hero__cardio-value {
+    background: rgba(24, 24, 27, 0.72);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #d4d4d8;
+}
+.muscle-hero .muscle-hero__cardio[data-selected="true"] {
+    background: rgba(132, 204, 22, 0.10);
+    border-color: rgba(132, 204, 22, 0.30);
+}
+.muscle-hero .muscle-hero__cardio[data-selected="true"] .muscle-hero__cardio-icon svg {
+    filter: drop-shadow(0 0 7px rgba(163, 230, 53, 0.45)) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.22));
+}
+.muscle-hero .muscle-hero__mapcol.is-popover-open:not(.is-cardio-open) .muscle-hero__cardio {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.muscle-hero .muscle-hero__popover.is-cardio {
+    width: clamp(164px, 43vw, 192px);
+}
+@media (min-width: 1024px) {
+    .muscle-hero .muscle-hero__popover.is-cardio {
+        width: 208px;
+    }
+}
+.muscle-hero .muscle-hero__popover.is-cardio .muscle-hero__popover-arrow {
+    top: -5px;
+    right: auto;
+    left: var(--arrow-x, 50%);
+    border: 1px solid var(--mh-tip-border);
+    border-right: none;
+    border-bottom: none;
+    transform: translateX(-50%) rotate(45deg);
+}
+.dark .muscle-hero .muscle-hero__popover.is-cardio .muscle-hero__popover-arrow {
+    background: #32323a;
+}
+.muscle-hero .muscle-hero__cardio-hint {
+    margin-top: 7px;
+    font-size: 9.5px;
+    line-height: 1.35;
+    color: var(--mh-tip-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+    .muscle-hero .muscle-hero__cardio,
+    .muscle-hero .muscle-hero__cardio-icon svg {
+        transition-duration: 0.01ms;
+    }
+}
+.muscle-hero .muscle-hero__mapcol .muscle-hero__empty {
+    transition: opacity 0.18s ease;
+}
+.muscle-hero .muscle-hero__mapcol.is-popover-open .muscle-hero__empty {
+    opacity: 0;
+}
+
+/* ============================================================================
+   ExercisePicker map chooser: heart / cardio target
+   Same heart SVG and 0..4 load palette as the workouts hero. Picking it filters
+   the catalog to cardio exercises and disables the primary/secondary role tabs.
+   ============================================================================ */
+#ep-map-pane {
+    position: relative;
+}
+.ep-map-cardio {
+    --heart-base: #bcc4d1;
+    --heart-shadow: #0b0d11;
+    --heart-light: #f4f4f5;
+    --heart-detail: #fafafa;
+    position: absolute;
+    top: 36px;
+    right: 2px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 64px;
+    padding: 3px 2px;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    background: transparent;
+    color: #52525b;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s ease, transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.ep-map-cardio:active {
+    transform: scale(0.95);
+}
+.ep-map-cardio:focus-visible {
+    outline: 2px solid #84cc16;
+    outline-offset: 2px;
+}
+.ep-map-cardio[data-level="0"] { --heart-base: #bcc4d1; }
+.ep-map-cardio[data-level="1"] { --heart-base: #b7dccb; }
+.ep-map-cardio[data-level="2"] { --heart-base: #6dbf8b; }
+.ep-map-cardio[data-level="3"] { --heart-base: #e79a2e; }
+.ep-map-cardio[data-level="4"] { --heart-base: #d9483d; }
+.dark .ep-map-cardio[data-level="0"] { --heart-base: #3f4348; }
+.dark .ep-map-cardio[data-level="1"] { --heart-base: #1f5045; }
+.dark .ep-map-cardio[data-level="2"] { --heart-base: #2f8a5f; }
+.dark .ep-map-cardio[data-level="3"] { --heart-base: #d08228; }
+.dark .ep-map-cardio[data-level="4"] { --heart-base: #d64b45; }
+.ep-map-cardio-icon {
+    display: block;
+    width: 48px;
+    height: 68px;
+}
+.ep-map-cardio-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.24));
+    transition: filter 0.2s ease;
+}
+.ep-map-cardio-value {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.76);
+    border: 1px solid rgba(24, 24, 27, 0.06);
+    font-size: 9px;
+    font-weight: 750;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: #52525b;
+    white-space: nowrap;
+}
+.dark .ep-map-cardio-value {
+    background: rgba(24, 24, 27, 0.72);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #d4d4d8;
+}
+.ep-map-cardio[data-selected="true"] {
+    background: rgba(132, 204, 22, 0.10);
+    border-color: rgba(132, 204, 22, 0.32);
+}
+.ep-map-cardio[data-selected="true"] .ep-map-cardio-icon svg {
+    filter: drop-shadow(0 0 7px rgba(163, 230, 53, 0.48)) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.24));
+}
+.ep-role-tabs--single {
+    align-self: flex-start;
+}
+.ep-role-tabs--single .ep-role-tab {
+    flex: 0 1 auto;
+    padding-inline: 12px;
+}
+@media (max-width: 639px) {
+    .ep-map-cardio {
+        top: 34px;
+        right: 0;
+        width: 60px;
+    }
+    .ep-map-cardio-icon {
+        width: 44px;
+        height: 62px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ep-map-cardio,
+    .ep-map-cardio-icon svg {
+        transition-duration: 0.01ms;
+    }
+}
+
+/* Workout builder: live cardio heart next to the muscle map */
+.builder-load-cardio {
+    --heart-base: var(--builder-level-0);
+    --heart-shadow: #0b0d11;
+    --heart-light: #f4f4f5;
+    --heart-detail: #fafafa;
+    flex: 0 0 62px;
+    width: 62px;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+.builder-load-cardio[data-level="0"] { --heart-base: var(--builder-level-0); }
+.builder-load-cardio[data-level="1"] { --heart-base: var(--builder-level-1); }
+.builder-load-cardio[data-level="2"] { --heart-base: var(--builder-level-2); }
+.builder-load-cardio[data-level="3"] { --heart-base: var(--builder-level-3); }
+.builder-load-cardio[data-level="4"] { --heart-base: var(--builder-level-4); }
+.builder-load-cardio__icon {
+    display: block;
+    width: 46px;
+    height: 66px;
+}
+.builder-load-cardio__icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.22));
+}
+.builder-load-cardio__value {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(24, 24, 27, 0.07);
+    font-size: 9px;
+    font-weight: 750;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: #52525b;
+    white-space: nowrap;
+}
+.dark .builder-load-cardio__value {
+    background: rgba(24, 24, 27, 0.72);
+    border-color: rgba(255, 255, 255, 0.09);
+    color: #d4d4d8;
+}
+.builder-load-row + .builder-load-empty {
+    align-self: flex-start;
+    padding-left: 16px;
+    font-size: 10px;
+}
+@media (max-width: 380px) {
+    .builder-load-cardio {
+        flex-basis: 54px;
+        width: 54px;
+    }
+    .builder-load-cardio__icon {
+        width: 40px;
+        height: 58px;
+    }
+}
+
+/* ============================================================================
+   Body map: separate soft cardio layer
+   Cardio never changes stimulus-set levels. Muscle paths that have no strength
+   load get a soft tint from the cardio layer; the strength colour always wins
+   when a muscle is already trained, and the tooltip shows the cardio minutes.
+   ============================================================================ */
+.body-map .body-map__group[data-cardio-level="1"] path[data-level="0"] {
+    fill: var(--bm-level-1);
+    fill-opacity: 0.52;
+}
+.body-map .body-map__group[data-cardio-level="2"] path[data-level="0"] {
+    fill: var(--bm-level-2);
+    fill-opacity: 0.55;
+}
+.body-map .body-map__group[data-cardio-level="3"] path[data-level="0"] {
+    fill: var(--bm-level-3);
+    fill-opacity: 0.58;
+}
+.body-map .body-map__group[data-cardio-level="4"] path[data-level="0"] {
+    fill: var(--bm-level-4);
+    fill-opacity: 0.6;
+}
+.body-map .body-map__group path {
+    transition: fill 0.25s ease, fill-opacity 0.25s ease;
+}

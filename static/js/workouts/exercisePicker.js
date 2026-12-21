@@ -20,6 +20,28 @@ import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js'
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
 
+let heartSvgPromise = null;
+function loadHeartSvg() {
+    if (!heartSvgPromise) {
+        heartSvgPromise = fetch('/static/images/body-map/heart.svg')
+            .then((response) => {
+                if (!response.ok) throw new Error(`Heart SVG failed: ${response.status}`);
+                return response.text();
+            })
+            .catch((error) => {
+                heartSvgPromise = null;
+                throw error;
+            });
+    }
+    return heartSvgPromise;
+}
+
+const formatCardioMinutes = (value) => {
+    const number = Math.max(0, Number(value) || 0);
+    if (Math.abs(number - Math.round(number)) < 0.05) return String(Math.round(number));
+    return number.toFixed(1).replace('.', ',');
+};
+
 export const ExercisePicker = {
     /**
      * Open the exercise picker modal.
@@ -29,6 +51,7 @@ export const ExercisePicker = {
      * @param {boolean} options.multi - Allow multiple selection (builder mode)
      * @param {Array} options.preSelected - Pre-selected exercise IDs (for builder)
      * @param {Object} options.initialTarget - { group, region, role } to open in map mode
+     * @param {string} options.initialGroup - catalog group slug to open directly in groups mode
      * @param {Function} options.onSelect - Callback when exercise(s) selected: (exercises) => void
      * @param {Function} options.onClose - Callback when modal closes
      * @param {string} options.title - Modal title
@@ -40,6 +63,7 @@ export const ExercisePicker = {
         multi = false,
         preSelected = [],
         initialTarget = null,
+        initialGroup = null,
         onSelect,
         onClose,
         title = 'Выбрать упражнение',
@@ -79,7 +103,7 @@ export const ExercisePicker = {
         let settle = null;
         let loadError = false;
         // null - group tiles, ALL_GROUPS - whole catalogue, otherwise a slug.
-        let activeGroup = null;
+        let activeGroup = initialGroup || null;
 
         let mode = initialTarget ? 'map' : 'groups';
         let mapTarget = initialTarget
@@ -229,6 +253,22 @@ export const ExercisePicker = {
                 return declared.filter(key => meta.muscle_groups?.[key] || true);
             }
             return groupKeys().filter(key => key !== 'full_body' && key !== 'cardio');
+        };
+
+        const mapGroupKeys = () => {
+            const keys = bodyGroupKeys();
+            const hasCardio = Boolean(meta.muscle_groups?.cardio)
+                || exercises.some(ex => ex?.muscle_group === 'cardio');
+            return hasCardio && !keys.includes('cardio') ? [...keys, 'cardio'] : keys;
+        };
+
+        const isCardioMapTarget = () => mapTarget.group === 'cardio';
+        const filterMapExercises = (list, role = 'any') => {
+            const source = Array.isArray(list) ? list : [];
+            if (isCardioMapTarget()) {
+                return source.filter(ex => ex?.muscle_group === 'cardio');
+            }
+            return filterExercisesByTarget(source, { ...mapTarget, role });
         };
 
         const groupedExercises = () => {
@@ -384,8 +424,14 @@ export const ExercisePicker = {
         };
 
         const updateMapSelection = (focusSelector = null) => {
-            if (!mapInstance) return;
-            Promise.resolve(mapInstance.select({ group: mapTarget.group, region: mapTarget.region }))
+            updateMapCardioHeart();
+            if (!mapInstance) {
+                renderMapSide(focusSelector);
+                return;
+            }
+            const bodyGroup = mapTarget.group === 'cardio' ? null : mapTarget.group;
+            const bodyRegion = bodyGroup ? mapTarget.region : null;
+            Promise.resolve(mapInstance.select({ group: bodyGroup, region: bodyRegion }))
                 .then(() => {
                     if (!mapInstance) return;
                     const nextView = mapInstance.getView();
@@ -406,6 +452,7 @@ export const ExercisePicker = {
                 // select still offers "Вся группа" for group-wide filtering.
                 region: payload.region || null,
             };
+            mapRole = 'any';
             renderMapSide();
             render();
             resetListScroll();
@@ -428,20 +475,60 @@ export const ExercisePicker = {
             titleEl.textContent = compactBaseTitle;
         };
 
+        const updateMapCardioHeart = () => {
+            const btn = root?.querySelector('[data-ep-map-cardio]');
+            if (!btn) return;
+            const cardio = muscleMapData?.cardio || {};
+            const minutes = Math.max(0, Number(cardio.minutes_7d) || 0);
+            const level = Math.max(0, Math.min(4, Number(cardio.load_level) || 0));
+            const selected = mapTarget.group === 'cardio';
+            btn.dataset.mode = 'load';
+            btn.dataset.level = String(level);
+            btn.dataset.selected = selected ? 'true' : 'false';
+            btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            const valueEl = btn.querySelector('[data-ep-cardio-value]');
+            if (valueEl) valueEl.textContent = `${formatCardioMinutes(minutes)} мин`;
+            btn.setAttribute(
+                'aria-label',
+                `Кардио: ${formatCardioMinutes(minutes)} мин за 7 дней, уровень ${level} из 4`,
+            );
+        };
+
+        const mountMapHeartSvg = () => {
+            const icon = root?.querySelector('[data-ep-cardio-icon]');
+            if (!icon) return;
+            loadHeartSvg().then((svgText) => {
+                if (this._closed || !icon.isConnected) return;
+                icon.innerHTML = svgText;
+                const svg = icon.querySelector('svg');
+                if (svg) {
+                    // Attribute fallback keeps the icon compact even if the
+                    // stylesheet arrives late or from an old SW cache.
+                    svg.setAttribute('aria-hidden', 'true');
+                    svg.setAttribute('width', '48');
+                    svg.setAttribute('height', '68');
+                }
+                updateMapCardioHeart();
+            }).catch((error) => {
+                console.error('[ExercisePicker] Heart SVG load failed:', error);
+            });
+        };
+
         const renderMapSide = (focusSelector = null) => {
             const sideEl = root?.querySelector('#ep-map-side');
             if (!sideEl) return;
+            updateMapCardioHeart();
             if (root?.querySelector('#ep-map-pane')?.classList.contains('hidden')) {
                 sideEl.innerHTML = '';
                 return;
             }
             const targetActive = mapHasTarget();
-            const regions = mapTarget.group
+            const regions = mapTarget.group && mapTarget.group !== 'cardio'
                 ? Object.entries(meta.muscle_regions || {})
                     .filter(([, entry]) => entry?.group === mapTarget.group)
                 : [];
-            const recoveryStatus = muscleMapData?.groups?.[mapTarget.group]?.recovery_status;
-            const fatigueWarning = mapTarget.group && ['fatigued', 'high_fatigue'].includes(recoveryStatus);
+            // The picker is an exercise chooser, not the recovery dashboard:
+            // do not surface recent fatigue/load warnings here.
             // Cascading pipeline for the map chooser: group then region on a
             // single compact row. Accessible labels stay screen-reader only.
             const stepHtml = (label, control) => `
@@ -453,7 +540,7 @@ export const ExercisePicker = {
             const groupSelect = `
                 <select class="ep-select" data-ep-map-group-select aria-label="Группа мышц">
                     <option value="" disabled ${!mapTarget.group ? 'selected' : ''}>Группа мышц</option>
-                    ${bodyGroupKeys().map((key) => `
+                    ${mapGroupKeys().map((key) => `
                         <option value="${this.escapeHtml(key)}" ${mapTarget.group === key ? 'selected' : ''}>${groupLabel(key)}</option>
                     `).join('')}
                 </select>
@@ -471,10 +558,7 @@ export const ExercisePicker = {
                     ${stepHtml('Группа', groupSelect)}
                     ${regionSelect ? stepHtml('Регион', regionSelect) : ''}
                 </div>
-                ${fatigueWarning ? `
-                    <div class="ep-fatigue-note">⚠ Группа недавно нагружена — берегите восстановление</div>
-                ` : ''}
-                ${!targetActive ? '<div class="ep-pipeline-hint">Нажмите на мышцу или выберите группу</div>' : ''}
+                ${!targetActive ? '<div class="ep-pipeline-hint">Нажмите на мышцу, сердце или выберите группу</div>' : ''}
             `;
             syncHeaderTitle();
             if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
@@ -485,6 +569,18 @@ export const ExercisePicker = {
             if (!el) return;
             if (mode !== 'map' || !mapHasTarget()) {
                 el.innerHTML = '';
+                return;
+            }
+            if (isCardioMapTarget()) {
+                const count = filterMapExercises(exercises, 'any').length;
+                el.innerHTML = `
+                    <div class="ep-role-tabs ep-role-tabs--single" role="group" aria-label="Подбор кардио">
+                        <button type="button" data-ep-role-tab="any" aria-pressed="true"
+                                class="ep-role-tab is-active">
+                            <span>Всё кардио</span><b>${count}</b>
+                        </button>
+                    </div>
+                `;
                 return;
             }
             const allForTarget = filterExercisesByTarget(exercises, { ...mapTarget, role: 'any' });
@@ -521,7 +617,11 @@ export const ExercisePicker = {
                 onSelect: handleMapSelect,
             });
             if (mapHasTarget()) {
-                Promise.resolve(mapInstance.select({ group: mapTarget.group, region: mapTarget.region }))
+                const bodyGroup = mapTarget.group === 'cardio' ? null : mapTarget.group;
+                Promise.resolve(mapInstance.select({
+                    group: bodyGroup,
+                    region: bodyGroup ? mapTarget.region : null,
+                }))
                     .then(() => {
                         if (!mapInstance) return;
                         const nextView = mapInstance.getView();
@@ -539,8 +639,12 @@ export const ExercisePicker = {
                         if (this._closed || !data) return;
                         muscleMapData = data;
                         if (mapInstance) {
-                            mapInstance.setMetrics(data.groups || {}, data.regions || {});
+                            // Picker map stays neutral: do not paint strength
+                            // load/recovery analytics from the dashboard. Only
+                            // the separate soft cardio layer is useful here.
+                            mapInstance.setMetrics({}, {}, data.cardio || {});
                         }
+                        updateMapCardioHeart();
                         renderMapSide();
                     })
                     .catch(() => {
@@ -655,7 +759,7 @@ export const ExercisePicker = {
                 };
                 if (needle) {
                     const baseItems = targetActive
-                        ? filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole })
+                        ? filterMapExercises(baseExercises, mapRole)
                         : baseExercises;
                     const matches = baseItems.filter((ex) =>
                         String(ex.name || '').toLowerCase().includes(needle)
@@ -666,16 +770,16 @@ export const ExercisePicker = {
                         : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`}`;
                 } else if (searchExpanded) {
                     const items = targetActive
-                        ? filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole })
+                        ? filterMapExercises(baseExercises, mapRole)
                         : baseExercises;
                     const targetOptions = replaceTargetOptions(targetActive ? { ...mapTarget, role: mapRole } : null);
                     html = `${replaceBar}${items.length
                         ? `${mapSplitHeaderHtml(items.length)}${gridHtml(items, !targetActive, targetOptions, tileMetaOpts)}`
                         : `${mapSplitHeaderHtml(0)}${emptyHtml('Ничего не найдено')}`}`;
                 } else if (!targetActive) {
-                    html = `${replaceBar}${emptyHtml('Нажмите на мышцу на карте или выберите группу в списке')}`;
+                    html = `${replaceBar}${emptyHtml('Нажмите на мышцу или сердце на карте, либо выберите группу в списке')}`;
                 } else {
-                    const items = filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole });
+                    const items = filterMapExercises(baseExercises, mapRole);
                     html = `${replaceBar}${items.length
                         ? gridHtml(items, false, replaceTargetOptions({ ...mapTarget, role: mapRole }), tileMetaOpts)
                         : emptyHtml('Для этой цели пока нет упражнений')}`;
@@ -832,6 +936,12 @@ export const ExercisePicker = {
                                     Сбросить
                                 </button>
                             </div>
+                            <button type="button" class="ep-map-cardio" data-ep-map-cardio
+                                    data-mode="load" data-level="0" data-selected="false"
+                                    aria-pressed="false" aria-label="Кардио: 0 мин за 7 дней">
+                                <span class="ep-map-cardio-icon" data-ep-cardio-icon aria-hidden="true"></span>
+                                <span class="ep-map-cardio-value" data-ep-cardio-value>0 мин</span>
+                            </button>
                             <div id="ep-map-grid">
                                 <div id="ep-map-svg" class="min-w-0"></div>
                                 <div id="ep-map-side" class="min-w-0" aria-live="polite"></div>
@@ -897,6 +1007,20 @@ export const ExercisePicker = {
         // Map controls (delegated on the modal root because both the map side
         // panel and the compact mobile results header re-render).
         root.addEventListener('click', (e) => {
+            const cardioBtn = e.target.closest('[data-ep-map-cardio]');
+            if (cardioBtn) {
+                if (mapTarget.group === 'cardio') {
+                    mapTarget = { group: null, region: null };
+                    mapRole = 'any';
+                } else {
+                    mapTarget = { group: 'cardio', region: null };
+                    mapRole = 'any';
+                }
+                updateMapSelection();
+                render();
+                resetListScroll();
+                return;
+            }
             const viewBtn = e.target.closest('[data-ep-map-view]');
             if (viewBtn) {
                 mapView = viewBtn.dataset.epMapView === 'back' ? 'back' : 'front';
@@ -906,7 +1030,7 @@ export const ExercisePicker = {
             }
             const roleTab = e.target.closest('[data-ep-role-tab]');
             if (roleTab) {
-                mapRole = roleTab.dataset.epRoleTab || 'any';
+                mapRole = isCardioMapTarget() ? 'any' : (roleTab.dataset.epRoleTab || 'any');
                 render();
                 resetListScroll();
                 return;
@@ -1066,6 +1190,7 @@ export const ExercisePicker = {
             }
         });
 
+        mountMapHeartSvg();
         render();
         zonePreloadPromise = preloadMuscleZoneSvgs(exercises, meta, mapGender);
         zonePreloadPromise

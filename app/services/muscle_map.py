@@ -77,6 +77,12 @@ CATALOG_MUSCLE_GROUPS: Dict[str, str] = dict(MUSCLE_GROUPS)
 ROLE_STIMULUS_WEIGHT: Dict[str, float] = {"primary": 1.0, "secondary": 0.5}
 LOAD_LEVEL_THRESHOLDS: Tuple[float, float, float] = (4.0, 8.0, 12.0)
 
+# Cardio has no stimulus sets: its weekly load is completed cardio minutes.
+# The 0..4 scale and 120-180 min weekly target are configurable product
+# heuristics (moderate cardio), not a medical prescription.
+CARDIO_LOAD_LEVEL_MINUTES: Tuple[float, float, float] = (60.0, 120.0, 180.0)
+CARDIO_WEEKLY_TARGET_MINUTES: Tuple[float, float] = (120.0, 180.0)
+
 # Mini body-map zone previews (silhouette + highlighted group/region) generated
 # by scripts/generate_body_map_svg.py into
 # static/images/body-map/muscles/{groups,regions}/<slug>.svg.
@@ -400,6 +406,36 @@ def region_group(region: str) -> str | None:
 
 def is_body_group(group: str | None) -> bool:
     return bool(group and group in BODY_MUSCLE_GROUPS)
+
+
+def cardio_load_level(minutes: float) -> int:
+    """Map weekly cardio minutes onto the shared 0..4 visual scale.
+
+    0 = no cardio, 1 = under 60 min, 2 = 60-120 min, 3 = 120-180 min,
+    4 = 180+ min. Thresholds are configurable product heuristics.
+    """
+    value = max(0.0, float(minutes or 0))
+    if value <= 0:
+        return 0
+    low, mid, high = CARDIO_LOAD_LEVEL_MINUTES
+    if value < low:
+        return 1
+    if value < mid:
+        return 2
+    if value < high:
+        return 3
+    return 4
+
+
+def cardio_volume_status(minutes: float) -> str:
+    """Below / within / above the weekly cardio minute target."""
+    value = max(0.0, float(minutes or 0))
+    low, high = CARDIO_WEEKLY_TARGET_MINUTES
+    if value < low:
+        return "below_target"
+    if value >= high:
+        return "above_target"
+    return "within_target"
 
 
 def load_level(stimulus_sets: float) -> int:

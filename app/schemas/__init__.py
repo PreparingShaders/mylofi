@@ -1226,6 +1226,26 @@ class MuscleMapUnmapped(BaseModel):
     mapping_confidence: Optional[str] = None
 
 
+class MuscleMapCardioMuscle(BaseModel):
+    minutes_7d: float = 0.0
+    load_level: int = 0
+
+
+class MuscleMapCardio(BaseModel):
+    minutes_7d: float = 0.0
+    seconds_7d: int = 0
+    baseline_weekly_minutes: float = 0.0
+    load_level: int = 0
+    sessions_7d: int = 0
+    last_cardio_at: Optional[datetime] = None
+    recovery_status: str = "no_data"
+    volume_status: str = "below_target"
+    target_weekly: MuscleMapTargetRange = Field(
+        default_factory=lambda: MuscleMapTargetRange(min=120.0, max=180.0)
+    )
+    muscles: dict[str, MuscleMapCardioMuscle] = Field(default_factory=dict)
+
+
 class WorkoutMuscleMapResponse(BaseModel):
     algorithm_version: int = 1
     basis: str = "stimulus_sets"
@@ -1233,6 +1253,7 @@ class WorkoutMuscleMapResponse(BaseModel):
     window: MuscleMapWindow
     groups: dict[str, MuscleMapGroup]
     regions: dict[str, MuscleMapRegion]
+    cardio: MuscleMapCardio = Field(default_factory=MuscleMapCardio)
     overall: MuscleMapOverall
     insights: List[MuscleMapInsight] = Field(default_factory=list)
     unmapped: MuscleMapUnmapped

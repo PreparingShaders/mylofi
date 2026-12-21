@@ -40,10 +40,14 @@ from app.services.muscle_balance import (
     region_balance_status,
     target_range,
 )
+from app.services.cardio_muscles import cardio_muscle_targets
 from app.services.muscle_map import (
     BODY_MUSCLE_GROUPS,
+    CARDIO_WEEKLY_TARGET_MINUTES,
     MUSCLE_REGIONS,
     ROLE_STIMULUS_WEIGHT,
+    cardio_load_level,
+    cardio_volume_status,
     load_level,
 )
 from app.services.muscle_recovery import compute_recovery
@@ -70,6 +74,27 @@ def _strongest_role(roles: Dict[str, str], key: str, role: str) -> None:
         roles[key] = role
 
 
+def _result(
+    *,
+    targets: Optional[List[dict]] = None,
+    mapping_source: str,
+    mapping_confidence: str,
+    ambiguous: bool = False,
+    excluded: bool = False,
+    cardio: bool = False,
+    equipment: Optional[str] = None,
+) -> dict:
+    return {
+        "targets": targets or [],
+        "mapping_source": mapping_source,
+        "mapping_confidence": mapping_confidence,
+        "ambiguous": ambiguous,
+        "excluded": excluded,
+        "cardio": cardio,
+        "equipment": equipment,
+    }
+
+
 def _resolve_exercise_targets(
     *,
     exercise_id: int,
@@ -88,13 +113,11 @@ def _resolve_exercise_targets(
     # 1. Valid versioned snapshot always wins (immutable history).
     snapshot_targets = parse_targets_snapshot(snapshot_json)
     if snapshot_targets is not None:
-        result = {
-            "targets": snapshot_targets,
-            "mapping_source": "snapshot",
-            "mapping_confidence": "high",
-            "ambiguous": False,
-            "excluded": False,
-        }
+        result = _result(
+            targets=snapshot_targets,
+            mapping_source="snapshot",
+            mapping_confidence="high",
+        )
         cache[exercise_id] = result
         return result
 
@@ -103,59 +126,53 @@ def _resolve_exercise_targets(
         row = catalog_by_id.get(catalog_id)
         if row is not None:
             if row.muscle_group == "cardio":
-                result = {
-                    "targets": [],
-                    "mapping_source": "catalog_id",
-                    "mapping_confidence": "high",
-                    "ambiguous": False,
-                    "excluded": True,
-                }
+                result = _result(
+                    mapping_source="catalog_id",
+                    mapping_confidence="high",
+                    excluded=True,
+                    cardio=True,
+                    equipment=getattr(row, "equipment", None),
+                )
                 cache[exercise_id] = result
                 return result
             current_targets = targets_from_orm(row)
             if current_targets:
-                result = {
-                    "targets": current_targets,
-                    "mapping_source": "catalog_id",
-                    "mapping_confidence": "high",
-                    "ambiguous": False,
-                    "excluded": False,
-                }
+                result = _result(
+                    targets=current_targets,
+                    mapping_source="catalog_id",
+                    mapping_confidence="high",
+                )
                 cache[exercise_id] = result
                 return result
 
     # 3. Strict exact-name legacy resolver (personal wins only when unique).
     name_row, name_status = resolve_name_candidates(catalog_rows, name, user_id)
     if name_status == "ambiguous":
-        result = {
-            "targets": [],
-            "mapping_source": "ambiguous",
-            "mapping_confidence": "low",
-            "ambiguous": True,
-            "excluded": False,
-        }
+        result = _result(
+            mapping_source="ambiguous",
+            mapping_confidence="low",
+            ambiguous=True,
+        )
         cache[exercise_id] = result
         return result
     if name_row is not None:
         if name_row.muscle_group == "cardio":
-            result = {
-                "targets": [],
-                "mapping_source": "legacy_name",
-                "mapping_confidence": "high",
-                "ambiguous": False,
-                "excluded": True,
-            }
+            result = _result(
+                mapping_source="legacy_name",
+                mapping_confidence="high",
+                excluded=True,
+                cardio=True,
+                equipment=getattr(name_row, "equipment", None),
+            )
             cache[exercise_id] = result
             return result
         legacy_targets = targets_from_orm(name_row)
         if legacy_targets:
-            result = {
-                "targets": legacy_targets,
-                "mapping_source": "legacy_name",
-                "mapping_confidence": "medium",
-                "ambiguous": False,
-                "excluded": False,
-            }
+            result = _result(
+                targets=legacy_targets,
+                mapping_source="legacy_name",
+                mapping_confidence="medium",
+            )
             cache[exercise_id] = result
             return result
 
@@ -164,46 +181,37 @@ def _resolve_exercise_targets(
     if match:
         prefix_group = match.group(1)
         if prefix_group == "cardio":
-            result = {
-                "targets": [],
-                "mapping_source": "notes",
-                "mapping_confidence": "low",
-                "ambiguous": False,
-                "excluded": True,
-            }
+            result = _result(
+                mapping_source="notes",
+                mapping_confidence="low",
+                excluded=True,
+                cardio=True,
+            )
             cache[exercise_id] = result
             return result
         if prefix_group in BODY_MUSCLE_GROUPS:
-            result = {
-                "targets": [{
+            result = _result(
+                targets=[{
                     "muscle_group": prefix_group,
                     "region": None,
                     "role": "primary",
                 }],
-                "mapping_source": "notes",
-                "mapping_confidence": "low",
-                "ambiguous": False,
-                "excluded": False,
-            }
+                mapping_source="notes",
+                mapping_confidence="low",
+            )
             cache[exercise_id] = result
             return result
 
-    result = {
-        "targets": [],
-        "mapping_source": "unmapped",
-        "mapping_confidence": "low",
-        "ambiguous": False,
-        "excluded": False,
-    }
+    result = _result(mapping_source="unmapped", mapping_confidence="low")
     cache[exercise_id] = result
     return result
 
 
-async def load_completed_set_events(
+async def _load_completed_events_with_cardio(
     db: AsyncSession,
     user_id: int,
     now: datetime,
-) -> Tuple[List[dict], int, Optional[datetime]]:
+) -> Tuple[List[dict], List[dict], int, Optional[datetime]]:
     """Load completed sets in the 28-day window and resolve their targets."""
     cutoff = now - timedelta(days=TOTAL_WINDOW_DAYS)
     time_expr = func.coalesce(
@@ -239,6 +247,7 @@ async def load_completed_set_events(
     catalog_by_id = {row.id: row for row in catalog_rows}
     exercise_cache: Dict[int, dict] = {}
     events: List[dict] = []
+    cardio_events: List[dict] = []
     invalid_events_count = 0
 
     for workout_set, session, session_exercise in rows:
@@ -266,6 +275,28 @@ async def load_completed_set_events(
             cache=exercise_cache,
         )
         if resolved["excluded"]:
+            if resolved.get("cardio") and event_time <= now:
+                duration_seconds = int(getattr(workout_set, "duration_seconds", 0) or 0)
+                if duration_seconds > 0:
+                    catalog_row = catalog_by_id.get(
+                        getattr(session_exercise, "catalog_id", None) or -1
+                    )
+                    cardio_events.append({
+                        "session_id": session.id,
+                        "exercise_id": session_exercise.id,
+                        "exercise_name": session_exercise.name,
+                        "duration_seconds": duration_seconds,
+                        "event_time": event_time,
+                        "equipment": (
+                            resolved.get("equipment")
+                            or getattr(session_exercise, "equipment", None)
+                            or getattr(catalog_row, "equipment", None)
+                        ),
+                        "exercise_type": (
+                            getattr(session_exercise, "exercise_type", None)
+                            or getattr(catalog_row, "exercise_type", None)
+                        ),
+                    })
             continue
         events.append({
             "session_id": session.id,
@@ -277,6 +308,18 @@ async def load_completed_set_events(
             "mapping_confidence": resolved["mapping_confidence"],
             "ambiguous": resolved["ambiguous"],
         })
+    return events, cardio_events, invalid_events_count, first_completed_at
+
+
+async def load_completed_set_events(
+    db: AsyncSession,
+    user_id: int,
+    now: datetime,
+) -> Tuple[List[dict], int, Optional[datetime]]:
+    """Backward-compatible wrapper without the cardio-only event stream."""
+    events, _cardio_events, invalid_events_count, first_completed_at = (
+        await _load_completed_events_with_cardio(db, user_id, now)
+    )
     return events, invalid_events_count, first_completed_at
 
 
@@ -508,6 +551,78 @@ def _build_regions(
     return regions
 
 
+def aggregate_cardio(
+    events: Sequence[dict],
+    now: datetime,
+) -> dict:
+    """Sum completed cardio seconds in the acute 7-day and baseline windows."""
+    acute_start = now - timedelta(days=ACUTE_DAYS)
+    baseline_start = now - timedelta(days=TOTAL_WINDOW_DAYS)
+    acute_seconds = 0
+    baseline_seconds = 0
+    sessions = set()
+    last_cardio_at: Optional[datetime] = None
+    muscle_seconds: Dict[str, float] = {group: 0.0 for group in BODY_MUSCLE_GROUPS}
+
+    for event in events:
+        duration = int(event.get("duration_seconds") or 0)
+        if duration <= 0:
+            continue
+        event_time = as_utc_optional(event.get("event_time"))
+        if event_time is None or event_time > now or event_time < baseline_start:
+            continue
+        if event_time >= acute_start:
+            acute_seconds += duration
+            sessions.add(event.get("session_id"))
+            if last_cardio_at is None or event_time > last_cardio_at:
+                last_cardio_at = event_time
+            for group, share in cardio_muscle_targets(
+                exercise_name=event.get("exercise_name"),
+                equipment=event.get("equipment"),
+                exercise_type=event.get("exercise_type"),
+            ):
+                if group in muscle_seconds:
+                    muscle_seconds[group] += duration * float(share)
+        else:
+            baseline_seconds += duration
+
+    return {
+        "acute_seconds": acute_seconds,
+        "baseline_seconds": baseline_seconds,
+        "sessions": sessions,
+        "last_cardio_at": last_cardio_at,
+        "muscle_seconds": muscle_seconds,
+    }
+
+
+def _build_cardio(events: Sequence[dict], now: datetime) -> dict:
+    """Public cardio summary mirroring the muscle group payload fields."""
+    agg = aggregate_cardio(events, now)
+    minutes = round(agg["acute_seconds"] / 60.0, 1)
+    baseline_weekly_minutes = round(agg["baseline_seconds"] / 60.0 / 3.0, 1)
+    target_min, target_max = CARDIO_WEEKLY_TARGET_MINUTES
+    muscle_seconds = agg.get("muscle_seconds") or {}
+    muscles = {}
+    for group in BODY_MUSCLE_GROUPS:
+        group_minutes = round(float(muscle_seconds.get(group, 0.0)) / 60.0, 1)
+        muscles[group] = {
+            "minutes_7d": group_minutes,
+            "load_level": cardio_load_level(group_minutes),
+        }
+    return {
+        "minutes_7d": minutes,
+        "seconds_7d": int(agg["acute_seconds"]),
+        "baseline_weekly_minutes": baseline_weekly_minutes,
+        "load_level": cardio_load_level(minutes),
+        "sessions_7d": len(agg["sessions"]),
+        "last_cardio_at": agg["last_cardio_at"],
+        "recovery_status": "no_data",
+        "volume_status": cardio_volume_status(minutes),
+        "target_weekly": {"min": float(target_min), "max": float(target_max)},
+        "muscles": muscles,
+    }
+
+
 def _format_iso(value: Optional[datetime]) -> Optional[str]:
     if value is None:
         return None
@@ -521,10 +636,11 @@ async def build_muscle_map(
 ) -> dict:
     """Build the complete ``GET /workouts/muscle-map`` payload."""
     now_dt = as_utc_optional(now) or datetime.now(timezone.utc)
-    events, invalid_events_count, first_completed_at = await load_completed_set_events(
-        db, user_id, now_dt
+    events, cardio_events, invalid_events_count, first_completed_at = (
+        await _load_completed_events_with_cardio(db, user_id, now_dt)
     )
     aggregate = aggregate_events(events, now_dt)
+    cardio = _build_cardio(cardio_events, now_dt)
 
     history_days = 0.0
     if first_completed_at is not None:
@@ -576,6 +692,7 @@ async def build_muscle_map(
         "window": {"acute_days": ACUTE_DAYS, "baseline_days": BASELINE_DAYS},
         "groups": groups,
         "regions": regions,
+        "cardio": cardio,
         "overall": {
             "has_data": has_data,
             "history_days": history_days,

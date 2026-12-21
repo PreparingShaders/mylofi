@@ -50,6 +50,7 @@ export function createBodyMap(container, {
         intent: intent === 'pick' ? 'pick' : 'explore',
         groups: {},
         regions: {},
+        cardio: {},
         selection: { group: null, region: null },
         destroyed: false,
         loaded: false,
@@ -136,16 +137,23 @@ export function createBodyMap(container, {
         const mapBindings = bindings();
         const groups = state.groups || {};
         const regions = state.regions || {};
+        const cardioMuscles = state.cardio?.muscles || {};
         const mode = state.mode;
 
         root.querySelectorAll('g[data-muscle]').forEach((groupEl) => {
             const groupKey = groupEl.dataset.muscle;
             const groupMetric = groups[groupKey] || {};
+            const groupCardioLevel = Math.max(
+                0,
+                Math.min(4, Number(cardioMuscles[groupKey]?.load_level) || 0),
+            );
             if (mode === 'load') {
                 groupEl.setAttribute('data-level', String(Number(groupMetric.load_level) || 0));
+                groupEl.setAttribute('data-cardio-level', String(groupCardioLevel));
                 groupEl.removeAttribute('data-state');
             } else {
                 groupEl.removeAttribute('data-level');
+                groupEl.removeAttribute('data-cardio-level');
                 if (mode === 'recovery') {
                     groupEl.setAttribute('data-state', groupMetric.recovery_status || 'no_data');
                 } else {
@@ -156,6 +164,10 @@ export function createBodyMap(container, {
                 const binding = mapBindings[pathEl.dataset.region] || null;
                 const group = binding?.group || groupKey;
                 const canonicalRegion = binding?.region || null;
+                const pathCardioLevel = Math.max(
+                    0,
+                    Math.min(4, Number(cardioMuscles[group]?.load_level) || 0),
+                );
                 pathEl.classList.remove('body-map-path--level', 'body-map-path--state');
                 if (mode === 'load') {
                     const regionMetric = canonicalRegion ? regions[canonicalRegion] : null;
@@ -163,12 +175,15 @@ export function createBodyMap(container, {
                         ? Number(regionMetric.load_level) || 0
                         : Number(groups[group]?.load_level) || 0;
                     pathEl.setAttribute('data-level', String(level));
+                    pathEl.setAttribute('data-cardio-level', String(pathCardioLevel));
                     pathEl.removeAttribute('data-state');
                 } else if (mode === 'recovery') {
                     pathEl.removeAttribute('data-level');
+                    pathEl.removeAttribute('data-cardio-level');
                     pathEl.setAttribute('data-state', groups[group]?.recovery_status || 'no_data');
                 } else {
                     pathEl.removeAttribute('data-level');
+                    pathEl.removeAttribute('data-cardio-level');
                     let status = null;
                     if (canonicalRegion) {
                         const regionMeta = state.meta?.muscle_regions?.[canonicalRegion];
@@ -312,9 +327,10 @@ export function createBodyMap(container, {
             applyMetrics();
         },
 
-        setMetrics(groups = {}, regions = {}) {
+        setMetrics(groups = {}, regions = {}, cardio = null) {
             state.groups = groups || {};
             state.regions = regions || {};
+            state.cardio = cardio || {};
             applyMetrics();
         },
 

@@ -26,6 +26,34 @@ const MODE_DESCRIPTIONS = {
     balance: 'Сравнение объёма за 7 дней с недельным ориентиром',
 };
 
+const CARDIO_DEFAULTS = {
+    minutes_7d: 0,
+    seconds_7d: 0,
+    baseline_weekly_minutes: 0,
+    load_level: 0,
+    sessions_7d: 0,
+    last_cardio_at: null,
+    recovery_status: 'no_data',
+    volume_status: 'below_target',
+    target_weekly: { min: 120, max: 180 },
+};
+
+let heartSvgPromise = null;
+function loadHeartSvg() {
+    if (!heartSvgPromise) {
+        heartSvgPromise = fetch('/static/images/body-map/heart.svg')
+            .then((response) => {
+                if (!response.ok) throw new Error(`Heart SVG failed: ${response.status}`);
+                return response.text();
+            })
+            .catch((error) => {
+                heartSvgPromise = null;
+                throw error;
+            });
+    }
+    return heartSvgPromise;
+}
+
 export const RECOVERY_LABELS = {
     ready: 'Восстановлена',
     recovering: 'Восстанавливается',
@@ -185,6 +213,25 @@ export const muscleHeroMethods = {
         }
     },
 
+    async openCardioExercisePicker(app) {
+        try {
+            const picked = await ExercisePicker.open({
+                app,
+                token: app.state.tokens.access,
+                multi: true,
+                initialGroup: 'cardio',
+                title: 'Кардио',
+                selectButtonText: 'Добавить',
+            });
+            if (picked?.length) {
+                await this.commitPickedCatalogExercises(app, picked);
+            }
+        } catch (error) {
+            console.error('[MuscleHero] Cardio picker failed:', error);
+            app?.showToast?.(error?.message || 'Не удалось открыть кардио', 'error');
+        }
+    },
+
     /**
      * Render the hero map card into `host`.
      *
@@ -217,6 +264,12 @@ export const muscleHeroMethods = {
                     </div>
                 </div>
                 <div class="muscle-hero__mapcol">
+                    <button type="button" class="muscle-hero__cardio" data-muscle-cardio
+                            data-mode="load" data-level="0" data-selected="false"
+                            aria-pressed="false" aria-label="Кардио: 0 мин за 7 дней">
+                        <span class="muscle-hero__cardio-icon" data-cardio-icon aria-hidden="true"></span>
+                        <span class="muscle-hero__cardio-value" data-cardio-value>0 мин</span>
+                    </button>
                     <div id="muscle-map-host" class="muscle-hero__map"></div>
                     <div id="muscle-hero-empty" class="muscle-hero__empty" hidden>
                         <p class="muscle-hero__empty-title">Пока нет данных о нагрузке мышц</p>
@@ -240,7 +293,7 @@ export const muscleHeroMethods = {
             metaUnavailable: false,
             mode: this._muscleHeroState?.mode || 'load',
             view: this._muscleHeroState?.view || 'front',
-            selected: { group: null, region: null },
+            selected: { group: null, region: null, cardio: false },
             closeTimer: null,
             map: null,
             runId,
@@ -289,6 +342,77 @@ export const muscleHeroMethods = {
                     </span>
                 `;
             }).join('');
+        };
+
+        const cardioData = () => {
+            const source = state.data?.cardio || {};
+            return {
+                ...CARDIO_DEFAULTS,
+                ...source,
+                target_weekly: source.target_weekly || CARDIO_DEFAULTS.target_weekly,
+            };
+        };
+
+        const cardioTone = () => {
+            if (!state.data || state.analyticsError) return 'muted';
+            if (state.mode === 'recovery') return 'muted';
+            if (state.mode === 'balance') {
+                const status = cardioData().volume_status;
+                if (status === 'within_target') return 'ok';
+                if (status === 'below_target' || status === 'above_target') return 'warn';
+                return 'muted';
+            }
+            return 'accent';
+        };
+
+        const cardioStatusLabel = () => balanceLabel(cardioData().volume_status);
+
+        const renderHeart = () => {
+            const btn = root.querySelector('[data-muscle-cardio]');
+            if (!btn) return;
+            const card = cardioData();
+            const minutes = Math.max(0, Number(card.minutes_7d) || 0);
+            const level = Math.max(0, Math.min(4, Number(card.load_level) || 0));
+            const minutesLabel = `${fmtNumber(minutes)} мин`;
+            btn.dataset.mode = state.mode;
+            btn.dataset.level = String(level);
+            if (state.mode === 'balance') {
+                btn.dataset.state = card.volume_status || 'below_target';
+            } else if (state.mode === 'recovery') {
+                btn.dataset.state = card.recovery_status || 'no_data';
+            } else {
+                delete btn.dataset.state;
+            }
+            btn.dataset.selected = state.selected.cardio ? 'true' : 'false';
+            btn.setAttribute('aria-pressed', state.selected.cardio ? 'true' : 'false');
+            const valueEl = btn.querySelector('[data-cardio-value]');
+            if (valueEl) valueEl.textContent = minutesLabel;
+            let ariaLabel;
+            if (state.mode === 'recovery') {
+                ariaLabel = `Кардио: восстановление не оценивается, ${minutesLabel} за 7 дней`;
+            } else if (state.mode === 'balance') {
+                ariaLabel = `Кардио: ${cardioStatusLabel()}, ${minutesLabel} за 7 дней`;
+            } else {
+                ariaLabel = `Кардио: ${minutesLabel} за 7 дней, уровень ${level} из 4`;
+            }
+            btn.setAttribute('aria-label', ariaLabel);
+        };
+
+        const mountHeartSvg = () => {
+            const icon = root.querySelector('[data-cardio-icon]');
+            if (!icon) return;
+            loadHeartSvg().then((svgText) => {
+                if (state.runId !== this._muscleHeroRun || !icon.isConnected) return;
+                icon.innerHTML = svgText;
+                const svg = icon.querySelector('svg');
+                if (svg) {
+                    svg.setAttribute('aria-hidden', 'true');
+                    svg.setAttribute('width', '54');
+                    svg.setAttribute('height', '77');
+                }
+            }).catch((error) => {
+                console.error('[MuscleHero] Heart SVG load failed:', error);
+            });
         };
 
         const isTrackedRegion = (region) => Boolean(
@@ -351,7 +475,62 @@ export const muscleHeroMethods = {
             return 'accent';
         };
 
+        const buildCardioPopoverHtml = () => {
+            const card = cardioData();
+            const minutes = Math.max(0, Number(card.minutes_7d) || 0);
+            const minutesLabel = `${fmtNumber(minutes)} мин`;
+            const sessions = Number(card.sessions_7d) || 0;
+            const sessionsLabel = `${sessions} ${Utils.pluralize(sessions, 'тренировка', 'тренировки', 'тренировок')}`;
+            const target = card.target_weekly || CARDIO_DEFAULTS.target_weekly;
+            const status = card.volume_status || 'below_target';
+            const pill = state.mode === 'recovery'
+                ? 'Не оценивается'
+                : (state.mode === 'balance' ? balanceLabel(status) : `${minutesLabel} за 7 дн.`);
+            const facts = [];
+            if (state.mode === 'recovery') {
+                facts.push(['Минуты за 7 дней', minutesLabel]);
+                facts.push(['Оценка', 'Не оценивается']);
+                facts.push(['Тренировок', sessionsLabel]);
+            } else if (state.mode === 'balance') {
+                facts.push(['Минуты за 7 дней', minutesLabel]);
+                facts.push(['Ориентир', `${fmtNumber(target.min)}–${fmtNumber(target.max)} мин`]);
+                facts.push(['Тренировок', sessionsLabel]);
+            } else {
+                facts.push(['Минуты за 7 дней', minutesLabel]);
+                facts.push(['Уровень нагрузки', `${Math.max(0, Math.min(4, Number(card.load_level) || 0))} из 4`]);
+                facts.push(['Тренировок', sessionsLabel]);
+                facts.push(['Последнее кардио', card.last_cardio_at ? Utils.formatRelativeDate(card.last_cardio_at) : '—']);
+            }
+            return `
+                <span class="muscle-hero__popover-arrow" aria-hidden="true"></span>
+                <div class="muscle-hero__popover-head">
+                    <div class="muscle-hero__popover-title-wrap">
+                        <p class="muscle-hero__popover-kicker">Сердце · кардио</p>
+                        <p class="muscle-hero__popover-title">Кардио</p>
+                    </div>
+                    <button type="button" data-muscle-close class="muscle-hero__popover-close" aria-label="Закрыть">✕</button>
+                </div>
+                <div class="muscle-hero__popover-body">
+                    <span class="muscle-hero__popover-pill" data-tone="${e(cardioTone())}">${e(pill)}</span>
+                    <div class="muscle-hero__popover-facts">
+                        ${facts.map(([label, value]) => `
+                            <div class="muscle-hero__fact">
+                                <span class="muscle-hero__fact-label">${e(label)}</span>
+                                <span class="muscle-hero__fact-value">${e(value)}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <p class="muscle-hero__cardio-hint">Шкала недельных минут: 0 — нет, 1 — до 60, 2 — 60–120, 3 — 120–180, 4 — 180+.</p>
+                </div>
+                <div class="muscle-hero__popover-actions">
+                    <button type="button" data-muscle-cardio-find class="muscle-hero__find-btn" aria-label="Подобрать кардио">Подобрать кардио</button>
+                    <button type="button" data-muscle-details class="muscle-hero__details-btn" aria-label="Детали">Детали</button>
+                </div>
+            `;
+        };
+
         const buildPopoverHtml = () => {
+            if (state.selected.cardio) return buildCardioPopoverHtml();
             const { group, region } = state.selected;
             const groupData = state.data?.groups?.[group] || {};
             const regionData = region ? (state.data?.regions?.[region] || {}) : null;
@@ -384,6 +563,10 @@ export const muscleHeroMethods = {
                 facts.push(['Стимул', `${fmtNumber(tooltipData?.stimulus_sets_7d ?? groupData.stimulus_sets_7d)} подх.`]);
                 facts.push(['Тренировок', sessionsLabel]);
                 facts.push(['Последняя', groupData.last_trained_at ? Utils.formatRelativeDate(groupData.last_trained_at) : '—']);
+            }
+            const groupCardio = state.data?.cardio?.muscles?.[group];
+            if (groupCardio && Number(groupCardio.minutes_7d) > 0) {
+                facts.push(['Кардио-вклад', `${fmtNumber(groupCardio.minutes_7d)} мин`]);
             }
             const exercises = usefulExercises(group, region);
 
@@ -434,6 +617,8 @@ export const muscleHeroMethods = {
             const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || !mapHost || !mapcol || panel.hidden) return;
 
+            panel.style.removeProperty('height');
+            panel.style.removeProperty('--arrow-x');
             // Measure at the resting position so repeated taps and in-flight
             // transitions never skew the silhouette bounds.
             mapHost.style.transition = 'none';
@@ -460,6 +645,70 @@ export const muscleHeroMethods = {
                 bodyRight = bodyLeft + mapRect.width * 0.4;
             }
 
+            const edge = 2;
+            const gap = 10;
+            const tipW = panel.offsetWidth;
+            const bodyW = Math.max(1, bodyRight - bodyLeft);
+            const hostCenter = mapRect.left - colRect.left + mapRect.width / 2;
+            const bodyCenter = (bodyLeft + bodyRight) / 2;
+            const applyTransform = (transform) => {
+                if (animate) {
+                    void mapHost.offsetWidth;
+                    mapHost.style.transition = '';
+                    mapHost.style.transform = transform;
+                } else {
+                    mapHost.style.transform = transform;
+                    void mapHost.offsetWidth;
+                    mapHost.style.transition = '';
+                }
+            };
+
+            const applyCardioLayout = () => {
+                const heart = root.querySelector('[data-muscle-cardio]');
+                const heartRect = heart ? heart.getBoundingClientRect() : null;
+                const heartBottom = heartRect
+                    ? heartRect.bottom - colRect.top
+                    : mapTop + 88;
+                const heartCenterX = heartRect
+                    ? heartRect.left + heartRect.width / 2 - colRect.left
+                    : colW - 40;
+                const tipLeft = Math.max(edge, colW - edge - tipW);
+                const tipTop = Math.max(mapTop + 4, heartBottom + 6);
+                const availableH = Math.max(190, mapTop + mapH - tipTop - 2);
+                const tipHeight = Math.min(availableH, 420);
+                panel.style.left = `${Math.round(tipLeft)}px`;
+                panel.style.top = `${Math.round(tipTop)}px`;
+                panel.style.height = `${Math.round(tipHeight)}px`;
+                panel.dataset.side = 'cardio';
+                panel.style.setProperty(
+                    '--arrow-x',
+                    `${Math.round(Math.max(22, Math.min(tipW - 22, heartCenterX - tipLeft)))}px`,
+                );
+
+                // Cardio tooltip sits on the right below the heart, so the
+                // silhouette parks on the left to keep both visible.
+                const bodyRoom = Math.max(52, colW - edge * 2 - gap - tipW);
+                const scale = Math.min(1, Math.max(0.56, bodyRoom / bodyW));
+                const scaledBodyW = bodyW * scale;
+                // Keep the silhouette at its natural spot when there is room;
+                // only move it as far left as needed to clear the tooltip.
+                const naturalCenter = hostCenter + (bodyCenter - hostCenter) * scale;
+                const minCenter = edge + scaledBodyW / 2;
+                const maxCenter = tipLeft - gap - scaledBodyW / 2;
+                const targetCenter = Math.max(
+                    minCenter,
+                    Math.min(naturalCenter, Math.max(minCenter, maxCenter)),
+                );
+                const shift = targetCenter - naturalCenter;
+                const transform = `translate3d(${Math.round(shift)}px, 0, 0) scale(${scale.toFixed(3)})`;
+                applyTransform(transform);
+            };
+
+            if (state.selected.cardio) {
+                applyCardioLayout();
+                return;
+            }
+
             const selected = [...mapHost.querySelectorAll('path.is-selected')];
             let anchorY = mapTop + mapH / 2;
             if (selected.length) {
@@ -473,11 +722,7 @@ export const muscleHeroMethods = {
                 anchorY = (top + bottom) / 2;
             }
 
-            const edge = 2;
-            const gap = 10;
-            const tipW = panel.offsetWidth;
             const tipH = panel.offsetHeight;
-            const bodyW = Math.max(1, bodyRight - bodyLeft);
             // Room right for the silhouette when the tooltip sits on the left.
             const bodyRoom = Math.max(52, colW - edge * 2 - gap - tipW);
             const scale = Math.min(1, Math.max(0.56, bodyRoom / bodyW));
@@ -487,8 +732,6 @@ export const muscleHeroMethods = {
             const groupLeft = Math.max(edge, (colW - (tipW + gap + scaledBodyW)) / 2);
             const tipLeft = groupLeft;
             const bodyLeftTarget = tipLeft + tipW + gap;
-            const hostCenter = mapRect.left - colRect.left + mapRect.width / 2;
-            const bodyCenter = (bodyLeft + bodyRight) / 2;
             const targetCenter = bodyLeftTarget + scaledBodyW / 2;
             const shift = targetCenter - (hostCenter + (bodyCenter - hostCenter) * scale);
             const transform = `translate3d(${Math.round(shift)}px, 0, 0) scale(${scale.toFixed(3)})`;
@@ -504,44 +747,44 @@ export const muscleHeroMethods = {
                 '--arrow-y',
                 `${Math.round(Math.max(18, Math.min(tipH - 18, arrowY)))}px`,
             );
-
-            if (animate) {
-                // Re-enable the transition so the silhouette glides right.
-                void mapHost.offsetWidth;
-                mapHost.style.transition = '';
-                mapHost.style.transform = transform;
-            } else {
-                mapHost.style.transform = transform;
-                void mapHost.offsetWidth;
-                mapHost.style.transition = '';
-            }
+            applyTransform(transform);
         };
 
         const hidePopover = () => {
             const panel = root.querySelector('#muscle-hero-popover');
             const mapHost = root.querySelector('#muscle-map-host');
+            const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || panel.hidden) return;
             clearTimeout(state.closeTimer);
             panel.classList.remove('is-open');
+            mapcol?.classList.remove('is-popover-open', 'is-cardio-open');
             if (mapHost) mapHost.style.transform = '';
             state.closeTimer = setTimeout(() => {
                 if (panel.classList.contains('is-open')) return;
                 panel.hidden = true;
                 panel.innerHTML = '';
                 panel.removeAttribute('data-side');
+                panel.classList.remove('is-cardio');
+                panel.style.removeProperty('height');
+                panel.style.removeProperty('--arrow-x');
             }, 280);
         };
 
         const renderPopover = () => {
             const panel = root.querySelector('#muscle-hero-popover');
+            const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel) return;
-            if (!state.selected.group) {
+            const selectedCardio = Boolean(state.selected.cardio);
+            if (!state.selected.group && !selectedCardio) {
                 hidePopover();
                 return;
             }
             const wasOpen = !panel.hidden && panel.classList.contains('is-open');
             clearTimeout(state.closeTimer);
             panel.hidden = false;
+            panel.classList.toggle('is-cardio', selectedCardio);
+            mapcol?.classList.add('is-popover-open');
+            mapcol?.classList.toggle('is-cardio-open', selectedCardio);
             panel.innerHTML = buildPopoverHtml();
             if (wasOpen) {
                 positionPopover(panel, { animate: false });
@@ -587,6 +830,29 @@ export const muscleHeroMethods = {
         };
 
         const detailRows = (group, region) => {
+            if (state.selected.cardio) {
+                const card = cardioData();
+                const target = card.target_weekly || CARDIO_DEFAULTS.target_weekly;
+                const status = card.volume_status || 'below_target';
+                return [
+                    ['Минуты за 7 дней', `${fmtNumber(card.minutes_7d)} мин`, true],
+                    ['Уровень нагрузки', `${Math.max(0, Math.min(4, Number(card.load_level) || 0))} из 4`, true],
+                    [
+                        'Баланс',
+                        `<span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass(status)}">${e(balanceLabel(status))}</span>`,
+                        true,
+                    ],
+                    ['Ориентир', `${fmtNumber(target.min)}–${fmtNumber(target.max)} мин/нед`, true],
+                    ['Тренировок за 7 дней', String(card.sessions_7d || 0), true],
+                    [
+                        'Последнее кардио',
+                        card.last_cardio_at
+                            ? formatDateTime(card.last_cardio_at)
+                            : (state.data ? '—' : 'нет данных'),
+                        true,
+                    ],
+                ];
+            }
             const groupData = state.data?.groups?.[group] || {};
             const regionData = region ? (state.data?.regions?.[region] || {}) : null;
             const rows = [];
@@ -667,6 +933,10 @@ export const muscleHeroMethods = {
                     ]);
                 }
             }
+            const groupCardio = state.data?.cardio?.muscles?.[group];
+            if (groupCardio && Number(groupCardio.minutes_7d) > 0) {
+                rows.push(['Кардио-вклад за 7 дней', `${fmtNumber(groupCardio.minutes_7d)} мин`, true]);
+            }
             return rows;
         };
 
@@ -713,6 +983,11 @@ export const muscleHeroMethods = {
                     this.openMuscleExercisePicker(app, state).catch(() => {});
                     return;
                 }
+                if (event.target.closest('[data-muscle-cardio-find]')) {
+                    closeOnce();
+                    this.openCardioExercisePicker(app).catch(() => {});
+                    return;
+                }
                 const insightAction = event.target.closest('[data-muscle-insight-action]');
                 if (insightAction) {
                     const group = insightAction.dataset.insightGroup || state.selected.group;
@@ -736,9 +1011,14 @@ export const muscleHeroMethods = {
 
         const renderDetailSheet = (sheet) => {
             const { group, region } = state.selected;
-            if (!group) return;
-            const title = region ? regionLabel(region) : groupLabel(group);
-            const subtitle = region ? groupLabel(group) : 'Группа мышц';
+            const isCardio = Boolean(state.selected.cardio);
+            if (!group && !isCardio) return;
+            const title = isCardio
+                ? 'Кардио'
+                : (region ? regionLabel(region) : groupLabel(group));
+            const subtitle = isCardio
+                ? 'Сердце · кардио-нагрузка'
+                : (region ? groupLabel(group) : 'Группа мышц');
             const rows = detailRows(group, region);
             const body = sheet.querySelector('.overflow-y-auto');
             if (!body) return;
@@ -753,9 +1033,9 @@ export const muscleHeroMethods = {
                         </div>
                     `).join('')}
                 </dl>
-                <p class="mt-3 text-[11px] text-surface-500 dark:text-surface-400">${e(MODE_DESCRIPTIONS[state.mode])}</p>
-                <button type="button" data-muscle-find class="mt-4 min-h-[44px] w-full rounded-xl bg-lime-500 px-3 py-2.5 text-sm font-bold text-zinc-950 shadow-sm btn-press">
-                    Подобрать упражнения →
+                <p class="mt-3 text-[11px] text-surface-500 dark:text-surface-400">${e(isCardio ? 'Недельная шкала кардио: 0 — нет, 1 — до 60, 2 — 60–120, 3 — 120–180, 4 — 180+ минут.' : MODE_DESCRIPTIONS[state.mode])}</p>
+                <button type="button" ${isCardio ? 'data-muscle-cardio-find' : 'data-muscle-find'} class="mt-4 min-h-[44px] w-full rounded-xl bg-lime-500 px-3 py-2.5 text-sm font-bold text-zinc-950 shadow-sm btn-press">
+                    ${isCardio ? 'Подобрать кардио →' : 'Подобрать упражнения →'}
                 </button>
             `;
         };
@@ -841,13 +1121,17 @@ export const muscleHeroMethods = {
         };
 
         const openDetailSheet = () => {
-            if (!state.selected.group) return;
-            const title = state.selected.region ? regionLabel(state.selected.region) : groupLabel(state.selected.group);
+            if (!state.selected.group && !state.selected.cardio) return;
+            const title = state.selected.cardio
+                ? 'Кардио'
+                : (state.selected.region ? regionLabel(state.selected.region) : groupLabel(state.selected.group));
             openSheet(title, '', (currentSheet) => renderDetailSheet(currentSheet));
         };
 
         const hasMuscleData = () => {
             if (!state.data) return false;
+            const cardio = state.data.cardio || {};
+            if (Number(cardio.minutes_7d || 0) > 0 || Number(cardio.sessions_7d || 0) > 0) return true;
             const groups = state.data.groups || {};
             return Object.values(groups).some((group) => (
                 Number(group?.stimulus_sets_7d || 0) > 0
@@ -869,18 +1153,32 @@ export const muscleHeroMethods = {
             renderModeTabs();
             renderViewButtons();
             renderLegend();
+            renderHeart();
             renderEmptyHint();
             renderPopover();
         };
 
         const clearSelection = () => {
-            state.selected = { group: null, region: null };
+            state.selected = { group: null, region: null, cardio: false };
             state.map?.select({ group: null, region: null }).catch(() => {});
+            renderHeart();
             renderPopover();
         };
 
         // Delegated listener on the hero root for all inner controls.
         root.addEventListener('click', (event) => {
+            const cardioBtn = event.target.closest('[data-muscle-cardio]');
+            if (cardioBtn) {
+                if (state.selected.cardio) {
+                    clearSelection();
+                    return;
+                }
+                state.selected = { group: null, region: null, cardio: true };
+                state.map?.select({ group: null, region: null }).catch(() => {});
+                renderHeart();
+                renderPopover();
+                return;
+            }
             const modeBtn = event.target.closest('[data-muscle-mode]');
             if (modeBtn) {
                 const nextMode = modeBtn.dataset.muscleMode;
@@ -923,6 +1221,12 @@ export const muscleHeroMethods = {
             const findBtn = event.target.closest('[data-muscle-find]');
             if (findBtn) {
                 this.openMuscleExercisePicker(app, state).catch(() => {});
+                return;
+            }
+            const cardioFindBtn = event.target.closest('[data-muscle-cardio-find]');
+            if (cardioFindBtn) {
+                this.openCardioExercisePicker(app).catch(() => {});
+                return;
             }
         });
 
@@ -962,6 +1266,7 @@ export const muscleHeroMethods = {
                     const next = {
                         group: payload.group || null,
                         region: payload.region || null,
+                        cardio: false,
                     };
                     const same = state.selected.group === next.group
                         && (state.selected.region || null) === (next.region || null);
@@ -970,11 +1275,12 @@ export const muscleHeroMethods = {
                         return;
                     }
                     state.selected = next;
+                    renderHeart();
                     renderPopover();
                 },
             });
             if (state.mode !== 'load') state.map.setMode(state.mode);
-            state.map.setMetrics(state.data?.groups || {}, state.data?.regions || {});
+            state.map.setMetrics(state.data?.groups || {}, state.data?.regions || {}, state.data?.cardio || {});
             if (state.view !== 'front') state.map.setView(state.view);
         } else if (mapHost) {
             state.metaUnavailable = Object.keys(state.meta || {}).length === 0;
@@ -987,6 +1293,7 @@ export const muscleHeroMethods = {
         };
         window.addEventListener('resize', state.resizeHandler);
 
+        mountHeartSvg();
         renderAll();
     },
 };

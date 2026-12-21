@@ -472,6 +472,10 @@ async def test_api_endpoint_returns_all_groups_regions_and_meta(db_session, norm
     assert payload["algorithm_version"] == 1
     assert payload["basis"] == "stimulus_sets"
     assert payload["window"] == {"acute_days": 7, "baseline_days": 21}
+    assert "cardio" in payload
+    assert payload["cardio"]["minutes_7d"] == 0
+    assert payload["cardio"]["load_level"] == 0
+    assert set(payload["cardio"]["muscles"]) == set(BODY_MUSCLE_GROUPS)
     assert "generated_at" in payload
     assert "unmapped" in payload
     assert "insights" in payload
