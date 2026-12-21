@@ -23,6 +23,14 @@ WIDTH, HEIGHT = 600, 1000
 HERE = Path(__file__).resolve().parent
 OUT_DIR = HERE.parent / "static" / "images" / "body-map"
 GEOMETRY = json.loads((HERE / "body_map_geometry.json").read_text(encoding="utf-8"))
+GEOMETRY_FEMALE = json.loads(
+    (HERE / "body_map_geometry_female.json").read_text(encoding="utf-8")
+)
+GEOMETRIES = {"male": GEOMETRY, "female": GEOMETRY_FEMALE}
+
+
+def _geometry(gender: str = "male") -> dict:
+    return GEOMETRIES[gender]
 
 
 def _load_muscle_map():
@@ -328,8 +336,12 @@ def path_tag(d: str, region: str, side: str, indent: str = "      ") -> str:
     )
 
 
-def base_detail_right(view: str) -> list[str]:
+def base_detail_right(view: str, gender: str = "male") -> list[str]:
     lines: list[str] = []
+    if gender == "female":
+        # The traced female art has its own hands/feet/hairline; the male
+        # decorative crease strokes don't line up with the female figure.
+        return lines
     # The mannequin face is intentionally featureless: stylised eyes, brows
     # and lips read as uncanny at map scale, so the head relies on the clean
     # silhouette and hair shape only.
@@ -350,15 +362,15 @@ def base_detail_right(view: str) -> list[str]:
     return lines
 
 
-def build_base(view: str) -> str:
-    data = GEOMETRY[view]
+def build_base(view: str, gender: str = "male") -> str:
+    data = _geometry(gender)[view]
     parts = [
         '  <g class="body-map__base-layer" aria-hidden="true">',
         f'    <path class="body-map__base" d="{smooth_closed_path(data["silhouette"])}"/>',
     ]
-    hair = HAIR_FRONT if view == "front" else HAIR_BACK
+    hair = data.get("hair") or (HAIR_FRONT if view == "front" else HAIR_BACK)
     parts.append(f'    <path class="body-map__hair" d="{smooth_closed_path(hair)}"/>')
-    parts.extend(base_detail_right(view))
+    parts.extend(base_detail_right(view, gender=gender))
     for region, polys in data["soft"]:
         for pts in polys:
             d = smooth_closed_path(pts)
@@ -368,8 +380,12 @@ def build_base(view: str) -> str:
     return "\n".join(parts)
 
 
-def build_muscles(view: str, levels: dict[str, int] | None = None) -> str:
-    data = GEOMETRY[view]
+def build_muscles(
+    view: str,
+    levels: dict[str, int] | None = None,
+    gender: str = "male",
+) -> str:
+    data = _geometry(gender)[view]
     order = FRONT_ORDER if view == "front" else BACK_ORDER
     level_map = levels or {}
     lines = ['  <g class="body-map__muscles">']
@@ -393,9 +409,17 @@ def build_muscles(view: str, levels: dict[str, int] | None = None) -> str:
     return "\n".join(lines)
 
 
-def build_svg(view: str, levels: dict[str, int] | None = None) -> str:
-    label = "Тело спереди" if view == "front" else "Тело сзади"
-    classes = f"body-map body-map--{view}"
+def build_svg(
+    view: str,
+    levels: dict[str, int] | None = None,
+    gender: str = "male",
+) -> str:
+    if gender == "female":
+        label = "Женское тело спереди" if view == "front" else "Женское тело сзади"
+        classes = f"body-map body-map--{view} body-map--female"
+    else:
+        label = "Тело спереди" if view == "front" else "Тело сзади"
+        classes = f"body-map body-map--{view}"
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" class="{classes}" '
         f'viewBox="0 0 {WIDTH} {HEIGHT}" role="group" aria-labelledby="title-{view} desc-{view}">\n'
@@ -405,14 +429,14 @@ def build_svg(view: str, levels: dict[str, int] | None = None) -> str:
         "  <style>\n"
         + STYLE
         + "  </style>\n"
-        + build_base(view)
+        + build_base(view, gender=gender)
         + "\n"
-        + build_muscles(view, levels)
+        + build_muscles(view, levels, gender=gender)
         + "\n</svg>\n"
     )
 
 
-def build_preview() -> str:
+def build_preview(gender: str = "male") -> str:
     legend_items = [
         (0, "Нет нагрузки"),
         (1, "Мало"),
@@ -430,8 +454,12 @@ def build_preview() -> str:
         legend.append(
             f'    <text x="{x + 22}" y="1074" class="body-map__legend-text">{escape(text)}</text>'
         )
-    front_inner = build_base("front") + "\n" + build_muscles("front", DEMO_LEVELS)
-    back_inner = build_base("back") + "\n" + build_muscles("back", DEMO_LEVELS)
+    front_inner = build_base("front", gender=gender) + "\n" + build_muscles(
+        "front", DEMO_LEVELS, gender=gender
+    )
+    back_inner = build_base("back", gender=gender) + "\n" + build_muscles(
+        "back", DEMO_LEVELS, gender=gender
+    )
     extra_css = """
     .body-map__paper { fill: #0d0e10; }
     .body-map__swatch { fill: var(--bm-level-0); stroke: var(--bm-line); stroke-opacity: .25; stroke-width: 1; }
@@ -440,16 +468,24 @@ def build_preview() -> str:
     .body-map__swatch[data-level="3"] { fill: var(--bm-level-3); }
     .body-map__swatch[data-level="4"] { fill: var(--bm-level-4); }
 """
+    if gender == "female":
+        svg_class = "body-map body-map--preview body-map--female"
+        preview_title = "Карта нагрузки мышц — женское превью"
+        preview_heading = "Карта нагрузки мышц — женское превью"
+    else:
+        svg_class = "body-map body-map--preview"
+        preview_title = "Карта нагрузки мышц — превью спереди и сзади"
+        preview_heading = "Карта нагрузки мышц — превью"
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" class="body-map body-map--preview" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="{svg_class}" '
         'viewBox="0 0 1200 1100" role="img" aria-labelledby="preview-title">\n'
-        '  <title id="preview-title">Карта нагрузки мышц — превью спереди и сзади</title>\n'
+        f'  <title id="preview-title">{preview_title}</title>\n'
         "  <style>\n"
         + STYLE
         + extra_css
         + "  </style>\n"
         '  <rect class="body-map__paper" x="0" y="0" width="1200" height="1100"/>\n'
-        '  <text x="46" y="38" class="body-map__title">Карта нагрузки мышц — превью</text>\n'
+        f'  <text x="46" y="38" class="body-map__title">{preview_heading}</text>\n'
         '  <text x="46" y="58" class="body-map__caption">Слева — вид спереди, справа — вид сзади. Цвет задаётся через data-level на группе data-muscle.</text>\n'
         '  <g class="body-map__figure body-map__figure--front" transform="translate(0 68)">\n'
         + front_inner
@@ -726,10 +762,17 @@ def write_muscle_zones() -> list[Path]:
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    (OUT_DIR / "body-front.svg").write_text(build_svg("front"), encoding="utf-8")
-    (OUT_DIR / "body-back.svg").write_text(build_svg("back"), encoding="utf-8")
-    (OUT_DIR / "body-map-preview.svg").write_text(build_preview(), encoding="utf-8")
-    for name in ("body-front.svg", "body-back.svg", "body-map-preview.svg"):
+    generated = {
+        "body-front.svg": build_svg("front"),
+        "body-back.svg": build_svg("back"),
+        "body-map-preview.svg": build_preview(),
+        "body-front-female.svg": build_svg("front", gender="female"),
+        "body-back-female.svg": build_svg("back", gender="female"),
+        "body-map-preview-female.svg": build_preview(gender="female"),
+    }
+    for name, content in generated.items():
+        (OUT_DIR / name).write_text(content, encoding="utf-8")
+    for name in generated:
         path = OUT_DIR / name
         print(f"wrote {path} ({path.stat().st_size} bytes)")
     zones = write_muscle_zones()
