@@ -545,8 +545,8 @@ ZONE_VIEW_ASPECT = 0.625  # tall card thumbnail (e.g. 68×104)
 # Zoom around the highlighted muscle instead of always fitting the full arm
 # span: on a small card thumbnail a whole-body view made narrow regions (for
 # example one pectoral head) almost invisible.
-ZONE_MIN_VIEW_WIDTH = 140.0
-ZONE_PADDING_FACTOR = 1.25
+ZONE_MIN_VIEW_WIDTH = 120.0
+ZONE_PADDING_FACTOR = 1.15
 
 
 def _shapes_bbox(

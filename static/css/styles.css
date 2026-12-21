@@ -12988,7 +12988,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         font-size: 11px !important;
         line-height: 1.3 !important;
     }
-    #ep-list [data-ex-id] svg {
+    #ep-list [data-ex-id] svg:not(.body-map) {
         width: 20px !important;
         height: 20px !important;
         margin-top: 0 !important;
