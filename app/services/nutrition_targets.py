@@ -81,6 +81,7 @@ __all__ = [
     "normalize_activity_level",
     "normalize_goal",
     "calculate_macro_targets",
+    "apply_formula_targets",
     "calculate_reference_nutrient_targets",
 ]
 
@@ -202,6 +203,35 @@ def calculate_macro_targets(
         fat_g=float(fat),
         carbs_g=float(carbs),
     )
+
+
+def apply_formula_targets(user, formula: Optional[MacroTargets] = None) -> Optional[MacroTargets]:
+    """Bring stored formula-mode targets back in line with the profile.
+
+    For ``targets_manual == False`` the four target columns are a cache of the
+    Mifflin-St Jeor calculation, so any change to weight, height, age, gender,
+    activity or goal has to refresh them. Manual targets are never touched.
+    Returns the applied formula, or ``None`` when the user is in manual mode or
+    the body inputs are incomplete.
+    """
+    if user is None or bool(getattr(user, "targets_manual", False)):
+        return None
+    if formula is None:
+        formula = calculate_macro_targets(
+            weight_kg=getattr(user, "weight_kg", None),
+            height_cm=getattr(user, "height_cm", None),
+            age=getattr(user, "age", None),
+            gender=getattr(user, "gender", None),
+            activity_level=getattr(user, "activity_level", None),
+            goal=getattr(user, "goal", None),
+        )
+    if formula is None:
+        return None
+    user.target_calories = formula.calories
+    user.target_protein_g = formula.protein_g
+    user.target_fat_g = formula.fat_g
+    user.target_carbs_g = formula.carbs_g
+    return formula
 
 
 def calculate_reference_nutrient_targets(

@@ -562,7 +562,15 @@ export const actionMethods = {
 
             // Validate workout has exercises with completed sets before confirmation
             const session = Workouts.currentSession;
+            let totalSets = 0;
+            let completedSets = 0;
             if (session) {
+                for (const ex of session.exercises || []) {
+                    for (const s of ex.sets || []) {
+                        totalSets += 1;
+                        if (s.is_completed) completedSets += 1;
+                    }
+                }
                 const hasValidExercises = session.exercises?.some(ex =>
                     ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration_seconds > 0 || s.distance_m > 0))
                 );
@@ -580,9 +588,17 @@ export const actionMethods = {
                 }
             }
 
+            const remainingSets = Math.max(0, totalSets - completedSets);
+            const allSetsDone = totalSets > 0 && remainingSets === 0;
+            const finishMessage = allSetsDone
+                ? 'Все подходы выполнены — результат будет сохранён в истории тренировок.'
+                : remainingSets > 0
+                    ? `Невыполненные подходы (${remainingSets}) не будут сохранены. Выполнено ${completedSets} из ${totalSets}.`
+                    : 'Все невыполненные подходы не будут сохранены.';
+
             if (!await Components.confirmModal({
                 title: 'Завершить тренировку?',
-                message: 'Все невыполненные подходы не будут сохранены.',
+                message: finishMessage,
                 confirmText: 'Завершить',
                 confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
                 cancelText: 'Назад'

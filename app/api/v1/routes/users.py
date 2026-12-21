@@ -38,6 +38,7 @@ from app.services.nutrition import (
     utcnow,
 )
 from app.services.nutrition_targets import (
+    apply_formula_targets,
     calculate_macro_targets,
     normalize_activity_level,
     normalize_goal,
@@ -212,10 +213,7 @@ async def update_anthropometrics(
                 detail="Не удалось рассчитать норму калорий: проверьте пол, возраст, рост и вес",
             )
         current_user.targets_manual = False
-        current_user.target_calories = formula.calories
-        current_user.target_protein_g = formula.protein_g
-        current_user.target_fat_g = formula.fat_g
-        current_user.target_carbs_g = formula.carbs_g
+        apply_formula_targets(current_user, formula=formula)
         targets = MacroTargetsResponse(
             bmr=formula.bmr,
             tdee=formula.tdee,
