@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="teres_major" role="img" aria-labelledby="muscle-zone-region-teres_major">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="177.4 108.1 245.2 392.3" data-kind="region" data-view="back" data-region="teres_major" role="img" aria-labelledby="muscle-zone-region-teres_major">
   <title id="muscle-zone-region-teres_major">Большая круглая мышца</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="teres_major" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="teres_major" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="teres_major" data-side="right" d="M390.8 280.7C390.9 280 390.8 280 390.7 279.8C390.6 279.6 390.6 279.5 390.4 279.5C390.1 279.5 389.8 279.4 389.2 279.7C387.9 280.3 386.5 281.3 384.7 282.1C382.4 283.1 379.7 284.2 377.1 285C374.5 285.8 371.5 286.5 369 287C367 287.4 365.3 287.5 363.6 287.6C362.2 287.7 361.3 287.7 359.6 287.4C357 287 353.4 286.4 350.7 285.7C348.5 285.1 346.9 284.4 345 283.6C343 282.8 340.8 281.4 339.1 280.8C338.1 280.4 337.6 280.4 337 280.6C336.4 280.9 336.2 281 335.5 282.3C334 285.1 332.3 289.5 330.5 292.9C328.8 296.2 327.2 299.1 324.9 302.6C322.2 306.9 318.3 312.5 315.5 316.4C313.7 318.9 312.4 320.1 311.3 321.8C310.5 323 310.1 323.9 309.7 325C309.3 326.1 309.1 327.5 308.9 328.5C308.8 328.9 308.5 329.2 308.9 329C310.1 328.3 311.2 327 313.7 325.6C318.1 323.2 324.4 319.9 329.8 317.5C335.1 315.2 340.5 313.8 345.8 311.5C351.2 309.1 356.4 305.9 361.8 303.5C367.1 301.2 372.9 299.3 377.8 297.5C381.7 296 385.1 294.7 388.2 293.6C388.7 293.4 388.4 293.9 388.5 293.6C388.8 292.3 389.2 290.7 389.5 288.8C389.9 286.4 390.5 283 390.8 280.7Z"/>
       <path data-region="teres_major" data-side="left" d="M390.8 280.7C390.9 280 390.8 280 390.7 279.8C390.6 279.6 390.6 279.5 390.4 279.5C390.1 279.5 389.8 279.4 389.2 279.7C387.9 280.3 386.5 281.3 384.7 282.1C382.4 283.1 379.7 284.2 377.1 285C374.5 285.8 371.5 286.5 369 287C367 287.4 365.3 287.5 363.6 287.6C362.2 287.7 361.3 287.7 359.6 287.4C357 287 353.4 286.4 350.7 285.7C348.5 285.1 346.9 284.4 345 283.6C343 282.8 340.8 281.4 339.1 280.8C338.1 280.4 337.6 280.4 337 280.6C336.4 280.9 336.2 281 335.5 282.3C334 285.1 332.3 289.5 330.5 292.9C328.8 296.2 327.2 299.1 324.9 302.6C322.2 306.9 318.3 312.5 315.5 316.4C313.7 318.9 312.4 320.1 311.3 321.8C310.5 323 310.1 323.9 309.7 325C309.3 326.1 309.1 327.5 308.9 328.5C308.8 328.9 308.5 329.2 308.9 329C310.1 328.3 311.2 327 313.7 325.6C318.1 323.2 324.4 319.9 329.8 317.5C335.1 315.2 340.5 313.8 345.8 311.5C351.2 309.1 356.4 305.9 361.8 303.5C367.1 301.2 372.9 299.3 377.8 297.5C381.7 296 385.1 294.7 388.2 293.6C388.7 293.4 388.4 293.9 388.5 293.6C388.8 292.3 389.2 290.7 389.5 288.8C389.9 286.4 390.5 283 390.8 280.7Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

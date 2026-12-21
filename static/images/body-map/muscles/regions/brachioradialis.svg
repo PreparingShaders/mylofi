@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="front" data-region="brachioradialis" role="img" aria-labelledby="muscle-zone-region-brachioradialis">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="89.4 50.1 421.2 673.9" data-kind="region" data-view="front" data-region="brachioradialis" role="img" aria-labelledby="muscle-zone-region-brachioradialis">
   <title id="muscle-zone-region-brachioradialis">Плечелучевая мышца</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -67,7 +68,7 @@
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973"/>
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="brachioradialis" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="brachioradialis" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="forearm_brachioradialis" data-side="right" d="M441.3 333.6C440.8 333.7 440.4 334 439.8 335.2C438.4 337.9 436.8 341.6 435.4 345.3C433.8 349.4 431.9 354.1 430.7 358.6C429.4 363.2 428.4 368.1 427.9 372.6C427.4 376.7 427.6 380.2 427.8 384.5C428.1 389.3 428.6 395.2 429.4 399.9C430 403.7 431.1 406.8 432.1 410C433.1 412.9 434.3 415.6 435.4 418.2C436.5 420.6 437.2 422.1 438.7 424.9C440.9 428.9 444.3 434.8 446.5 438.5C447.3 439.8 447.3 439.7 447.7 440.1C448 440.4 448.4 440.6 448.7 440.6C449 440.6 449.3 440.4 449.5 440.2C449.8 439.9 449.9 439.7 450.1 439.1C450.4 438.1 450.7 437.7 450.9 435.5C451.3 430.8 451.2 425.8 451.9 418.3C452.9 407 454.9 389.9 455.9 379.1C456.3 374.8 456.2 375.1 456 372.8C455.8 370 455.5 366.8 454.8 363.6C454 360.2 453 356.9 451.5 353C449.6 348.2 446.5 341.7 444.5 337.5C443.6 335.5 443.2 335.2 442.6 334.4C442.2 333.9 441.7 333.5 441.3 333.6Z"/>
       <path data-region="forearm_brachioradialis" data-side="left" d="M441.3 333.6C440.8 333.7 440.4 334 439.8 335.2C438.4 337.9 436.8 341.6 435.4 345.3C433.8 349.4 431.9 354.1 430.7 358.6C429.4 363.2 428.4 368.1 427.9 372.6C427.4 376.7 427.6 380.2 427.8 384.5C428.1 389.3 428.6 395.2 429.4 399.9C430 403.7 431.1 406.8 432.1 410C433.1 412.9 434.3 415.6 435.4 418.2C436.5 420.6 437.2 422.1 438.7 424.9C440.9 428.9 444.3 434.8 446.5 438.5C447.3 439.8 447.3 439.7 447.7 440.1C448 440.4 448.4 440.6 448.7 440.6C449 440.6 449.3 440.4 449.5 440.2C449.8 439.9 449.9 439.7 450.1 439.1C450.4 438.1 450.7 437.7 450.9 435.5C451.3 430.8 451.2 425.8 451.9 418.3C452.9 407 454.9 389.9 455.9 379.1C456.3 374.8 456.2 375.1 456 372.8C455.8 370 455.5 366.8 454.8 363.6C454 360.2 453 356.9 451.5 353C449.6 348.2 446.5 341.7 444.5 337.5C443.6 335.5 443.2 335.2 442.6 334.4C442.2 333.9 441.7 333.5 441.3 333.6Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

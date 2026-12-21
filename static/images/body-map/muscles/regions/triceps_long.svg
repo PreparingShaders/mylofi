@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="triceps_long" role="img" aria-labelledby="muscle-zone-region-triceps_long">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="142.2 53.9 315.6 505" data-kind="region" data-view="back" data-region="triceps_long" role="img" aria-labelledby="muscle-zone-region-triceps_long">
   <title id="muscle-zone-region-triceps_long">Трицепс (длинная головка)</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="triceps_long" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="triceps_long" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="triceps_long" data-side="right" d="M399.6 254.5C399.1 254.7 398.7 255.1 398.4 255.8C398 256.7 398.1 256.1 397.5 259.3C395.5 269.4 392.7 285.6 390.7 295.7C389.7 301.1 389 303 388.5 305.9C388.2 307.7 388.1 307.8 388.4 309.7C389 313.2 389.9 317.9 391.3 322.1C392.9 326.7 395.4 332.2 397.4 336.3C398.9 339.3 400.2 340.9 401.9 343.2C403.6 345.6 405.7 348.4 407.6 350.5C409.1 352.3 410.7 353.6 412.1 354.9C413.3 356 414.6 357.1 415.6 357.8C416.1 358.2 416.6 358.5 416.8 358.3C417 358.1 417.2 357.9 416.9 356.5C416 352.3 413.9 346.3 413 341.4C412.1 336.7 411.6 332 411.5 327.7C411.4 324.1 411.8 321.2 412.3 317.7C412.9 313.7 414.3 308.8 414.8 305.1C415.1 302.5 415.1 301.1 414.7 298.9C414.3 296.4 413.3 294.8 412.5 291C411.1 284.7 409.5 275.1 408.2 268.8C407.4 264.8 406.7 262.5 406 260.1C405.6 258.7 405.3 258.3 404.8 257.5C404.4 256.8 403.9 256.3 403.3 255.8C402.8 255.3 402.1 254.9 401.5 254.7C400.9 254.5 400.1 254.3 399.6 254.5Z"/>
       <path data-region="triceps_long" data-side="left" d="M399.6 254.5C399.1 254.7 398.7 255.1 398.4 255.8C398 256.7 398.1 256.1 397.5 259.3C395.5 269.4 392.7 285.6 390.7 295.7C389.7 301.1 389 303 388.5 305.9C388.2 307.7 388.1 307.8 388.4 309.7C389 313.2 389.9 317.9 391.3 322.1C392.9 326.7 395.4 332.2 397.4 336.3C398.9 339.3 400.2 340.9 401.9 343.2C403.6 345.6 405.7 348.4 407.6 350.5C409.1 352.3 410.7 353.6 412.1 354.9C413.3 356 414.6 357.1 415.6 357.8C416.1 358.2 416.6 358.5 416.8 358.3C417 358.1 417.2 357.9 416.9 356.5C416 352.3 413.9 346.3 413 341.4C412.1 336.7 411.6 332 411.5 327.7C411.4 324.1 411.8 321.2 412.3 317.7C412.9 313.7 414.3 308.8 414.8 305.1C415.1 302.5 415.1 301.1 414.7 298.9C414.3 296.4 413.3 294.8 412.5 291C411.1 284.7 409.5 275.1 408.2 268.8C407.4 264.8 406.7 262.5 406 260.1C405.6 258.7 405.3 258.3 404.8 257.5C404.4 256.8 403.9 256.3 403.3 255.8C402.8 255.3 402.1 254.9 401.5 254.7C400.9 254.5 400.1 254.3 399.6 254.5Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

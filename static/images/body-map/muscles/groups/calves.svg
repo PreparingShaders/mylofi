@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--group" viewBox="0 0 600 1000" data-kind="group" data-view="back" data-muscle="calves" role="img" aria-labelledby="muscle-zone-group-calves">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--group" viewBox="179.2 613.4 241.7 386.6" data-kind="group" data-view="back" data-muscle="calves" role="img" aria-labelledby="muscle-zone-group-calves">
   <title id="muscle-zone-group-calves">Икры</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-muscle="calves" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-muscle="calves" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="gastrocnemius_medialis" data-side="right" d="M343 698.3C342.8 698.6 342.6 698.9 342.4 699.4C342.1 700.1 341.9 700.8 341.5 702C340.9 704 340.2 706.7 339.5 709C338.8 711.3 338.1 713.7 337.5 716C336.9 718.1 336.5 720 336 722C335.6 724 335.2 726.2 334.8 728C334.5 729.4 334.5 728.6 333.9 731.6C332.1 740.6 329 754.5 327.4 764C326.3 770.7 326 775.6 325.7 780.1C325.5 782.8 325.6 783.2 325.8 785.6C326.1 789.1 326.5 793.5 327.3 797.7C328.1 802.4 329.6 808.2 330.6 812.2C331 813.7 331.1 813.5 331.5 814C331.9 814.5 332.1 814.8 332.9 815.2C334.1 815.8 336.2 816.6 337.5 817C338.3 817.3 338.8 817.3 339.4 817.3C340 817.3 340.6 817.2 341.2 816.9C341.8 816.6 342.2 816.5 342.8 815.7C344 814.1 345.6 811.9 346.7 809.6C347.9 807.1 348.9 804.4 349.8 801.4C350.8 798 351.6 793.7 352.6 790.6C353.2 788.5 354.1 787.2 354.6 785.8C354.9 785.1 354.8 785.7 354.8 784.4C354.6 780.4 354.1 774.6 354 769.9C353.9 765.6 354.5 762.8 354.2 757.4C353.8 749.3 352.7 737.4 351.9 729.5C351.4 724.6 351 722.3 350.4 719C349.9 716.1 349.4 713.7 348.7 710.9C347.9 707.8 346.6 703.8 345.7 701.1C345.2 699.7 344.9 699.3 344.4 698.7C344.1 698.3 343.8 698.2 343.5 698.1C343.3 698 343.1 698.1 343 698.3Z"/>
       <path data-region="gastrocnemius_medialis" data-side="left" d="M343 698.3C342.8 698.6 342.6 698.9 342.4 699.4C342.1 700.1 341.9 700.8 341.5 702C340.9 704 340.2 706.7 339.5 709C338.8 711.3 338.1 713.7 337.5 716C336.9 718.1 336.5 720 336 722C335.6 724 335.2 726.2 334.8 728C334.5 729.4 334.5 728.6 333.9 731.6C332.1 740.6 329 754.5 327.4 764C326.3 770.7 326 775.6 325.7 780.1C325.5 782.8 325.6 783.2 325.8 785.6C326.1 789.1 326.5 793.5 327.3 797.7C328.1 802.4 329.6 808.2 330.6 812.2C331 813.7 331.1 813.5 331.5 814C331.9 814.5 332.1 814.8 332.9 815.2C334.1 815.8 336.2 816.6 337.5 817C338.3 817.3 338.8 817.3 339.4 817.3C340 817.3 340.6 817.2 341.2 816.9C341.8 816.6 342.2 816.5 342.8 815.7C344 814.1 345.6 811.9 346.7 809.6C347.9 807.1 348.9 804.4 349.8 801.4C350.8 798 351.6 793.7 352.6 790.6C353.2 788.5 354.1 787.2 354.6 785.8C354.9 785.1 354.8 785.7 354.8 784.4C354.6 780.4 354.1 774.6 354 769.9C353.9 765.6 354.5 762.8 354.2 757.4C353.8 749.3 352.7 737.4 351.9 729.5C351.4 724.6 351 722.3 350.4 719C349.9 716.1 349.4 713.7 348.7 710.9C347.9 707.8 346.6 703.8 345.7 701.1C345.2 699.7 344.9 699.3 344.4 698.7C344.1 698.3 343.8 698.2 343.5 698.1C343.3 698 343.1 698.1 343 698.3Z" transform="translate(600 0) scale(-1 1)"/>
       <path data-region="gastrocnemius_lateralis" data-side="right" d="M369 690.4C368.7 690.5 368.2 690.7 367.9 691.3C367.3 692.3 367 692.9 366.3 695.3C364.8 700.5 362.7 707.8 361.4 714.1C360.1 720.3 359.3 727.1 358.5 732.9C357.9 737.7 357.5 741.7 357.1 745.9C356.7 749.9 356.4 753.5 356.3 757.5C356.2 761.7 356.2 766 356.3 770.3C356.5 774.7 356.7 779.5 357.2 783.5C357.6 786.8 358.4 789.6 359.1 792.3C359.7 794.5 360.1 796.1 360.9 798C361.7 800 362.8 802.2 363.8 804C364.6 805.5 365.3 806.7 366.3 807.7C367.2 808.6 368.3 809.4 369.3 809.9C370.2 810.3 371.2 810.5 372.2 810.4C373.3 810.3 374.6 809.9 375.7 809.2C376.9 808.4 378.2 807.1 379.1 806C379.9 805.2 380.2 804.7 380.8 803.5C381.8 801.6 383 799.1 384 796.8C385 794.4 386.1 791.6 386.9 789.2C387.6 787.1 387.9 785.6 388.3 783.4C388.8 780.9 389.2 777.8 389.4 775.1C389.6 772.6 389.8 771.2 389.5 767.9C389 762.7 388.2 755.8 387.2 749.6C386.1 743.1 384.6 736.1 383.1 729.8C381.7 724 379.9 718.3 378.4 713.3C377.1 709.1 376 705.7 374.7 702.1C373.5 698.7 372 695.1 370.8 692.5C370.3 691.3 370.1 691.2 369.7 690.8C369.5 690.5 369.3 690.3 369 690.4Z"/>

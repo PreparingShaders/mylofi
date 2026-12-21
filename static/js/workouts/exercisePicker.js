@@ -180,8 +180,13 @@ export const ExercisePicker = {
         `;
 
         const roleLabel = (role) => {
-            if (role === 'primary') return 'Основное';
-            if (role === 'secondary') return 'Вспомогательное';
+            if (role === 'primary') return 'Основная';
+            if (role === 'secondary') return 'Вспомогательная';
+            return '';
+        };
+        const roleHint = (role) => {
+            if (role === 'primary') return 'Основная целевая зона упражнения';
+            if (role === 'secondary') return 'Вспомогательная зона (синергист)';
             return '';
         };
 
@@ -195,7 +200,7 @@ export const ExercisePicker = {
             // the only accent, everything else is muted secondary context.
             const metaParts = [];
             if (matchedRole && !options.hideRole) {
-                metaParts.push(`<span class="ep-meta-role ep-meta-role--${matchedRole}">${roleLabel(matchedRole)}</span>`);
+                metaParts.push(`<span class="ep-meta-role ep-meta-role--${matchedRole}" title="${roleHint(matchedRole)}">${roleLabel(matchedRole)}</span>`);
             }
             if (showGroup) metaParts.push(`<span>${groupLabel(ex.muscle_group)}</span>`);
             metaParts.push(`<span>${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>`);
@@ -383,14 +388,15 @@ export const ExercisePicker = {
             const primaryCount = filterExercisesByTarget(allForTarget, { ...mapTarget, role: 'primary' }).length;
             const secondaryCount = Math.max(0, allForTarget.length - primaryCount);
             const roles = [
-                ['any', 'Все', allForTarget.length],
-                ['primary', 'Основные', primaryCount],
-                ['secondary', 'Вспомогательные', secondaryCount],
+                ['any', 'Все', allForTarget.length, 'Все упражнения для выбранной зоны'],
+                ['primary', 'Основные', primaryCount, 'Зона — основная цель упражнения'],
+                ['secondary', 'Вспомогательные', secondaryCount, 'Зона работает как вспомогательная'],
             ];
             el.innerHTML = `
                 <div class="ep-role-tabs" role="group" aria-label="Роль цели">
-                    ${roles.map(([key, label, count]) => `
+                    ${roles.map(([key, label, count, title]) => `
                         <button type="button" data-ep-role-tab="${key}" aria-pressed="${mapRole === key}"
+                                title="${title}"
                                 class="ep-role-tab ${mapRole === key ? 'is-active' : ''}">
                             <span>${label}</span><b>${count}</b>
                         </button>

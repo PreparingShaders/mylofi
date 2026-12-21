@@ -12751,10 +12751,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     border-radius: 9px;
 }
 .ep-exercise-card .ep-exercise-zone .muscle-zone-thumb {
-    width: 48px;
-    height: 78px;
-    padding: 3px;
-    border-radius: 12px;
+    width: 64px;
+    height: 104px;
+    padding: 4px;
+    border-radius: 14px;
 }
 .ce-target-chip {
     display: flex;
@@ -12973,10 +12973,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         border-radius: 15px !important;
     }
     #ep-list .ep-exercise-card .ep-exercise-zone .muscle-zone-thumb {
-        width: 44px !important;
-        height: 72px !important;
-        padding: 2px;
-        border-radius: 11px;
+        width: 60px !important;
+        height: 96px !important;
+        padding: 3px;
+        border-radius: 13px;
     }
     #ep-list .ep-exercise-title {
         font-size: 14.5px !important;

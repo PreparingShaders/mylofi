@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="front" data-region="rectus_abdominis" role="img" aria-labelledby="muscle-zone-region-rectus_abdominis">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="195 231.1 210 336" data-kind="region" data-view="front" data-region="rectus_abdominis" role="img" aria-labelledby="muscle-zone-region-rectus_abdominis">
   <title id="muscle-zone-region-rectus_abdominis">Прямая мышца пресса</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -67,7 +68,7 @@
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973"/>
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="rectus_abdominis" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="rectus_abdominis" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="abs_segment_1" data-side="right" d="M306.9 290.4C306.4 290.7 305.7 291.2 305.3 291.7C304.9 292.3 304.6 292.6 304.3 293.7C303.9 295.5 303.4 298.4 303.2 300.4C303.1 301.9 303.2 303.2 303.3 304.4C303.4 305.5 303.6 306.4 303.8 307.4C304 308.3 304.3 309.3 304.7 310.1C305.1 311 305.7 311.8 306.4 312.5C307.1 313.2 307.5 313.5 308.8 314.1C311.3 315.1 314.2 315.8 317.8 317.3C322.6 319.3 329.5 322.8 334 324.6C335.8 325.3 335.9 325.2 336.8 325C337.7 324.9 338.6 324.5 339.3 323.7C340.2 322.8 341.1 321.5 341.6 319.9C342.2 318 342.7 315.3 342.8 313.2C342.9 311.3 342.4 309.4 342.1 307.9C341.9 306.9 341.6 306.5 341.2 305.9C340.8 305.3 340.6 304.7 339.9 304.1C338.8 303.1 337.4 302.1 335.6 301.1C333.1 299.7 330.6 298.3 327 296.8C322.2 294.7 315.1 292 310.5 290.4C308.9 289.8 309 290.1 308.3 290.1C307.8 290.1 307.4 290.2 306.9 290.4Z"/>
       <path data-region="abs_segment_1" data-side="left" d="M306.9 290.4C306.4 290.7 305.7 291.2 305.3 291.7C304.9 292.3 304.6 292.6 304.3 293.7C303.9 295.5 303.4 298.4 303.2 300.4C303.1 301.9 303.2 303.2 303.3 304.4C303.4 305.5 303.6 306.4 303.8 307.4C304 308.3 304.3 309.3 304.7 310.1C305.1 311 305.7 311.8 306.4 312.5C307.1 313.2 307.5 313.5 308.8 314.1C311.3 315.1 314.2 315.8 317.8 317.3C322.6 319.3 329.5 322.8 334 324.6C335.8 325.3 335.9 325.2 336.8 325C337.7 324.9 338.6 324.5 339.3 323.7C340.2 322.8 341.1 321.5 341.6 319.9C342.2 318 342.7 315.3 342.8 313.2C342.9 311.3 342.4 309.4 342.1 307.9C341.9 306.9 341.6 306.5 341.2 305.9C340.8 305.3 340.6 304.7 339.9 304.1C338.8 303.1 337.4 302.1 335.6 301.1C333.1 299.7 330.6 298.3 327 296.8C322.2 294.7 315.1 292 310.5 290.4C308.9 289.8 309 290.1 308.3 290.1C307.8 290.1 307.4 290.2 306.9 290.4Z" transform="translate(600 0) scale(-1 1)"/>
       <path data-region="abs_segment_2" data-side="right" d="M308.3 320.8C307.6 321 306.9 321.3 306.4 321.8C305.9 322.3 305.5 322.9 305.2 323.6C304.8 324.4 304.6 325.2 304.3 326.4C303.9 328.1 303.4 329.9 303.3 332.4C303.1 335.9 303.1 341 303.3 344.3C303.4 346.2 303.8 346.8 304.2 347.9C304.6 348.9 305.1 349.8 305.8 350.5C306.6 351.3 307.5 352 308.8 352.6C310.4 353.3 311.5 353.8 314.5 354.3C319.9 355.3 328.7 356.6 334.1 357.2C336.2 357.4 336.2 357.2 337.1 356.9C337.9 356.7 338.5 356.3 339 355.8C339.5 355.3 339.9 354.7 340.3 354C340.7 353.2 341 352.3 341.3 351.3C341.6 350.1 341.9 348.8 342 347.5C342.1 346 342.2 344.4 342.1 342.8C342 341.1 341.8 339.3 341.2 337.6C340.5 335.8 339.3 333.8 338.3 332.4C337.6 331.4 336.9 331 336 330.3C334.9 329.5 334 328.7 332.3 327.8C329.7 326.4 326.2 324.5 322.9 323.3C319.7 322.1 315.6 321.4 312.8 320.8C311.5 320.5 311.3 320.5 310.5 320.5C309.8 320.5 309 320.6 308.3 320.8Z"/>

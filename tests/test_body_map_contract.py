@@ -210,7 +210,13 @@ def _assert_muscle_zone_svg(
     assert f"muscle-zone--{kind}" in root.attrib.get("class", "")
     assert root.attrib.get("data-kind") == kind
     assert root.attrib.get("data-view") == view
-    assert root.attrib.get("viewBox") == "0 0 600 1000"
+    view_box = [float(part) for part in root.attrib.get("viewBox", "").split()]
+    assert len(view_box) == 4, f"bad viewBox for {slug}"
+    view_x, view_y, view_w, view_h = view_box
+    assert 0 <= view_x < 600 and 0 <= view_y < 1000
+    assert view_w > 0 and view_h > 0
+    assert view_x + view_w <= 600 + 1e-6
+    assert view_y + view_h <= 1000 + 1e-6
     scope_attr = "data-muscle" if kind == "group" else "data-region"
     assert root.attrib.get(scope_attr) == slug
     assert root.find(f"{SVG_NS}title") is not None

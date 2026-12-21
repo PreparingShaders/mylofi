@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="lats" role="img" aria-labelledby="muscle-zone-region-lats">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="180.8 164.5 238.4 381.5" data-kind="region" data-view="back" data-region="lats" role="img" aria-labelledby="muscle-zone-region-lats">
   <title id="muscle-zone-region-lats">Широчайшие мышцы</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="lats" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="lats" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="lats" data-side="right" d="M367.3 362.4C368.3 360.7 368.2 361.2 368.8 360.8C369.5 360.4 370.8 360.3 371.1 359.8C371.4 359.3 370.7 358.4 370.7 357.7C370.7 357.2 370.5 357.2 370.9 356.2C371.9 353.5 373.5 349.9 374.7 346.6C375.9 343.2 376.9 340.6 378.2 336.1C380.1 329.6 382.5 321 384.3 313.8C385.9 307.2 389.5 297.6 388.3 294.7C387.4 292.5 382.1 297.1 378.2 298.5C373.4 300.3 367.5 302.2 362.2 304.5C356.8 306.9 351.6 310.1 346.2 312.5C340.9 314.8 335.5 316.2 330.2 318.5C324.8 320.9 318.7 324.1 314.3 326.5C311.7 327.9 310.7 329 309.3 330C309 330.2 309 329.9 309 330.1C309 330.6 308.9 331.1 309.1 332.1C309.4 333.7 309.8 336 310.4 337.9C311.1 339.9 311.6 341.4 313 344C315.2 348.1 317.9 353 321.3 358C325.4 364 331.6 371.4 335.3 377C337.6 380.4 338.3 382.2 339.4 385C340.5 387.8 341.3 390.8 341.9 393.7C342.5 396.5 342.9 399.4 343.2 402C343.4 404.3 343.4 406.6 343.5 408.3C343.5 409 343.5 409.2 343.7 409.2C343.9 409.2 344.2 409.4 344.7 408.2C346.2 404.4 347.6 398.8 349.5 394.3C351.3 389.9 353.1 386.3 355.7 381.6C359 375.7 364 367.7 367.3 362.4Z"/>
       <path data-region="lats" data-side="left" d="M367.3 362.4C368.3 360.7 368.2 361.2 368.8 360.8C369.5 360.4 370.8 360.3 371.1 359.8C371.4 359.3 370.7 358.4 370.7 357.7C370.7 357.2 370.5 357.2 370.9 356.2C371.9 353.5 373.5 349.9 374.7 346.6C375.9 343.2 376.9 340.6 378.2 336.1C380.1 329.6 382.5 321 384.3 313.8C385.9 307.2 389.5 297.6 388.3 294.7C387.4 292.5 382.1 297.1 378.2 298.5C373.4 300.3 367.5 302.2 362.2 304.5C356.8 306.9 351.6 310.1 346.2 312.5C340.9 314.8 335.5 316.2 330.2 318.5C324.8 320.9 318.7 324.1 314.3 326.5C311.7 327.9 310.7 329 309.3 330C309 330.2 309 329.9 309 330.1C309 330.6 308.9 331.1 309.1 332.1C309.4 333.7 309.8 336 310.4 337.9C311.1 339.9 311.6 341.4 313 344C315.2 348.1 317.9 353 321.3 358C325.4 364 331.6 371.4 335.3 377C337.6 380.4 338.3 382.2 339.4 385C340.5 387.8 341.3 390.8 341.9 393.7C342.5 396.5 342.9 399.4 343.2 402C343.4 404.3 343.4 406.6 343.5 408.3C343.5 409 343.5 409.2 343.7 409.2C343.9 409.2 344.2 409.4 344.7 408.2C346.2 404.4 347.6 398.8 349.5 394.3C351.3 389.9 353.1 386.3 355.7 381.6C359 375.7 364 367.7 367.3 362.4Z" transform="translate(600 0) scale(-1 1)"/>
       <path data-region="lats" data-side="right" d="M358.3 385.5C358.2 386.3 358.3 386.3 358.8 387.1C360 388.8 362.1 391.1 363.4 393C364.5 394.6 365.1 395.3 366.2 397.5C367.9 400.9 370.2 406.2 371.6 409.8C372.5 412.1 372.8 413.7 373.3 415.2C373.5 415.7 373.6 415.8 373.8 415.8C374 415.8 374.4 415.7 374.5 415C374.8 413 375.3 410.7 375.2 407.7C375.1 403.4 374.5 398.3 373.9 393.2C373.2 387.5 371.9 380.5 371.3 375.1C370.9 371 371.2 367.6 371 364.7C371 363.9 370.8 364.1 370.7 363.9C370.6 363.8 370.5 363.8 370.4 363.8C370.2 363.8 370 363.9 369.7 364.1C369.3 364.5 369.1 364.5 368.4 365.6C366.7 368.2 364.2 372.1 362.5 375C361.2 377.2 360.4 379 359.6 380.9C359 382.5 358.5 384.2 358.3 385.5Z"/>

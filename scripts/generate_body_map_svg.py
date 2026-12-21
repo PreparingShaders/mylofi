@@ -470,38 +470,39 @@ def build_preview() -> str:
 
 ZONE_STYLE = """
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
 """
 
@@ -526,6 +527,43 @@ def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]
     return shapes
 
 
+ZONE_VIEW_ASPECT = 0.625  # matches the tall card thumbnail (e.g. 60×96)
+
+
+def _zone_viewbox(shapes: list[tuple[str, list[list[float]]]]) -> str:
+    """Crop the full-body view around the highlighted zone so the thumbnail
+    stays legible: the target keeps its body context but fills the frame."""
+    xs: list[float] = []
+    ys: list[float] = []
+    for _region, pts in shapes:
+        for point in pts:
+            x, y = float(point[0]), float(point[1])
+            xs.extend((x, WIDTH - x))
+            ys.append(y)
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    bbox_w = max_x - min_x
+    bbox_h = max_y - min_y
+    center_x = (min_x + max_x) / 2
+    center_y = (min_y + max_y) / 2
+
+    view_w = max(bbox_w * 1.35, bbox_h * 1.35 * ZONE_VIEW_ASPECT, 210.0)
+    view_h = view_w / ZONE_VIEW_ASPECT
+    if view_w > WIDTH:
+        view_w = float(WIDTH)
+        view_h = view_w / ZONE_VIEW_ASPECT
+    if view_h > HEIGHT:
+        view_h = float(HEIGHT)
+        view_w = view_h * ZONE_VIEW_ASPECT
+
+    view_x = min(max(center_x - view_w / 2, 0.0), WIDTH - view_w)
+    view_y = min(max(center_y - view_h / 2, 0.0), HEIGHT - view_h)
+    return (
+        f"{_fmt(view_x)} {_fmt(view_y)} "
+        f"{_fmt(view_w)} {_fmt(view_h)}"
+    )
+
+
 def build_muscle_zone_svg(
     *,
     slug: str,
@@ -547,9 +585,10 @@ def build_muscle_zone_svg(
 
     title_id = f"muscle-zone-{kind}-{slug}"
     scope_attr = "data-muscle" if kind == "group" else "data-region"
+    view_box = _zone_viewbox(shapes)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'class="muscle-zone muscle-zone--{kind}" viewBox="0 0 {WIDTH} {HEIGHT}" '
+        f'class="muscle-zone muscle-zone--{kind}" viewBox="{view_box}" '
         f'data-kind="{kind}" data-view="{view}" {scope_attr}="{slug}" '
         f'role="img" aria-labelledby="{title_id}">\n'
         f'  <title id="{title_id}">{escape(label)}</title>\n'
@@ -559,7 +598,7 @@ def build_muscle_zone_svg(
         + build_base(view)
         + "\n"
         f'  <g class="muscle-zone__target" {scope_attr}="{slug}" '
-        'fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">\n'
+        'fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">\n'
         + "\n".join(paths)
         + "\n  </g>\n"
         "</svg>\n"

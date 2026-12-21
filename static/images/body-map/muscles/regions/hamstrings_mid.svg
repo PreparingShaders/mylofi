@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="hamstrings_mid" role="img" aria-labelledby="muscle-zone-region-hamstrings_mid">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="180.8 437.1 238.4 381.5" data-kind="region" data-view="back" data-region="hamstrings_mid" role="img" aria-labelledby="muscle-zone-region-hamstrings_mid">
   <title id="muscle-zone-region-hamstrings_mid">Бицепс бедра (средняя часть)</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="hamstrings_mid" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="hamstrings_mid" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="hamstrings_mid" data-side="right" d="M367.6 550.8C365.5 551.5 362.1 552.7 360 553.7C358.6 554.4 358.4 555.2 357.3 556C355.9 557 353.7 558.3 352.4 559.2C351.8 559.6 351.8 559.7 351.7 560.1C351.5 560.6 351.4 561 351.5 561.8C351.7 563 352 562.8 352.5 566C353.8 574.6 355.7 587.3 356.7 597.1C357.6 605.7 357.7 613.5 358.4 621.2C359 628.4 359.6 634.7 360.5 641.9C361.5 649.8 362.8 659.6 364.1 666.7C365 671.4 365.3 672.9 367 677.4C369.5 684.2 373.9 694.2 376.6 700.6C377.7 703.2 377.8 703.4 378.3 704.5C378.5 704.9 378.6 705 378.7 704.9C378.8 704.6 379 705 379 703.3C379.1 697.3 378.8 687.9 379 681.8C379.1 677.9 379 678 379.9 673.3C381.7 663.9 385.3 649 387.1 639.5C388.1 634.6 388.4 632.7 388.3 630.1C388.2 628.4 387.5 627.7 386.6 626.4C385.4 624.6 383.2 622.6 382.1 620.8C381.3 619.5 380.9 619.1 380.7 617.2C380.3 613.6 380.7 609 380.4 604.3C380.1 598.8 379.4 592.2 378.9 586.6C378.4 581.5 378 576.2 377.4 572.1C377 569.5 376.8 568.6 376 566.3C375 563.2 373.3 559 372 556.1C371.1 554.2 370.1 553 369.3 551.9C368.9 551.4 368.7 551.3 368.4 551.1C368.1 550.9 368.3 550.6 367.6 550.8Z"/>
       <path data-region="hamstrings_mid" data-side="left" d="M367.6 550.8C365.5 551.5 362.1 552.7 360 553.7C358.6 554.4 358.4 555.2 357.3 556C355.9 557 353.7 558.3 352.4 559.2C351.8 559.6 351.8 559.7 351.7 560.1C351.5 560.6 351.4 561 351.5 561.8C351.7 563 352 562.8 352.5 566C353.8 574.6 355.7 587.3 356.7 597.1C357.6 605.7 357.7 613.5 358.4 621.2C359 628.4 359.6 634.7 360.5 641.9C361.5 649.8 362.8 659.6 364.1 666.7C365 671.4 365.3 672.9 367 677.4C369.5 684.2 373.9 694.2 376.6 700.6C377.7 703.2 377.8 703.4 378.3 704.5C378.5 704.9 378.6 705 378.7 704.9C378.8 704.6 379 705 379 703.3C379.1 697.3 378.8 687.9 379 681.8C379.1 677.9 379 678 379.9 673.3C381.7 663.9 385.3 649 387.1 639.5C388.1 634.6 388.4 632.7 388.3 630.1C388.2 628.4 387.5 627.7 386.6 626.4C385.4 624.6 383.2 622.6 382.1 620.8C381.3 619.5 380.9 619.1 380.7 617.2C380.3 613.6 380.7 609 380.4 604.3C380.1 598.8 379.4 592.2 378.9 586.6C378.4 581.5 378 576.2 377.4 572.1C377 569.5 376.8 568.6 376 566.3C375 563.2 373.3 559 372 556.1C371.1 554.2 370.1 553 369.3 551.9C368.9 551.4 368.7 551.3 368.4 551.1C368.1 550.9 368.3 550.6 367.6 550.8Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

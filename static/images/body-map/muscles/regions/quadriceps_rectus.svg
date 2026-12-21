@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="front" data-region="quadriceps_rectus" role="img" aria-labelledby="muscle-zone-region-quadriceps_rectus">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="190.5 382.1 219 350.4" data-kind="region" data-view="front" data-region="quadriceps_rectus" role="img" aria-labelledby="muscle-zone-region-quadriceps_rectus">
   <title id="muscle-zone-region-quadriceps_rectus">Прямая мышца бедра</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -67,7 +68,7 @@
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973"/>
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="quadriceps_rectus" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="quadriceps_rectus" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="quadriceps_rectus" data-side="right" d="M361.8 456.6C361.6 456.7 361.5 456.9 361.4 457.1C361.3 457.4 361.3 457.2 361.2 458.2C360.9 461.4 360.7 465.5 360.2 469.8C359.6 475 359 480.7 358.1 486.5C357.1 492.9 355.7 500.6 354.4 506.6C353.4 511.2 352.9 513.5 351.4 518.3C349.3 525.2 345.9 534.7 343.8 541.6C342.2 546.7 341 550.7 340.3 554.2C339.9 556.1 340.6 556.4 340.5 557.8C340.4 559.7 340 561.2 339.9 564C339.8 568.6 339.6 574.7 339.9 580C340.1 585.2 340.8 590.4 341.4 595.3C342 599.7 342.6 603.4 343.6 607.9C344.8 613.1 346.7 619.7 347.9 624.6C348.7 628 348.9 629.4 349.5 632.7C350.2 637.2 351.3 643.2 351.8 647.8C352.2 651.4 351.9 654.5 352.1 657.1C352.1 657.8 352.2 657.6 352.4 657.8C352.5 657.9 352.3 658 353 658C355.6 657.8 359.6 657.4 362.1 657.1C362.8 657 362.6 656.9 362.8 656.7C363 656.5 363.1 656.8 363.2 655.9C363.7 652.5 363.6 648.3 364.6 643.9C365.8 638.6 368.3 632.4 369.9 626.8C371.4 621.6 372.5 616.8 373.7 611.5C375 605.8 376.5 599.5 377.5 593.9C378.4 588.9 379.1 585 379.6 579.6C380.3 573 380.8 564.6 381.1 557.9C381.3 552.3 381.2 547.4 381.1 542.8C381 539 380.8 537.2 380.3 532.7C379.5 525.7 378 515.9 377.1 508.5C376.4 502.6 376.5 497.3 375.5 492.8C374.8 489.4 373.3 487.9 372.1 484.8C370.6 480.8 368.9 476 367.5 471.5C366 466.9 364.7 461.3 363.4 457.4C363 456.3 362.9 456.7 362.6 456.6C362.4 456.5 362 456.5 361.8 456.6Z"/>
       <path data-region="quadriceps_rectus" data-side="left" d="M361.8 456.6C361.6 456.7 361.5 456.9 361.4 457.1C361.3 457.4 361.3 457.2 361.2 458.2C360.9 461.4 360.7 465.5 360.2 469.8C359.6 475 359 480.7 358.1 486.5C357.1 492.9 355.7 500.6 354.4 506.6C353.4 511.2 352.9 513.5 351.4 518.3C349.3 525.2 345.9 534.7 343.8 541.6C342.2 546.7 341 550.7 340.3 554.2C339.9 556.1 340.6 556.4 340.5 557.8C340.4 559.7 340 561.2 339.9 564C339.8 568.6 339.6 574.7 339.9 580C340.1 585.2 340.8 590.4 341.4 595.3C342 599.7 342.6 603.4 343.6 607.9C344.8 613.1 346.7 619.7 347.9 624.6C348.7 628 348.9 629.4 349.5 632.7C350.2 637.2 351.3 643.2 351.8 647.8C352.2 651.4 351.9 654.5 352.1 657.1C352.1 657.8 352.2 657.6 352.4 657.8C352.5 657.9 352.3 658 353 658C355.6 657.8 359.6 657.4 362.1 657.1C362.8 657 362.6 656.9 362.8 656.7C363 656.5 363.1 656.8 363.2 655.9C363.7 652.5 363.6 648.3 364.6 643.9C365.8 638.6 368.3 632.4 369.9 626.8C371.4 621.6 372.5 616.8 373.7 611.5C375 605.8 376.5 599.5 377.5 593.9C378.4 588.9 379.1 585 379.6 579.6C380.3 573 380.8 564.6 381.1 557.9C381.3 552.3 381.2 547.4 381.1 542.8C381 539 380.8 537.2 380.3 532.7C379.5 525.7 378 515.9 377.1 508.5C376.4 502.6 376.5 497.3 375.5 492.8C374.8 489.4 373.3 487.9 372.1 484.8C370.6 480.8 368.9 476 367.5 471.5C366 466.9 364.7 461.3 363.4 457.4C363 456.3 362.9 456.7 362.6 456.6C362.4 456.5 362 456.5 361.8 456.6Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

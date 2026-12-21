@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="front" data-region="obliques" role="img" aria-labelledby="muscle-zone-region-obliques">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="194.8 235.8 210.3 336.5" data-kind="region" data-view="front" data-region="obliques" role="img" aria-labelledby="muscle-zone-region-obliques">
   <title id="muscle-zone-region-obliques">Косые мышцы пресса</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -67,7 +68,7 @@
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973"/>
     <path class="body-map__line" d="M386 960C386.7 962.3 387.3 964.8 388 967C388.6 969.1 389.3 971 390 973" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="obliques" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="obliques" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="obliques" data-side="right" d="M372.9 372.6C372.8 372.5 372.9 372.4 372.6 372.7C371.4 374.1 370 376.1 368.4 377.7C366.8 379.3 365.4 380.5 363.1 382.3C360 384.8 355.1 388.1 352.2 390.6C350.7 391.9 350.5 392.5 349.9 393.5C349.3 394.5 348.9 395.2 348.4 396.8C347.6 399.4 346.5 402.6 345.8 406C345 409.9 344.3 414.5 344.1 418.8C343.8 423.2 344 428.5 344.3 432.1C344.4 433.7 344.8 433.9 345.2 434.5C345.5 435 345.9 435.3 346.5 435.5C347.2 435.7 348 435.7 348.9 435.6C350 435.4 351.2 435.1 352.3 434.6C353.6 434.1 354.8 433.4 356.1 432.5C357.6 431.5 359.4 430.1 360.9 428.9C362.4 427.8 363.8 426.7 365.1 425.5C366.4 424.3 367.6 423.2 368.9 421.6C370.6 419.7 372.7 417.1 374.1 415.1C375.2 413.7 375.8 412.8 376.4 411.3C377.1 409.5 377.7 407.3 377.9 405C378.1 402.4 378 400.7 377.4 396.8C376.5 390.3 374.6 380.3 373.4 373.8C373.1 372.3 373.1 372.8 372.9 372.6Z"/>
       <path data-region="obliques" data-side="left" d="M372.9 372.6C372.8 372.5 372.9 372.4 372.6 372.7C371.4 374.1 370 376.1 368.4 377.7C366.8 379.3 365.4 380.5 363.1 382.3C360 384.8 355.1 388.1 352.2 390.6C350.7 391.9 350.5 392.5 349.9 393.5C349.3 394.5 348.9 395.2 348.4 396.8C347.6 399.4 346.5 402.6 345.8 406C345 409.9 344.3 414.5 344.1 418.8C343.8 423.2 344 428.5 344.3 432.1C344.4 433.7 344.8 433.9 345.2 434.5C345.5 435 345.9 435.3 346.5 435.5C347.2 435.7 348 435.7 348.9 435.6C350 435.4 351.2 435.1 352.3 434.6C353.6 434.1 354.8 433.4 356.1 432.5C357.6 431.5 359.4 430.1 360.9 428.9C362.4 427.8 363.8 426.7 365.1 425.5C366.4 424.3 367.6 423.2 368.9 421.6C370.6 419.7 372.7 417.1 374.1 415.1C375.2 413.7 375.8 412.8 376.4 411.3C377.1 409.5 377.7 407.3 377.9 405C378.1 402.4 378 400.7 377.4 396.8C376.5 390.3 374.6 380.3 373.4 373.8C373.1 372.3 373.1 372.8 372.9 372.6Z" transform="translate(600 0) scale(-1 1)"/>
   </g>

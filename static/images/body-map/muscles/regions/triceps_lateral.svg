@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="triceps_lateral" role="img" aria-labelledby="muscle-zone-region-triceps_lateral">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="110.5 6 379.1 606.5" data-kind="region" data-view="back" data-region="triceps_lateral" role="img" aria-labelledby="muscle-zone-region-triceps_lateral">
   <title id="muscle-zone-region-triceps_lateral">Трицепс (латеральная головка)</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="triceps_lateral" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="triceps_lateral" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="triceps_lateral" data-side="right" d="M407.9 259.5C407.8 259.8 407.8 259.9 408 260.6C408.4 262.4 409.1 263.8 409.8 267C411 272.6 412.6 281.3 413.8 287C414.5 290.4 414.9 292.1 415.5 294.3C416 296.1 416.3 297.4 417.3 299.2C418.5 301.6 420.1 304.3 422.1 306.8C424.4 309.6 428.1 312.5 430.4 315C431.9 316.7 432.4 317.6 433.5 319.3C434.8 321.4 436.5 324.4 437.7 326.3C438.3 327.2 438.6 327.4 439 327.7C439.3 327.9 439.6 327.9 439.8 327.6C440.1 327.1 440.3 326.5 440.4 325.3C440.5 323.1 440.6 320 440.4 317.4C440.3 314.8 440.1 312.9 439.5 309.7C438.7 305.2 437.4 298.8 436.2 294.3C435.3 290.9 434.6 288.7 433.3 285.9C431.9 282.8 430.1 279.6 428.3 276.7C426.7 274 425.2 271.6 423.1 269.3C420.8 266.8 417.4 264.3 414.9 262.4C413 261 411.3 260.1 409.8 259.3C409.1 258.9 408.7 258.9 408.3 258.9C408 258.9 407.9 259.2 407.9 259.5Z"/>
       <path data-region="triceps_lateral" data-side="left" d="M407.9 259.5C407.8 259.8 407.8 259.9 408 260.6C408.4 262.4 409.1 263.8 409.8 267C411 272.6 412.6 281.3 413.8 287C414.5 290.4 414.9 292.1 415.5 294.3C416 296.1 416.3 297.4 417.3 299.2C418.5 301.6 420.1 304.3 422.1 306.8C424.4 309.6 428.1 312.5 430.4 315C431.9 316.7 432.4 317.6 433.5 319.3C434.8 321.4 436.5 324.4 437.7 326.3C438.3 327.2 438.6 327.4 439 327.7C439.3 327.9 439.6 327.9 439.8 327.6C440.1 327.1 440.3 326.5 440.4 325.3C440.5 323.1 440.6 320 440.4 317.4C440.3 314.8 440.1 312.9 439.5 309.7C438.7 305.2 437.4 298.8 436.2 294.3C435.3 290.9 434.6 288.7 433.3 285.9C431.9 282.8 430.1 279.6 428.3 276.7C426.7 274 425.2 271.6 423.1 269.3C420.8 266.8 417.4 264.3 414.9 262.4C413 261 411.3 260.1 409.8 259.3C409.1 258.9 408.7 258.9 408.3 258.9C408 258.9 407.9 259.2 407.9 259.5Z" transform="translate(600 0) scale(-1 1)"/>
       <path data-region="triceps_lateral" data-side="right" d="M432.4 324C432.3 331.5 432.3 342.9 432.7 350.1C432.9 353.8 433.6 354.9 434 356.8C434.2 357.8 434.4 358.3 434.7 358.8C434.9 359.2 435.3 359.8 435.5 359.6C435.9 359.3 436.3 358.6 436.6 357.1C437.3 354 437.9 349.2 438.6 345.9C439.1 343.5 439.9 341.9 440.2 340.2C440.5 339 440.5 338.1 440.4 337.1C440.4 336.3 440.2 335.7 439.9 334.9C439.5 333.9 439.1 332.9 438.4 331.5C437.3 329.4 435.6 326.3 434.4 324.4C433.8 323.5 433.3 323.1 432.9 323C432.6 322.9 432.4 322.5 432.4 324Z"/>

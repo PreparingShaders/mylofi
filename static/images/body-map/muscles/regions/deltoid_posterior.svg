@@ -1,40 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="0 0 600 1000" data-kind="region" data-view="back" data-region="deltoid_posterior" role="img" aria-labelledby="muscle-zone-region-deltoid_posterior">
+<svg xmlns="http://www.w3.org/2000/svg" class="muscle-zone muscle-zone--region" viewBox="120 0 359.9 575.9" data-kind="region" data-view="back" data-region="deltoid_posterior" role="img" aria-labelledby="muscle-zone-region-deltoid_posterior">
   <title id="muscle-zone-region-deltoid_posterior">Задняя дельта</title>
   <style>
 
     .muscle-zone .body-map__base {
-      fill: var(--mz-base, #25272b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: 1;
+      fill: var(--mz-base, #4b515e);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: 1.2;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #31353b);
-      stroke: var(--mz-outline, #4a515d);
-      stroke-width: .8;
+      fill: var(--mz-hair, #565c69);
+      stroke: var(--mz-outline, #8b93a3);
+      stroke-width: .9;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #383c43);
-      stroke: var(--mz-line, #c3c9d3);
-      stroke-opacity: .24;
+      fill: var(--mz-soft, #5d6472);
+      stroke: var(--mz-line, #d4d9e2);
+      stroke-opacity: .3;
       stroke-width: .72;
       stroke-linejoin: round;
     }
     .muscle-zone .body-map__line {
       fill: none;
-      stroke: var(--mz-line, #c3c9d3);
+      stroke: var(--mz-line, #d4d9e2);
       stroke-width: .55;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .24;
+      opacity: .3;
     }
     .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #f4f4f5);
-      stroke-width: .9;
+      stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
+      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -61,7 +62,7 @@
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974"/>
     <path class="body-map__line" d="M360 956C362 960 364.4 964.4 366 968C367.1 970.4 367.3 972 368 974" transform="translate(600 0) scale(-1 1)"/>
   </g>
-  <g class="muscle-zone__target" data-region="deltoid_posterior" fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">
+  <g class="muscle-zone__target" data-region="deltoid_posterior" fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">
       <path data-region="deltoid_posterior" data-side="right" d="M393.2 199.7C390.1 201.2 386.8 204.2 382.5 206.6C376.8 209.7 368.4 213.3 363.2 216.1C361.1 217.3 361.2 217.8 360.6 218.6C360.2 219.1 360.3 219.5 360.3 219.9C360.3 220.3 360.3 220.7 360.6 221.2C361 222 361.4 222.6 362.4 223.7C364.2 225.7 366.9 228.4 369.2 230.5C371.3 232.5 373.5 234.2 375.7 236C377.9 237.7 379.9 239.3 382.4 241C385.1 242.9 387.2 244.2 391.3 246.6C397.7 250.4 407.5 255.5 413.9 259.7C418.4 262.7 421.2 265.2 424.1 268C426.5 270.3 428 273.2 429.6 274.9C430.2 275.6 430.6 275.4 430.9 275.1C431.3 274.7 431.6 274.1 431.9 272.9C432.4 270.6 433 268 433.2 264.7C433.5 260.4 433.7 254.9 433.3 250.3C432.9 245.9 432 241.8 430.8 237.7C429.6 233.7 427.7 229.6 426.1 226.1C424.7 223.1 423.1 220.5 421.8 218.3C420.8 216.7 420.1 215.7 419.2 214.5C418.3 213.3 417.4 212.2 416.2 210.9C414.7 209.3 412.7 207.4 411 206C409.7 204.9 408.5 204.3 407.2 203.6C405.9 202.9 404.7 202.4 403.1 201.8C401.2 201.1 398.6 200.3 396.7 199.9C395.3 199.6 394.8 198.9 393.2 199.7Z"/>
       <path data-region="deltoid_posterior" data-side="left" d="M393.2 199.7C390.1 201.2 386.8 204.2 382.5 206.6C376.8 209.7 368.4 213.3 363.2 216.1C361.1 217.3 361.2 217.8 360.6 218.6C360.2 219.1 360.3 219.5 360.3 219.9C360.3 220.3 360.3 220.7 360.6 221.2C361 222 361.4 222.6 362.4 223.7C364.2 225.7 366.9 228.4 369.2 230.5C371.3 232.5 373.5 234.2 375.7 236C377.9 237.7 379.9 239.3 382.4 241C385.1 242.9 387.2 244.2 391.3 246.6C397.7 250.4 407.5 255.5 413.9 259.7C418.4 262.7 421.2 265.2 424.1 268C426.5 270.3 428 273.2 429.6 274.9C430.2 275.6 430.6 275.4 430.9 275.1C431.3 274.7 431.6 274.1 431.9 272.9C432.4 270.6 433 268 433.2 264.7C433.5 260.4 433.7 254.9 433.3 250.3C432.9 245.9 432 241.8 430.8 237.7C429.6 233.7 427.7 229.6 426.1 226.1C424.7 223.1 423.1 220.5 421.8 218.3C420.8 216.7 420.1 215.7 419.2 214.5C418.3 213.3 417.4 212.2 416.2 210.9C414.7 209.3 412.7 207.4 411 206C409.7 204.9 408.5 204.3 407.2 203.6C405.9 202.9 404.7 202.4 403.1 201.8C401.2 201.1 398.6 200.3 396.7 199.9C395.3 199.6 394.8 198.9 393.2 199.7Z" transform="translate(600 0) scale(-1 1)"/>
   </g>
