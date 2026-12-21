@@ -240,5 +240,6 @@ async def test_record_weight_upsert_manual_direction_and_profile_sync():
         await record_weight(db3, user, weight_kg=20, measured_on=day)
     with pytest.raises(ValueError):
         await record_weight(db3, user, weight_kg=80, direction="down", measured_on=day)
+    future_day = datetime.now(timezone.utc).date() + timedelta(days=1)
     with pytest.raises(ValueError):
-        await record_weight(db3, user, weight_kg=80, measured_on=date(2026, 12, 20), tz_offset_minutes=0)
+        await record_weight(db3, user, weight_kg=80, measured_on=future_day, tz_offset_minutes=0)

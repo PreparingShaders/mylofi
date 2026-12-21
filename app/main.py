@@ -17,6 +17,7 @@ from app.db.session import get_db, init_db, close_db, async_session_maker
 from app.models import Feedback, Meal, User
 from app.services.ai_summary import generate_pending_daily_summaries
 from app.services.nutrition import fail_stale_meals
+from app.services.ai_workout_program_service import fail_stale_workout_programs
 from app.services.workout import seed_exercise_catalog
 from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
@@ -94,6 +95,15 @@ async def _stuck_meal_cleanup_loop() -> None:
                 healed = await fail_stale_meals(session)
                 if healed:
                     logger.info(f"[Cleanup] Failed {healed} stuck meal(s)")
+                # A background program task that died with a worker must not
+                # stay "Готовится…" forever; fail it so the user can retry.
+                stale_programs = await fail_stale_workout_programs(
+                    session, older_than_minutes=3
+                )
+                if stale_programs:
+                    logger.info(
+                        f"[Cleanup] Failed {stale_programs} stuck workout program(s)"
+                    )
         except asyncio.CancelledError:
             break
         except Exception:
@@ -112,6 +122,11 @@ async def lifespan(app: FastAPI):
         healed = await fail_stale_meals(session)
         if healed:
             logging.getLogger(__name__).info(f"[Startup] Failed {healed} stuck meal(s)")
+        healed_programs = await fail_stale_workout_programs(session)
+        if healed_programs:
+            logging.getLogger(__name__).info(
+                f"[Startup] Failed {healed_programs} stuck workout program(s)"
+            )
         await seed_exercise_catalog(session)
     _daily_summary_task = asyncio.create_task(_write_yesterday_summaries())
     _stuck_meal_cleanup_task = asyncio.create_task(_stuck_meal_cleanup_loop())

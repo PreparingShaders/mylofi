@@ -560,6 +560,8 @@ async def add_exercise_to_session_endpoint(
         exercise_data.target_sets,
         exercise_data.default_reps,
         exercise_data.default_rest_seconds,
+        exercise_data.target_duration_seconds,
+        exercise_data.target_distance_m,
     )
     if not session:
         raise HTTPException(

@@ -551,73 +551,6 @@ export const screenMethods = {
 
     // ===== AI workout coach =====
 
-    /**
-     * The coach's plan for one session, kept on the instance so the exercise
-     * cards can look up their own targets while the screen renders. Returns the
-         * payload on success and null on anything else - offline, quota, a model
-         * that did not answer - because the workout starts with or without it.
-         */
-    async renderTemplateDetails(container, app, template) {
-        this.app = app;
-        const html = `
-            <div class="p-4">
-                <div class="flex items-center justify-between mb-4">
-                    <button data-action="back-to-workouts" class="text-surface-500 hover:text-surface-900">←</button>
-                    <h2 class="text-xl font-bold">${this.escapeHtml(template.name)}</h2>
-                    <div class="flex gap-2">
-                        <button data-action="edit-template" data-template-id="${template.id}" class="text-surface-500 hover:text-primary-600">✏️</button>
-                        <button data-action="delete-template" data-template-id="${template.id}" class="text-surface-500 hover:text-red-500">🗑️</button>
-                    </div>
-                </div>
-
-                <div class="glass rounded-xl p-4">
-                    <h3 class="font-semibold mb-3">Упражнения (${template.exercises.length})</h3>
-                    <ul class="space-y-2">
-                        ${template.exercises.map(ex => {
-                            const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
-                            const target = cardio
-                                ? [
-                                    ex.target_duration_seconds ? formatClock(ex.target_duration_seconds) : null,
-                                    ex.target_distance_m ? formatKm(ex.target_distance_m) : null,
-                                ].filter(Boolean).join(' · ') || '—'
-                                : `${ex.target_reps ?? '—'} повт.`;
-                            return `
-                            <li class="text-sm py-2 border-b  last:border-0">
-                                ${this.escapeHtml(ex.name)} - ${ex.target_sets} подх. × ${target}
-                            </li>`;
-                        }).join('')}
-                    </ul>
-                </div>
-            </div>
-        `;
-        container.innerHTML = html;
-
-        container.querySelector('[data-action="back-to-workouts"]').addEventListener('click', () => {
-            this.render(container, app);
-        });
-
-        container.querySelector('[data-action="edit-template"]').addEventListener('click', () => {
-            this.showEditTemplateModal(app, template);
-        });
-
-        container.querySelector('[data-action="delete-template"]').addEventListener('click', async () => {
-            if (!await Components.confirmModal({
-                title: 'Удалить шаблон?',
-                message: `Шаблон «${template.name}» будет удалён безвозвратно.`,
-                confirmText: 'Удалить',
-                confirmClass: 'bg-red-600 hover:bg-red-700 text-white shadow-md',
-                cancelText: 'Назад'
-            })) return;
-            try {
-                await API.delete(`/workouts/templates/${template.id}`, app.state.tokens.access);
-                app.showToast('Шаблон удален', 'info');
-                this.render(container, app);
-            } catch (err) {
-                app.showToast(err.message || 'Ошибка удаления', 'error');
-            }
-        });
-    },
-
     // Render a single set row's HTML (set row div + optional inline rest time)
     // so it can be reused both in full screen renders and in DOM insertions.
      renderSetRowHtml(set, setIndex, setsArr, prevText, exercise = null) {
@@ -1022,15 +955,18 @@ export const screenMethods = {
                 }
             }
 
-            // Final fallback — if still empty (and not free-form), show error
-            if (!session.exercises || session.exercises.length === 0) {
-                app.showToast('Ошибка: в тренировке нет упражнений', 'error');
-                return;
+            // If the template was deleted (or an empty session somehow
+            // exists), still open the tracking screen with the empty state so
+            // the user can add exercises or cancel/reset the session.
+            if (!session.exercises) {
+                session.exercises = [];
             }
         }
 
-        // For free-form local sessions, ensure exercises array exists (empty is OK)
-        if (isFreeFormLocal && !session.exercises) {
+        // Allow the empty state for every session: local free-form sessions
+        // create it from scratch, and a server session whose template is gone
+        // must stay cancellable instead of trapping the user on the home card.
+        if (!session.exercises) {
             session.exercises = [];
         }
         // Local workouts saved before the cardio release only carry exercise
@@ -1143,7 +1079,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                             ${dynamicsHtml}
                         </div>
                         <div class="exercise-module__ai" data-ai-analysis>
-                            <span class="exercise-module__label">ИИ</span>
+                            <span class="exercise-module__label" title="Подсказки ИИ на тренировку" aria-label="Подсказки ИИ на тренировку">ИИ</span>
                             <span class="exercise-module__ai-value" data-ai-badge>&mdash;</span>
                         </div>
                     </div>
@@ -1178,7 +1114,8 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         const initialPercent = initialMetrics.total > 0
             ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
             : 0;
-         const completeCard = `
+        const hasExercises = (session.exercises || []).length > 0;
+        const completeCard = `
             <div class="workout-card snap-center glass rounded-2xl workout-finish-card">
                 <div class="workout-finish-card__mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
@@ -1191,9 +1128,17 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                 </button>
             </div>
         `;
-        const allCards = [...exerciseCards, completeCard];
-
-        const hasExercises = (session.exercises || []).length > 0;
+        const emptyCard = `
+            <div class="workout-card snap-center glass rounded-2xl workout-empty-card" data-workout-empty>
+                <div class="workout-empty-card__icon" aria-hidden="true">+</div>
+                <h3 class="workout-empty-card__title">Тренировка пуста</h3>
+                <p class="workout-empty-card__text">Добавьте первое упражнение — его можно будет настроить в конструкторе.</p>
+                <button type="button" data-action="add-exercise" class="workout-complete-pill btn-press w-full">
+                    <span>Добавить упражнение</span>
+                </button>
+            </div>
+        `;
+        const allCards = hasExercises ? [...exerciseCards, completeCard] : [emptyCard];
 
         let html = `
             <div class="p-3 pt-6" id="workout-container">
@@ -1203,6 +1148,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                     </button>
                     <div class="workout-topbar__title">
                         <h2>${this.escapeHtml(session.name || 'Тренировка')}</h2>
+                        ${session.program_id != null ? `<span class="workout-topbar__plan">День ${(session.program_day_index ?? 0) + 1} плана</span>` : ''}
                         <span id="workout-progress-text" class="workout-topbar__sub">Сделано ${initialMetrics.completed} из ${initialMetrics.total} · ${initialPercent}%</span>
                     </div>
                     <div class="workout-topbar__actions">

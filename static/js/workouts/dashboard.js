@@ -29,6 +29,9 @@ export const dashboardMethods = {
             case 'exercise':
                 this.destroyHome?.();
                 return this.renderExerciseProgress(container, app, route.exercise);
+            case 'program':
+                this.destroyHome?.();
+                return this.renderProgramScreen(container, app, route.id);
             default:
                 this.setCurrentSession(null);
                 return this.renderHome(container, app);

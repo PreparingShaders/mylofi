@@ -67,6 +67,9 @@ export const offlineMethods = {
             key: `local-${Date.now()}`,
             isLocal: true,
             status: 'active',
+            template_id: template.id ?? template.template_id ?? null,
+            program_id: template.program_id ?? null,
+            program_day_index: template.program_day_index ?? template.day_index ?? null,
             name: template.name || 'Тренировка',
             started_at: new Date().toISOString(),
             completed_at: null,
@@ -639,6 +642,7 @@ export const offlineMethods = {
     cancelLocalSession(app) {
         const session = this.getActiveLocalSession();
         if (!session) return false;
+        if (!this.isLocalSession(session)) return false;
         const token = app?.state?.tokens?.access || null;
         session.status = 'cancelled';
         this.saveLocalSession(session);

@@ -135,10 +135,12 @@ export const NUTRITION_READS = [
 
 // Cache relationships for invalidation
 export const READ_CACHE_RELATIONSHIPS = {
-    'workouts/sets': ['workouts/sessions', 'workouts/statistics', 'workouts/history', 'ai/workout-summary', 'workouts/muscle-map'],
-    'workouts/sessions': ['workouts/sessions', 'workouts/statistics', 'workouts/history', 'ai/workout-summary', 'workouts/muscle-map'],
+    'workouts/sets': ['workouts/sessions', 'workouts/statistics', 'workouts/history', 'ai/workout-summary', 'workouts/muscle-map', 'workouts/programs'],
+    'workouts/sessions': ['workouts/sessions', 'workouts/statistics', 'workouts/history', 'ai/workout-summary', 'workouts/muscle-map', 'workouts/programs'],
     'workouts/muscle-map': ['workouts/muscle-map'],
-    'workouts/templates': ['workouts/templates'],
+    'workouts/templates': ['workouts/templates', 'workouts/programs'],
+    'workouts/programs': ['workouts/programs', 'workouts/templates', 'users/me/usage'],
+    'workouts/preferences': ['workouts/preferences'],
     'ai/workout-summary': ['ai/workout-summary'],
     'nutrition/meals': NUTRITION_READS,
     'nutrition/photos': NUTRITION_READS,

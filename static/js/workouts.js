@@ -4,7 +4,7 @@ import { DB } from './db.js';
 import { tonnageMethods } from './workouts/tonnage.js';
 import { historyMethods } from './workouts/history.js';
 import { aiMethods } from './workouts/ai.js';
-import { builderMethods } from './workouts/builder.js';
+import { builderMethods, setWorkoutBuilderHost } from './workouts/builder.js';
 import { storageMethods } from './workouts/storage.js';
 import { offlineMethods } from './workouts/offline.js';
 import { timerMethods } from './workouts/timer.js';
@@ -16,6 +16,7 @@ import { dashboardMethods } from './workouts/dashboard.js';
 import { ExerciseCatalogStore } from './workouts/exerciseCatalogStore.js';
 import { muscleHeroMethods } from './workouts/muscleHero.js';
 import { homeMethods } from './workouts/home.js';
+import { programMethods } from './workouts/program.js';
 
 /**
  * Core of the workouts module: the shared singleton state plus the few helpers
@@ -245,7 +246,11 @@ export const Workouts = {
         this.cleanupDrumPicker();
         // Drop an open RPE popover and its global listeners.
         this.closeRpePicker();
-        
+        this.stopProgramWatch?.();
+        this.closeStartSheet?.();
+        this.closeManualPlanSheet?.();
+        this.closeBuildModal?.();
+
         // Clear current session reference
         this.setCurrentSession(null);
     },
@@ -267,4 +272,6 @@ Object.assign(
     dashboardMethods,
     muscleHeroMethods,
     homeMethods,
+    programMethods,
 );
+setWorkoutBuilderHost(Workouts);

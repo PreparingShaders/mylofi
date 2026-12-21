@@ -154,13 +154,14 @@ export const USAGE_LABELS = {
     meal_ai: 'Распознавание блюд по фото',
     workout_ai: 'ИИ-анализ тренировки',
     nutrition_ai: 'ИИ-анализ питания',
+    program_ai: 'ИИ-план тренировок',
     combined_ai: 'Комбинированный ИИ-анализ',
 };
 
 // Quota-backed limits get a progress bar. The rest are weekly cooldowns or
 // PRO-only gates, so they read better as a short note than as a near-empty bar.
 export const QUOTA_CODES = ['meal_ai'];
-export const GATE_CODES = ['workout_ai', 'nutrition_ai', 'combined_ai'];
+export const GATE_CODES = ['workout_ai', 'nutrition_ai', 'program_ai', 'combined_ai'];
 
 export const GENDER_LABELS = {
     male: 'Мужской',
@@ -794,7 +795,7 @@ export function renderGateRow(entry) {
 
 export const PRO_FEATURES = [
     'Безлимитное распознавание блюд по фото',
-    'ИИ-анализ тренировки и питания без недельного ожидания',
+    'ИИ-план тренировок и ИИ-анализ без недельного ожидания',
     'Комбинированный ИИ-анализ',
     'Полная история дневных итогов, а не только последняя неделя',
 ];

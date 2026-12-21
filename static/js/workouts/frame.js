@@ -6,7 +6,7 @@
  * Methods are mixed into the `Workouts` singleton, so the buttons can call
  * `app.openWorkoutRoute()` without importing the App module.
  */
-const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'records', 'exercise'];
+const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'records', 'exercise', 'program'];
 
 export const frameMethods = {
     route: { view: 'home', id: null, exercise: null, scrollTo: null },
@@ -20,6 +20,8 @@ export const frameMethods = {
             const tab = route.tab || 'diary';
             if (tab === 'templates') {
                 view = id != null ? 'template' : 'templates';
+            } else if (tab === 'program') {
+                view = 'program';
             } else if (tab === 'progress') {
                 if (route.sub === 'history') {
                     view = id != null ? 'history-detail' : 'history';

@@ -25,6 +25,7 @@ from app.prompts import (  # noqa: E402
     DISH_PROMPT_VERSION,
     SYNERGY_PROMPT_VERSION,
     WORKOUT_PREVIEW_PROMPT_VERSION,
+    WORKOUT_PROGRAM_PROMPT_VERSION,
     WORKOUT_SUMMARY_PROMPT_VERSION,
 )
 from app.prompts.nutrition import (  # noqa: E402
@@ -231,9 +232,36 @@ def test_prompt_versions_are_set_and_distinct():
         SYNERGY_PROMPT_VERSION,
         WORKOUT_PREVIEW_PROMPT_VERSION,
         WORKOUT_SUMMARY_PROMPT_VERSION,
+        WORKOUT_PROGRAM_PROMPT_VERSION,
     ]
     assert all(isinstance(v, str) and v.strip() for v in versions)
     assert len(set(versions)) == len(versions)
+
+
+def test_workout_program_prompt_builder_is_registered():
+    from app.prompts.workout import build_workout_program_prompt
+    from app.schemas import ProgramPreferencesPayload
+    from app.services.workout_program import build_program_blueprint, catalog_to_prompt_dicts
+
+    pool = [
+        {"catalog_id": 1, "name": "Отжимания от пола", "muscle_group": "chest", "equipment": "bodyweight", "is_compound": True, "exercise_type": "weight_reps"},
+        {"catalog_id": 2, "name": "Скручивания на полу", "muscle_group": "abs", "equipment": "bodyweight", "is_compound": False, "exercise_type": "weight_reps"},
+    ]
+    prefs = ProgramPreferencesPayload(
+        goal="general",
+        experience="novice",
+        location="home",
+        available_equipment=["bodyweight"],
+        days_per_week=1,
+        duration_minutes=30,
+    )
+    blueprint = build_program_blueprint(prefs, pool)
+    # ORM-like objects are not required for the prompt dictionary path.
+    from types import SimpleNamespace
+    rows = [SimpleNamespace(id=item["catalog_id"], **{k: v for k, v in item.items() if k != "catalog_id"}) for item in pool]
+    prompt = build_workout_program_prompt({}, [], prefs, blueprint, catalog_to_prompt_dicts(rows))
+    assert isinstance(prompt, str) and "catalog_id" in prompt
+    assert WORKOUT_PROGRAM_PROMPT_VERSION in {"workout-program-2026-12-21.1"} or WORKOUT_PROGRAM_PROMPT_VERSION.startswith("workout-program-")
 
 
 def test_service_wrappers_delegate_to_the_registry():

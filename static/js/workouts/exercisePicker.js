@@ -43,6 +43,7 @@ export const ExercisePicker = {
         onClose,
         title = 'Выбрать упражнение',
         selectButtonText = 'Далее',
+        allowedEquipment = null,
     }) {
         const existing = document.getElementById('exercise-picker-modal');
         if (existing) existing.remove();
@@ -104,6 +105,14 @@ export const ExercisePicker = {
             loadError = true;
             console.error('[ExercisePicker] Failed to load catalog:', err);
             app.showToast(err.message || 'Ошибка загрузки каталога', 'error');
+        }
+
+        // Optional equipment filter (used by the program wizard preferences
+        // step and the programme-day builder): show only exercises whose
+        // equipment is available to this user.
+        if (Array.isArray(allowedEquipment) && allowedEquipment.length) {
+            const allowedSet = new Set(allowedEquipment.map((item) => String(item)));
+            exercises = exercises.filter((ex) => allowedSet.has(String(ex?.equipment || '')));
         }
 
         if (mapTarget.region && !mapTarget.group) {

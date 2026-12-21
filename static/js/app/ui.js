@@ -148,6 +148,10 @@ export const uiMethods = {
                 return 'workouts/records';
             case 'exercise':
                 return `workouts/exercise/${encodeURIComponent(normalized.exercise ?? '')}`;
+            case 'program':
+                return normalized.id != null
+                    ? `workouts/program/${encodeURIComponent(normalized.id)}`
+                    : 'workouts/program';
             default:
                 return 'workouts';
         }
@@ -160,6 +164,9 @@ export const uiMethods = {
         }
         if (section === 'templates') {
             return { route: a != null ? { view: 'template', id: a } : { view: 'templates' } };
+        }
+        if (section === 'program') {
+            return { route: a != null ? { view: 'program', id: a } : { view: 'program' } };
         }
         if (section === 'history') {
             return { route: a != null ? { view: 'history-detail', id: a } : { view: 'history' } };

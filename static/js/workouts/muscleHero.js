@@ -217,6 +217,10 @@ export const muscleHeroMethods = {
                 </div>
                 <div class="muscle-hero__mapcol">
                     <div id="muscle-map-host" class="muscle-hero__map"></div>
+                    <div id="muscle-hero-empty" class="muscle-hero__empty" hidden>
+                        <p class="muscle-hero__empty-title">Пока нет данных о нагрузке мышц</p>
+                        <p class="muscle-hero__empty-hint">Начните тренировку — или ИИ составит план</p>
+                    </div>
                     <div id="muscle-hero-popover" class="muscle-hero__popover" aria-live="polite" hidden></div>
                     <div id="muscle-legend" class="muscle-hero__legend" aria-label="Легенда"></div>
                 </div>
@@ -841,11 +845,30 @@ export const muscleHeroMethods = {
             openSheet(title, '', (currentSheet) => renderDetailSheet(currentSheet));
         };
 
+        const hasMuscleData = () => {
+            if (!state.data) return false;
+            const groups = state.data.groups || {};
+            return Object.values(groups).some((group) => (
+                Number(group?.stimulus_sets_7d || 0) > 0
+                || Number(group?.sessions_7d || 0) > 0
+                || Number(group?.primary_sets_7d || 0) > 0
+            ));
+        };
+
+        const renderEmptyHint = () => {
+            const emptyEl = root.querySelector('#muscle-hero-empty');
+            if (!emptyEl) return;
+            const showEmpty = !state.data || !hasMuscleData();
+            emptyEl.hidden = !showEmpty;
+            root.classList.toggle('is-empty', showEmpty);
+        };
+
         const renderAll = () => {
             if (state.runId !== this._muscleHeroRun || !root.isConnected) return;
             renderModeTabs();
             renderViewButtons();
             renderLegend();
+            renderEmptyHint();
             renderPopover();
         };
 

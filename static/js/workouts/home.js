@@ -10,6 +10,8 @@
  */
 import { API } from '../api.js';
 import { Utils } from '../utils.js';
+import { AI_PROGRAM_BADGE_SHORT } from './constants.js';
+import { hasWizardDraft } from './programWizard.js';
 
 const DAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const PERIOD_PARAM = { week: 'week', month: 'month', all: 'all' };
@@ -37,6 +39,8 @@ export const homeMethods = {
         this._homeRun = (this._homeRun || 0) + 1;
         this._homePeriodRun = (this._homePeriodRun || 0) + 1;
         this.destroyMuscleHero?.();
+        this.stopProgramWatch?.();
+        this.stopHomeProgramWatch?.();
     },
 
     renderMuscleHeroSkeleton() {
@@ -113,6 +117,7 @@ export const homeMethods = {
         const musclePromise = API.get('/workouts/muscle-map', token);
         const catalogPromise = this.fetchExerciseCatalog(token);
         const tonnageWeekPromise = API.get(this.buildTonnageQuery('week'), token);
+        const programsPromise = API.get('/workouts/programs', token);
 
         const historyPromise = API.get('/workouts/history?limit=50', token);
         const templatesPromise = API.get('/workouts/templates', token);
@@ -121,11 +126,12 @@ export const homeMethods = {
         const periodTonnagePromise = period === 'week' ? null : API.get(this.buildTonnageQuery(period), token);
 
         // ── Phase A: hero, launch, week strip ──────────────────────────────
-        const [activeResult, muscleResult, catalogResult, tonnageResult] = await Promise.allSettled([
+        const [activeResult, muscleResult, catalogResult, tonnageResult, programsResult] = await Promise.allSettled([
             activePromise,
             musclePromise,
             catalogPromise,
             tonnageWeekPromise,
+            programsPromise,
         ]);
         if (!isCurrent()) return;
 
@@ -149,6 +155,9 @@ export const homeMethods = {
             console.error('[WorkoutsHome] Muscle map load failed:', muscleResult.reason);
         }
         const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
+        const programs = programsResult.status === 'fulfilled' && Array.isArray(programsResult.value)
+            ? programsResult.value
+            : [];
 
         if (catalogResult.status !== 'fulfilled') {
             console.error('[WorkoutsHome] Catalog meta load failed:', catalogResult.reason);
@@ -160,6 +169,7 @@ export const homeMethods = {
             recent: [],
             completed: [],
             templates: null,
+            programs,
             statistics: null,
             summary: null,
             records: [],
@@ -189,13 +199,15 @@ export const homeMethods = {
             if (!isCurrent()) return;
         }
 
-        // Compact launch row.
+        // Compact launch row + active/draft plan card.
         const launchSlot = container.querySelector('#slot-launch');
         if (launchSlot) {
-            launchSlot.innerHTML = this.renderLaunch(data);
+            launchSlot.innerHTML = `${this.renderLaunch(data)}${this.renderMyPlanCard(programs)}`;
             this.bindLaunchEvents(container, app, data);
+            this.bindMyPlanEvents(launchSlot, app, programs);
             if (data.active) this.startWorkoutTimer(data.active, 'dashboard-workout-timer');
         }
+        this.watchHomePendingProgram?.(app, programs);
 
         // ── Phase B: history, templates, statistics, summary ──────────────
         if (periodRun !== this._homePeriodRun) return;
@@ -312,21 +324,26 @@ export const homeMethods = {
                 ? '<span class="workouts-launch__sync">● Ожидает синхронизации</span>'
                 : '';
             return `
-                <button type="button" class="workouts-launch workouts-launch--active" data-diary-resume data-session-id="${this.escapeHtml(sessionId)}">
-                    <span class="workouts-launch__top">
-                        <span class="workouts-launch__eyebrow">Активная тренировка</span>
-                        <span class="workouts-launch__name">${this.escapeHtml(session.name || 'Без названия')}</span>
-                        <span class="diary-timer" id="dashboard-workout-timer">${this.formatTimer(this.getElapsedSeconds(session))}</span>
-                        <span class="workouts-launch__arrow" aria-hidden="true">→</span>
-                    </span>
-                    <span class="workouts-launch__sub">
-                        <span>${metrics.completed} из ${metrics.total} подходов · ${loadLabel}</span>
-                        ${pending}
-                    </span>
+                <div class="workouts-launch workouts-launch--active workouts-launch--with-cancel">
+                    <button type="button" class="workouts-launch__resume" data-diary-resume data-session-id="${this.escapeHtml(sessionId)}">
+                        <span class="workouts-launch__top">
+                            <span class="workouts-launch__eyebrow">Активная тренировка</span>
+                            <span class="workouts-launch__name">${this.escapeHtml(session.name || 'Без названия')}</span>
+                            <span class="diary-timer" id="dashboard-workout-timer">${this.formatTimer(this.getElapsedSeconds(session))}</span>
+                            <span class="workouts-launch__arrow" aria-hidden="true">→</span>
+                        </span>
+                        <span class="workouts-launch__sub">
+                            <span>${metrics.completed} из ${metrics.total} подходов · ${loadLabel}</span>
+                            ${pending}
+                        </span>
+                    </button>
+                    <button type="button" class="workouts-launch__cancel" data-action="cancel-workout"
+                            data-session-id="${this.escapeHtml(sessionId)}"
+                            aria-label="Отменить тренировку" title="Отменить тренировку">✕</button>
                     <span class="workouts-launch__bar" aria-hidden="true">
                         <span style="width: ${percent}%"></span>
                     </span>
-                </button>
+                </div>
             `;
         }
 
@@ -366,6 +383,14 @@ export const homeMethods = {
             } catch (error) {
                 console.warn('[WorkoutsHome] Templates load error:', error);
                 data.templates = [];
+            }
+        }
+        if (data && !Array.isArray(data.programs)) {
+            try {
+                const programs = await API.get('/workouts/programs', app.state.tokens.access);
+                data.programs = Array.isArray(programs) ? programs : [];
+            } catch (error) {
+                data.programs = [];
             }
         }
         this.openStartSheet(app, data);
@@ -568,7 +593,7 @@ export const homeMethods = {
                 <section id="workouts-templates" class="workouts-section" aria-labelledby="home-templates-title">
                     ${head}
                     <div class="glass flex items-center justify-between gap-3 rounded-2xl px-3 py-3">
-                        <p class="text-xs text-surface-600 dark:text-surface-300">Соберите первый шаблон, чтобы начинать в один тап.</p>
+                        <p class="text-xs text-surface-600 dark:text-surface-300">Пока нет тренировок — начните с плана или соберите шаблон.</p>
                         <button type="button" data-diary-create-template class="diary-start-btn">Собрать шаблон</button>
                     </div>
                 </section>
@@ -598,6 +623,7 @@ export const homeMethods = {
                             <div class="flex items-center gap-2 px-3 py-2.5">
                                 <button type="button" class="min-w-0 flex-1 text-left" data-diary-template-open data-template-id="${template.id}">
                                     <p class="truncate text-sm font-bold">${this.escapeHtml(template.name)}</p>
+                                    ${template.source === 'ai' ? `<p class="mt-0.5 truncate text-[10px] font-semibold text-lime-600 dark:text-lime-400">${AI_PROGRAM_BADGE_SHORT}</p>` : ''}
                                     <p class="mt-0.5 truncate text-[11px] text-surface-500 dark:text-surface-400">
                                         ${count} ${Utils.pluralize(count, 'упражнение', 'упражнения', 'упражнений')} · ~${this.estimateTemplateMinutes(template)} мин${lastUsed ? ` · ${Utils.formatRelativeDate(lastUsed.completed_at || lastUsed.started_at)}` : ''}
                                     </p>
@@ -755,9 +781,54 @@ export const homeMethods = {
     openStartSheet(app, data) {
         this.closeStartSheet();
         const templates = data?.templates || [];
+        const programs = Array.isArray(data?.programs) ? data.programs : [];
         const lastSession = data?.lastSession || null;
         const hasActive = !!data?.active;
-        let withAi = false;
+        const online = app.state.isOnline !== false && navigator.onLine !== false;
+        const draftExists = hasWizardDraft();
+        const pickedPlan = this.pickHomeProgram(programs);
+        const planProgram = pickedPlan?.program || null;
+        const planDays = planProgram?.days || [];
+        const planProgress = planProgram?.progress || {};
+        const planKind = pickedPlan?.kind || null;
+
+        let planActionHtml = '';
+        if (planKind === 'active' && planProgram) {
+            const nextNumber = planProgress.next_day_number || 1;
+            const dayCount = planDays.length || planProgram.days_per_week || 3;
+            planActionHtml = `
+                <button type="button" data-start-plan-day
+                        data-program-id="${planProgram.id}"
+                        data-template-id="${planProgress.next_day_template_id || ''}"
+                        class="drum-option start-sheet-primary w-full">
+                    <span class="drum-option__icon">▶</span>
+                    <span class="min-w-0 flex-1 text-left">
+                        <span class="block text-sm font-semibold">Продолжить план: День ${nextNumber} из ${dayCount}</span>
+                        <span class="block truncate text-[11px] text-zinc-500">${this.escapeHtml(planProgram.name || 'Мой план')}${planProgress.next_day_name ? ` · ${this.escapeHtml(planProgress.next_day_name)}` : ''}</span>
+                    </span>
+                </button>
+            `;
+        } else if (planKind === 'pending' && planProgram) {
+            planActionHtml = `
+                <button type="button" data-start-plan-open data-program-id="${planProgram.id}" class="drum-option w-full">
+                    <span class="drum-option__icon">◷</span>
+                    <span class="min-w-0 flex-1 text-left">
+                        <span class="block text-sm font-semibold">Готовим план…</span>
+                        <span class="block text-[11px] text-zinc-500">Открыть — план появится здесь, когда будет готов</span>
+                    </span>
+                </button>
+            `;
+        } else if (planKind === 'draft' && planProgram) {
+            planActionHtml = `
+                <button type="button" data-start-plan-open data-program-id="${planProgram.id}" class="drum-option w-full">
+                    <span class="drum-option__icon">✦</span>
+                    <span class="min-w-0 flex-1 text-left">
+                        <span class="block text-sm font-semibold">План готов — проверить</span>
+                        <span class="block truncate text-[11px] text-zinc-500">${this.escapeHtml(planProgram.name || 'Мой план')} · ${planDays.length} дн.</span>
+                    </span>
+                </button>
+            `;
+        }
 
         const sheet = document.createElement('div');
         sheet.id = 'workout-start-sheet';
@@ -775,27 +846,26 @@ export const homeMethods = {
                 </div>
 
                 <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
-                    ${templates.length ? `
-                        <div class="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2.5 dark:border-white/10">
-                            <div class="min-w-0">
-                                <p class="text-sm font-semibold">✦ С ИИ-тренером</p>
-                                <p class="text-[11px] text-zinc-500">Подберёт план и нагрузку для шаблона</p>
-                            </div>
-                            <button type="button" role="switch" aria-checked="false" data-start-ai-toggle
-                                    class="relative h-7 w-12 flex-shrink-0 rounded-full bg-zinc-200 transition-colors dark:bg-white/15">
-                                <span class="start-sheet-toggle-knob absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform dark:bg-zinc-900"></span>
-                            </button>
-                        </div>
-                    ` : ''}
-                    ${lastSession ? `
-                        <button type="button" data-start-repeat class="drum-option w-full">
-                            <span class="drum-option__icon">↻</span>
-                            <span class="min-w-0 flex-1 text-left">
-                                <span class="block text-sm font-semibold">Повторить последнюю</span>
-                                <span class="block truncate text-[11px] text-zinc-500">${this.escapeHtml(lastSession.name || 'Тренировка')} · ${Utils.formatRelativeDate(lastSession.completed_at || lastSession.started_at)} · ${(lastSession.exercises || []).length} упр.</span>
-                            </span>
-                        </button>
-                    ` : ''}
+                    ${planActionHtml}
+                    <button type="button" data-start-ai ${online ? '' : 'disabled'}
+                            class="drum-option start-sheet-primary w-full ${online ? '' : 'opacity-50'}">
+                        <span class="drum-option__icon">✦</span>
+                        <span class="min-w-0 flex-1 text-left">
+                            <span class="block text-sm font-semibold">${draftExists ? 'Продолжить подбор плана' : 'Составить план тренировок с ИИ'}</span>
+                            <span class="block text-[11px] text-zinc-500">${online
+                                ? (draftExists
+                                    ? 'Ответы сохранены — продолжим с последнего шага'
+                                    : 'Не знаете, с чего начать? Ответьте на несколько вопросов — получите план')
+                                : 'Нужен интернет'}</span>
+                        </span>
+                    </button>
+                    <button type="button" data-start-manual class="drum-option w-full">
+                        <span class="drum-option__icon">⚙</span>
+                        <span class="min-w-0 flex-1 text-left">
+                            <span class="block text-sm font-semibold">Собрать самому</span>
+                            <span class="block text-[11px] text-zinc-500">Одна тренировка или план из дней</span>
+                        </span>
+                    </button>
 
                     <div>
                         <div class="mb-1.5 flex items-center justify-between gap-2">
@@ -809,14 +879,14 @@ export const homeMethods = {
                                         <span class="drum-option__icon">▦</span>
                                         <span class="min-w-0 flex-1 text-left">
                                             <span class="block truncate text-sm font-semibold">${this.escapeHtml(template.name)}</span>
-                                            <span class="block text-[11px] text-zinc-500">${(template.exercises || []).length} упр. · ~${this.estimateTemplateMinutes(template)} мин</span>
+                                            <span class="block text-[11px] text-zinc-500">${(template.exercises || []).length} упр. · ~${this.estimateTemplateMinutes(template)} мин${template.source === 'ai' ? ` · ${AI_PROGRAM_BADGE_SHORT}` : ''}</span>
                                         </span>
                                     </button>
                                 `).join('')}
                             </div>
                         ` : `
                             <div class="rounded-xl border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-white/10">
-                                Шаблонов пока нет. Начните пустую тренировку и соберите её на ходу.
+                                Шаблонов пока нет — соберите тренировку или план.
                             </div>
                         `}
                     </div>
@@ -824,10 +894,20 @@ export const homeMethods = {
                     <button type="button" data-start-empty class="drum-option w-full">
                         <span class="drum-option__icon">+</span>
                         <span class="min-w-0 flex-1 text-left">
-                            <span class="block text-sm font-semibold">Пустая тренировка</span>
-                            <span class="block text-[11px] text-zinc-500">Добавить упражнения на ходу</span>
+                            <span class="block text-sm font-semibold">Просто начать тренировку</span>
+                            <span class="block text-[11px] text-zinc-500">и добавлять упражнения по ходу</span>
                         </span>
                     </button>
+
+                    ${lastSession ? `
+                        <button type="button" data-start-repeat class="drum-option w-full">
+                            <span class="drum-option__icon">↻</span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-sm font-semibold">Повторить последнюю</span>
+                                <span class="block truncate text-[11px] text-zinc-500">${this.escapeHtml(lastSession.name || 'Тренировка')} · ${Utils.formatRelativeDate(lastSession.completed_at || lastSession.started_at)} · ${(lastSession.exercises || []).length} упр.</span>
+                            </span>
+                        </button>
+                    ` : ''}
                 </div>
 
             </div>
@@ -849,24 +929,44 @@ export const homeMethods = {
         };
 
         sheet.addEventListener('click', async (event) => {
-            const actionEl = event.target.closest('[data-start-sheet-close], [data-start-repeat], [data-start-template], [data-start-empty], [data-start-ai-toggle]');
             if (event.target.closest('[data-start-sheet-close]')) {
                 closeOnce();
                 return;
             }
-            if (event.target.closest('[data-start-ai-toggle]')) {
-                withAi = !withAi;
-                const toggle = sheet.querySelector('[data-start-ai-toggle]');
-                const knob = sheet.querySelector('.start-sheet-toggle-knob');
-                toggle?.setAttribute('aria-checked', String(withAi));
-                toggle?.classList.toggle('bg-lime-500', withAi);
-                toggle?.classList.toggle('bg-zinc-200', !withAi);
-                toggle?.classList.toggle('dark:bg-white/15', !withAi);
-                knob?.classList.toggle('translate-x-5', withAi);
+            if (event.target.closest('[data-start-ai]')) {
+                const aiBtn = event.target.closest('[data-start-ai]');
+                if (aiBtn.disabled) return;
+                closeOnce();
+                this.openProgramWizard(app);
                 return;
             }
-            if (!actionEl || hasActive) {
-                if (hasActive && actionEl) app.showToast('Сначала завершите активную тренировку', 'info');
+            if (event.target.closest('[data-start-manual]')) {
+                closeOnce();
+                this.openManualPlanSheet(app);
+                return;
+            }
+            const planOpen = event.target.closest('[data-start-plan-open]');
+            if (planOpen) {
+                closeOnce();
+                this.openWorkoutView(app, 'program', { id: parseInt(planOpen.dataset.programId, 10) });
+                return;
+            }
+            const planDayBtn = event.target.closest('[data-start-plan-day]');
+            if (planDayBtn) {
+                if (hasActive) {
+                    app.showToast('Сначала завершите активную тренировку', 'info');
+                    return;
+                }
+                const plan = planProgram;
+                const day = (plan?.days || []).find((item) => String(item.template_id) === String(planDayBtn.dataset.templateId))
+                    || (plan?.days || []).find((item) => item.template_id === plan?.progress?.next_day_template_id);
+                if (!plan || !day) return;
+                closeOnce();
+                await this.startProgramDay(app, plan, day, planDayBtn);
+                return;
+            }
+            if (hasActive) {
+                app.showToast('Сначала завершите активную тренировку', 'info');
                 return;
             }
             if (event.target.closest('[data-start-repeat]') && lastSession) {
@@ -885,7 +985,7 @@ export const homeMethods = {
                 const template = templates.find(item => item.id === id);
                 if (!template) return;
                 closeOnce();
-                this.startTemplateSession(app, template, templateButton, { withAi });
+                this.startTemplateSession(app, template, templateButton, { withAi: false });
             }
         });
 
@@ -903,9 +1003,9 @@ export const homeMethods = {
             app.showToast('Сначала завершите активную тренировку', 'info');
             return;
         }
-        const local = this.buildLocalSessionFromSession(session);
-        this.saveLocalSession(local);
-        this.destroyHome();
-        await this.renderWorkoutScreen(app.elements.pageContent, app, local.key);
+        return this.openWorkoutBuilder(app, {
+            context: 'repeat',
+            sourceSession: session,
+        });
     },
 };

@@ -16,10 +16,10 @@ import { OFFLINE_COMPLETE_MESSAGE } from './constants.js';
 const AI_OFFLINE_MESSAGE = 'ИИ-тренер работает только с подключением к интернету';
 // Shown when the plan is asked for and does not arrive. The workout continues
 // either way: a plan is an addition to a session, never a condition for it.
-const AI_PLAN_UNAVAILABLE_MESSAGE = 'ИИ-план недоступен, тренировка без него';
+const AI_PLAN_UNAVAILABLE_MESSAGE = 'Подсказки ИИ на тренировку недоступны, тренировка без них';
 // Shown inside the AI advice panel while the plan is still arriving (or has not
 // been requested yet) so the tab is never silently empty.
-const AI_PLAN_LOADING_MESSAGE = 'ИИ-план загружается...';
+const AI_PLAN_LOADING_MESSAGE = 'Подсказки ИИ на тренировку загружаются...';
 // One verdict ask per workout per half minute. The weekly allowance is spent
 // by the server; this keeps a thumb held down on the trigger from asking
 // again while the answer may still be on its way.
@@ -216,7 +216,7 @@ export const aiMethods = {
                 if (chipEl) {
                     chipEl.classList.toggle('is-unavailable', !planLoading);
                     if (isLocal) {
-                        chipEl.title = 'ИИ-план появится после синхронизации тренировки';
+                        chipEl.title = 'Подсказки ИИ на тренировку появятся после синхронизации';
                     } else if (!planLoading) {
                         chipEl.title = AI_PLAN_UNAVAILABLE_MESSAGE;
                     } else {

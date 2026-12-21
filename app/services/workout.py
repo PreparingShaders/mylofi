@@ -59,6 +59,7 @@ async def create_workout_template(
         name=template_data.name,
         description=template_data.description,
         is_default=template_data.is_default,
+        source=getattr(template_data, "source", None) or "manual",
     )
     db.add(template)
     await db.flush()
@@ -157,12 +158,30 @@ async def update_workout_template(
 
 
 async def delete_workout_template(db: AsyncSession, template_id: int, user_id: int) -> bool:
-    """Delete a workout template"""
+    """Delete a workout template.
+
+    A deleted program day re-indexes the remaining days of that program so the
+    `0..N-1` day numbering and the partial unique index stay consistent.
+    """
     template = await get_workout_template(db, template_id, user_id)
     if not template:
         return False
 
+    program_id = getattr(template, "program_id", None)
     await db.delete(template)
+    await db.flush()
+    if program_id is not None:
+        result = await db.execute(
+            select(WorkoutTemplate)
+            .where(WorkoutTemplate.program_id == program_id)
+            .order_by(WorkoutTemplate.program_day_index, WorkoutTemplate.id)
+        )
+        remaining = list(result.scalars().all())
+        for offset, day in enumerate(remaining):
+            day.program_day_index = -(offset + 1)
+        await db.flush()
+        for index, day in enumerate(remaining):
+            day.program_day_index = index
     await db.commit()
     return True
 
@@ -179,6 +198,7 @@ async def create_workout_session(
     template (and leaked its target reps), and a missing id surfaced as a raw
     foreign-key 500 instead of a validation error.
     """
+    template = None
     if session_data.template_id is not None:
         template = await get_workout_template(db, session_data.template_id, user_id)
         if template is None:
@@ -187,6 +207,10 @@ async def create_workout_session(
     session = WorkoutSession(
         user_id=user_id,
         template_id=session_data.template_id,
+        program_id=getattr(template, "program_id", None) if template is not None else None,
+        program_day_index=(
+            getattr(template, "program_day_index", None) if template is not None else None
+        ),
         name=session_data.name,
         notes=session_data.notes,
         started_at=datetime.now(timezone.utc),
@@ -199,31 +223,72 @@ async def create_workout_session(
         catalog_row = await resolve_session_catalog_row(
             db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
         )
+        exercise_type = (
+            getattr(exercise_data, "exercise_type", None)
+            or (catalog_row.exercise_type if catalog_row is not None else None)
+            or "weight_reps"
+        )
+        is_cardio = exercise_type in ("duration_only", "duration_distance")
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=exercise_data.name,
             order=exercise_data.order or i,
             notes=exercise_data.notes,
-            exercise_type=exercise_data.exercise_type or "weight_reps",
-            equipment=exercise_data.equipment,
+            exercise_type=exercise_type,
+            equipment=exercise_data.equipment
+            or (catalog_row.equipment if catalog_row is not None else None),
         )
         assign_session_snapshot(exercise, catalog_row)
         db.add(exercise)
         await db.flush()
 
-        for set_data in exercise_data.sets:
+        # Starting a workout from a draft does not invent a working weight:
+        # a missing weight/reps target is filled from the user's last
+        # completed sets for this exercise, or left at the neutral default.
+        past_sets = await get_last_exercise_sets(db, user_id, exercise_data.name) or []
+        for set_index, set_data in enumerate(exercise_data.sets):
+            past = past_sets[set_index] if set_index < len(past_sets) else None
+            if is_cardio:
+                weight_kg = None
+                reps = None
+                duration_seconds = (
+                    set_data.duration_seconds
+                    if set_data.duration_seconds is not None
+                    else (past.duration_seconds if past is not None else None)
+                )
+                distance_m = (
+                    set_data.distance_m
+                    if set_data.distance_m is not None
+                    else (past.distance_m if past is not None else None)
+                )
+            else:
+                weight_kg = set_data.weight_kg
+                if weight_kg is None:
+                    weight_kg = past.weight_kg if past is not None and past.weight_kg is not None else 0.0
+                reps = set_data.reps
+                if reps is None:
+                    reps = past.reps if past is not None and past.reps is not None else 10
+                duration_seconds = set_data.duration_seconds
+                distance_m = set_data.distance_m
+            rest_seconds = set_data.rest_seconds
+            if rest_seconds is None and not is_cardio:
+                rest_seconds = (
+                    past.rest_seconds
+                    if past is not None and past.rest_seconds is not None
+                    else 90
+                )
             workout_set = WorkoutSet(
                 exercise_id=exercise.id,
                 set_number=set_data.set_number,
-                weight_kg=set_data.weight_kg,
-                reps=set_data.reps,
+                weight_kg=weight_kg,
+                reps=reps,
                 rpe=set_data.rpe,
                 is_completed=set_data.is_completed,
                 set_type=getattr(set_data, "set_type", None) or "normal",
-                rest_seconds=set_data.rest_seconds,
+                rest_seconds=rest_seconds,
                 rest_time_seconds=set_data.rest_time_seconds,
-                duration_seconds=set_data.duration_seconds,
-                distance_m=set_data.distance_m,
+                duration_seconds=duration_seconds,
+                distance_m=distance_m,
                 incline_percent=set_data.incline_percent,
                 resistance_level=set_data.resistance_level,
                 calories=set_data.calories,
@@ -243,6 +308,7 @@ async def sync_offline_session(
     """Create a server session from offline-completed workout data."""
     from app.models import WorkoutSession, WorkoutSessionExercise, WorkoutSet, WorkoutSessionStatus
 
+    template = None
     if session_data.template_id is not None:
         template = await get_workout_template(db, session_data.template_id, user_id)
         if template is None:
@@ -251,6 +317,10 @@ async def sync_offline_session(
     session = WorkoutSession(
         user_id=user_id,
         template_id=session_data.template_id,
+        program_id=getattr(template, "program_id", None) if template is not None else None,
+        program_day_index=(
+            getattr(template, "program_day_index", None) if template is not None else None
+        ),
         name=session_data.name,
         notes=session_data.notes,
         started_at=session_data.started_at,
@@ -935,6 +1005,8 @@ async def add_exercise_to_session(
     target_sets: Optional[int] = None,
     default_reps: Optional[int] = None,
     default_rest_seconds: Optional[int] = None,
+    target_duration_seconds: Optional[int] = None,
+    target_distance_m: Optional[float] = None,
 ) -> Optional[WorkoutSession]:
     """Add a catalog exercise to an in-progress workout session.
 
@@ -1014,6 +1086,12 @@ async def add_exercise_to_session(
                 reps=reps,
                 weight_kg=None if is_cardio else 0.0,
                 rest_seconds=rest,
+                duration_seconds=target_duration_seconds if is_cardio else None,
+                distance_m=(
+                    target_distance_m
+                    if is_cardio and exercise_type == "duration_distance"
+                    else None
+                ),
             )
         )
 

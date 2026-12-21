@@ -305,6 +305,7 @@ class UserResponse(UserBase):
     last_meal_ai_date: Optional[date] = None
     last_workout_ai_analysis_at: Optional[datetime] = None
     last_nutrition_ai_analysis_at: Optional[datetime] = None
+    last_workout_program_at: Optional[datetime] = None
     created_workouts_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -325,6 +326,7 @@ class UsageLimits(BaseModel):
     meal_ai: UsageLimitEntry
     workout_ai: UsageLimitEntry
     nutrition_ai: UsageLimitEntry
+    program_ai: UsageLimitEntry
     combined_ai: UsageLimitEntry
 
 
@@ -774,6 +776,8 @@ class WorkoutTemplateBase(BaseModel):
 
 class WorkoutTemplateCreate(WorkoutTemplateBase):
     exercises: List[WorkoutTemplateExerciseCreate] = []
+    # Provenance survives duplication: a copy of an AI day stays marked as AI.
+    source: Literal["manual", "ai"] = "manual"
 
 
 class WorkoutTemplateUpdate(BaseModel):
@@ -788,6 +792,9 @@ class WorkoutTemplateResponse(WorkoutTemplateBase):
 
     id: int
     user_id: int
+    source: str = "manual"
+    program_id: Optional[int] = None
+    program_day_index: Optional[int] = None
     exercises: List[WorkoutTemplateExerciseResponse] = []
     created_at: datetime
     updated_at: datetime
@@ -885,6 +892,8 @@ class AddExerciseToSessionRequest(BaseModel):
     target_sets: Optional[int] = Field(None, ge=1)
     default_reps: Optional[int] = Field(None, ge=1)
     default_rest_seconds: Optional[int] = Field(None, ge=0)
+    target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
 
 
 class WorkoutSessionExerciseBase(BaseModel):
@@ -961,6 +970,8 @@ class WorkoutSessionResponse(WorkoutSessionBase):
 
     id: int
     user_id: int
+    program_id: Optional[int] = None
+    program_day_index: Optional[int] = None
     status: WorkoutSessionStatus
     started_at: datetime
     completed_at: Optional[datetime] = None
@@ -1217,6 +1228,7 @@ class WSMessageType(str, Enum):
     PING = "ping"
     PONG = "pong"
     WORKOUT_PLAN_READY = "workout_plan_ready"
+    WORKOUT_PROGRAM_READY = "workout_program_ready"
     DAILY_SUMMARY_READY = "daily_summary_ready"
 
 
@@ -1251,6 +1263,24 @@ from app.schemas.ai_workout import (  # noqa: E402
     AIWorkoutSummaryResponse,
     WorkoutCompletionRequest,
     WorkoutCompletionResponse,
+)
+from app.schemas.workout_program import (  # noqa: E402
+    ProgramDayExerciseResponse,
+    ProgramDayResponse,
+    ProgramGenerateRequest,
+    ProgramGenerateResponse,
+    ProgramLimitations,
+    ProgramLimitInfo,
+    ProgramPreferencesPayload,
+    ProgramProgress,
+    WorkoutHistoryHints,
+    WorkoutPreferencesResponse,
+    WorkoutProfileHints,
+    WorkoutProgramCreateRequest,
+    WorkoutProgramDayCreate,
+    WorkoutProgramDayOrderRequest,
+    WorkoutProgramResponse,
+    WorkoutProgramUpdate,
 )
 
 __all__ = [
@@ -1338,6 +1368,22 @@ __all__ = [
     "AIWorkoutRecommendation",
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
+    "ProgramDayExerciseResponse",
+    "ProgramDayResponse",
+    "ProgramGenerateRequest",
+    "ProgramGenerateResponse",
+    "ProgramLimitations",
+    "ProgramLimitInfo",
+    "ProgramPreferencesPayload",
+    "ProgramProgress",
+    "WorkoutHistoryHints",
+    "WorkoutPreferencesResponse",
+    "WorkoutProfileHints",
+    "WorkoutProgramCreateRequest",
+    "WorkoutProgramDayCreate",
+    "WorkoutProgramDayOrderRequest",
+    "WorkoutProgramResponse",
+    "WorkoutProgramUpdate",
     "FeedbackCategory",
     "FeedbackStatus",
     "FeedbackResponse",

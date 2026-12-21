@@ -6,9 +6,51 @@
 import { API } from '../api.js';
 import { Components } from '../components.js';
 import { Utils } from '../utils.js';
+import {
+    AI_PROGRAM_BADGE,
+    AI_PROGRAM_BADGE_SHORT,
+    AI_PROGRAM_DISCLAIMER,
+    AI_TEMPLATE_ACK_KEY,
+} from './constants.js';
 
 export const templateMethods = {
     templatesState: null,
+
+    hasAiTemplateAck(templateId) {
+        try {
+            const raw = localStorage.getItem(AI_TEMPLATE_ACK_KEY);
+            const list = raw ? JSON.parse(raw) : [];
+            return Array.isArray(list) && list.includes(String(templateId));
+        } catch (error) {
+            return false;
+        }
+    },
+
+    markAiTemplateAck(templateId) {
+        try {
+            const raw = localStorage.getItem(AI_TEMPLATE_ACK_KEY);
+            const list = Array.isArray(raw ? JSON.parse(raw) : []) ? JSON.parse(raw || '[]') : [];
+            const id = String(templateId);
+            if (!list.includes(id)) list.push(id);
+            localStorage.setItem(AI_TEMPLATE_ACK_KEY, JSON.stringify(list.slice(-200)));
+        } catch (error) {
+            /* ignore storage errors */
+        }
+    },
+
+    async ensureAiTemplateDisclaimer(app, template) {
+        if (template?.source !== 'ai') return true;
+        if (this.hasAiTemplateAck(template.id)) return true;
+        const confirmed = await Components.confirmModal({
+            title: 'Тренировка от ИИ-тренера',
+            message: AI_PROGRAM_DISCLAIMER,
+            confirmText: 'Понятно, начать',
+            cancelText: 'Назад',
+            confirmClass: 'bg-lime-500 hover:bg-lime-400 text-zinc-950 shadow-md',
+        });
+        if (confirmed) this.markAiTemplateAck(template.id);
+        return Boolean(confirmed);
+    },
 
     async renderTemplatesScreen(container, app) {
         this.app = app;
@@ -38,12 +80,13 @@ export const templateMethods = {
         });
 
         const token = app.state.tokens.access;
-        const [templatesResult, activeResult, historyResult, catalogResult, metaResult] = await Promise.allSettled([
+        const [templatesResult, activeResult, historyResult, catalogResult, metaResult, programsResult] = await Promise.allSettled([
             API.get('/workouts/templates', token),
             API.get('/workouts/sessions/active', token),
             API.get('/workouts/history?limit=30', token),
             API.get('/workouts/exercises', token),
             API.get('/workouts/exercises/meta', token),
+            API.get('/workouts/programs', token),
         ]);
 
         if (!['templates', 'template'].includes(this.route?.view)) return;
@@ -61,6 +104,10 @@ export const templateMethods = {
             ? catalogResult.value
             : [];
         const meta = metaResult.status === 'fulfilled' ? metaResult.value : {};
+        const programs = programsResult.status === 'fulfilled' && Array.isArray(programsResult.value)
+            ? programsResult.value
+            : [];
+        const programsById = new Map(programs.map((program) => [Number(program.id), program]));
 
         const groupLabels = meta?.muscle_groups || {};
         const catalogByName = new Map(catalog.map(item => [(item.name || '').trim().toLowerCase(), item]));
@@ -78,6 +125,7 @@ export const templateMethods = {
             groupLabels,
             groups,
             lastUsed,
+            programsById,
             query: '',
             group: '',
         };
@@ -229,6 +277,7 @@ export const templateMethods = {
                 <div class="flex items-start gap-3">
                     <button type="button" class="min-w-0 flex-1 text-left" data-template-open data-template-id="${template.id}">
                         <h3 class="truncate text-sm font-bold">${this.escapeHtml(template.name)}</h3>
+                        ${template.source === 'ai' ? `<span class="program-ai-badge program-ai-badge--xs mt-1">${AI_PROGRAM_BADGE_SHORT}</span>` : ''}
                         <p class="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">
                             ${count} ${Utils.pluralize(count, 'упражнение', 'упражнения', 'упражнений')} · ~${this.estimateTemplateMinutes(template)} мин
                         </p>
@@ -263,7 +312,7 @@ export const templateMethods = {
         });
         host.querySelector('[data-template-create-empty]')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.showBuildWorkout(app);
+            this.openWorkoutBuilder(app, { context: 'create' });
         });
         host.querySelector('[data-template-from-last]')?.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -300,17 +349,30 @@ export const templateMethods = {
         const state = this.templatesState;
         const disabled = !!state?.active;
         const count = (template.exercises || []).length;
+        const program = template.program_id != null ? state?.programsById?.get(Number(template.program_id)) : null;
+        const programLine = template.program_id != null
+            ? `День ${(template.program_day_index ?? 0) + 1} плана${program ? ` «${this.escapeHtml(program.name)}»` : ''}`
+            : '';
         body.innerHTML = `
             <div class="glass rounded-2xl p-4">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
+                        ${template.source === 'ai' ? `<span class="program-ai-badge mb-2">${AI_PROGRAM_BADGE}</span>` : ''}
                         <h2 class="text-lg font-bold">${this.escapeHtml(template.name)}</h2>
                         <p class="mt-1 text-xs text-surface-500 dark:text-surface-400">
                             ${count} ${Utils.pluralize(count, 'упражнение', 'упражнения', 'упражнений')} · ~${this.estimateTemplateMinutes(template)} мин
                         </p>
+                        ${programLine ? `<p class="mt-1 text-[11px] text-surface-400 dark:text-surface-500">${programLine}</p>` : ''}
+                        ${program ? `<button type="button" data-template-open-program data-program-id="${program.id}" class="mt-1 text-[11px] font-semibold text-lime-600 dark:text-lime-400">Открыть план →</button>` : ''}
                     </div>
                     <button type="button" data-template-detail-menu class="flex h-11 w-11 items-center justify-center rounded-xl text-lg text-surface-500 hover:bg-surface-100 dark:hover:bg-white/10" aria-label="Действия с шаблоном">⋯</button>
                 </div>
+                ${template.source === 'ai' ? `
+                    <div class="program-disclaimer mt-3">
+                        <span class="program-disclaimer__icon" aria-hidden="true">i</span>
+                        <p>${this.escapeHtml(AI_PROGRAM_DISCLAIMER)}</p>
+                    </div>
+                ` : ''}
 
                 <div class="mt-4 space-y-2">
                     ${(template.exercises || []).map((ex, index) => {
@@ -351,6 +413,11 @@ export const templateMethods = {
             e.stopPropagation();
             this.openTemplateMenu(app, template);
         });
+        body.querySelector('[data-template-open-program]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = parseInt(e.currentTarget.dataset.programId, 10);
+            if (!isNaN(id)) this.openWorkoutView(app, 'program', { id });
+        });
     },
 
     openTemplateMenu(app, template) {
@@ -376,8 +443,8 @@ export const templateMethods = {
                             class="drum-option w-full ${online && !disabled ? '' : 'opacity-50'}">
                         <span class="drum-option__icon">✦</span>
                         <span class="min-w-0 flex-1 text-left">
-                            <span class="block text-sm font-semibold">С ИИ-тренером</span>
-                            <span class="block text-[11px] text-zinc-500">${online ? (disabled ? 'Сначала завершите активную тренировку' : 'Подберёт план и нагрузку') : 'Недоступно офлайн'}</span>
+                            <span class="block text-sm font-semibold">Подсказки ИИ на тренировку</span>
+                            <span class="block text-[11px] text-zinc-500">${online ? (disabled ? 'Сначала завершите активную тренировку' : 'Подберёт нагрузку на эту сессию') : 'Недоступно офлайн'}</span>
                         </span>
                     </button>
                     <button type="button" data-template-menu-edit class="drum-option w-full">
@@ -425,7 +492,7 @@ export const templateMethods = {
             }
             if (event.target.closest('[data-template-menu-edit]')) {
                 close();
-                this.showEditTemplateModal(app, template);
+                this.openWorkoutBuilder(app, { context: 'edit-template', template });
                 return;
             }
             if (event.target.closest('[data-template-menu-duplicate]')) {
@@ -452,12 +519,18 @@ export const templateMethods = {
         const payload = {
             name: `${template.name} (копия)`,
             description: template.description || null,
+            // Provenance survives duplication: a copy of an AI day stays AI.
+            source: template.source === 'ai' ? 'ai' : 'manual',
             exercises: (template.exercises || []).map((ex, index) => ({
                 name: ex.name,
+                catalog_id: ex.catalog_id ?? null,
                 order: index,
                 target_sets: ex.target_sets || 1,
-                target_reps: ex.target_reps || 10,
+                target_reps: ex.target_reps ?? 10,
                 target_weight_kg: ex.target_weight_kg ?? null,
+                target_duration_seconds: ex.target_duration_seconds ?? null,
+                target_distance_m: ex.target_distance_m ?? null,
+                exercise_type: ex.exercise_type || 'weight_reps',
                 rest_seconds: ex.rest_seconds ?? 90,
                 notes: ex.notes ?? null,
             })),
@@ -494,39 +567,13 @@ export const templateMethods = {
             || this.getLocalCompletedSessions().find(session => session.status === 'completed');
         if (!last || !(last.exercises || []).length) {
             app.showToast('Нет завершённой тренировки — соберите шаблон с нуля', 'info');
-            this.showBuildWorkout(app);
-            return;
+            return this.openWorkoutBuilder(app, { context: 'create' });
         }
-        const payload = {
+        return this.openWorkoutBuilder(app, {
+            context: 'from-last',
+            sourceSession: last,
             name: `${last.name || 'Тренировка'} (шаблон)`,
-            exercises: (last.exercises || []).map((ex, index) => {
-                const cardio = (ex.exercise_type || 'weight_reps') !== 'weight_reps';
-                const completed = (ex.sets || []).find(set => set.is_completed && (
-                    set.weight_kg > 0 || set.reps > 0 || set.duration_seconds > 0 || set.distance_m > 0
-                ))
-                    || (ex.sets || [])[0]
-                    || {};
-                return {
-                    name: ex.name,
-                    order: index,
-                    target_sets: Math.max(1, (ex.sets || []).length || 1),
-                    target_reps: cardio ? null : (completed.reps || 10),
-                    target_weight_kg: cardio ? null : (completed.weight_kg || null),
-                    target_duration_seconds: completed.duration_seconds ?? null,
-                    target_distance_m: completed.distance_m ?? null,
-                    exercise_type: ex.exercise_type || 'weight_reps',
-                    rest_seconds: cardio ? 0 : (completed.rest_seconds ?? 90),
-                    notes: ex.notes ?? null,
-                };
-            }),
-        };
-        try {
-            await API.post('/workouts/templates', payload, app.state.tokens.access);
-            app.showToast('Шаблон создан из последней тренировки', 'success');
-            this.openWorkoutView(app, 'templates');
-        } catch (error) {
-            app.showToast(error.message || 'Не удалось создать шаблон', 'error');
-        }
+        });
     },
 
     /**
@@ -537,6 +584,10 @@ export const templateMethods = {
         if (this.getActiveLocalSession()) {
             app.showToast('Сначала завершите активную тренировку', 'info');
             return;
+        }
+        if (template?.source === 'ai') {
+            const confirmed = await this.ensureAiTemplateDisclaimer(app, template);
+            if (!confirmed) return;
         }
         if (withAi) {
             if (this.isGeneratingPreview) return;

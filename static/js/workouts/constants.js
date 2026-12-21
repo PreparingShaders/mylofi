@@ -47,3 +47,18 @@ export const CAROUSEL_GAP_PX = 16;
 // Icon-only split action next to "Начать тренировку": the label lives in the
 // title and the aria-label so the button is not a mystery on a phone.
 export const AI_START_ICON = '\u{1F916}';
+
+// Single source of truth for the AI program disclaimer shown on cards, in the
+// template detail and before the first launch of an AI-generated workout.
+export const AI_PROGRAM_DISCLAIMER =
+    'Тренировка составлена ИИ-тренером в информационных целях. Это совет, ' +
+    'а не медицинская рекомендация и не гарантия результата. Выполняйте ' +
+    'упражнения с учётом состояния здоровья; при боли или ухудшении ' +
+    'самочувствия остановитесь и обратитесь к врачу. Ответственность за ' +
+    'выполнение и последствия лежит на пользователе.';
+
+export const AI_PROGRAM_BADGE = '✦ ИИ-тренер составил программу';
+export const AI_PROGRAM_BADGE_SHORT = '✦ От ИИ-тренера';
+export const AI_TEMPLATE_ACK_KEY = 'ai_template_disclaimer_ack_v1';
+export const PROGRAM_WIZARD_DRAFT_KEY = 'workout_program_wizard_draft_v1';
+export const PROGRAM_WIZARD_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;

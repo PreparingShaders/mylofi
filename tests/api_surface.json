@@ -156,6 +156,31 @@
     "/api/v1/workouts/muscle-map": {
       "get": "get_muscle_map_endpoint_api_v1_workouts_muscle_map_get"
     },
+    "/api/v1/workouts/preferences": {
+      "get": "get_workout_preferences_api_v1_workouts_preferences_get",
+      "put": "put_workout_preferences_api_v1_workouts_preferences_put"
+    },
+    "/api/v1/workouts/programs": {
+      "get": "list_workout_programs_api_v1_workouts_programs_get",
+      "post": "create_workout_program_api_v1_workouts_programs_post"
+    },
+    "/api/v1/workouts/programs/generate": {
+      "post": "generate_workout_program_api_v1_workouts_programs_generate_post"
+    },
+    "/api/v1/workouts/programs/{program_id}": {
+      "delete": "delete_workout_program_api_v1_workouts_programs__program_id__delete",
+      "get": "get_workout_program_api_v1_workouts_programs__program_id__get",
+      "patch": "update_workout_program_api_v1_workouts_programs__program_id__patch"
+    },
+    "/api/v1/workouts/programs/{program_id}/activate": {
+      "post": "activate_workout_program_api_v1_workouts_programs__program_id__activate_post"
+    },
+    "/api/v1/workouts/programs/{program_id}/days": {
+      "post": "add_workout_program_day_api_v1_workouts_programs__program_id__days_post"
+    },
+    "/api/v1/workouts/programs/{program_id}/days/order": {
+      "put": "reorder_workout_program_days_api_v1_workouts_programs__program_id__days_order_put"
+    },
     "/api/v1/workouts/sessions": {
       "post": "create_workout_session_endpoint_api_v1_workouts_sessions_post"
     },
@@ -284,6 +309,14 @@
     "OfflineSessionSyncRequest",
     "PasswordResetConfirm",
     "PhotoUploadResponse",
+    "ProgramDayExerciseResponse",
+    "ProgramDayResponse",
+    "ProgramGenerateRequest",
+    "ProgramGenerateResponse",
+    "ProgramLimitInfo",
+    "ProgramLimitations",
+    "ProgramPreferencesPayload",
+    "ProgramProgress",
     "QuickStartWorkoutRequest",
     "QuickStartWorkoutResponse",
     "ResendCodeRequest",
@@ -312,9 +345,17 @@
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
     "WorkoutGoal",
+    "WorkoutHistoryHints",
     "WorkoutHistoryResponse",
     "WorkoutHistoryStatsResponse",
     "WorkoutMuscleMapResponse",
+    "WorkoutPreferencesResponse",
+    "WorkoutProfileHints",
+    "WorkoutProgramCreateRequest",
+    "WorkoutProgramDayCreate",
+    "WorkoutProgramDayOrderRequest",
+    "WorkoutProgramResponse",
+    "WorkoutProgramUpdate",
     "WorkoutSessionCreate",
     "WorkoutSessionExerciseCreate",
     "WorkoutSessionExerciseResponse",

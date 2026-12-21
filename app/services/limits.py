@@ -260,6 +260,30 @@ def can_run_nutrition_ai(user: User, now: Optional[datetime] = None) -> LimitDec
     )
 
 
+def can_generate_workout_program(
+    user: User, now: Optional[datetime] = None
+) -> LimitDecision:
+    """Free: 1 AI workout program per 7 days. PRO: unlimited.
+
+    A separate allowance from `workout_ai` (the post-workout analysis), so
+    creating a plan never spends the verdict on the first workout of it.
+    """
+    return _weekly_decision(
+        user,
+        getattr(user, "last_workout_program_at", None),
+        code="program_ai",
+        limit_message="ИИ-план тренировок доступен раз в 7 дней на Free. Доступно в PRO",
+        ok_message="ИИ-план тренировок доступен",
+        now=now,
+    )
+
+
+def consume_workout_program(user: User, now: Optional[datetime] = None) -> None:
+    """Record one successful AI program generation against the weekly quota."""
+    user.last_workout_program_at = now or _utcnow()
+    user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
+
+
 def can_use_combined_ai(user: User) -> LimitDecision:
     """Combined AI analysis is PRO only."""
     premium = _is_premium(user)
@@ -323,6 +347,7 @@ def build_usage_snapshot(
     meal_ai = can_use_meal_ai(user, moment.date())
     workout_ai = can_run_workout_ai(user, moment)
     nutrition_ai = can_run_nutrition_ai(user, moment)
+    program_ai = can_generate_workout_program(user, moment)
     combined_ai = can_use_combined_ai(user)
 
     def entry(decision: LimitDecision) -> dict:
@@ -347,6 +372,7 @@ def build_usage_snapshot(
             "meal_ai": entry(meal_ai),
             "workout_ai": entry(workout_ai),
             "nutrition_ai": entry(nutrition_ai),
+            "program_ai": entry(program_ai),
             "combined_ai": entry(combined_ai),
         },
     }
@@ -369,6 +395,8 @@ __all__ = [
     "consume_nutrition_ai",
     "can_run_workout_ai",
     "can_run_nutrition_ai",
+    "can_generate_workout_program",
+    "consume_workout_program",
     "can_use_combined_ai",
     "lock_user_for_quota",
     "count_workout_templates",
