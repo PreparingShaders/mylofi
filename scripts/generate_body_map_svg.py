@@ -469,36 +469,10 @@ def build_preview() -> str:
 # ---------------------------------------------------------------------------
 
 ZONE_STYLE = """
-    .muscle-zone .body-map__base {
-      fill: var(--mz-base, #4b515e);
-      stroke: var(--mz-outline, #8b93a3);
-      stroke-width: 1.2;
-      stroke-linejoin: round;
-    }
-    .muscle-zone .body-map__hair {
-      fill: var(--mz-hair, #565c69);
-      stroke: var(--mz-outline, #8b93a3);
-      stroke-width: .9;
-      stroke-linejoin: round;
-    }
-    .muscle-zone .body-map__soft {
-      fill: var(--mz-soft, #5d6472);
-      stroke: var(--mz-line, #d4d9e2);
-      stroke-opacity: .3;
-      stroke-width: .72;
-      stroke-linejoin: round;
-    }
-    .muscle-zone .body-map__line {
-      fill: none;
-      stroke: var(--mz-line, #d4d9e2);
-      stroke-width: .55;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      opacity: .3;
-    }
-    .muscle-zone__target path {
+    .muscle-zone .muscle-zone__target path {
       fill: var(--mz-zone, #b4ed4d);
       stroke: var(--mz-zone-stroke, #ffffff);
+      stroke-opacity: 1;
       stroke-width: 1.5;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
@@ -530,9 +504,10 @@ def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]
 ZONE_VIEW_ASPECT = 0.625  # matches the tall card thumbnail (e.g. 60×96)
 
 
-def _zone_viewbox(shapes: list[tuple[str, list[list[float]]]]) -> str:
-    """Crop the full-body view around the highlighted zone so the thumbnail
-    stays legible: the target keeps its body context but fills the frame."""
+def _shapes_bbox(
+    shapes: list[tuple[str, list[list[float]]]],
+) -> tuple[float, float, float, float]:
+    """Bounding box of the right-side shapes plus their mirrored left copies."""
     xs: list[float] = []
     ys: list[float] = []
     for _region, pts in shapes:
@@ -540,8 +515,15 @@ def _zone_viewbox(shapes: list[tuple[str, list[list[float]]]]) -> str:
             x, y = float(point[0]), float(point[1])
             xs.extend((x, WIDTH - x))
             ys.append(y)
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _zone_viewbox_values(
+    shapes: list[tuple[str, list[list[float]]]],
+) -> tuple[float, float, float, float]:
+    """Crop the full-body view around the highlighted zone so the thumbnail
+    stays legible: the target keeps its body context but fills the frame."""
+    min_x, min_y, max_x, max_y = _shapes_bbox(shapes)
     bbox_w = max_x - min_x
     bbox_h = max_y - min_y
     center_x = (min_x + max_x) / 2
@@ -558,10 +540,89 @@ def _zone_viewbox(shapes: list[tuple[str, list[list[float]]]]) -> str:
 
     view_x = min(max(center_x - view_w / 2, 0.0), WIDTH - view_w)
     view_y = min(max(center_y - view_h / 2, 0.0), HEIGHT - view_h)
+    return view_x, view_y, view_w, view_h
+
+
+def _bbox_intersects(
+    bbox: tuple[float, float, float, float],
+    view_box: tuple[float, float, float, float],
+) -> bool:
+    min_x, min_y, max_x, max_y = bbox
+    view_x, view_y, view_w, view_h = view_box
     return (
-        f"{_fmt(view_x)} {_fmt(view_y)} "
-        f"{_fmt(view_w)} {_fmt(view_h)}"
+        min_x < view_x + view_w
+        and max_x > view_x
+        and min_y < view_y + view_h
+        and max_y > view_y
     )
+
+
+def _group_visible(
+    view: str,
+    slug: str,
+    view_box: tuple[float, float, float, float],
+) -> bool:
+    shapes = _group_shapes(view, slug)
+    if not shapes:
+        return False
+    return _bbox_intersects(_shapes_bbox(shapes), view_box)
+
+
+def build_zone_muscles(
+    *,
+    view: str,
+    kind: str,
+    slug: str,
+    target_regions: set[str],
+    view_box: tuple[float, float, float, float],
+) -> str:
+    """Full-detail muscle layer cropped to the zone.
+
+    The original body map is reused so the preview keeps the real silhouette,
+    muscle contours and neighbouring detail instead of a simplified mannequin.
+    Groups fully outside the crop are omitted to keep the generated asset small.
+    """
+    data = GEOMETRY[view]
+    order = FRONT_ORDER if view == "front" else BACK_ORDER
+    lines = ['  <g class="body-map__muscles">']
+    for group_slug in order:
+        is_target_group = kind == "group" and group_slug == slug
+        if not is_target_group and not _group_visible(view, group_slug, view_box):
+            continue
+        regions_list = data["groups"][group_slug]
+        label = escape(MUSCLE_LABELS[group_slug])
+        lines.append(
+            f'    <g class="body-map__group" data-muscle="{group_slug}" '
+            f'data-level="0" aria-label="{label}" data-label="{label}">'
+        )
+        lines.append(f"      <title>{label}</title>")
+        target_paths: list[str] = []
+        other_paths: list[str] = []
+        for region, polys in regions_list:
+            is_target = is_target_group or (
+                kind == "region" and region in target_regions
+            )
+            for pts in polys:
+                d = smooth_closed_path(pts)
+                if not d:
+                    continue
+                for side in ("right", "left"):
+                    tag = path_tag(d, region, side)
+                    if is_target:
+                        target_paths.append(tag)
+                    else:
+                        other_paths.append(tag)
+        lines.extend(other_paths)
+        if target_paths:
+            scope_attr = "data-muscle" if kind == "group" else "data-region"
+            lines.append(
+                f'      <g class="muscle-zone__target" {scope_attr}="{slug}">'
+            )
+            lines.extend(target_paths)
+            lines.append("      </g>")
+        lines.append("    </g>")
+    lines.append("  </g>")
+    return "\n".join(lines)
 
 
 def build_muscle_zone_svg(
@@ -572,36 +633,36 @@ def build_muscle_zone_svg(
     view: str,
     shapes: list[tuple[str, list[list[float]]]],
 ) -> str:
-    """Mini body map with a single highlighted group/region (both sides)."""
-    paths: list[str] = []
-    for region, pts in shapes:
-        d = smooth_closed_path(pts)
-        if not d:
-            continue
-        paths.append(path_tag(d, region, "right"))
-        paths.append(path_tag(d, region, "left"))
-    if not paths:
+    """Body-map preview cropped to one highlighted group/region."""
+    if not shapes:
         raise ValueError(f"no geometry for {kind} zone: {slug} ({view})")
 
     title_id = f"muscle-zone-{kind}-{slug}"
     scope_attr = "data-muscle" if kind == "group" else "data-region"
-    view_box = _zone_viewbox(shapes)
+    view_box = _zone_viewbox_values(shapes)
+    target_regions = {region for region, _pts in shapes}
+    view_box_text = " ".join(_fmt(value) for value in view_box)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'class="muscle-zone muscle-zone--{kind}" viewBox="{view_box}" '
+        f'class="body-map body-map--{view} muscle-zone muscle-zone--{kind}" '
+        f'viewBox="{view_box_text}" '
         f'data-kind="{kind}" data-view="{view}" {scope_attr}="{slug}" '
         f'role="img" aria-labelledby="{title_id}">\n'
         f'  <title id="{title_id}">{escape(label)}</title>\n'
         "  <style>\n"
+        + STYLE
         + ZONE_STYLE
         + "  </style>\n"
         + build_base(view)
         + "\n"
-        f'  <g class="muscle-zone__target" {scope_attr}="{slug}" '
-        'fill="#b4ed4d" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round">\n'
-        + "\n".join(paths)
-        + "\n  </g>\n"
-        "</svg>\n"
+        + build_zone_muscles(
+            view=view,
+            kind=kind,
+            slug=slug,
+            target_regions=target_regions,
+            view_box=view_box,
+        )
+        + "\n</svg>\n"
     )
 
 

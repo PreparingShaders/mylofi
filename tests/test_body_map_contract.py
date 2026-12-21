@@ -208,6 +208,7 @@ def _assert_muscle_zone_svg(
     root = ET.fromstring(text)
     assert root.tag == f"{SVG_NS}svg"
     assert f"muscle-zone--{kind}" in root.attrib.get("class", "")
+    assert "body-map" in root.attrib.get("class", "").split()
     assert root.attrib.get("data-kind") == kind
     assert root.attrib.get("data-view") == view
     view_box = [float(part) for part in root.attrib.get("viewBox", "").split()]
@@ -229,6 +230,16 @@ def _assert_muscle_zone_svg(
     )
     assert base_layer is not None, f"missing body base: {slug}"
     assert base_layer.find(f"{SVG_NS}path[@class='body-map__base']") is not None
+
+    # The preview reuses the real body-map muscle layer (all visible groups),
+    # not a stripped-down target-only silhouette.
+    muscles_layer = next(
+        (elem for elem in root.iter(f"{SVG_NS}g")
+         if elem.attrib.get("class") == "body-map__muscles"),
+        None,
+    )
+    assert muscles_layer is not None, f"missing body muscles layer: {slug}"
+    assert muscles_layer.findall(f"{SVG_NS}g"), f"empty muscles layer: {slug}"
 
     target = next(
         (elem for elem in root.iter(f"{SVG_NS}g")
