@@ -21,6 +21,7 @@ const MACRO_ICON_PATHS = {
 function buildSmoothPath(pts, tension = 0.2) {
     if (!pts.length) return '';
     if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+    const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
     let d = `M ${pts[0].x} ${pts[0].y}`;
     for (let i = 0; i < pts.length - 1; i++) {
         const p0 = pts[i - 1] || pts[i];
@@ -28,9 +29,13 @@ function buildSmoothPath(pts, tension = 0.2) {
         const p2 = pts[i + 1];
         const p3 = pts[i + 2] || p2;
         const c1x = p1.x + (p2.x - p0.x) * tension;
-        const c1y = p1.y + (p2.y - p0.y) * tension;
         const c2x = p2.x - (p3.x - p1.x) * tension;
-        const c2y = p2.y - (p3.y - p1.y) * tension;
+        // Keep the vertical control points inside the segment's own range so a
+        // flat stretch next to a spike never bends the curve below the baseline.
+        const lowY = Math.min(p1.y, p2.y);
+        const highY = Math.max(p1.y, p2.y);
+        const c1y = clamp(p1.y + (p2.y - p0.y) * tension, lowY, highY);
+        const c2y = clamp(p2.y - (p3.y - p1.y) * tension, lowY, highY);
         d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
     }
     return d;
