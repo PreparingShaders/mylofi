@@ -17184,3 +17184,27 @@ html:not(.dark) #workout-container .exercise-track-circle:not(.add).complete {
     stroke-linejoin: round;
     filter: drop-shadow(0 0 2px rgba(180, 237, 77, 0.65));
 }
+
+/* ---- Shared inline zone previews (picker + active card) ---------------- */
+.muscle-zone-thumb > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.mz-primary-path,
+.mz-primary-group path {
+    fill: #b4ed4d !important;
+    stroke: #ffffff !important;
+    stroke-opacity: 1 !important;
+    stroke-width: 1.5 !important;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 2px rgba(180, 237, 77, 0.65));
+}
+.mz-secondary-path,
+.mz-secondary-group path {
+    fill: rgba(132, 204, 22, 0.36) !important;
+    stroke: rgba(190, 242, 100, 0.72) !important;
+    stroke-opacity: 1 !important;
+    stroke-width: 1.1 !important;
+    filter: drop-shadow(0 0 1.5px rgba(132, 204, 22, 0.35));
+}

@@ -14,7 +14,7 @@ import { API } from '../api.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
-import { exerciseZonePreviewHtml } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -71,6 +71,7 @@ export const ExercisePicker = {
         };
         let exercises = [];
         let allCatalogExercises = [];
+        let zonePreloadPromise = null;
         let search = '';
         let searchTimer = null;
         let settle = null;
@@ -1062,6 +1063,10 @@ export const ExercisePicker = {
         });
 
         render();
+        zonePreloadPromise = preloadMuscleZoneSvgs(exercises, meta);
+        zonePreloadPromise
+            .then(() => { if (!this._closed) render(); })
+            .catch(() => {});
 
         this.render = render;
 
