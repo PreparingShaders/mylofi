@@ -78,9 +78,8 @@ export const ExercisePicker = {
             : { group: null, region: null };
         let mapRole = initialTarget?.role || 'any';
         let mapView = 'front';
-        // The body-map chooser opens on demand (edit target / reset / no target);
-        // with an active target the screen stays list-first with a compact bar.
-        let mapChooserOpen = !(initialTarget?.group || initialTarget?.region);
+        // The map pane and the exercise list are shown together in map mode:
+        // picking a muscle updates the list in place with no apply step.
         const isNarrowViewport = () =>
             typeof window !== 'undefined'
             && typeof window.matchMedia === 'function'
@@ -210,11 +209,11 @@ export const ExercisePicker = {
                 <button type="button"
                         data-ex-id="${ex.id}"
                         aria-pressed="${isSelected}"
-                        class="ep-exercise-card glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
-                    <div class="flex items-center gap-2">
+                        class="ep-exercise-card glass rounded-2xl p-3.5 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
+                    <div class="flex items-center gap-3">
                         ${zonePreview}
-                        <div class="flex-1 min-w-0">
-                            <div class="ep-exercise-title font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
+                        <div class="ep-exercise-body flex-1 min-w-0">
+                            <div class="ep-exercise-title font-semibold text-[15px] leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
                             ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
                         </div>
                         ${multi ? `
@@ -224,7 +223,7 @@ export const ExercisePicker = {
                                     : '<circle cx="12" cy="12" r="8" stroke-width="1.5"/><path stroke-linecap="round" stroke-width="1.5" d="M12 8v8M8 12h8"/>'}
                             </svg>
                         ` : `
-                            <span class="text-surface-400 dark:text-surface-500 flex-shrink-0" aria-hidden="true">⇢</span>
+                            <span class="text-base text-surface-400 dark:text-surface-500 flex-shrink-0" aria-hidden="true">⇢</span>
                         `}
                     </div>
                 </button>
@@ -308,8 +307,8 @@ export const ExercisePicker = {
         };
 
         const resetListScroll = () => {
-            const listEl = root?.querySelector('#ep-list');
-            if (listEl) listEl.scrollTop = 0;
+            const scrollEl = root?.querySelector('#ep-content') || root?.querySelector('#ep-list');
+            if (scrollEl) scrollEl.scrollTop = 0;
         };
 
         const compactBaseTitle = baseTitle.startsWith('Упражнения:') ? 'Упражнения' : baseTitle;
@@ -335,16 +334,17 @@ export const ExercisePicker = {
                 : [];
             const recoveryStatus = muscleMapData?.groups?.[mapTarget.group]?.recovery_status;
             const fatigueWarning = mapTarget.group && ['fatigued', 'high_fatigue'].includes(recoveryStatus);
-            // Cascading pipeline for the map chooser: group then region.
+            // Cascading pipeline for the map chooser: group then region on a
+            // single compact row. Accessible labels stay screen-reader only.
             const stepHtml = (label, control) => `
                 <label class="ep-pipeline-step">
-                    <span class="ep-pipeline-label">${label}</span>
+                    <span class="ep-pipeline-label sr-only">${label}</span>
                     <span class="ep-select-wrap">${control}</span>
                 </label>
             `;
             const groupSelect = `
                 <select class="ep-select" data-ep-map-group-select aria-label="Группа мышц">
-                    <option value="" disabled ${!mapTarget.group ? 'selected' : ''}>Выберите группу</option>
+                    <option value="" disabled ${!mapTarget.group ? 'selected' : ''}>Группа мышц</option>
                     ${bodyGroupKeys().map((key) => `
                         <option value="${this.escapeHtml(key)}" ${mapTarget.group === key ? 'selected' : ''}>${groupLabel(key)}</option>
                     `).join('')}
@@ -368,16 +368,6 @@ export const ExercisePicker = {
                 ` : ''}
                 ${!targetActive ? '<div class="ep-pipeline-hint">Нажмите на мышцу или выберите группу</div>' : ''}
             `;
-            const applyBtn = root.querySelector('#ep-map-apply');
-            if (applyBtn) {
-                if (targetActive) {
-                    const count = filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole }).length;
-                    applyBtn.textContent = `Показать ${countLabel(count)}`;
-                    applyBtn.classList.remove('hidden');
-                } else {
-                    applyBtn.classList.add('hidden');
-                }
-            }
             syncHeaderTitle();
             if (focusSelector) sideEl.querySelector(focusSelector)?.focus();
         };
@@ -389,9 +379,6 @@ export const ExercisePicker = {
                 el.innerHTML = '';
                 return;
             }
-            const summaryHtml = mapTarget.region
-                ? `<span class="ep-target-bar__group">${groupLabel(mapTarget.group)}</span><span class="ep-target-bar__region">${regionLabel(mapTarget.region)}</span>`
-                : `<span class="ep-target-bar__region">${groupLabel(mapTarget.group)}</span>`;
             const allForTarget = filterExercisesByTarget(exercises, { ...mapTarget, role: 'any' });
             const primaryCount = filterExercisesByTarget(allForTarget, { ...mapTarget, role: 'primary' }).length;
             const secondaryCount = Math.max(0, allForTarget.length - primaryCount);
@@ -401,18 +388,6 @@ export const ExercisePicker = {
                 ['secondary', 'Вспомогательные', secondaryCount],
             ];
             el.innerHTML = `
-                <div class="ep-target-row">
-                    <button type="button" class="ep-target-bar" data-ep-open-map aria-label="Изменить мышцу">
-                        <span class="ep-target-bar__text">${summaryHtml}</span>
-                        <span class="ep-target-bar__action">Изменить</span>
-                    </button>
-                    <button type="button" class="ep-target-clear" data-ep-target-reset
-                            aria-label="Сбросить выбор мышцы" title="Сбросить">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/>
-                        </svg>
-                    </button>
-                </div>
                 <div class="ep-role-tabs" role="group" aria-label="Роль цели">
                     ${roles.map(([key, label, count]) => `
                         <button type="button" data-ep-role-tab="${key}" aria-pressed="${mapRole === key}"
@@ -490,14 +465,16 @@ export const ExercisePicker = {
             const mapActive = mode === 'map';
             const searchExpanded = narrow && searchFocused;
             const searching = Boolean(needle) || searchExpanded;
-            const showChooser = mapActive && !searching && (mapChooserOpen || !targetActive);
-            const showCompact = mapActive && targetActive && !mapChooserOpen && !searching;
+            const showMap = mapActive && !searching;
+            const showCompact = mapActive && targetActive && !searching;
             const mapPane = root.querySelector('#ep-map-pane');
-            mapPane?.classList.toggle('hidden', !showChooser);
+            mapPane?.classList.toggle('hidden', !showMap);
             const mapCompact = root.querySelector('#ep-map-compact');
             mapCompact?.classList.toggle('hidden', !showCompact);
             const listEl = root.querySelector('#ep-list');
-            listEl?.classList.toggle('hidden', showChooser);
+            // In map mode the list sits right under the map and updates as soon
+            // as a muscle target exists; with no target there is nothing to list.
+            listEl?.classList.toggle('hidden', mapActive && !searching && !targetActive);
             if (panel) {
                 panel.classList.toggle('sm:max-w-3xl', mapActive);
                 panel.classList.toggle('sm:max-w-md', !mapActive);
@@ -516,7 +493,7 @@ export const ExercisePicker = {
             syncHeaderTitle();
             if (mapActive) {
                 ensureMap();
-                if (showChooser) {
+                if (showMap) {
                     renderMapSide();
                 } else {
                     const sideEl = root.querySelector('#ep-map-side');
@@ -700,7 +677,6 @@ export const ExercisePicker = {
                         </div>
                     </div>
                     <div id="ep-content" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3">
-                        <div id="ep-map-compact" class="hidden"></div>
                         <div id="ep-map-pane" class="hidden">
                             <div class="ep-chooser-head">
                                 <div class="ep-view-switch" role="group" aria-label="Вид тела">
@@ -722,11 +698,8 @@ export const ExercisePicker = {
                                 <div id="ep-map-svg" class="min-w-0"></div>
                                 <div id="ep-map-side" class="min-w-0" aria-live="polite"></div>
                             </div>
-                            <button type="button" id="ep-map-apply" data-ep-close-chooser
-                                    class="ep-chooser-apply hidden">
-                                Показать упражнения
-                            </button>
                         </div>
+                        <div id="ep-map-compact" class="hidden"></div>
                         <div id="ep-list" class="space-y-3">
                             <div class="text-sm text-surface-400 dark:text-surface-500 text-center py-8">Загрузка...</div>
                         </div>
@@ -793,20 +766,6 @@ export const ExercisePicker = {
                 syncMapViewButtons();
                 return;
             }
-            const openMapBtn = e.target.closest('[data-ep-open-map]');
-            if (openMapBtn) {
-                mapChooserOpen = true;
-                render();
-                resetListScroll();
-                return;
-            }
-            const closeChooserBtn = e.target.closest('[data-ep-close-chooser]');
-            if (closeChooserBtn && mapHasTarget()) {
-                mapChooserOpen = false;
-                render();
-                resetListScroll();
-                return;
-            }
             const roleTab = e.target.closest('[data-ep-role-tab]');
             if (roleTab) {
                 mapRole = roleTab.dataset.epRoleTab || 'any';
@@ -818,7 +777,6 @@ export const ExercisePicker = {
             if (resetBtn) {
                 mapTarget = { group: null, region: null };
                 mapRole = 'any';
-                mapChooserOpen = true;
                 updateMapSelection();
                 render();
                 resetListScroll();
