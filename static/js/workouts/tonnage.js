@@ -291,7 +291,6 @@ export const tonnageMethods = {
         const marker = chart.querySelector('[data-tonnage-marker]');
         const guide = chart.querySelector('[data-tonnage-guide]');
         const readout = chart.querySelector('[data-tonnage-readout]');
-        const surface = chart.querySelector('[data-tonnage-surface]');
         const plot = marker?.parentElement || null;
         const defaultIndex = points.length - 1;
         const defaultReadout = readout?.textContent || '';
@@ -333,7 +332,8 @@ export const tonnageMethods = {
         };
 
         // Resting state keeps the period total visible instead of the last
-        // (often empty) bucket; hover/tap reveals the bucket under the finger.
+        // (often empty) bucket; once the user points at or taps a bucket, that
+        // value stays on screen (leaving the plot no longer resets it).
         const reset = () => {
             place(defaultIndex);
             if (readout) readout.textContent = defaultReadout;
@@ -344,9 +344,8 @@ export const tonnageMethods = {
             hit.addEventListener('pointerenter', () => show(index));
             // Touch devices have no hover, so a tap pins the same indicator.
             hit.addEventListener('pointerdown', () => show(index));
+            hit.addEventListener('click', () => show(index));
         });
-
-        surface?.addEventListener('pointerleave', reset);
 
         // Anchor the indicator on the latest point right after mount, so the
         // chart never opens with a missing/misplaced marker.

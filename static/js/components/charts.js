@@ -513,9 +513,12 @@ export const chartComponents = {
         const last = coords[coords.length - 1];
         const areaPath = `${linePath} L ${last.x.toFixed(2)} ${bottom} L ${first.x.toFixed(2)} ${bottom} Z`;
 
-        // Thin labels so long ranges never overlap on mobile.
-        // Don't show the last label on the axis (it's shown in the readout).
-        const step = Math.max(1, Math.ceil(points.length / 6));
+        // Thin labels so long ranges never overlap on mobile. The last bucket
+        // label is skipped (its value is available in the readout). Labels are
+        // positioned at the bucket centres instead of equal flex cells, so a
+        // 30-day range never truncates "21 ноя" into "2...".
+        const maxLabels = points.length > 14 ? 5 : 6;
+        const step = Math.max(1, Math.ceil(points.length / maxLabels));
         const lastIndex = points.length - 1;
 
         const chartPoints = points.map((point, i) => ({
@@ -530,12 +533,15 @@ export const chartComponents = {
                  style="left: ${(i * slot).toFixed(2)}%; width: ${slot.toFixed(2)}%;"></div>
         `).join('');
 
-        const labels = points.map((point, i) => {
-            // Skip the last label on the axis to avoid duplication with the readout
-            const isLast = i === lastIndex;
-            const text = !isLast && (i % step === 0 || isLast) ? String(point.label ?? '') : '';
-            return `<span class="flex-1 min-w-0 text-[9px] leading-none text-surface-400 dark:text-surface-500 text-center truncate">${escapeHtml(text)}</span>`;
-        }).join('');
+        const labels = [];
+        for (let i = 0; i < lastIndex; i += step) {
+            const x = coords[i].x;
+            const align = x < 9 ? 'translateX(0)' : x > 91 ? 'translateX(-100%)' : 'translateX(-50%)';
+            labels.push(`
+                <span class="absolute top-0 whitespace-nowrap text-[9.5px] leading-none tabular-nums text-surface-400 dark:text-surface-500 sm:text-[10px]"
+                      style="left: ${x.toFixed(2)}%; transform: ${align};">${escapeHtml(String(points[i].label ?? ''))}</span>
+            `);
+        }
 
         const lastPoint = chartPoints[lastIndex];
         // Readout shows period total, not just the last point's value
@@ -544,9 +550,9 @@ export const chartComponents = {
         // Y-axis labels: min, mid, max
         const yAxisLabels = `
             <div class="absolute left-0 top-0 bottom-0 w-16 flex flex-col justify-between pr-2 pointer-events-none">
-                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max).toLocaleString('ru-RU') : '0'} кг</span>
-                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">${max > 0 ? Math.round(max / 2).toLocaleString('ru-RU') : '0'} кг</span>
-                <span class="text-[9px] text-surface-400 dark:text-surface-500 text-right">0 кг</span>
+                <span class="text-[9.5px] tabular-nums text-surface-400 dark:text-surface-500 text-right sm:text-[10px]">${max > 0 ? Math.round(max).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9.5px] tabular-nums text-surface-400 dark:text-surface-500 text-right sm:text-[10px]">${max > 0 ? Math.round(max / 2).toLocaleString('ru-RU') : '0'} кг</span>
+                <span class="text-[9.5px] tabular-nums text-surface-400 dark:text-surface-500 text-right sm:text-[10px]">0 кг</span>
             </div>
         `;
 
@@ -579,9 +585,9 @@ export const chartComponents = {
                     <div data-tonnage-surface class="absolute inset-0">${hits}</div>
                 </div>
 
-                <div class="mt-1.5 flex gap-0.5 pl-16">${labels}</div>
+                <div class="relative mt-1.5 h-3.5">${labels.join('')}</div>
 
-                <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-surface-400 dark:text-surface-500 pl-16">
+                <div class="mt-2 flex items-center justify-between gap-2 pl-16 text-[10.5px] text-surface-400 dark:text-surface-500 sm:text-[11px]">
                     <span data-tonnage-readout class="font-mono truncate" aria-live="polite">${escapeHtml(defaultReadout)}</span>
                     <span class="font-mono flex-shrink-0">${points.length > 1 ? `Макс: ${Math.round(max).toLocaleString('ru-RU')} кг` : ''}</span>
                 </div>
