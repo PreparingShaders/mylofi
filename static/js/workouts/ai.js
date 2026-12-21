@@ -8,6 +8,8 @@ import { API, AI_PREVIEW_TIMEOUT_MS } from '../api.js';
 import { Components } from '../components.js';
 import { Camera } from '../camera.js';
 import { OFFLINE_COMPLETE_MESSAGE } from './constants.js';
+import { buildTemplateUpdatePayload } from './active/changes.js';
+import { sessionKeyOf } from './active/restTimerStore.js';
 
 // The coach answers at the two ends of a session and both calls are refused
 // offline: the plan is wanted before the first set and the verdict right after
@@ -78,16 +80,9 @@ export const aiMethods = {
     },
 
     /**
-     * Starts a template's session with the coach's plan already in hand.
-     *
-     * The start endpoint is called with `with_ai_plan=true`, which enqueues a
-     * background task that generates and stores the plan on the session. The plan
-     * is fetched in parallel from the preview endpoint, which reads the stored
-     * plan if it is already available (or generates it on demand). The plan is
-     * awaited only as far as the screen is: a plan that fails costs the badges,
-     * never the workout. The offline branch falls back to the local session
-     * exactly like the plain start - the plan needs a connection, the session
-     * does not.
+     * Starts a template session. The old pre-workout AI plan is intentionally
+     * not requested anymore: the active workout uses deterministic
+     * recommendations; only the retrospective analysis in history calls AI.
      */
     async startTemplateWithAi(container, app, templateId, btn) {
         if (isNaN(templateId) || templateId == null) return;
@@ -96,55 +91,21 @@ export const aiMethods = {
         if (btn) btn.disabled = true;
         const token = app.state.tokens.access;
         const startEndpoint = `/workouts/templates/${templateId}/start`;
-
         const overlayState = Camera.showLoadingOverlay(document.body, Camera.workoutHints);
-
-        const sessionPromise = API.post(startEndpoint, { with_ai_plan: true }, token);
-
         try {
-            const session = await sessionPromise;
-            const sessionId = session.id;
+            await app.ensureFreshToken?.();
+            const session = await API.post(startEndpoint, {}, token);
             Camera.markLoadingComplete(overlayState.overlay);
-            await new Promise(r => setTimeout(r, 500));
+            await new Promise(r => setTimeout(r, 300));
             Camera.hideLoadingOverlay(overlayState);
-            // Render workout screen immediately without waiting for AI plan
-            await this.renderWorkoutScreen(container, app, sessionId);
-            let planApplied = false;
-            const applyPlan = (plan) => {
-                if (planApplied) return;
-                planApplied = true;
-                this.aiPlan = plan ? { ...plan, sessionId } : null;
-                if (this.aiPlan) this.persistAiPlan(sessionId, this.aiPlan);
-                this.updateAiPlanBadges(container);
-            };
-            // Listen for the plan over WebSocket; the polling below is the fallback
-            // when the socket is not connected or the message is missed.
-            let wsCleanup = null;
-            const wsHandler = (payload) => {
-                if (payload?.session_id === sessionId) {
-                    if (wsCleanup) wsCleanup();
-                    applyPlan(payload.plan);
-                    planApplied = true;
-                }
-            };
-            await app.waitForRealtimeConnected(3000);
-            if (app.realtime) {
-                wsCleanup = app.realtime.on('workout_plan_ready', wsHandler);
-            }
-            // Load AI plan in background and update badges reactively (polling fallback)
-            this.loadAiPlan(app, { session_id: sessionId, template_id: templateId, name: session.name })
-                .then(plan => {
-                    if (wsCleanup) wsCleanup();
-                    applyPlan(plan);
-                })
-                .catch(err => {
-                    if (wsCleanup) wsCleanup();
-                    console.warn('[Workouts] AI plan background load failed:', err);
-                });
+            await this.renderWorkoutScreen(container, app, session.id);
         } catch (err) {
-            console.error('[Workouts] Start with AI error:', err);
             Camera.hideLoadingOverlay(overlayState);
-            app.showToast(err?.message || 'Ошибка запуска', 'error');
+            if (err?.offlineQueued) {
+                app.showToast('Нет подключения: тренировка сохранена в очереди', 'info');
+            } else {
+                app.showToast(err?.message || 'Ошибка запуска', 'error');
+            }
             await this.render(container, app);
         } finally {
             this.isGeneratingPreview = false;
@@ -372,69 +333,64 @@ export const aiMethods = {
             console.warn('[Workouts] promptTemplateUpdateIfNeeded called with null session');
             return true;
         }
-        if (!this.exercisesModified) {
-            return true;
-        }
-
-        // Ensure we have latest exercises from DOM for server sessions
         if (!session.isLocal) {
             const workoutContainer = document.getElementById('carousel') || document.querySelector('.workout-carousel');
             this.syncSessionFromDOM(workoutContainer);
         }
-
-        // Validate session has exercises
         if (!session.exercises || session.exercises.length === 0) {
-            app.showToast('Нет упражнений для сохранения в шаблон', 'error');
+            if (this.exercisesModified) app.showToast?.('Нет упражнений для сохранения в шаблон', 'error');
             return true;
         }
-
-        const hasTemplateId = !!session.template_id;
-        const title = hasTemplateId ? 'Состав подходов изменен' : 'Сохранить тренировку как шаблон?';
-        const message = hasTemplateId
-            ? 'Вы изменяли структуру подходов. Сохранить новую схему в шаблон?'
-            : 'Эта тренировка не привязана к шаблону. Сохранить её как новый шаблон для повторного использования?';
-        const confirmText = hasTemplateId ? 'Обновить шаблон' : 'Сохранить как шаблон';
-
-        const updated = await Components.confirmModal({
-            title,
-            message,
-            confirmText,
-            confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
-            cancelText: hasTemplateId ? 'Только для этой тренировки' : 'Не сохранять',
-        });
-
-        if (!updated) return true;
-
-        // Build exercises payload from current session
-        const exercises = session.exercises.map(ex => {
-            const firstSet = ex.sets?.[0];
-            const completedSet = ex.sets?.find(s => s.is_completed && s.reps !== null && s.reps !== undefined);
-            const useSet = completedSet || firstSet;
-            return {
-                name: ex.name,
-                order: ex.order ?? 0,
-                target_sets: ex.sets?.length ?? 3,
-                target_reps: useSet?.reps ?? useSet?.target_reps ?? 10,
-                target_weight_kg: useSet?.weight_kg ?? firstSet?.target_weight_kg ?? null,
-                rest_seconds: useSet?.rest_seconds ?? firstSet?.rest_seconds ?? 90,
-                notes: ex.notes ?? null,
+        const baseline = this.ensureSessionChangesState(session);
+        const changes = this.getSessionChanges(session);
+        const payload = buildTemplateUpdatePayload(session, baseline, changes);
+        if (!payload || !payload.lines?.length) return true;
+        const hasTemplateId = Boolean(payload.templateId);
+        const confirmed = await new Promise((resolve) => {
+            const host = document.getElementById('modals') || document.body;
+            const backdrop = document.createElement('div');
+            backdrop.className = 'fixed inset-0 z-[95] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto opacity-0 transition-opacity duration-200';
+            backdrop.innerHTML = `
+                <div class="glass-strong rounded-2xl p-5 max-w-sm w-full transform transition-all duration-200 scale-95 opacity-0">
+                    <h3 class="text-base font-bold mb-3">${this.escapeHtml(payload.title)}</h3>
+                    <ul class="changes-modal__list mb-5 space-y-1.5">
+                        ${payload.lines.map((line) => `<li class="text-sm text-surface-600 dark:text-surface-300">${this.escapeHtml(line)}</li>`).join('')}
+                    </ul>
+                    <div class="flex flex-col-reverse sm:flex-row gap-2">
+                        <button type="button" data-modal-cancel class="flex-1 py-3 px-3 rounded-xl text-sm font-semibold glass">${hasTemplateId ? 'Не менять' : 'Не сохранять'}</button>
+                        <button type="button" data-modal-confirm class="flex-1 py-3 px-3 rounded-xl text-sm font-semibold bg-lime-500 text-zinc-950 shadow-md">${hasTemplateId ? 'Обновить шаблон' : 'Сохранить как шаблон'}</button>
+                    </div>
+                </div>
+            `;
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                document.removeEventListener('keydown', onKey);
+                backdrop.remove();
+                resolve(value);
             };
+            const onKey = (event) => { if (event.key === 'Escape') finish(false); };
+            backdrop.addEventListener('click', (event) => { if (event.target === backdrop) finish(false); });
+            backdrop.querySelector('[data-modal-cancel]').addEventListener('click', () => finish(false));
+            backdrop.querySelector('[data-modal-confirm]').addEventListener('click', () => finish(true));
+            document.addEventListener('keydown', onKey);
+            host.appendChild(backdrop);
+            requestAnimationFrame(() => {
+                backdrop.classList.add('opacity-100');
+                const card = backdrop.firstElementChild;
+                card.classList.remove('scale-95', 'opacity-0');
+                card.classList.add('scale-100', 'opacity-100');
+            });
         });
-
+        if (!confirmed) return true;
         try {
             if (hasTemplateId) {
-                // Update existing template
-                await API.patch(
-                    `/workouts/templates/${session.template_id}`,
-                    { exercises },
-                    app.state.tokens.access,
-                );
+                await API.patch(`/workouts/templates/${payload.templateId}`, payload.payload, app.state.tokens.access);
                 app.showToast('Шаблон обновлён', 'success');
             } else {
-                // Create NEW template from free-form workout
-                const templateName = session.name || 'Моя тренировка';
-                const resp = await API.post('/workouts/templates', { name: templateName, exercises }, app.state.tokens.access);
-                app.showToast(`Шаблон "${templateName}" сохранён`, 'success');
+                const resp = await API.post('/workouts/templates', payload.payload, app.state.tokens.access);
+                app.showToast(`Шаблон "${payload.payload.name}" сохранён`, 'success');
             }
         } catch (e) {
             app.showToast(e?.offlineQueued ? 'Сохранится при появлении связи' : (e.message || 'Ошибка сохранения'), e?.offlineQueued ? 'info' : 'error');
@@ -497,11 +453,13 @@ export const aiMethods = {
         // Prompt for template update BEFORE clearing session state
         await this.promptTemplateUpdateIfNeeded(app, sessionToComplete);
 
-        await Workouts.clearActiveSessionState(app);
-
         // Persist any in-flight rest timer so its elapsed seconds are recorded
         // on the previous set before the session closes for analysis.
-        await this.stopAndSaveRestTimer();
+        await this.stopAndSaveRestTimer(sessionToComplete);
+        Workouts.clearSessionChangesState(sessionToComplete);
+        this.ensureRestTimerStore().clearSession(sessionKeyOf(sessionToComplete));
+
+        await Workouts.clearActiveSessionState(app);
 
         // The coach reads the completed sets, so every typed value goes out
         // before the session closes. Sync the DOM first so both the PATCH

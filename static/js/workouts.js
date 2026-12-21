@@ -17,6 +17,13 @@ import { ExerciseCatalogStore } from './workouts/exerciseCatalogStore.js';
 import { muscleHeroMethods } from './workouts/muscleHero.js';
 import { homeMethods } from './workouts/home.js';
 import { programMethods } from './workouts/program.js';
+import {
+    clearChangesState,
+    computeSessionChanges,
+    ensureChangesState,
+    recordChangeEvent,
+} from './workouts/active/changes.js';
+import { ACTIVE_EXERCISE_KEY_PREFIX } from './workouts/constants.js';
 
 /**
  * Core of the workouts module: the shared singleton state plus the few helpers
@@ -37,13 +44,14 @@ export const Workouts = {
     recentSessions: [],
     stats: null,
 
-    // Coach plan for the session in progress, { focus, motivation,
-    // recommendations } as the /ai/workout-preview response. Kept on the instance
-    // rather than on the session object because it describes the workout the user
-    // is doing right now and must not survive into the next one.
+    // Active workout UI state (the AI pre-workout plan was removed from the
+    // active session; the post-workout analysis in history is unchanged).
     aiPlan: null,
-    // Whether the set structure of any exercise was changed (add/remove set)
-    // during this session - used to prompt for a template update on completion.
+    activeExerciseId: null,
+    recommendations: new Map(),
+    sessionChanges: [],
+    _changesState: null,
+    supersetTransitionSeconds: null,
     exercisesModified: false,
     // Analysis request in flight: the trigger on the workout card disables
     // itself while the cascade is running, so a second tap cannot spend the
@@ -69,6 +77,9 @@ export const Workouts = {
     // drifts when the tab is backgrounded — only the interval needs rearming.
     // `lastSavedRestSetId` / `restSavedBySetId` remember the most recent save so
     // unchecking the set that triggered it can undo the written value.
+    restTimerStore: null,
+    _restTimerUnsubscribe: null,
+    _lastTimerOvertime: false,
     restTimerInterval: null,
     restTimerStartTime: null,
     // Absolute target timestamp the rest timer is counting down towards.
@@ -121,9 +132,68 @@ export const Workouts = {
     setCurrentSession(session) {
         this.currentSession = session;
         this.sessionStartTimestamp = session?.started_at ? new Date(session.started_at).getTime() : null;
-        if (session?.isLocal) {
-            this.restAutoStart = this.restAutoStart || new Map();
+        if (session) this.loadRestAutoStartPrefs();
+    },
+
+    getActiveExerciseStorageKey(session = this.currentSession) {
+        if (!session) return null;
+        const key = session.isLocal ? session.key : session.id;
+        return key != null ? `${ACTIVE_EXERCISE_KEY_PREFIX}${key}` : null;
+    },
+
+    getSavedActiveExerciseId(session = this.currentSession) {
+        try {
+            const key = this.getActiveExerciseStorageKey(session);
+            return key ? localStorage.getItem(key) : null;
+        } catch (error) {
+            return null;
         }
+    },
+
+    saveActiveExerciseId(session, exerciseId) {
+        this.activeExerciseId = exerciseId != null ? String(exerciseId) : null;
+        try {
+            const key = this.getActiveExerciseStorageKey(session);
+            if (!key) return;
+            if (exerciseId == null) localStorage.removeItem(key);
+            else localStorage.setItem(key, String(exerciseId));
+        } catch (error) {}
+    },
+
+    ensureSessionChangesState(session = this.currentSession) {
+        if (!session) return null;
+        const key = session.isLocal ? session.key : String(session.id ?? '');
+        if (this._changesState?.sessionKey === key) return this._changesState;
+        this._changesState = ensureChangesState(window.localStorage, session, key);
+        return this._changesState;
+    },
+
+    getSessionChanges(session = this.currentSession) {
+        const baseline = this.ensureSessionChangesState(session);
+        if (!baseline || !session) return [];
+        this.sessionChanges = computeSessionChanges(baseline, session);
+        return this.sessionChanges;
+    },
+
+    recordSessionChangeEvent(event) {
+        const session = this.currentSession;
+        if (!session) return;
+        const key = session.isLocal ? session.key : String(session.id ?? '');
+        this.ensureSessionChangesState(session);
+        if (this._changesState) {
+            const events = Array.isArray(this._changesState.events) ? this._changesState.events : [];
+            events.push({ ...event, at: Date.now() });
+            this._changesState.events = events.slice(-100);
+        }
+        recordChangeEvent(window.localStorage, key, event);
+        this.sessionChanges = this.getSessionChanges(session);
+    },
+
+    clearSessionChangesState(session = this.currentSession) {
+        const key = session ? (session.isLocal ? session.key : String(session.id ?? '')) : null;
+        if (key) clearChangesState(window.localStorage, key);
+        this._changesState = null;
+        this.sessionChanges = [];
     },
 
     // Fetch the exercise catalog through the shared store used by ExercisePicker
@@ -133,7 +203,7 @@ export const Workouts = {
         const exercises = Array.isArray(result.exercises) ? result.exercises : [];
         // The name → type/equipment lookup used by session hydration must see
         // the fresh catalog, including renamed or retyped rows.
-        this._exerciseMetaByName = this.indexExerciseMeta(exercises);
+        this.indexExerciseMeta(exercises);
         return result;
     },
 
@@ -148,7 +218,7 @@ export const Workouts = {
         try {
             const result = await this.fetchExerciseCatalog(this.app?.state?.tokens?.access);
             if (result?.exercises?.length) {
-                this._exerciseMetaByName = this.indexExerciseMeta(result.exercises);
+                this.indexExerciseMeta(result.exercises);
                 return this._exerciseMetaByName;
             }
         } catch (error) {
@@ -161,17 +231,27 @@ export const Workouts = {
         } catch (error) {
             console.warn('[Workouts] Failed to read cached exercise catalog:', error);
         }
-        this._exerciseMetaByName = this.indexExerciseMeta(exercises || []);
+        this.indexExerciseMeta(exercises || []);
         return this._exerciseMetaByName;
     },
 
     indexExerciseMeta(exercises) {
         const byName = new Map();
+        const byId = new Map();
         for (const exercise of exercises || []) {
             const key = String(exercise?.name || '').trim().toLowerCase();
             if (key && !byName.has(key)) byName.set(key, exercise);
+            if (exercise?.id != null) byId.set(String(exercise.id), exercise);
         }
+        this._exerciseMetaByName = byName;
+        this._exerciseMetaById = byId;
         return byName;
+    },
+
+    async getExerciseMetaById() {
+        if (this._exerciseMetaById) return this._exerciseMetaById;
+        await this.getExerciseMetaByName();
+        return this._exerciseMetaById || new Map();
     },
 
     getElapsedSeconds(session) {
@@ -223,11 +303,9 @@ export const Workouts = {
             clearInterval(this.workoutTimerInterval);
             this.workoutTimerInterval = null;
         }
-        // Full cleanup of the rest timer on screen unmount: discard any running
-        // stopwatch without persisting and clear all timer state so a fresh
-        // workout screen starts from a clean slate.
-        this.dismissRestTimer();
-        // Any RPE popover belongs to the screen that is being replaced.
+        // The rest timer is persisted per session and must survive leaving the
+        // screen; only the UI ticker is suspended here.
+        this.teardownRestTimerUi();
         this.closeRpePicker();
     },
 
@@ -236,22 +314,18 @@ export const Workouts = {
      * or when the workout screen is permanently closed.
      */
     destroy() {
-        // Stop workout timer
         this.stopWorkoutTimer();
-        
-        // Cancel any in-flight AI plan polling
+        this.teardownRestTimerUi();
         this.cancelAiPlanPoll();
-        
-        // Release the drum picker's global key listener if it survived.
         this.cleanupDrumPicker();
-        // Drop an open RPE popover and its global listeners.
         this.closeRpePicker();
         this.stopProgramWatch?.();
         this.closeStartSheet?.();
         this.closeManualPlanSheet?.();
         this.closeBuildModal?.();
-
-        // Clear current session reference
+        this._restSettingsSheet?.close?.();
+        this._reorderSheet?.remove?.();
+        this._reorderSheet = null;
         this.setCurrentSession(null);
     },
 };

@@ -10,6 +10,7 @@ from app.schemas import (
     OfflineSessionSyncRequest,
     QuickStartWorkoutRequest,
     QuickStartWorkoutResponse,
+    ReplaceExerciseRequest,
     TemplateStartRequest,
     WorkoutCompletionRequest,
     WorkoutCompletionResponse,
@@ -46,6 +47,7 @@ from app.services.workout import (
     get_workout_statistics,
     get_workout_template,
     quick_start_workout,
+    replace_session_exercise,
     sync_offline_session,
     update_set_completion,
     update_workout_session,
@@ -442,12 +444,15 @@ async def get_workout_history_detail_endpoint(
 @router.get("/workouts/exercise-progress")
 async def get_exercise_progress_endpoint(
     exercise_name: str = Query(..., description="Exercise name to get progress for"),
+    catalog_id: Optional[int] = Query(None, gt=0, description="Catalog id for strict exercise matching"),
     limit: int = Query(20, ge=1, le=100, description="Number of sessions to include"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Get progress data for a specific exercise: 1RM trend, volume, best sets, weekly volume."""
-    progress = await get_exercise_progress(db, current_user.id, exercise_name, limit_sessions=limit)
+    progress = await get_exercise_progress(
+        db, current_user.id, exercise_name, limit_sessions=limit, catalog_id=catalog_id
+    )
     if not progress:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found in your history"
@@ -562,10 +567,43 @@ async def add_exercise_to_session_endpoint(
         exercise_data.default_rest_seconds,
         exercise_data.target_duration_seconds,
         exercise_data.target_distance_m,
+        exercise_data.superset_group,
     )
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session not found, not active, or exercise not accessible",
+        )
+    return session
+
+
+@router.post(
+    "/workouts/sessions/{session_id}/exercises/{exercise_id}/replace",
+    response_model=WorkoutSessionResponse,
+)
+async def replace_session_exercise_endpoint(
+    session_id: int,
+    exercise_id: int,
+    request: ReplaceExerciseRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace an exercise with another catalog row, keeping completed sets."""
+    try:
+        session = await replace_session_exercise(
+            db,
+            current_user.id,
+            session_id,
+            exercise_id,
+            request.catalog_id,
+            client_request_id=request.client_request_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session or exercise not found"
         )
     return session

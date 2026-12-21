@@ -501,7 +501,10 @@ def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]
     return shapes
 
 
-ZONE_VIEW_ASPECT = 0.625  # matches the tall card thumbnail (e.g. 60×96)
+ZONE_VIEW_ASPECT = 0.625  # tall card thumbnail (e.g. 68×104)
+# The full silhouette spans x≈128..472. Keeping at least this width shows
+# both arms instead of clipping them, while still zooming into the target.
+ZONE_MIN_VIEW_WIDTH = 360.0
 
 
 def _shapes_bbox(
@@ -521,15 +524,24 @@ def _shapes_bbox(
 def _zone_viewbox_values(
     shapes: list[tuple[str, list[list[float]]]],
 ) -> tuple[float, float, float, float]:
-    """Crop the full-body view around the highlighted zone so the thumbnail
-    stays legible: the target keeps its body context but fills the frame."""
+    """Zoom around the highlighted zone without clipping the silhouette.
+
+    The frame is centred on the target but never narrower than
+    ``ZONE_MIN_VIEW_WIDTH``: the full silhouette (~343 units wide, both arms
+    included) stays visible while the target remains large enough to read on
+    the card thumbnail.
+    """
     min_x, min_y, max_x, max_y = _shapes_bbox(shapes)
     bbox_w = max_x - min_x
     bbox_h = max_y - min_y
     center_x = (min_x + max_x) / 2
     center_y = (min_y + max_y) / 2
 
-    view_w = max(bbox_w * 1.35, bbox_h * 1.35 * ZONE_VIEW_ASPECT, 210.0)
+    view_w = max(
+        bbox_w * 1.5,
+        bbox_h * 1.5 * ZONE_VIEW_ASPECT,
+        ZONE_MIN_VIEW_WIDTH,
+    )
     view_h = view_w / ZONE_VIEW_ASPECT
     if view_w > WIDTH:
         view_w = float(WIDTH)

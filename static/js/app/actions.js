@@ -607,7 +607,11 @@ export const actionMethods = {
 
             // Persist any in-flight rest timer so its elapsed seconds are recorded
             // on the previous set before the session is closed.
-            await Workouts.stopAndSaveRestTimer();
+            await Workouts.stopAndSaveRestTimer(sessionToComplete);
+            Workouts.clearSessionChangesState(sessionToComplete);
+            Workouts.ensureRestTimerStore().clearSession(
+                sessionToComplete.isLocal ? sessionToComplete.key : String(sessionToComplete.id)
+            );
 
             // A session created offline has no server id yet: close it locally and queue the request
             if (Workouts.completeLocalSession(this)) {
@@ -774,7 +778,14 @@ export const actionMethods = {
 
         // Cancel discards the in-flight rest timer (no save) and clears all
         // timer state so a continued workout starts fresh.
+        const cancellingSession = Workouts.currentSession;
         Workouts.dismissRestTimer();
+        if (cancellingSession) {
+            Workouts.clearSessionChangesState(cancellingSession);
+            try {
+                localStorage.removeItem(`workout_rest_timer_v1:${cancellingSession.isLocal ? cancellingSession.key : cancellingSession.id}`);
+            } catch (e) {}
+        }
 
         if (Workouts.cancelLocalSession(this)) {
             Workouts.clearActiveSessionState(this);

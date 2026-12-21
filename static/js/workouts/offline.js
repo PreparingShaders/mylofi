@@ -30,6 +30,7 @@ export const offlineMethods = {
                 const exerciseType = ex.exercise_type || 'weight_reps';
                 const cardio = exerciseType !== 'weight_reps';
                 const targetSets = Math.max(1, ex.target_sets || 1);
+                const restSeconds = cardio ? null : Math.max(0, Number(ex.rest_seconds ?? 90));
                 return {
                     id: exerciseId,
                     catalog_id: ex.catalog_id ?? null,
@@ -38,6 +39,9 @@ export const offlineMethods = {
                     notes: ex.notes ?? null,
                     exercise_type: exerciseType,
                     equipment: ex.equipment ?? null,
+                    muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+                    rest_seconds: restSeconds,
+                    superset_group: ex.superset_group ?? null,
                     sets: Array.from({ length: targetSets }, (_, i) => {
                         setCounter += 1;
                         return cardio ? {
@@ -56,7 +60,7 @@ export const offlineMethods = {
                             set_number: i + 1,
                             weight_kg: i === 0 ? (ex.target_weight_kg ?? 0) : 0,
                             reps: ex.target_reps || 10,
-                            rest_seconds: ex.rest_seconds ?? null,
+                            rest_seconds: restSeconds,
                             is_completed: false,
                         };
                     }),
@@ -107,6 +111,9 @@ export const offlineMethods = {
                 const targetSets = Math.max(1, sourceSets.length || ex.target_sets || 1);
                 const targetWeight = reference?.weight_kg ?? ex.target_weight_kg ?? 0;
                 const targetReps = reference?.reps ?? ex.target_reps ?? 10;
+                const restSeconds = cardio
+                    ? null
+                    : Math.max(0, Number(ex.rest_seconds ?? reference?.rest_seconds ?? 90));
                 return {
                     id: exerciseId,
                     catalog_id: ex.catalog_id ?? null,
@@ -115,6 +122,9 @@ export const offlineMethods = {
                     notes: ex.notes ?? null,
                     exercise_type: exerciseType,
                     equipment: ex.equipment ?? null,
+                    muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+                    rest_seconds: restSeconds,
+                    superset_group: ex.superset_group ?? null,
                     sets: Array.from({ length: targetSets }, (_, i) => {
                         setCounter += 1;
                         return cardio ? {
@@ -135,7 +145,7 @@ export const offlineMethods = {
                             set_number: i + 1,
                             weight_kg: i === 0 ? targetWeight : 0,
                             reps: targetReps,
-                            rest_seconds: reference?.rest_seconds ?? ex.rest_seconds ?? null,
+                            rest_seconds: restSeconds,
                             is_completed: false,
                         };
                     }),
@@ -186,12 +196,14 @@ export const offlineMethods = {
     // only corrected for the current render (the backend migration owns them).
     async hydrateSessionExerciseMeta(session) {
         const byName = await this.getExerciseMetaByName();
-        if (!byName || byName.size === 0) return false;
+        const byId = await this.getExerciseMetaById();
+        if ((!byName || byName.size === 0) && (!byId || byId.size === 0)) return false;
 
         let changed = false;
         for (const exercise of session?.exercises || []) {
             const key = String(exercise?.name || '').trim().toLowerCase();
-            const meta = byName.get(key);
+            const meta = (exercise.catalog_id != null && byId?.get(String(exercise.catalog_id)))
+                || byName?.get(key);
             if (!meta) continue;
 
             const storedType = exercise.exercise_type || 'weight_reps';
@@ -214,6 +226,19 @@ export const offlineMethods = {
                 exercise.catalog_id = meta.id;
                 changed = true;
             }
+            const hasTargets = (Array.isArray(exercise.muscle_targets) && exercise.muscle_targets.length > 0)
+                || Boolean(exercise.muscle_targets_json);
+            if (!hasTargets && Array.isArray(meta.muscle_targets) && meta.muscle_targets.length) {
+                exercise.muscle_targets = meta.muscle_targets;
+                changed = true;
+            }
+            const cardio = (exercise.exercise_type || 'weight_reps') !== 'weight_reps';
+            if (exercise.rest_seconds == null && !cardio) {
+                exercise.rest_seconds = 90;
+                changed = true;
+            }
+            if (cardio) exercise.rest_seconds = null;
+            if (exercise.superset_group == null) exercise.superset_group = null;
         }
 
         if (changed && this.isLocalSession(session)) {
@@ -465,7 +490,7 @@ export const offlineMethods = {
             // Find existing exercise in session to get exercise_type and sets
             const existingEx = this.currentSession.exercises?.find(e => String(e.id) === String(exId));
 
-            const setRows = card.querySelectorAll('[data-set-id]');
+            const setRows = card.querySelectorAll('.set-row[data-set-id]');
             const sets = [];
 
             setRows.forEach(row => {
@@ -544,6 +569,12 @@ export const offlineMethods = {
                     sets,
                     exercise_type: existingEx?.exercise_type || 'weight_reps',
                     equipment: existingEx?.equipment ?? null,
+                    muscle_targets: existingEx?.muscle_targets || [],
+                    muscle_targets_json: existingEx?.muscle_targets_json ?? null,
+                    rest_seconds: existingEx?.rest_seconds ?? null,
+                    superset_group: existingEx?.superset_group ?? null,
+                    substituted_for_id: existingEx?.substituted_for_id ?? null,
+                    substitution_request_id: existingEx?.substitution_request_id ?? null,
                 });
             }
         });

@@ -8,6 +8,30 @@
  */
 import { API } from '../api.js';
 import { Components, escapeHtml } from '../components.js';
+import { ExercisePicker } from './exercisePicker.js';
+import { exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
+import {
+    buildRestPlan,
+    getComboNextExerciseId,
+    getComboRoundInfo,
+    getExerciseProgress,
+    getExerciseRestSeconds,
+    getNextIncompleteExercise,
+    getWorkoutProgress,
+    pickInitialExerciseId,
+} from './active/setSequence.js';
+import { buildSessionRecommendations, computeRecommendation, pickTargetReps } from './active/recommendation.js';
+import {
+    addToCombo,
+    COMBO_GROUPS,
+    getComboGroupMembers,
+    normalizeComboOrder,
+    removeFromCombo,
+    reorderSessionBlocks,
+    replaceExerciseInLocalSession,
+} from './active/exerciseActions.js';
+import { openReorderSheet } from './active/reorderSheet.js';
+import { formatChangesList } from './active/changes.js';
 import {
     AI_START_ICON,
     CAROUSEL_GAP_PX,
@@ -214,7 +238,7 @@ export const screenMethods = {
         const propagateWeightReps = (r, weightVal, repsVal) => {
             const exerciseContainer = r.closest('[data-exercise-id]');
             if (!exerciseContainer) return;
-            const rows = exerciseContainer.querySelectorAll('[data-set-id]');
+            const rows = exerciseContainer.querySelectorAll('.set-row[data-set-id]');
             let foundCurrent = false;
             for (const otherRow of rows) {
                 if (foundCurrent) {
@@ -255,7 +279,7 @@ export const screenMethods = {
         // Detect the "first filled set" — the earliest set in this exercise where
         // both weight AND reps are non-empty. Returns the row element or null.
         const findFirstFilledSet = (exerciseContainer) => {
-            const rows = exerciseContainer.querySelectorAll('[data-set-id]');
+            const rows = exerciseContainer.querySelectorAll('.set-row[data-set-id]');
             for (const otherRow of rows) {
                 const w = otherRow.querySelector('[data-field="weight"]');
                 const rp = otherRow.querySelector('[data-field="reps"]');
@@ -374,11 +398,8 @@ export const screenMethods = {
             toggleBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const button = e.currentTarget;
-                const setId = parseInt(row.dataset.setId);
-                if (isNaN(setId)) {
-                    console.error('Invalid setId found:', row.dataset.setId);
-                    return;
-                }
+                const setId = parseInt(row.dataset.setId, 10);
+                if (isNaN(setId)) return;
 
                 // Read every editable field of this row, so a cardio set sends
                 // its time/distance and a strength set keeps sending weight/reps.
@@ -398,6 +419,7 @@ export const screenMethods = {
                         if (sessionSet) {
                             Object.assign(sessionSet, fieldPayload);
                             sessionSet.is_completed = completed;
+                            if (!completed) sessionSet.rest_time_seconds = null;
                             if (isCardio) this.updateCardioSummaryUI(session);
                         }
                         this.updateWorkoutMetricsUI(session);
@@ -406,22 +428,20 @@ export const screenMethods = {
                         button.dataset.completed = 'true';
                         button.className = TOGGLE_BASE + ' ' + TOGGLE_COMPLETED;
                         button.textContent = '\u2713';
-
-                        row.querySelector('[data-set-number]').classList.add(...SET_DIM);
+                        row.classList.add('is-completed');
+                        row.querySelector('[data-set-number]')?.classList.add(...SET_DIM);
                         row.querySelectorAll('input').forEach(inp => inp.classList.add(...SET_DIM));
                         row.querySelectorAll('label').forEach(lbl => lbl.classList.add(...SET_DIM));
-
                         button.disabled = false;
                     } else {
                         button.dataset.completed = 'false';
                         button.className = TOGGLE_BASE + ' ' + TOGGLE_UNCOMPLETED;
-
+                        row.classList.remove('is-completed');
                         const setNumberSpan = row.querySelector('[data-set-number]');
-                        setNumberSpan.classList.remove(...SET_DIM);
-                        setNumberSpan.classList.add(SET_NUMBER_IDLE);
+                        setNumberSpan?.classList.remove(...SET_DIM);
+                        setNumberSpan?.classList.add(SET_NUMBER_IDLE);
                         row.querySelectorAll('input').forEach(inp => inp.classList.remove(...SET_DIM));
                         row.querySelectorAll('label').forEach(lbl => lbl.classList.remove(...SET_DIM));
-
                         button.textContent = '\u2713';
                         button.disabled = false;
                     }
@@ -430,40 +450,34 @@ export const screenMethods = {
                 button.disabled = true;
                 button.textContent = '...';
                 applyToggleState(isCompleted);
-                const ownsActiveRest = this.activeRestForSetId != null
-                    && String(this.activeRestForSetId) === String(setId)
-                    && this.restTimerStartTime != null;
+
+                const store = this.ensureRestTimerStore();
+                const activeTimer = store.getState();
+                let startedByThisToggle = false;
                 if (isCompleted) {
                     this.flashSetSaved(row);
-                    this.scheduleCarouselAdvance(session, row);
-                    if (this.activeRestForSetId && !ownsActiveRest) {
-                        this.restSavedBySetId = setId;
-                        await this.stopAndSaveRestTimer(session);
-                        const savedSet = this.lastSavedRestSetId
-                            ? this.findSetInSession(session, this.lastSavedRestSetId) : null;
-                        if (savedSet && savedSet.rest_time_seconds != null) {
-                            this.applyRestTimeInline(this.lastSavedRestSetId, savedSet.rest_time_seconds);
+                    const found = session ? this.findExerciseOfSet(session, setId) : { exercise: null, set: null };
+                    if (found.exercise && found.set) {
+                        if (activeTimer && String(activeTimer.ownerSetId) !== String(setId)) {
+                            // A new completion settles the previous owner's rest.
+                            store.settle();
+                        } else if (activeTimer && String(activeTimer.ownerSetId) === String(setId)) {
+                            store.cancel();
                         }
+                        startedByThisToggle = Boolean(this.startRestTimerForSet(session, found.exercise, found.set));
+                        this.scheduleCarouselAdvance(session, row, found.exercise, found.set);
                     }
-                    if (session && !ownsActiveRest) {
-                        const { exercise: ex, set: sessionSet } = this.findExerciseOfSet(session, setId);
-                        // Cardio is a continuous effort, not a set/reps cycle, so
-                        // the rest timer never starts on its own between intervals.
-                        // Only start it if this is NOT the last set of the exercise.
-                        if (!isCardio && ex && sessionSet && sessionSet.set_number < (ex.sets || []).length) {
-                            if (!(this.restAutoStart && this.restAutoStart.get(ex.id) === false)) {
-                                this.startRestTimer(sessionSet, ex, session);
-                            }
-                        }
+                } else if (session) {
+                    const sessionSet = this.findSetInSession(session, setId);
+                    if (sessionSet) sessionSet.rest_time_seconds = null;
+                    this.applyRestTimeInline(setId, null);
+                    if (activeTimer && String(activeTimer.ownerSetId) === String(setId)) {
+                        store.cancel();
                     }
-                } else {
-                    if (session) {
-                        this.undoRestTimeSave(session, setId, isLocal, token);
-                    }
-                    // Keep the countdown running when this very set owns it: the
-                    // user is likely correcting the set and will check it again,
-                    // and the rest should not restart from zero when they do.
+                    this.undoRestTimeSave(session, setId, isLocal, token);
+                    this.updateWorkoutMetricsUI(session);
                 }
+
                 const payload = { ...fieldPayload, is_completed: isCompleted };
                 if (isLocal && session) {
                     this.persistLocalSession(session);
@@ -474,11 +488,7 @@ export const screenMethods = {
                     return;
                 }
 
-                // Auto-save server sessions to localStorage so progress survives
-                // network drops mid-workout.
-                if (session) {
-                    this.autoSaveSession(session);
-                }
+                if (session) this.autoSaveSession(session);
 
                 try {
                     app?._pendingToggleSetIds?.add(setId);
@@ -490,9 +500,14 @@ export const screenMethods = {
                         // Silent: the global network banner reflects offline/syncing status
                     } else {
                         applyToggleState(wasCompleted);
-                        if (session) this.undoRestTimeSave(session, setId, isLocal, token);
-                        if (this.activeRestForSetId === setId) {
-                            this.dismissRestTimer();
+                        if (session) {
+                            const sessionSet = this.findSetInSession(session, setId);
+                            if (sessionSet && !wasCompleted) sessionSet.rest_time_seconds = null;
+                            this.undoRestTimeSave(session, setId, isLocal, token);
+                        }
+                        const currentTimer = store.getState();
+                        if (startedByThisToggle && currentTimer && String(currentTimer.ownerSetId) === String(setId)) {
+                            store.cancel();
                         }
                         app?.showToast(err.message || 'Ошибка', 'error');
                     }
@@ -526,27 +541,32 @@ export const screenMethods = {
         this.restSavedBySetId = null;
     },
 
-    async renderCountdown(container, onComplete) {
+    // Quick launch transition: a lime burst + "Старт" pill (~650 ms) instead of
+    // the old 3-2-1 countdown with a blurred screen. Non-blocking and removed
+    // automatically; the screen itself also gets a subtle entrance animation.
+    playWorkoutLaunchTransition() {
+        document.getElementById('workout-launch-transition')?.remove();
         const overlay = document.createElement('div');
-        overlay.className = 'fixed inset-0 z-[100] flex items-center justify-center modal-backdrop transition-opacity';
+        overlay.id = 'workout-launch-transition';
+        overlay.className = 'workout-launch-transition';
+        overlay.setAttribute('aria-hidden', 'true');
         overlay.innerHTML = `
-            <div id="countdown" class="text-7xl font-bold text-white tabular-nums animate-pulse">3</div>
+            <span class="workout-launch-transition__burst"></span>
+            <span class="workout-launch-transition__ring"></span>
+            <span class="workout-launch-transition__pill">
+                <span class="workout-launch-transition__icon">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12l1-9z"/></svg>
+                </span>
+                <span class="workout-launch-transition__label">Старт</span>
+            </span>
         `;
         document.body.appendChild(overlay);
+        setTimeout(() => overlay.remove(), 760);
+    },
 
-        let count = 3;
-        const display = overlay.querySelector('#countdown');
-        
-        const interval = setInterval(() => {
-            count--;
-            if (count > 0) {
-                display.textContent = count;
-            } else {
-                clearInterval(interval);
-                document.body.removeChild(overlay);
-                onComplete();
-            }
-        }, 1000);
+    async renderCountdown(container, onComplete) {
+        this.playWorkoutLaunchTransition();
+        onComplete?.();
     },
 
     // ===== AI workout coach =====
@@ -558,40 +578,31 @@ export const screenMethods = {
             return this.renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise);
         }
         return `
-            <div class="set-row flex items-center gap-2 glass p-1.5 rounded-2xl relative" data-set-id="${set.id}">
-                
-                    <button type="button"
-                            data-action="delete-set"
-                            data-set-id="${set.id}"
-                            class="delete-set-btn-start w-7 h-7 rounded-xl glass text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0 flex items-center justify-center transition-colors"
-                            aria-label="Удалить подход">
-                        <span class="text-xs font-bold leading-none">✕</span>
-                    </button>
-                
-                <span class="font-bold w-6 text-center text-xs ${set.is_completed ? SET_DIM.join(' ') : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
-                <div class="set-prev w-14 flex flex-col items-center justify-center flex-shrink-0" title="Прошлый подход">
-                    <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Пред.</label>
-                    <span class="text-[11px] font-semibold text-surface-600 dark:text-surface-300 h-8 flex items-center justify-center truncate leading-tight">${prevText}</span>
-                </div>
-
-                <div class="set-field flex-1 min-w-[60px] flex flex-col">
-                    <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Вес</label>
+            <div class="set-row set-row--grid${set.is_completed ? ' is-completed' : ''}" data-set-id="${set.id}">
+                <button type="button"
+                        data-action="delete-set"
+                        data-set-id="${set.id}"
+                        class="set-row__delete"
+                        aria-label="Удалить подход">
+                    <span aria-hidden="true">✕</span>
+                </button>
+                <span class="set-row__num ${set.is_completed ? SET_DIM.join(' ') : SET_NUMBER_IDLE}" data-set-number="${set.set_number}">${set.set_number}</span>
+                <span class="set-row__prev" title="Прошлый подход">${prevText}</span>
+                <div class="set-field set-row__weight">
                     <input type="number" min="0" step="0.1" placeholder="—" inputmode="none" readonly
                            value="${set.weight_kg != null && set.weight_kg > 0 ? set.weight_kg : ''}"
-                           class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none cursor-pointer ${set.is_completed ? SET_DIM.join(' ') : ''}"
+                           class="set-row__input ${set.is_completed ? SET_DIM.join(' ') : ''}"
+                           aria-label="Вес подхода ${set.set_number}"
                            data-field="weight">
                 </div>
-
-                <div class="set-field flex-1 min-w-[60px] flex flex-col">
-                    <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">Повт</label>
+                <div class="set-field set-row__reps">
                     <input type="number" min="1" placeholder="—" inputmode="none" readonly
                            value="${set.reps != null && set.reps > 0 ? set.reps : ''}"
-                           class="w-full h-10 text-center text-lg font-bold rounded-xl glass-input focus:border-primary-500 focus:outline-none cursor-pointer ${set.is_completed ? SET_DIM.join(' ') : ''}"
+                           class="set-row__input ${set.is_completed ? SET_DIM.join(' ') : ''}"
+                           aria-label="Повторения подхода ${set.set_number}"
                            data-field="reps">
                 </div>
-
-                <div class="set-field set-field--rpe flex-1 min-w-[50px] flex flex-col">
-                    <label class="text-[9px] text-surface-500 uppercase font-semibold text-center">RPE</label>
+                <div class="set-field set-row__rpe">
                     <div class="set-rpe">
                         <button type="button" data-action="rpe-picker"
                                 class="set-rpe__btn glass-input${set.is_completed ? ' ' + SET_DIM.join(' ') : ''}"
@@ -603,7 +614,6 @@ export const screenMethods = {
                         <input type="hidden" data-field="rpe" value="${set.rpe != null ? set.rpe : ''}">
                     </div>
                 </div>
-
                 <button data-action="toggle-set" data-completed="${set.is_completed ? 'true' : 'false'}"
                         class="${TOGGLE_BASE} ${set.is_completed ? TOGGLE_COMPLETED : TOGGLE_UNCOMPLETED}">
                     ✓
@@ -780,7 +790,9 @@ export const screenMethods = {
     // Renumber the visible set numbers within one exercise card after a removal.
     renumberSetRows(card) {
         if (!card) return;
-        card.querySelectorAll('[data-set-id]').forEach((row, i) => {
+        // The removed row stays in the DOM during its exit animation; it must
+        // not consume an index or the next row would jump (1, 2, 3, 5).
+        card.querySelectorAll('.set-row[data-set-id]:not(.set-row-exit)').forEach((row, i) => {
             const span = row.querySelector('[data-set-number]');
             if (span) span.textContent = String(i + 1);
         });
@@ -807,7 +819,7 @@ export const screenMethods = {
         row.remove();
         const newLast = exercise.sets[exercise.sets.length - 1];
         if (newLast && card) {
-            const newLastRow = card.querySelector(`[data-set-id="${newLast.id}"]`);
+            const newLastRow = card.querySelector(`.set-row[data-set-id="${newLast.id}"]`);
             if (newLastRow) this.applyRestTimeInline(newLast.id, null);
         }
         this.renumberSetRows(card);
@@ -828,18 +840,6 @@ export const screenMethods = {
             ? (this.currentSession.isLocal ? this.currentSession.key : String(this.currentSession.id))
             : null;
         const wasSameSession = incomingKey === currentKey;
-        const savedRestState = wasSameSession && this.restTimerStartTime != null ? {
-            restTimerStartTime: this.restTimerStartTime,
-            restTimerTargetTimestamp: this.restTimerTargetTimestamp,
-            restTimerPlannedDuration: this.restTimerPlannedDuration,
-            restTimerMode: this.restTimerMode,
-            restTimerPresetSeconds: this.restTimerPresetSeconds,
-            restTimerOvertime: this.restTimerOvertime,
-            activeRestForSetId: this.activeRestForSetId,
-            activeRestExerciseId: this.activeRestExerciseId,
-            lastSavedRestSetId: this.lastSavedRestSetId,
-            restSavedBySetId: this.restSavedBySetId,
-        } : null;
 
         this.stopWorkoutTimer();
         // Reset the modified flag when loading a different session (new workout),
@@ -874,20 +874,6 @@ export const screenMethods = {
         if (!session) {
             app.showToast('Нет активной тренировки', 'info');
             return;
-        }
-        // Extract ai_plan from session if backend includes it (cold start / resume)
-        if (session.ai_plan_json && (!this.aiPlan || this.aiPlan.sessionId !== session.id)) {
-            try {
-                const parsedPlan = JSON.parse(session.ai_plan_json);
-                this.aiPlan = { ...parsedPlan, sessionId: session.id };
-                this.persistAiPlan(session.id, this.aiPlan);
-            } catch (e) {
-                console.warn('[Workouts] Failed to parse ai_plan_json:', e);
-            }
-        } else if (session.ai_plan && (!this.aiPlan || this.aiPlan.sessionId !== session.id)) {
-            // Fallback for backward compatibility
-            this.aiPlan = { ...session.ai_plan, sessionId: session.id };
-            this.persistAiPlan(session.id, this.aiPlan);
         }
         // CRITICAL FIX: Ensure session has exercises — recover from template or
         // local session when the server returns an active session without them.
@@ -973,49 +959,12 @@ export const screenMethods = {
         // names, so recover their type/equipment from the catalog before the
         // cards decide between weight/reps and time/distance fields.
         await this.hydrateSessionExerciseMeta(session);
-        // The plan belongs to the session it was made for: resuming that one keeps
-        // the badges, and starting any other workout drops them.
-        if (this.aiPlan && String(this.aiPlan.sessionId) !== String(session.id)) {
-            this.aiPlan = null;
-        }
-        // A backgrounded/screen-locked tab lost the in-memory plan; re-hydrate
-        // it from the cache so the badges survive the resume before any network
-        // round-trip. The live plan is still refreshed when it is asked for.
-        if (!this.aiPlan) {
-            const cachedPlan = this.restoreAiPlan(session.id || session.key);
-            if (cachedPlan) this.aiPlan = { ...cachedPlan, sessionId: session.id || session.key };
-        }
-
-        // Handle pending AI plan status. Prefer the WebSocket push the backend
-        // already emits (workout_plan_ready); poll only as a fallback when the
-        // socket is not connected, and with fewer attempts than the start path.
-        const sessionIdForPolling = session.isLocal ? session.key : session.id;
-        if (session.ai_plan_status === 'pending' && sessionIdForPolling && !this.isLocalSession(session)) {
-            if (window.App?.state?.isOnline !== false && navigator.onLine !== false) {
-                let wsCleanup = null;
-                const applyPlan = (plan) => {
-                    if (wsCleanup) { wsCleanup(); wsCleanup = null; }
-                    this.cancelAiPlanPoll();
-                    this.aiPlan = plan ? { ...plan, sessionId: sessionIdForPolling } : null;
-                    if (this.aiPlan) this.persistAiPlan(sessionIdForPolling, this.aiPlan);
-                    this.updateAiPlanBadges(container, session);
-                };
-                if (app.realtime) {
-                    const wsHandler = (payload) => {
-                        if (payload && String(payload.session_id) === String(sessionIdForPolling)) {
-                            applyPlan(payload.plan);
-                        }
-                    };
-                    wsCleanup = app.realtime.on('workout_plan_ready', wsHandler);
-                }
-                // Fallback poll only when there is no live socket to receive the
-                // push; the WS handler cancels it the moment a plan lands.
-                if (!app.realtime || !app.realtime.isConnected()) {
-                    this.pollForAiPlan(app, sessionIdForPolling, container, { maxAttempts: 8 }).catch(err => {
-                        console.warn('[Workouts] AI plan polling failed:', err);
-                    });
-                }
-            }
+        // Catalog meta (muscle icons/labels) powers the card mini-map and meta line.
+        try {
+            const catalogResult = await this.fetchExerciseCatalog(app.state.tokens.access);
+            this.catalogMeta = catalogResult?.meta || this.catalogMeta || {};
+        } catch (error) {
+            this.catalogMeta = this.catalogMeta || {};
         }
 
         app.state.currentSessionId = session.isLocal ? session.key : session.id;
@@ -1044,84 +993,61 @@ export const screenMethods = {
         this.completedHistorySessions = completedHistorySessions;
 
         const isLocal = this.isLocalSession(session);
+        const sessionKey = session.isLocal ? session.key : session.id;
+        if (Array.isArray(session.exercises) && session.exercises.length) {
+            session.exercises.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)
+                || (Number(a.id) || 0) - (Number(b.id) || 0));
+        }
 
-const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
-            const historyPoints = completedHistorySessions
-                .map(s => {
-                    const matchEx = (s.exercises || []).find(e => e.name.trim().toLowerCase() === ex.name.trim().toLowerCase());
-                    if (!matchEx) return null;
-                    const tonnage = (matchEx.sets || []).reduce((sum, set) => sum + ((set.weight_kg || 0) * (set.reps || 0)), 0);
-                    return tonnage > 0 ? tonnage : null;
-                })
-                .filter(v => v != null && v > 0)
-                .slice(-10);
+        // Recommendations are deterministic and frozen for this session: once
+        // computed for an exercise they are not recomputed after each set.
+        const recommendationKey = String(sessionKey);
+        if (this._recommendationsSessionKey !== recommendationKey) {
+            this.recommendations = new Map();
+            this._recommendationsSessionKey = recommendationKey;
+        }
+        for (const ex of session.exercises || []) {
+            if (!this.recommendations.has(String(ex.id))) {
+                this.recommendations.set(String(ex.id), computeRecommendation({
+                    sessions: completedHistorySessions,
+                    exercise: ex,
+                    targetReps: pickTargetReps(ex),
+                    now: Date.now(),
+                    currentSessionId: isLocal ? null : session.id,
+                }));
+            }
+        }
 
-            const dynamicsHtml = this.renderExerciseDynamics(historyPoints);
+        // Baseline for the end-of-workout "update template?" diff.
+        this.ensureSessionChangesState(session);
+        const sessionChanges = this.getSessionChanges(session);
 
-             return `
-              <div class="workout-card snap-center glass rounded-3xl p-3 flex flex-col" data-exercise-id="${ex.id}" data-has-history="${historyPoints.length > 0 ? 'true' : 'false'}">
-                <div class="workout-card__head">
-                    <div class="workout-card__title-row">
-                        <h3 class="workout-card__title" title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
-                        ${isCardioExercise(ex) ? `<span class="ml-1 flex-shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wide bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-500/20">Кардио</span>` : ''}
-                        <button type="button" data-action="open-reorder-menu" data-ex-id="${ex.id}"
-                                class="workout-card__tool"
-                                aria-label="Изменить порядок упражнений" title="Порядок упражнений">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg>
-                        </button>
-                    </div>
-                </div>
+        const savedActiveId = this._pendingActiveExerciseId ?? this.getSavedActiveExerciseId(session);
+        this._pendingActiveExerciseId = null;
+        const initialActiveId = pickInitialExerciseId(session, savedActiveId);
+        this.activeExerciseId = initialActiveId;
+        this.saveActiveExerciseId(session, initialActiveId);
 
-                <div class="exercise-module">
-                    <div class="exercise-module__insight">
-                        <div class="exercise-module__dynamics" aria-label="Динамика упражнения">
-                            <span class="exercise-module__label">Динамика</span>
-                            ${dynamicsHtml}
-                        </div>
-                        <div class="exercise-module__ai" data-ai-analysis>
-                            <span class="exercise-module__label" title="Подсказки ИИ на тренировку" aria-label="Подсказки ИИ на тренировку">ИИ</span>
-                            <span class="exercise-module__ai-value" data-ai-badge>&mdash;</span>
-                        </div>
-                    </div>
-                    <div class="exercise-module__ai-tip" data-ai-tip hidden>
-                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.6 5.2L19 9l-5.4 1.8L12 16l-1.6-5.2L5 9l5.4-1.8L12 2zm7 11l.9 2.6L22 16.5l-2.1.9L19 20l-.9-2.6L16 16.5l2.1-.9L19 13z"/></svg>
-                        <span data-ai-tip-text></span>
-                    </div>
-                    <div class="exercise-module__timer" data-timer-panel-content>
-                        ${this.renderTimerPanel(ex)}
-                    </div>
-                </div>
-
-                   <div class="space-y-1.5" data-set-container>
-                      ${(ex.sets || []).map((set, setIndex, setsArr) => {
-                          const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
-                          return this.renderSetRowHtml(set, setIndex, setsArr, prevText, ex);
-                      }).join('')}
-                    <div class="flex items-center justify-between gap-2 pt-1.5" data-add-set-buttons>
-                        <button type="button" data-action="add-set" data-ex-id="${ex.id}"
-                                class="flex items-center gap-1 text-xs font-semibold text-lime-600 dark:text-lime-400 hover:text-lime-700 dark:hover:text-lime-300 py-1 px-2 rounded-xl glass transition-colors">
-                            <span>+</span><span>Добавить подход</span>
-                        </button>
-                    </div>
-                 </div>
-                 ${isCardioExercise(ex) ? `<div class="pt-1.5 pl-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
-             </div>
-         `}).join('');
+        await this.preloadMuscleZoneSvgs(session);
+        const exerciseCards = (session.exercises || []).map((ex) =>
+            this.renderExerciseCardHtml(ex, session, completedHistorySessions)
+        ).join('');
 
         // Cards
-        const sessionKey = session.isLocal ? session.key : session.id;
         const initialMetrics = this.getWorkoutMetrics(session);
         const initialPercent = initialMetrics.total > 0
             ? Math.round((initialMetrics.completed / initialMetrics.total) * 100)
             : 0;
         const hasExercises = (session.exercises || []).length > 0;
+        const finishChangesHtml = this.renderFinishChangesHtml(sessionChanges);
         const completeCard = `
-            <div class="workout-card snap-center glass rounded-2xl workout-finish-card">
+            <div class="workout-card snap-center glass rounded-2xl workout-finish-card${initialPercent === 100 ? ' is-complete' : ''}">
                 <div class="workout-finish-card__mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 </div>
                 <h3 class="workout-finish-card__title">Готовы завершить?</h3>
                 <p class="workout-finish-card__meta" id="workout-finish-meta">${initialMetrics.completed} из ${initialMetrics.total} подходов · ${initialPercent}%</p>
+                ${finishChangesHtml}
                 <button data-action="complete-workout" data-session-id="${sessionKey}"
                         class="workout-complete-pill btn-press w-full">
                     <span>Завершить тренировку</span>
@@ -1141,7 +1067,7 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
         const allCards = hasExercises ? [...exerciseCards, completeCard] : [emptyCard];
 
         let html = `
-            <div class="p-3 pt-6" id="workout-container">
+            <div class="p-3 pt-6${!wasSameSession ? ' workout-screen-enter' : ''}" id="workout-container">
                 <div class="workout-topbar">
                     <button type="button" data-action="back-to-workouts" class="workout-topbar__icon" aria-label="Назад к тренировкам" title="Назад">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
@@ -1171,76 +1097,418 @@ const exerciseCards = (session.exercises || []).map((ex, index, arr) => {
                  <div class="flex overflow-x-auto gap-3 pb-4 px-4 workout-carousel" id="carousel">
 ${allCards.join('')}
               </div>
+              ${this.renderPinnedRestBarHtml()}
         `;
-        console.log('[Workouts] renderWorkoutScreen inserting HTML, container:', container?.tagName, container?.id);
         container.innerHTML = html;
-        // The previous timer faces are gone; force the tick to re-query the DOM.
-        this._restTimerDisplayEls = null;
-        console.log('[Workouts] HTML inserted, calling bindWorkoutScreenEvents');
+        this.applyMuscleHighlights(container, session);
 
-        // Scroll to first exercise card (exercises are the first cards now)
+        // Scroll to the active card (saved id, else first incomplete, else finish).
         requestAnimationFrame(() => {
             const carousel = document.getElementById('carousel');
-            if (carousel) {
-                const firstExerciseCard = carousel.querySelector('.workout-card[data-exercise-id]');
-                if (firstExerciseCard) {
-                    // Scroll so first exercise card is centered in the carousel
-                    carousel.scrollLeft = firstExerciseCard.offsetLeft - (carousel.clientWidth - firstExerciseCard.offsetWidth) / 2;
-                }
+            if (!carousel) return;
+            const cards = [...carousel.querySelectorAll('.workout-card')];
+            const targetCard = initialActiveId != null
+                ? cards.find((card) => String(card.dataset.exerciseId) === String(initialActiveId))
+                : cards.find((card) => card.classList.contains('workout-finish-card'));
+            if (targetCard) {
+                carousel.scrollLeft = targetCard.offsetLeft - (carousel.clientWidth - targetCard.offsetWidth) / 2;
             }
+            this.setupCarouselTracking(carousel, session);
+            this.updateExerciseTrack(session, { rebuild: false });
         });
 
         // Event listeners for workout screen
         this.bindWorkoutScreenEvents(container, app, session);
+        // Restore the persisted rest timer for this session (if still valid).
+        this.restoreRestTimer(session);
 
-        // The merged module shows dynamics, the coach's target and the timer at
-        // once, so hydrate the badges for whatever plan is already cached and
-        // fetch the plan for a resumed server session without a tab switch.
-        const planPromise = (!this.isLocalSession(session)
-            && !this.aiPlan
-            && session.ai_plan_status !== 'pending'
-            && session.ai_plan_status !== 'failed'
-            && session.ai_plan_status !== 'no_exercises'
-            && window.App?.state?.isOnline !== false
-            && navigator.onLine !== false)
-            ? this.ensureAiPlanLoaded(app, session.id)
-            : null;
-        // Render after starting the fetch so an in-flight plan shows the loading
-        // dot instead of briefly claiming there is no advice.
-        this.updateAiPlanBadges(container, session);
-        if (planPromise) {
-            planPromise
-                .then(() => {
-                    if (this.currentSession && String(this.currentSession.id) === String(session.id)) {
-                        this.updateAiPlanBadges(container, this.currentSession);
-                    }
-                })
-                .catch(() => {});
-        }
-
-        // Restore rest timer state if re-rendering the same session —
-        // stopWorkoutTimer() at the top dismissed it, but the stopwatch
-        // anchor and owning set are still valid for this session.
-        if (savedRestState && savedRestState.restTimerStartTime != null) {
-            this.restTimerStartTime = savedRestState.restTimerStartTime;
-            this.restTimerMode = savedRestState.restTimerMode || this.getStoredRestTimerMode();
-            this.restTimerPresetSeconds = savedRestState.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-            this.restTimerOvertime = savedRestState.restTimerOvertime || false;
-            this.activeRestForSetId = savedRestState.activeRestForSetId;
-            this.activeRestExerciseId = savedRestState.activeRestExerciseId;
-            this.lastSavedRestSetId = savedRestState.lastSavedRestSetId;
-            this.restSavedBySetId = savedRestState.restSavedBySetId;
-            this.restTimerTargetTimestamp = savedRestState.restTimerTargetTimestamp;
-            this.restTimerPlannedDuration = savedRestState.restTimerPlannedDuration;
-            this.rearmRestTimer();
-        }
-
-        // Start live timer
+        // Start live workout clock (rest timer is independent and persisted).
         this.startWorkoutTimer(session);
         } catch (error) {
             console.error('[Workouts] Workout screen render error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки тренировки');
         }
+    },
+
+    // ===== Active workout card helpers =====
+
+    getExerciseCatalogRow(exercise) {
+        if (!exercise) return null;
+        if (exercise.catalog_id != null && this._exerciseMetaById) {
+            const byId = this._exerciseMetaById.get(String(exercise.catalog_id));
+            if (byId) return byId;
+        }
+        const key = String(exercise.name || '').trim().toLowerCase();
+        return this._exerciseMetaByName?.get(key) || null;
+    },
+
+    getExerciseTargets(exercise) {
+        if (Array.isArray(exercise?.muscle_targets) && exercise.muscle_targets.length) {
+            return exercise.muscle_targets;
+        }
+        if (exercise?.muscle_targets_json) {
+            try {
+                const parsed = JSON.parse(exercise.muscle_targets_json);
+                const list = Array.isArray(parsed) ? parsed : parsed?.targets;
+                if (Array.isArray(list)) return list;
+            } catch (error) {}
+        }
+        const catalogRow = this.getExerciseCatalogRow(exercise);
+        return Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : [];
+    },
+
+    getTargetLabel(target) {
+        const meta = this.catalogMeta || {};
+        if (!target) return '';
+        if (target.region && meta.muscle_regions?.[target.region]?.label) {
+            return meta.muscle_regions[target.region].label;
+        }
+        return meta.muscle_groups?.[target.muscle_group] || target.muscle_group || '';
+    },
+
+    async preloadMuscleZoneSvgs(session) {
+        this._zoneSvgCache = this._zoneSvgCache || new Map();
+        const meta = this.catalogMeta || {};
+        const sources = new Set();
+        for (const exercise of session?.exercises || []) {
+            const targets = this.getExerciseTargets(exercise);
+            const entry = zoneEntryForExercise({ ...exercise, muscle_targets: targets }, meta);
+            if (entry?.src && !this._zoneSvgCache.has(entry.src)) sources.add(entry.src);
+        }
+        if (!sources.size) return;
+        await Promise.all([...sources].map(async (src) => {
+            try {
+                const response = await fetch(src, { credentials: 'same-origin' });
+                if (!response.ok) return;
+                const text = await response.text();
+                const sanitized = text
+                    .replace(/<title[\s\S]*?<\/title>\s*/g, '')
+                    .replace(/\saria-labelledby="[^"]*"/g, '')
+                    .replace(/role="img"/g, 'role="presentation"')
+                    .replace('<svg ', '<svg aria-hidden="true" focusable="false" ');
+                this._zoneSvgCache.set(src, sanitized);
+            } catch (error) {
+                // Fallback to the static <img> thumbnail below.
+            }
+        }));
+    },
+
+    applyMuscleHighlights(container, session) {
+        if (!container) return;
+        const meta = this.catalogMeta || {};
+        const exercises = session?.exercises || [];
+        const safeAttr = (value) => String(value || '').replace(/["\\]/g, '');
+        const targetElements = (svg, target) => {
+            if (!target) return [];
+            if (target.region) {
+                const svgRegions = meta.muscle_regions?.[target.region]?.svg_regions
+                    || [target.region];
+                const result = [];
+                svgRegions.forEach((regionId) => {
+                    svg.querySelectorAll(`[data-region="${safeAttr(regionId)}"]`).forEach((el) => result.push(el));
+                });
+                if (!result.length) {
+                    // Fallback to the parent group when the chosen view only
+                    // contains the group-level geometry.
+                    svg.querySelectorAll(`[data-muscle="${safeAttr(target.muscle_group)}"] path`)
+                        .forEach((el) => result.push(el));
+                }
+                return result;
+            }
+            return [...svg.querySelectorAll(`[data-muscle="${safeAttr(target.muscle_group)}"] path`)];
+        };
+        container.querySelectorAll('.workout-card[data-exercise-id]').forEach((card) => {
+            const exercise = exercises.find((ex) => String(ex.id) === String(card.dataset.exerciseId));
+            if (!exercise) return;
+            const targets = this.getExerciseTargets(exercise);
+            if (!targets.length) return;
+            const svg = card.querySelector('.workout-card__muscle svg');
+            if (!svg) return;
+            const primary = targets.filter((t) => (t?.role || 'primary') === 'primary');
+            const secondary = targets.filter((t) => t?.role === 'secondary');
+            primary.forEach((target) => {
+                targetElements(svg, target).forEach((el) => el.classList.add('mz-primary-path'));
+            });
+            secondary.forEach((target) => {
+                targetElements(svg, target).forEach((el) => {
+                    if (el.closest?.('.muscle-zone__target')) return;
+                    el.classList.add('mz-secondary-path');
+                });
+            });
+        });
+    },
+
+    getExerciseMuscleThumbHtml(exercise, { inlineSvg = true } = {}) {
+        const meta = this.catalogMeta || {};
+        const targets = this.getExerciseTargets(exercise);
+        const probe = { ...exercise, muscle_targets: targets };
+        const entry = zoneEntryForExercise(probe, meta);
+        if (!entry) return '';
+        const primaryTargets = targets.filter((t) => (t?.role || 'primary') === 'primary');
+        const secondaryTargets = targets.filter((t) => t?.role === 'secondary');
+        const primaryLabel = [...new Set(primaryTargets.map((t) => this.getTargetLabel(t)).filter(Boolean))].join(', ')
+            || entry.label || '';
+        const secondaryLabel = [...new Set(secondaryTargets.map((t) => this.getTargetLabel(t)).filter(Boolean))].join(', ');
+        const title = [
+            primaryLabel,
+            secondaryLabel ? `Синергисты: ${secondaryLabel}` : '',
+        ].filter(Boolean).join(' · ');
+        if (inlineSvg) {
+            const svgText = this._zoneSvgCache?.get(entry.src);
+            if (svgText) {
+                return `<span class="workout-card__muscle workout-card__muscle--svg" title="${this.escapeHtml(title)}">${svgText}</span>`;
+            }
+        }
+        const thumb = muscleZoneThumbHtml(entry, { className: 'workout-card__muscle-thumb' });
+        return `<span class="workout-card__muscle" title="${this.escapeHtml(title)}">${thumb}</span>`;
+    },
+
+    getExerciseMetaLine(exercise) {
+        const meta = this.catalogMeta || {};
+        const catalogRow = this.getExerciseCatalogRow(exercise);
+        const equipmentKey = exercise?.equipment || catalogRow?.equipment || '';
+        const equipmentLabel = meta.equipment?.[equipmentKey] || equipmentKey || '';
+        if (isCardioExercise(exercise)) {
+            return ['Кардио', equipmentLabel].filter(Boolean).join(' · ');
+        }
+        const targets = this.getExerciseTargets(exercise);
+        const primaryTargets = targets.filter((t) => (t?.role || 'primary') === 'primary');
+        const first = primaryTargets[0] || targets[0] || null;
+        const groupKey = first?.muscle_group
+            || (exercise?.notes ? String(exercise.notes).split('/')[0].trim() : null);
+        const groupLabel = meta.muscle_groups?.[groupKey] || groupKey || '';
+        const extraPrimary = primaryTargets.length > 1 ? ` +${primaryTargets.length - 1}` : '';
+        const roleLabel = first && first.role === 'secondary' ? 'Вспомогательная' : 'Основная';
+        return [roleLabel, `${groupLabel}${extraPrimary}`.trim(), equipmentLabel]
+            .filter(Boolean)
+            .join(' · ');
+    },
+
+    formatKgValue(value) {
+        if (value == null || !Number.isFinite(Number(value))) return '';
+        return Number(Number(value).toFixed(2)).toString().replace('.', ',');
+    },
+
+    renderRecommendationChart(values, exerciseId) {
+        const nums = (values || []).map(Number).filter((v) => Number.isFinite(v));
+        if (nums.length < 2) return '';
+        const width = 300;
+        const height = 56;
+        const padX = 8;
+        const padTop = 7;
+        const padBottom = 9;
+        const min = Math.min(...nums);
+        const max = Math.max(...nums);
+        const range = max - min || 1;
+        const pts = nums.map((value, index) => ({
+            x: padX + (index / (nums.length - 1)) * (width - padX * 2),
+            y: height - padBottom - ((value - min) / range) * (height - padTop - padBottom),
+        }));
+        const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+        const area = `${line} L${pts[pts.length - 1].x.toFixed(1)} ${height} L${pts[0].x.toFixed(1)} ${height} Z`;
+        const last = pts[pts.length - 1];
+        const safeId = String(exerciseId).replace(/[^a-zA-Z0-9_-]/g, '_');
+        const gradId = `rec-chart-grad-${safeId}`;
+        const gridLines = [0.22, 0.5, 0.78].map((fraction) => {
+            const y = padTop + (height - padTop - padBottom) * fraction;
+            return `<line x1="${padX}" y1="${y.toFixed(1)}" x2="${width - padX}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.10" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+        }).join('');
+        return `
+            <div class="exercise-rec__chart" role="img" aria-label="График динамики e1RM по тренировкам">
+                <div class="exercise-rec__chart-head">
+                    <span>Динамика e1RM</span>
+                    <span class="exercise-rec__chart-last tabular-nums">≈ ${this.formatKgValue(nums[nums.length - 1])} кг</span>
+                </div>
+                <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="currentColor" stop-opacity="0.26"/>
+                            <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+                        </linearGradient>
+                    </defs>
+                    ${gridLines}
+                    <path d="${area}" fill="url(#${gradId})"/>
+                    <path d="${line}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                    <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3" fill="currentColor" stroke="var(--ws-bg, #18181b)" stroke-width="1.5"/>
+                </svg>
+            </div>
+        `;
+    },
+
+    renderRecommendationHtml(exercise, recommendation) {
+        if (isCardioExercise(exercise) || recommendation?.applicable === false) return '';
+        const rec = recommendation || { status: 'no_data', weightKg: null, reps: pickTargetReps(exercise), deltaKg: 0, sparkline: [] };
+        const hasWeight = rec.status !== 'no_data' && rec.weightKg != null;
+        const arrow = !hasWeight ? '—' : (rec.deltaKg > 0 ? '↗' : (rec.deltaKg < 0 ? '↓' : '→'));
+        const trendClass = hasWeight && rec.deltaKg > 0 ? 'is-up' : (hasWeight && rec.deltaKg < 0 ? 'is-down' : 'is-flat');
+        const valueText = hasWeight
+            ? `${this.formatKgValue(rec.weightKg)} кг × ${rec.reps}`
+            : 'Нет истории';
+        return `
+            <div class="exercise-rec" data-rec-for="${exercise.id}" data-rec-status="${this.escapeHtml(rec.status || 'no_data')}">
+                <div class="exercise-rec__main">
+                    <span class="exercise-rec__arrow ${trendClass}" aria-hidden="true">${arrow}</span>
+                    <span class="exercise-rec__value tabular-nums">${valueText}</span>
+                    ${hasWeight ? `<button type="button" class="exercise-rec__apply" data-action="apply-recommendation" data-ex-id="${exercise.id}">Подставить</button>` : ''}
+                </div>
+                ${this.renderRecommendationChart(rec.sparkline, exercise.id)}
+            </div>
+        `;
+    },
+
+    renderExerciseCardHtml(ex, session, completedHistorySessions) {
+        const cardio = isCardioExercise(ex);
+        const exercises = session?.exercises || [];
+        const substitutedBy = exercises.find((other) => String(other.substituted_for_id) === String(ex.id));
+        const replacesExercise = ex.substituted_for_id != null
+            ? exercises.find((other) => String(other.id) === String(ex.substituted_for_id))
+            : null;
+        const comboInfo = getComboRoundInfo(session, ex);
+        const comboGroup = ex.superset_group || null;
+        const rec = this.recommendations.get(String(ex.id));
+        const secondaryLabels = [...new Set(
+            this.getExerciseTargets(ex)
+                .filter((t) => t?.role === 'secondary')
+                .map((t) => this.getTargetLabel(t))
+                .filter(Boolean)
+        )];
+        const secondaryLine = secondaryLabels.length
+            ? `<div class="workout-card__synergists" title="Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}">Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}</div>`
+            : '';
+        const sets = ex.sets || [];
+        const setsHtml = sets.map((set, setIndex, setsArr) => {
+            const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
+            return this.renderSetRowHtml(set, setIndex, setsArr, prevText, ex);
+        }).join('');
+        return `
+            <div class="workout-card snap-center glass rounded-3xl${comboGroup ? ` combo-card combo--${comboGroup}` : ''}"
+                 data-exercise-id="${ex.id}"
+                 ${comboGroup ? `data-superset-group="${comboGroup}"` : ''}
+                 data-has-history="${(rec?.sparkline || []).length > 0 ? 'true' : 'false'}">
+                <div class="workout-card__head">
+                    ${this.getExerciseMuscleThumbHtml(ex)}
+                    <div class="workout-card__title-block">
+                        <h3 class="workout-card__title" data-exercise-name title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
+                        <div class="workout-card__meta">${this.escapeHtml(this.getExerciseMetaLine(ex))}</div>
+                        ${secondaryLine}
+                    </div>
+                    <button type="button" data-action="open-exercise-menu" data-ex-id="${ex.id}"
+                            class="workout-card__tool" aria-label="Настройки упражнения" title="Настройки упражнения">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.54V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.54 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.54-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6H9a1.7 1.7 0 0 0 1-1.54V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.54 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.05a1.7 1.7 0 0 0 1.54 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+                        <span>Настройки</span>
+                    </button>
+                </div>
+                ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">КОМБО ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}
+                ${substitutedBy ? `<div class="workout-card__replace-note">Заменено на «${this.escapeHtml(substitutedBy.name)}»</div>` : ''}
+                ${replacesExercise ? `<div class="workout-card__replace-note">Замена: «${this.escapeHtml(replacesExercise.name)}»</div>` : ''}
+                ${this.renderRecommendationHtml(ex, rec)}
+                ${cardio ? '' : `
+                <div class="set-table-head" aria-hidden="true">
+                    <span></span><span>#</span><span>ПРЕД.</span><span>ВЕС</span><span>ПОВТ</span><span>RPE</span><span></span>
+                </div>`}
+                <div class="space-y-1.5 set-rows" data-set-container>
+                    ${setsHtml}
+                    <div class="flex items-center justify-between gap-2 pt-1.5" data-add-set-buttons>
+                        <button type="button" data-action="add-set" data-ex-id="${ex.id}"
+                                class="workout-card__add-set">
+                            <span>+</span><span>Добавить подход</span>
+                        </button>
+                    </div>
+                </div>
+                ${cardio ? `<div class="pt-1.5 pl-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300" data-cardio-summary>${cardioSummaryText(ex)}</div>` : ''}
+            </div>
+        `;
+    },
+
+    renderFinishChangesHtml(changes) {
+        const list = changes || [];
+        if (!list.length) return '';
+        const lines = formatChangesList(list);
+        if (!lines.length) return '';
+        return `
+            <div class="workout-finish-changes" data-finish-changes>
+                <div class="workout-finish-changes__title">Изменить шаблон?</div>
+                <ul class="workout-finish-changes__list">
+                    ${lines.map((line) => `<li>${this.escapeHtml(line)}</li>`).join('')}
+                </ul>
+            </div>
+        `;
+    },
+
+    setupCarouselTracking(carousel, session) {
+        this._carouselTrackingCleanup?.();
+        let rafId = null;
+        let settleTimer = null;
+        const readActive = () => {
+            const cards = [...carousel.querySelectorAll('.workout-card')];
+            if (!cards.length) return;
+            const center = carousel.scrollLeft + carousel.clientWidth / 2;
+            let closest = null;
+            let bestDistance = Infinity;
+            for (const card of cards) {
+                const cardCenter = card.offsetLeft + card.offsetWidth / 2;
+                const distance = Math.abs(cardCenter - center);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    closest = card;
+                }
+            }
+            const nextId = closest?.dataset.exerciseId ?? null;
+            this.setActiveExercise(nextId, session);
+        };
+        const scheduleRead = () => {
+            if (rafId != null) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                readActive();
+            });
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(() => {
+                settleTimer = null;
+                readActive();
+            }, 140);
+        };
+        carousel.addEventListener('scroll', scheduleRead, { passive: true });
+        carousel.addEventListener('scrollend', scheduleRead);
+        if (typeof window !== 'undefined' && 'onscrollend' in window) {
+            // Scrollend is supported and handled above; no extra fallback needed.
+        }
+        this._carouselTrackingCleanup = () => {
+            if (rafId != null) cancelAnimationFrame(rafId);
+            clearTimeout(settleTimer);
+            carousel.removeEventListener('scroll', scheduleRead);
+            carousel.removeEventListener('scrollend', scheduleRead);
+        };
+        readActive();
+    },
+
+    setActiveExercise(exerciseId, session = this.currentSession) {
+        const normalized = exerciseId != null ? String(exerciseId) : null;
+        this.activeExerciseId = normalized;
+        this.saveActiveExerciseId(session, normalized);
+        const track = document.getElementById('exercise-track-circles');
+        if (!track) return;
+        let activeCircle = null;
+        track.querySelectorAll('[data-exercise-id]').forEach((circle) => {
+            const isActive = normalized != null && String(circle.dataset.exerciseId) === normalized;
+            circle.classList.toggle('active', isActive);
+            circle.setAttribute('aria-current', String(isActive));
+            if (isActive) activeCircle = circle;
+        });
+        this.centerActiveTrackCircle(activeCircle);
+    },
+
+    centerActiveTrackCircle(activeCircle = null) {
+        const track = document.getElementById('exercise-track-circles');
+        if (!track) return;
+        const circle = activeCircle || track.querySelector('.exercise-track-circle.active');
+        if (!circle) return;
+        const scroller = track.closest('.exercise-track-indicator') || track.parentElement;
+        if (!scroller) return;
+        const trackRect = scroller.getBoundingClientRect();
+        const circleRect = circle.getBoundingClientRect();
+        const offset = circleRect.left - trackRect.left - (trackRect.width / 2 - circleRect.width / 2);
+        if (Math.abs(offset) > 4) scroller.scrollBy({ left: offset, behavior: 'smooth' });
     },
 
     getWorkoutMetrics(session) {
@@ -1364,71 +1632,89 @@ ${allCards.join('')}
         return 'empty';
     },
 
-    // Build the HTML for the horizontal circle track that replaces the
-    // linear progress bar. One circle per exercise, horizontally scrollable
-    // with scroll-snap.
-     buildExerciseTrackHtml(session) {
-        const exercises = session.exercises || [];
-        const circles = this.buildExerciseTrackCircles(session);
-        // circles always includes the trailing "+" add-exercise circle, so the
-        // track renders even when the session has no exercises yet.
-        if (!circles) return '';
+    getSortedExercises(session = this.currentSession) {
+        return [...(session?.exercises || [])].sort((a, b) => (
+            (Number(a.order) || 0) - (Number(b.order) || 0)
+            || (Number(a.id) || 0) - (Number(b.id) || 0)
+        ));
+    },
 
+    // Build the HTML for the horizontal circle track. One circle = one exercise;
+    // combo members are grouped under a coloured bracket.
+    buildExerciseTrackHtml(session) {
+        const circles = this.buildExerciseTrackCircles(session);
+        if (!circles) return '';
         return `
-            <div class="exercise-track-indicator overflow-x-auto flex items-center gap-2 pb-2 px-1" aria-label="Прогресс упражнений">
-                <div class="flex items-center gap-2" id="exercise-track-circles">
+            <div class="exercise-track-indicator overflow-x-auto pb-2 px-1" aria-label="Прогресс упражнений">
+                <div class="exercise-track-circles" id="exercise-track-circles">
                     ${circles}
                 </div>
             </div>
         `;
     },
 
-    // Just the circle buttons for a session — used both during initial render
-    // and by updateExerciseTrack to rebuild the circles in place.
-     buildExerciseTrackCircles(session) {
-        const exercises = this.currentSession?.exercises || session.exercises || [];
-        const activeIdx = this.findActiveExerciseIndex(session);
-
-        const circles = [];
-
-        // 1. Exercise circles (liquid fill)
-        exercises.forEach((ex, i) => {
-            circles.push(this.renderExerciseCircle(ex, i, activeIdx));
-        });
-
-        // 2. Add exercise button (always last)
-        circles.push(this.renderAddCircle());
-
-        return circles.join('');
+    buildExerciseTrackCircles(session) {
+        const exercises = this.getSortedExercises(session);
+        const activeId = this.activeExerciseId;
+        const parts = [];
+        let index = 0;
+        while (index < exercises.length) {
+            const exercise = exercises[index];
+            const group = exercise.superset_group || null;
+            if (group) {
+                const members = [];
+                let cursor = index;
+                while (cursor < exercises.length && exercises[cursor].superset_group === group) {
+                    members.push({ exercise: exercises[cursor], index: cursor });
+                    cursor += 1;
+                }
+                const circlesHtml = members.map(({ exercise: member, index: memberIndex }) =>
+                    this.renderExerciseCircle(member, memberIndex, activeId)
+                ).join('');
+                if (members.length > 1) {
+                    parts.push(`<div class="exercise-track-combo combo--${this.escapeHtml(group)}" data-combo-group="${this.escapeHtml(group)}">${circlesHtml}</div>`);
+                } else {
+                    parts.push(circlesHtml);
+                }
+                index = cursor;
+                continue;
+            }
+            parts.push(this.renderExerciseCircle(exercise, index, activeId));
+            index += 1;
+        }
+        parts.push(this.renderAddCircle());
+        return parts.join('');
     },
 
-
-
-    // Render a single exercise circle with liquid-fill progress.
-    renderExerciseCircle(ex, i, activeIdx) {
-        const state = this.getExerciseTrackState(ex);
-        const sets = ex.sets || [];
-        const completed = sets.filter(s => s.is_completed).length;
-        const total = sets.length;
-        const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
-        const isActive = i === activeIdx;
-        const fillPercent = state === 'complete' ? 100 : percent;
-
+    renderExerciseCircle(ex, i, activeId) {
+        const progress = getExerciseProgress(ex);
+        const state = progress.state;
+        const percent = progress.percent;
+        const isActive = activeId != null && String(activeId) === String(ex.id);
+        const radius = 16.5;
+        const circumference = 2 * Math.PI * radius;
+        const dashOffset = circumference * (1 - percent / 100);
         return `
             <button type="button"
                     data-exercise-index="${i}"
                     data-exercise-id="${ex.id}"
-                    aria-label="Упражнение ${i + 1}: ${this.escapeHtml(ex.name)}"
+                    aria-label="Упражнение ${i + 1}: ${this.escapeHtml(ex.name)}, выполнено ${percent}%"
                     aria-current="${isActive ? 'true' : 'false'}"
-                    class="exercise-track-circle ${state} ${isActive ? 'active' : ''}"
-                    style="--fill-percent: ${fillPercent}%; --fill-color: ${this.getFillColor(state)}; --border-color: ${this.getBorderColor(state, isActive)};"
+                    class="exercise-track-circle ${state}${isActive ? ' active' : ''}"
                     data-track-state="${state}"
                     data-track-percent="${percent}">
-                <div class="circle-content">
-                    ${state === 'complete'
-                        ? '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
-                        : `<span class="exercise-number">${i + 1}</span>`}
-                </div>
+                <svg class="track-ring" viewBox="0 0 40 40" aria-hidden="true">
+                    <circle class="track-ring__bg" cx="20" cy="20" r="${radius}"></circle>
+                    <circle class="track-ring__fill" cx="20" cy="20" r="${radius}"
+                            stroke-dasharray="${circumference.toFixed(2)}"
+                            stroke-dashoffset="${dashOffset.toFixed(2)}"></circle>
+                </svg>
+                <span class="circle-content">
+                    <span class="exercise-circle-main">${state === 'complete'
+                        ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/></svg>'
+                        : `<span class="exercise-number">${i + 1}</span>`}</span>
+                    <span class="exercise-percent">${percent}%</span>
+                </span>
             </button>
         `;
     },
@@ -1449,353 +1735,529 @@ ${allCards.join('')}
         `;
     },
 
-    // Resolve the liquid-fill color for a given state.
-    getFillColor(state) {
-        const colors = {
-            empty: 'transparent',
-            partial: '#1a2e05',
-            active: '#1a2e05',
-            complete: '#4d7c0c',
-        };
-        return colors[state] || 'transparent';
-    },
-
-    // Resolve the border color for a given state (active gets the accent).
-    getBorderColor(state, isActive) {
-        const colors = {
-            empty: '#3f3f46',
-            partial: '#4d7c0c',
-            active: '#84cc16',
-            complete: '#4d7c0c',
-        };
-        return (isActive && state !== 'complete') ? '#84cc16' : (colors[state] || '#3f3f46');
-    },
-
-    // Re-render the exercise track circles after a set toggle or exercise add/remove.
-    updateExerciseTrack(session) {
-        const container = document.getElementById('exercise-track-circles');
+    bindTrackCircleEvents(container, session) {
         if (!container) return;
-        container.innerHTML = this.buildExerciseTrackCircles(session);
-
-        // Bind click handlers
-        container.querySelectorAll('[data-exercise-index]').forEach(circle => {
+        container.querySelectorAll('[data-exercise-id]').forEach((circle) => {
+            if (circle._trackBound) return;
+            circle._trackBound = true;
             circle.addEventListener('click', () => {
-                const index = parseInt(circle.dataset.exerciseIndex);
-                this.scrollToExerciseCard(index);
+                this.scrollToExerciseCardById(circle.dataset.exerciseId);
             });
         });
-
-        // "+" circle opens the add-exercise modal
         const addCircle = container.querySelector('[data-action="add-exercise-from-track"]');
-        if (addCircle) {
-            addCircle.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                e.preventDefault();
+        if (addCircle && !addCircle._trackBound) {
+            addCircle._trackBound = true;
+            addCircle.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                event.preventDefault();
                 await this.showAddExerciseModal(this.app, session, session.isLocal ? session.key : session.id);
             });
         }
+    },
 
-        // Auto-center the active exercise circle in the scroll port
-        const track = container.parentElement;
-        if (!track || !track.parentElement) return;
-        const activeCircle = container.querySelector('.exercise-track-circle.active');
-        if (activeCircle) {
-            const trackRect = track.parentElement.getBoundingClientRect();
-            const circleRect = activeCircle.getBoundingClientRect();
-            const offset = circleRect.left - trackRect.left - (trackRect.width / 2 - circleRect.width / 2);
-            track.scrollBy({ left: offset, behavior: 'smooth' });
+    // Pointwise track update: percentages/classes change without rebuilding the
+    // track, so horizontal scroll position is preserved.
+    updateExerciseTrack(session, { rebuild = false } = {}) {
+        const container = document.getElementById('exercise-track-circles');
+        if (!container) return;
+        const exercises = this.getSortedExercises(session);
+        const existingIds = [...container.querySelectorAll('[data-exercise-id]')]
+            .map((circle) => String(circle.dataset.exerciseId));
+        const desiredIds = exercises.map((exercise) => String(exercise.id));
+        const comboSignature = () => this.buildExerciseTrackCircles(session);
+        const needsRebuild = rebuild
+            || existingIds.join('|') !== desiredIds.join('|')
+            || !container.querySelector('[data-action="add-exercise-from-track"]');
+        if (needsRebuild) {
+            const scrollHost = container.closest('.exercise-track-indicator');
+            const previousScroll = scrollHost ? scrollHost.scrollLeft : 0;
+            container.innerHTML = comboSignature();
+            this.bindTrackCircleEvents(container, session);
+            if (scrollHost) scrollHost.scrollLeft = previousScroll;
+            this.centerActiveTrackCircle();
+            return;
+        }
+        const activeId = this.activeExerciseId;
+        exercises.forEach((exercise, i) => {
+            const circle = container.querySelector(`[data-exercise-id="${exercise.id}"]`);
+            if (!circle) return;
+            const progress = getExerciseProgress(exercise);
+            const state = progress.state;
+            const percent = progress.percent;
+            const isActive = activeId != null && String(activeId) === String(exercise.id);
+            circle.classList.remove('empty', 'partial', 'complete');
+            circle.classList.add(state);
+            circle.classList.toggle('active', isActive);
+            circle.setAttribute('aria-current', String(isActive));
+            circle.dataset.trackState = state;
+            circle.dataset.trackPercent = String(percent);
+            const radius = 16.5;
+            const circumference = 2 * Math.PI * radius;
+            const fill = circle.querySelector('.track-ring__fill');
+            if (fill) {
+                fill.setAttribute('stroke-dasharray', circumference.toFixed(2));
+                fill.setAttribute('stroke-dashoffset', (circumference * (1 - percent / 100)).toFixed(2));
+            }
+            const percentEl = circle.querySelector('.exercise-percent');
+            if (percentEl) percentEl.textContent = `${percent}%`;
+            const mainEl = circle.querySelector('.exercise-circle-main');
+            if (mainEl) {
+                mainEl.innerHTML = state === 'complete'
+                    ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/></svg>'
+                    : `<span class="exercise-number">${i + 1}</span>`;
+            }
+            circle.setAttribute('aria-label', `Упражнение ${i + 1}: ${exercise.name}, выполнено ${percent}%`);
+        });
+        this.centerActiveTrackCircle();
+    },
+
+    scrollToExerciseCardById(exerciseId, { smooth = true } = {}) {
+        const carousel = document.getElementById('carousel');
+        if (!carousel) return;
+        const cards = [...carousel.querySelectorAll('.workout-card')];
+        const targetCard = exerciseId == null
+            ? cards.find((card) => card.classList.contains('workout-finish-card'))
+            : cards.find((card) => String(card.dataset.exerciseId) === String(exerciseId));
+        if (!targetCard) return;
+        const scrollLeft = targetCard.offsetLeft - (carousel.clientWidth - targetCard.offsetWidth) / 2;
+        if (smooth && typeof carousel.scrollTo === 'function') {
+            carousel.scrollTo({ left: scrollLeft, behavior: 'smooth' });
+        } else {
+            carousel.scrollLeft = scrollLeft;
         }
     },
 
-    // Smooth-scroll the carousel so the card for the given exercise index is centered.
+    // Backwards-compatible wrapper for index-based callers.
     scrollToExerciseCard(exerciseIndex) {
-        const carousel = document.getElementById('carousel');
-        if (!carousel) return;
-        const cards = carousel.querySelectorAll('.workout-card[data-exercise-id]');
-        // Cards array: [...exerciseCards, completeCard]
-        // Exercise at index `exerciseIndex` is at position exerciseIndex in the carousel
-        const targetCard = cards[exerciseIndex];
-        if (!targetCard) return;
-        const cardLeft = targetCard.offsetLeft;
-        const cardWidth = targetCard.offsetWidth;
-        const scrollLeft = cardLeft - (carousel.clientWidth - cardWidth) / 2;
-        carousel.scrollTo({ left: scrollLeft, behavior: 'smooth' });
+        const exercises = this.getSortedExercises(this.currentSession);
+        const exercise = exercises[exerciseIndex];
+        if (exercise) this.scrollToExerciseCardById(exercise.id);
     },
 
     // ===== Exercise Track Indicator ends =====
 
-    // Full interactive reordering modal: lists every exercise in the current
-    // workout as a draggable row with up/down move controls. Smooth position
-    // adjustments with live renumbering; the list is committed on save.
-    showReorderExercisesModal(app, session, sessionId) {
-        const exercises = session.exercises || [];
-        if (exercises.length === 0) return;
+    // ===== Exercise menu, replacement, combo and order =====
 
-        // Close any existing reorder sheet
-        if (this._reorderSheet) {
-            this._reorderSheet.remove();
-            this._reorderSheet = null;
-        }
-
-        const sheet = document.createElement('div');
-        sheet.id = 'exerciseReorderSheet';
-        sheet.className = 'drum-sheet fixed inset-0 z-[70] pointer-events-auto';
-        sheet.innerHTML = `
-            <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="reorder-close"></div>
-            <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="reorder-title">
-                <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
-                <div class="flex items-center justify-between gap-3 px-4 pt-1 pb-2 flex-shrink-0">
-                    <div class="min-w-0">
-                        <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">Порядок упражнений</div>
-                        <div id="reorder-title" class="text-base font-bold">Перетащите или используйте кнопки</div>
-                    </div>
-                    <button type="button" data-action="reorder-close" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
-                </div>
-
-                <div class="px-4 pb-4 overflow-y-auto" id="reorder-list">
-                    <div class="space-y-1.5" id="reorder-items">
-                        ${exercises.map((ex, i) => this.renderReorderItem(ex, i, exercises.length)).join('')}
-                    </div>
-                </div>
-
-                <div class="px-4 pb-4 pt-2 flex gap-2 border-t border-zinc-200 dark:border-white/10 flex-shrink-0">
-                    <button type="button" data-action="reorder-reset"
-                            class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Сбросить</button>
-                    <button type="button" data-action="reorder-save"
-                            class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md">Готово</button>
-                </div>
-            </div>
-        `;
-
-        const onKeydown = (e) => {
-            if (e.key === 'Escape') close();
-        };
-        const bodyWasLocked = document.body.classList.contains('overflow-hidden');
-        let closed = false;
-        const close = () => {
-            if (closed) return;
-            closed = true;
-            document.removeEventListener('keydown', onKeydown);
-            if (this._drumKeydown) {
-                document.removeEventListener('keydown', this._drumKeydown);
-                this._drumKeydown = null;
-            }
-            if (!bodyWasLocked) document.body.classList.remove('overflow-hidden');
-            sheet.remove();
-            this._reorderSheet = null;
-        };
-
-        // Escape to close
-        sheet.addEventListener('click', (e) => {
-            const action = e.target.closest('[data-action]')?.dataset.action;
-            if (action === 'reorder-close') {
-                close();
-                return;
-            }
+    showUndoToast(message, onUndo) {
+        const container = this.app?.elements?.toastContainer || document.getElementById('toast-container');
+        if (!container) return;
+        const toast = document.createElement('div');
+        toast.className = 'toast toast-enter px-4 py-2 rounded-xl text-sm font-medium shadow-lg pointer-events-auto bg-primary-600 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center gap-3';
+        const text = document.createElement('span');
+        text.textContent = message;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'font-bold underline underline-offset-2';
+        button.textContent = 'Вернуть';
+        button.addEventListener('click', () => {
+            toast.remove();
+            onUndo?.();
         });
-
-        // Move up/down buttons (per-item)
-        const listContainer = sheet.querySelector('#reorder-items');
-
-        const updateMoveButtonStates = () => {
-            const allItems = listContainer.querySelectorAll('[data-ex-id]');
-            allItems.forEach((it, i) => {
-                const isFirst = i === 0;
-                const isLast = i === allItems.length - 1;
-                it.querySelectorAll('[data-action="reorder-item-move"]').forEach(b => {
-                    const dir = b.dataset.direction;
-                    const disabled = (dir === 'up' && isFirst) || (dir === 'down' && isLast);
-                    b.disabled = disabled;
-                    if (disabled) {
-                        b.classList.add('text-surface-300', 'dark:text-surface-600', 'cursor-not-allowed');
-                        b.classList.remove('text-surface-600', 'dark:text-surface-300', 'hover:text-surface-900', 'dark:hover:text-surface-100');
-                    } else {
-                        b.classList.remove('text-surface-300', 'dark:text-surface-600', 'cursor-not-allowed');
-                        b.classList.add('text-surface-600', 'dark:text-surface-300', 'hover:text-surface-900', 'dark:hover:text-surface-100');
-                    }
-                });
-            });
-        };
-
-        listContainer.addEventListener('click', (e) => {
-            const btn = e.target.closest('[data-action="reorder-item-move"]');
-            if (!btn) return;
-            const direction = btn.dataset.direction;
-            const item = btn.closest('[data-ex-id]');
-            const items = Array.from(listContainer.querySelectorAll('[data-ex-id]'));
-            const idx = items.indexOf(item);
-            const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-            if (targetIdx < 0 || targetIdx >= items.length) return;
-
-            item.classList.add('scale-[1.02]', 'bg-primary-50/50', 'dark:bg-primary-900/20', 'transition-all', 'duration-300');
-            const targetItem = items[targetIdx];
-            targetItem.classList.add('transition-all', 'duration-300');
-
-            if (direction === 'up') {
-                targetItem.before(item);
-            } else {
-                targetItem.after(item);
-            }
-
-            requestAnimationFrame(() => {
-                renumberItems();
-                updateMoveButtonStates();
-                setTimeout(() => {
-                    item.classList.remove('scale-[1.02]', 'bg-primary-50/50', 'dark:bg-primary-900/20');
-                    targetItem.classList.remove('transition-all', 'duration-300');
-                }, 400);
-            });
-        });
-
-        // Drag-and-drop reordering — disabled on touch devices where it is
-        // unreliable on mobile WebKit; button controls remain available.
-        const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-        let dragSrcEl = null;
-        if (!isTouch) {
-            listContainer.addEventListener('dragstart', (e) => {
-                const item = e.target.closest('[data-ex-id]');
-                if (!item) return;
-                dragSrcEl = item;
-                item.classList.add('opacity-40');
-                e.dataTransfer.effectAllowed = 'move';
-            });
-            listContainer.addEventListener('dragover', (e) => {
-                e.preventDefault();
-                const afterElement = getDragAfter(listContainer, e.clientY);
-                const draggable = document.querySelector('.drag-over');
-                if (draggable) draggable.classList.remove('drag-over');
-                if (afterElement) {
-                    afterElement.before(dragSrcEl);
-                } else {
-                    listContainer.appendChild(dragSrcEl);
-                }
-            });
-            listContainer.addEventListener('dragend', (e) => {
-                if (dragSrcEl) dragSrcEl.classList.remove('opacity-40');
-                dragSrcEl = null;
-                const overItems = listContainer.querySelectorAll('.drag-over');
-                overItems.forEach(i => i.classList.remove('drag-over'));
-                renumberItems();
-                updateMoveButtonStates();
-            });
-        }
-
-        const getDragAfter = (container, y) => {
-            const draggableElements = container.querySelectorAll('[data-ex-id]:not(.drag-over)');
-            let closest = null;
-            let closestOffset = null;
-            const after = [...draggableElements].find(el => {
-                const box = el.getBoundingClientRect();
-                const offset = y - box.top - box.height / 2;
-                if (offset < 0 && (closestOffset === null || offset > closestOffset)) {
-                    closestOffset = offset;
-                    closest = el;
-                }
-                return closest !== null;
-            });
-            return after || null;
-        };
-
-        const renumberItems = () => {
-            listContainer.querySelectorAll('[data-ex-id]').forEach((item, i) => {
-                const numEl = item.querySelector('.reorder-item-num');
-                if (numEl) numEl.textContent = i + 1;
-            });
-        };
-
-        // Save button — persist new order and re-render
-        sheet.querySelector('[data-action="reorder-save"]')?.addEventListener('click', async () => {
-            const orderedIds = [...listContainer.querySelectorAll('[data-ex-id]')].map(el => parseInt(el.dataset.exId));
-            const orderedExercises = orderedIds.map((id, i) => {
-                const ex = exercises.find(e => e.id === id);
-                return { ...ex, order: i };
-            });
-
-            // Optimistically update the session and re-render immediately
-            session.exercises = orderedExercises;
-            this.exercisesModified = true;
-
-            const isLocal = this.isLocalSession(session);
-            const token = app?.state?.tokens?.access;
-
-            if (isLocal) {
-                this.persistLocalSession(session);
-                close();
-                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
-                return;
-            }
-
-            close();
-
-            try {
-                await app.ensureFreshToken();
-                await API.patch(`/workouts/sessions/${sessionId}`, {
-                    exercises: orderedExercises.map((ex, i) => ({ id: ex.id, order: i }))
-                }, token);
-                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
-            } catch (err) {
-                app.showToast(err.message || 'Ошибка изменения порядка', 'error');
-                // Revert on error
-                session.exercises = exercises;
-                await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
-            }
-        });
-
-        // Reset button — restore original order
-        sheet.querySelector('[data-action="reorder-reset"]')?.addEventListener('click', () => {
-            listContainer.innerHTML = exercises.map((ex, i) => this.renderReorderItem(ex, i, exercises.length)).join('');
-            renumberItems();
-            updateMoveButtonStates();
-        });
-
-        document.addEventListener('keydown', onKeydown);
-        (document.getElementById('modals') || document.body).appendChild(sheet);
-        document.body.classList.add('overflow-hidden');
-        this._reorderSheet = sheet;
+        toast.append(text, button);
+        container.appendChild(toast);
+        setTimeout(() => {
+            toast.classList.remove('toast-enter');
+            toast.classList.add('toast-exit');
+            setTimeout(() => toast.remove(), 200);
+        }, 4500);
     },
 
-    // Render a single draggable exercise item row in the reorder modal.
-    renderReorderItem(ex, index, total) {
-        const isFirst = index === 0;
-        const isLast = index === total - 1;
-        const sets = ex.sets || [];
-        const completed = sets.filter(s => s.is_completed).length;
-        const isComplete = sets.length > 0 && completed === sets.length;
-        const statusColor = isComplete ? 'text-lime-600 dark:text-lime-400'
-            : sets.length > 0 ? 'text-amber-500 dark:text-amber-400'
-            : 'text-surface-400 dark:text-surface-500';
-        const statusDot = isComplete ? '●' : sets.some(s => s.is_completed) ? '●' : '○';
+    showReorderExercisesModal(app, session, sessionId) {
+        if (!session?.exercises?.length) return;
+        this._reorderSheetHandle?.close?.();
+        const handle = openReorderSheet({
+            session,
+            activeExerciseId: this.activeExerciseId,
+            iconFor: (exercise) => this.getExerciseMuscleThumbHtml(exercise, { inlineSvg: false }),
+            onCommit: (orderedBlockIds, previousBlockIds) => {
+                this.commitReorderExercises(app, session, sessionId, orderedBlockIds, previousBlockIds);
+            },
+            onClose: () => { this._reorderSheetHandle = null; },
+        });
+        this._reorderSheetHandle = handle;
+    },
 
-        return `
-            <div class="reorder-item flex items-center gap-2 p-2.5 glass rounded-xl" data-ex-id="${ex.id}">
-                <div class="reorder-drag-handle flex-shrink-0" title="Перетащить">
-                    <svg class="w-3.5 h-3.5 text-surface-400 dark:text-surface-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3v2m0 4v2m0 4v2m0 4v2M13 3v2m0 4v2m0 4v2m0 4v2"/>
-                    </svg>
+    applyOrderToDom(session) {
+        const carousel = document.getElementById('carousel');
+        if (!carousel) return;
+        const cards = [...carousel.querySelectorAll('.workout-card[data-exercise-id]')];
+        if (!cards.length) return;
+        const byId = new Map(cards.map((card) => [String(card.dataset.exerciseId), card]));
+        const finishCard = carousel.querySelector('.workout-finish-card');
+        const activeId = this.activeExerciseId;
+        for (const exercise of this.getSortedExercises(session)) {
+            const card = byId.get(String(exercise.id));
+            if (card) {
+                card.classList.remove('combo-card');
+                if (exercise.superset_group) card.classList.add(`combo-card`, `combo--${exercise.superset_group}`);
+                carousel.appendChild(card);
+            }
+        }
+        if (finishCard) carousel.appendChild(finishCard);
+        this.updateExerciseTrack(session, { rebuild: true });
+        if (activeId != null) {
+            this.scrollToExerciseCardById(activeId, { smooth: false });
+        }
+        this.setActiveExercise(activeId, session);
+    },
+
+    async commitReorderExercises(app, session, sessionId, orderedBlockIds, previousBlockIds) {
+        if (orderedBlockIds.join('|') === previousBlockIds.join('|')) return;
+        const applyOrder = (blockIds) => {
+            reorderSessionBlocks(session, blockIds);
+            this.applyOrderToDom(session);
+            this.refreshFinishChangesUI(session);
+            return this.getSortedExercises(session).map((exercise, index) => ({
+                id: exercise.id,
+                order: index,
+                superset_group: exercise.superset_group || null,
+            }));
+        };
+        const persist = async (payload) => {
+            if (this.isLocalSession(session)) {
+                this.persistLocalSession(session);
+                this.autoSaveSession(session);
+                return;
+            }
+            const token = app?.state?.tokens?.access;
+            if (!token) throw new Error('Нет авторизации');
+            await API.patch(`/workouts/sessions/${session.id}`, { exercises: payload }, token);
+        };
+        let payload = applyOrder(orderedBlockIds);
+        try {
+            await persist(payload);
+        } catch (error) {
+            applyOrder(previousBlockIds);
+            app?.showToast?.(error?.message || 'Ошибка изменения порядка', 'error');
+            return;
+        }
+        this.showUndoToast('Порядок сохранён', async () => {
+            try {
+                const undoPayload = applyOrder(previousBlockIds);
+                await persist(undoPayload);
+            } catch (error) {
+                app?.showToast?.(error?.message || 'Не удалось вернуть порядок', 'error');
+            }
+        });
+        this.updateWorkoutMetricsUI(session);
+    },
+
+    openExerciseMenu(app, session, exercise) {
+        if (!exercise) return;
+        document.getElementById('exerciseMenuSheet')?.remove();
+        const isCardio = isCardioExercise(exercise);
+        const restSeconds = getExerciseRestSeconds(exercise);
+        const restLabel = restSeconds > 0 ? this.formatTimer(restSeconds) : 'Выкл';
+        const sheet = document.createElement('div');
+        sheet.id = 'exerciseMenuSheet';
+        sheet.className = 'exercise-menu-sheet fixed inset-0 z-[84] pointer-events-auto';
+        sheet.innerHTML = `
+            <div class="exercise-menu-sheet__backdrop absolute inset-0 bg-black/40 dark:bg-black/65" data-ex-menu-close></div>
+            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Настройки упражнения">
+                <div class="exercise-menu-sheet__handle" aria-hidden="true"></div>
+                <div class="exercise-menu-sheet__head">
+                    <span class="exercise-menu-sheet__title truncate">${this.escapeHtml(exercise.name)}</span>
+                    <button type="button" class="rest-settings-sheet__close" data-ex-menu-close aria-label="Закрыть">✕</button>
                 </div>
-                <span class="reorder-item-num w-6 text-center text-xs font-bold text-surface-500 dark:text-surface-400 flex-shrink-0">${index + 1}</span>
-                <div class="flex-1 min-w-0 mr-3">
-                    <span class="font-medium text-sm text-surface-900 dark:text-surface-100 truncate">${this.escapeHtml(ex.name)}</span>
-                    <span class="ml-1 text-xs ${statusColor}">${statusDot} ${completed}/${sets.length} подх.</span>
-                </div>
-                <div class="reorder-move-btns flex flex-col gap-1 flex-shrink-0">
-                    <button type="button" data-action="reorder-item-move" data-direction="up"
-                            class="w-10 h-10 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl ${isFirst ? 'text-surface-300 dark:text-surface-600 cursor-not-allowed' : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100'}"
-                            ${isFirst ? 'disabled' : ''}>
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/>
-                        </svg>
-                    </button>
-                    <button type="button" data-action="reorder-item-move" data-direction="down"
-                            class="w-10 h-10 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl ${isLast ? 'text-surface-300 dark:text-surface-600 cursor-not-allowed' : 'text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100'}"
-                            ${isLast ? 'disabled' : ''}>
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </button>
+                <div class="exercise-menu-sheet__list">
+                    ${isCardio ? '' : `
+                    <button type="button" class="exercise-menu-sheet__item exercise-menu-sheet__item--row" data-ex-menu-action="rest">
+                        <span>Настройки таймера</span>
+                        <span class="exercise-menu-sheet__value tabular-nums">${restLabel}</span>
+                    </button>`}
+                    <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="replace">Заменить упражнение</button>
+                    <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="reorder">Изменить порядок</button>
+                    ${isCardio ? '' : (exercise.superset_group
+                        ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из комбо</button>'
+                        : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в комбо</button>')}
                 </div>
             </div>
         `;
+        const close = () => {
+            document.removeEventListener('keydown', onKey);
+            sheet.remove();
+        };
+        const onKey = (event) => { if (event.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        sheet.addEventListener('click', async (event) => {
+            if (event.target.closest('[data-ex-menu-close]')) {
+                close();
+                return;
+            }
+            const actionBtn = event.target.closest('[data-ex-menu-action]');
+            if (!actionBtn) return;
+            const action = actionBtn.dataset.exMenuAction;
+            close();
+            if (action === 'rest') this.openRestSettingsSheet(app, session, exercise);
+            else if (action === 'replace') await this.openReplaceExercise(app, session, exercise);
+            else if (action === 'reorder') this.showReorderExercisesModal(app, session, session.isLocal ? session.key : session.id);
+            else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из комбо: ${exercise.name}`);
+            else if (action === 'combo-add') this.openComboPicker(app, session, exercise);
+        });
+        (document.getElementById('modals') || document.body).appendChild(sheet);
+    },
+
+    openComboPicker(app, session, exercise) {
+        document.getElementById('comboPickerSheet')?.remove();
+        const ordered = this.getSortedExercises(session);
+        const existingGroups = COMBO_GROUPS
+            .map((group) => ({ group, members: getComboGroupMembers(session, group) }))
+            .filter((entry) => entry.members.length > 0);
+        const singles = ordered.filter((other) => (
+            String(other.id) !== String(exercise.id)
+            && !other.superset_group
+            && !isCardioExercise(other)
+        ));
+        const sheet = document.createElement('div');
+        sheet.id = 'comboPickerSheet';
+        sheet.className = 'exercise-menu-sheet fixed inset-0 z-[84] pointer-events-auto';
+        sheet.innerHTML = `
+            <div class="exercise-menu-sheet__backdrop absolute inset-0 bg-black/40 dark:bg-black/65" data-combo-picker-close></div>
+            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Добавить в комбо">
+                <div class="exercise-menu-sheet__handle" aria-hidden="true"></div>
+                <div class="exercise-menu-sheet__head">
+                    <span class="exercise-menu-sheet__title">Добавить в комбо</span>
+                    <button type="button" class="rest-settings-sheet__close" data-combo-picker-close aria-label="Закрыть">✕</button>
+                </div>
+                <div class="exercise-menu-sheet__list">
+                    ${existingGroups.length ? `
+                        <div class="exercise-menu-sheet__label">Существующие группы</div>
+                        ${existingGroups.map(({ group, members }) => `
+                            <button type="button" class="exercise-menu-sheet__item" data-combo-group="${group}">
+                                Комбо ${group} · ${members.map((m) => this.escapeHtml(m.name)).join(', ')}
+                            </button>
+                        `).join('')}
+                    ` : ''}
+                    <div class="exercise-menu-sheet__label">Второе упражнение</div>
+                    ${singles.length ? singles.map((other) => `
+                        <button type="button" class="exercise-menu-sheet__item" data-combo-partner="${other.id}">
+                            ${this.escapeHtml(other.name)}
+                        </button>
+                    `).join('') : '<div class="exercise-menu-sheet__empty">Нет подходящих одиночных упражнений</div>'}
+                </div>
+            </div>
+        `;
+        const close = () => {
+            document.removeEventListener('keydown', onKey);
+            sheet.remove();
+        };
+        const onKey = (event) => { if (event.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        sheet.addEventListener('click', async (event) => {
+            if (event.target.closest('[data-combo-picker-close]')) {
+                close();
+                return;
+            }
+            const groupBtn = event.target.closest('[data-combo-group]');
+            if (groupBtn) {
+                const group = groupBtn.dataset.comboGroup;
+                close();
+                await this.applyComboAction(app, session, exercise.id,
+                    () => addToCombo(session, exercise.id, group),
+                    `Добавлено в комбо ${group}`);
+                return;
+            }
+            const partnerBtn = event.target.closest('[data-combo-partner]');
+            if (partnerBtn) {
+                const partnerId = partnerBtn.dataset.comboPartner;
+                close();
+                await this.applyComboAction(app, session, exercise.id,
+                    () => addToCombo(session, exercise.id, partnerId),
+                    'Комбо создано');
+            }
+        });
+        (document.getElementById('modals') || document.body).appendChild(sheet);
+    },
+
+    async applyComboAction(app, session, activeExerciseId, mutate, successMessage) {
+        const snapshot = JSON.parse(JSON.stringify(session.exercises || []));
+        try {
+            mutate();
+        } catch (error) {
+            app?.showToast?.(error?.message || 'Не удалось изменить комбо', 'error');
+            return;
+        }
+        const sessionId = session.isLocal ? session.key : session.id;
+        if (this.isLocalSession(session)) {
+            this.persistLocalSession(session);
+            this.autoSaveSession(session);
+        } else {
+            const payload = this.getSortedExercises(session).map((exercise, index) => ({
+                id: exercise.id,
+                order: index,
+                superset_group: exercise.superset_group || null,
+            }));
+            try {
+                await API.patch(`/workouts/sessions/${session.id}`, { exercises: payload }, app.state.tokens.access);
+            } catch (error) {
+                session.exercises = snapshot;
+                app?.showToast?.(error?.message || 'Не удалось сохранить комбо', 'error');
+                return;
+            }
+        }
+        this._pendingActiveExerciseId = activeExerciseId;
+        app?.showToast?.(successMessage, 'success');
+        await this.renderWorkoutScreen(app.elements.pageContent, app, sessionId);
+    },
+
+    async openReplaceExercise(app, session, exercise) {
+        if (!exercise || !session) return;
+        if (!this.isLocalSession(session)
+            && (window.App?.state?.isOnline === false || navigator.onLine === false)) {
+            app?.showToast?.('Замена упражнения требует подключения к интернету', 'info');
+            return;
+        }
+        const token = app?.state?.tokens?.access;
+        const picked = await ExercisePicker.open({
+            app,
+            token,
+            title: 'Замена упражнения',
+            replaceContext: { exercise },
+        });
+        const catalogEx = Array.isArray(picked) ? picked[0] : picked;
+        if (!catalogEx) return;
+        const totalSets = (exercise.sets || []).length;
+        const completedSets = (exercise.sets || []).filter((set) => set.is_completed).length;
+        if (completedSets > 0) {
+            const remaining = totalSets - completedSets;
+            const plural = (n) => {
+                const mod10 = n % 10;
+                const mod100 = n % 100;
+                if (mod10 === 1 && mod100 !== 11) return 'подход';
+                if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'подхода';
+                return 'подходов';
+            };
+            const confirmed = await Components.confirmModal({
+                title: 'Заменить оставшиеся подходы?',
+                message: `${completedSets} ${plural(completedSets)} уже ${completedSets === 1 ? 'выполнен' : 'выполнены'}. Они останутся в истории как «${exercise.name}». Оставшиеся ${remaining} ${plural(remaining)} будут заменены на «${catalogEx.name}».`,
+                confirmText: 'Заменить оставшиеся',
+                cancelText: 'Отмена',
+            });
+            if (!confirmed) return;
+        }
+        const clientRequestId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? crypto.randomUUID()
+            : `replace-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+        if (this.isLocalSession(session)) {
+            try {
+                const result = replaceExerciseInLocalSession(
+                    session,
+                    exercise.id,
+                    catalogEx,
+                    this.completedHistorySessions,
+                    { clientRequestId },
+                );
+                const target = result.replacement;
+                this.recommendations.set(
+                    String(target.id),
+                    computeRecommendation({
+                        sessions: this.completedHistorySessions,
+                        exercise: target,
+                        targetReps: pickTargetReps(target),
+                        now: Date.now(),
+                    }),
+                );
+                this.persistLocalSession(session);
+                this.autoSaveSession(session);
+                this._pendingActiveExerciseId = target.id;
+                const remaining = totalSets - completedSets;
+                app?.showToast?.(
+                    completedSets > 0
+                        ? `Оставшиеся ${remaining} подх. заменены на ${catalogEx.name}`
+                        : `Упражнение заменено на ${catalogEx.name}`,
+                    'success',
+                );
+                await this.renderWorkoutScreen(app.elements.pageContent, app, session.key);
+            } catch (error) {
+                app?.showToast?.(error?.message || 'Не удалось заменить упражнение', 'error');
+            }
+            return;
+        }
+
+        try {
+            await app.ensureFreshToken?.();
+            const updatedSession = await API.post(
+                `/workouts/sessions/${session.id}/exercises/${exercise.id}/replace`,
+                { catalog_id: catalogEx.id, client_request_id: clientRequestId },
+                token,
+            );
+            const newExercise = updatedSession?.exercises?.find((ex) => (
+                completedSets > 0
+                    ? String(ex.substituted_for_id) === String(exercise.id)
+                    : String(ex.id) === String(exercise.id)
+            )) || updatedSession?.exercises?.find((ex) => String(ex.catalog_id) === String(catalogEx.id));
+            if (newExercise) {
+                this.recommendations.set(
+                    String(newExercise.id),
+                    computeRecommendation({
+                        sessions: this.completedHistorySessions,
+                        exercise: newExercise,
+                        targetReps: pickTargetReps(newExercise),
+                        now: Date.now(),
+                        currentSessionId: updatedSession.id,
+                    }),
+                );
+                this._pendingActiveExerciseId = newExercise.id;
+                // Keep the fresh server session cached for immediate re-render.
+                try { localStorage.setItem(`session_${updatedSession.id}`, JSON.stringify(updatedSession)); } catch (e) {}
+            }
+            const remaining = totalSets - completedSets;
+            app?.showToast?.(
+                completedSets > 0
+                    ? `Оставшиеся ${remaining} подх. заменены на ${catalogEx.name}`
+                    : `Упражнение заменено на ${catalogEx.name}`,
+                'success',
+            );
+            await this.renderWorkoutScreen(app.elements.pageContent, app, session.id);
+        } catch (error) {
+            app?.showToast?.(error?.message || 'Не удалось заменить упражнение', 'error');
+        }
+    },
+
+    async applyRecommendationToExercise(app, session, exercise) {
+        if (!session || !exercise) return;
+        const rec = this.recommendations.get(String(exercise.id));
+        if (!rec || rec.weightKg == null) return;
+        const isLocal = this.isLocalSession(session);
+        const token = app?.state?.tokens?.access;
+        const patches = [];
+        for (const set of exercise.sets || []) {
+            if (set.is_completed || set.set_type === 'warmup') continue;
+            set.weight_kg = rec.weightKg;
+            set.reps = rec.reps;
+            const row = document.querySelector(`.set-row[data-set-id="${String(set.id)}"]`);
+            if (row) {
+                const weightInput = row.querySelector('[data-field="weight"]');
+                const repsInput = row.querySelector('[data-field="reps"]');
+                if (weightInput) weightInput.value = String(rec.weightKg);
+                if (repsInput) repsInput.value = String(rec.reps);
+            }
+            if (isLocal) {
+                this.recordLocalSetPatch(session.key, set.id, { weight_kg: rec.weightKg, reps: rec.reps });
+            } else if (this.isRealSetId(set.id) && token) {
+                patches.push(API.patch(`/workouts/sets/${set.id}`, { weight_kg: rec.weightKg, reps: rec.reps }, token).catch(() => {}));
+            }
+        }
+        if (isLocal) this.persistLocalSession(session);
+        this.autoSaveSession(session);
+        if (patches.length) await Promise.all(patches);
+        this.updateWorkoutMetricsUI(session);
+        app?.showToast?.(`Подставлено: ${this.formatKgValue(rec.weightKg)} кг × ${rec.reps}`, 'success');
+    },
+
+    refreshFinishChangesUI(session) {
+        const finishCard = document.querySelector('.workout-finish-card');
+        if (!finishCard) return;
+        const html = this.renderFinishChangesHtml(this.getSessionChanges(session));
+        const existing = finishCard.querySelector('[data-finish-changes]');
+        if (existing) {
+            if (html) existing.outerHTML = html;
+            else existing.remove();
+        } else if (html) {
+            const button = finishCard.querySelector('.workout-complete-pill');
+            if (button) button.insertAdjacentHTML('beforebegin', html);
+        }
     },
 
     updateWorkoutMetricsUI(session) {
@@ -1810,9 +2272,12 @@ ${allCards.join('')}
 
         const finishMeta = document.getElementById('workout-finish-meta');
         if (finishMeta) finishMeta.textContent = `${completed} из ${total} подходов · ${percent}%`;
+        const finishCard = document.querySelector('.workout-finish-card');
+        if (finishCard) finishCard.classList.toggle('is-complete', total > 0 && percent === 100);
 
-        // Refresh exercise track circles after a set toggle
+        // Pointwise track update (no innerHTML rebuild, keeps horizontal scroll).
         this.updateExerciseTrack(session);
+        this.refreshFinishChangesUI(session);
     },
 
     // Live "Всего: 30:00 · 5.2 км · темп 5:46 /км" line under a cardio card.
@@ -1867,17 +2332,27 @@ ${allCards.join('')}
         carousel.scrollBy({ left, behavior: 'smooth' });
     },
 
-    // Scrolls forward only when the toggled set finished the whole exercise.
-    // Completion is re-checked when the timer fires, so a reverted patch or a
-    // quick uncheck cancels the move, and a re-rendered card is skipped.
-    scheduleCarouselAdvance(session, row) {
+    // Combo: scroll to the next exercise immediately after completing a set.
+    // Regular exercise: advance only once the whole exercise is done.
+    scheduleCarouselAdvance(session, row, exercise = null, set = null) {
         const card = row?.closest('[data-exercise-id]');
-        if (!card) return;
+        if (!card || !session) return;
         const exerciseId = card.dataset.exerciseId;
         setTimeout(() => {
-            if (!card.isConnected) return;
+            if (!card.isConnected || !this.currentSession) return;
+            const currentExercise = (session.exercises || []).find((ex) => String(ex.id) === String(exerciseId))
+                || exercise;
+            if (!currentExercise) return;
+            if (currentExercise.superset_group && set) {
+                const nextExerciseId = getComboNextExerciseId(session, currentExercise, set);
+                if (nextExerciseId != null) {
+                    this.scrollToExerciseCardById(nextExerciseId);
+                    return;
+                }
+            }
             if (!this.isExerciseComplete(session, exerciseId)) return;
-            this.advanceCarousel(card);
+            const nextExercise = getNextIncompleteExercise(session, { afterExerciseId: exerciseId });
+            this.scrollToExerciseCardById(nextExercise ? nextExercise.id : null);
         }, SET_ADVANCE_DELAY_MS);
     },
 
@@ -1901,42 +2376,11 @@ ${allCards.join('')}
         const sessionId = isLocal ? session.key : session.id;
         const token = app.state.tokens.access;
 
-        // Exercise track circle click handlers
-        container.querySelectorAll('[data-exercise-index]').forEach(circle => {
-            circle.addEventListener('click', () => {
-                console.log('[Workouts] Exercise track circle clicked:', circle.dataset.exerciseIndex);
-                const index = parseInt(circle.dataset.exerciseIndex);
-                this.scrollToExerciseCard(index);
-            });
-        });
-
-        // "+" circle (add exercise from track)
-        container.querySelector('[data-action="add-exercise-from-track"]')?.addEventListener('click', async (e) => {
-            console.log('[Workouts] Add exercise from track clicked');
-            e.stopPropagation();
-            e.preventDefault();
-            await this.showAddExerciseModal(app, session, sessionId);
-        });
-
-        // Re-hydrate AI analysis badges on carousel scroll so they persist
-        // reliably across scroll events and any deferred DOM mutations.
-        const carouselEl = container.querySelector('#carousel');
-        if (carouselEl && !carouselEl._aiBadgeScrollBound) {
-            let aiScrollT = null;
-            carouselEl._aiBadgeScrollBound = true;
-            carouselEl.addEventListener('scroll', () => {
-                if (this.aiPlan) {
-                    if (aiScrollT) clearTimeout(aiScrollT);
-                    aiScrollT = setTimeout(() => {
-                        this.updateAiPlanBadges(container);
-                        aiScrollT = null;
-                    }, 150);
-                }
-            }, { passive: true });
-        }
+        // Exercise track circle click handlers (combo blocks included)
+        this.bindTrackCircleEvents(container.querySelector('#exercise-track-circles'), session);
 
         // Bind per-row event handlers (toggle completion, drum picker, persistence)
-        container.querySelectorAll('[data-set-id]').forEach(rowEl => {
+        container.querySelectorAll('.set-row[data-set-id]').forEach(rowEl => {
             const exId = rowEl.closest('[data-exercise-id]')?.dataset.exerciseId;
             const exercise = (session.exercises || []).find(ex => String(ex.id) === String(exId));
             this.bindSetRowEvents(rowEl, session, exercise, app);
@@ -1976,6 +2420,7 @@ ${allCards.join('')}
                 this.exercisesModified = true;
                 const lastSet = (exercise.sets || [])[(exercise.sets || []).length - 1] || { set_number: 0, weight_kg: null, reps: 10, rest_seconds: 90 };
                 const cardio = isCardioExercise(exercise);
+                const exerciseRest = getExerciseRestSeconds(exercise);
                 const newSet = {
                     id: isLocal ? TEMP_SET_ID_BASE - Math.floor(Math.random() * 999999) : null,
                     exercise_id: exercise.id,
@@ -1990,7 +2435,7 @@ ${allCards.join('')}
                     distance_m: cardio ? (lastSet.distance_m ?? null) : undefined,
                     incline_percent: cardio ? (lastSet.incline_percent ?? null) : undefined,
                     resistance_level: cardio ? (lastSet.resistance_level ?? null) : undefined,
-                    rest_seconds: cardio ? null : (lastSet.rest_seconds || 90),
+                    rest_seconds: cardio ? null : exerciseRest,
                     is_completed: false,
                 };
                 exercise.sets = [...(exercise.sets || []), newSet];
@@ -2001,7 +2446,6 @@ ${allCards.join('')}
                     if (!inserted) {
                         await this.renderWorkoutScreen(container, app, sessionId);
                     }
-                    this.updateAiPlanBadges(container);
                     this.updateWorkoutMetricsUI(session);
                     return;
                 }
@@ -2037,7 +2481,6 @@ ${allCards.join('')}
                         await this.renderWorkoutScreen(container, app, sessionId);
                     }
                 }
-                this.updateAiPlanBadges(container);
                 this.updateWorkoutMetricsUI(session);
             });
         });
@@ -2078,11 +2521,14 @@ ${allCards.join('')}
             if (modal) modal.remove();
 
 
-            // If the removed set owns the running rest timer, stop it before the
-            // set disappears from the session — otherwise the timer keeps ticking
-            // against a row that no longer exists.
-            if (this.activeRestForSetId === removedSet.id) {
-                this.dismissRestTimer();
+            // Stop/cancel the rest timer if it references the removed set.
+            const store = this.ensureRestTimerStore();
+            const timerState = store.getState();
+            if (timerState && (
+                String(timerState.ownerSetId) === String(removedSet.id)
+                || String(timerState.nextSetId) === String(removedSet.id)
+            )) {
+                store.cancel();
             }
 
             // Remove from state immediately
@@ -2091,7 +2537,7 @@ ${allCards.join('')}
             this.exercisesModified = true;
 
             // Remove DOM row immediately (with CSS transition fallback)
-            const row = card.querySelector(`[data-set-id="${removedSet.id}"]`);
+            const row = card.querySelector(`.set-row[data-set-id="${removedSet.id}"]`);
             const prevSet = setIndex > 0 ? exercise.sets[setIndex - 1] : null;
             // Clear rest time on the preceding set if the removed one was completed
             if (removedSet.is_completed && prevSet && prevSet.rest_time_seconds != null) {
@@ -2108,8 +2554,7 @@ ${allCards.join('')}
             // Renumber and update metrics
             this.renumberSetRows(card);
             this.updateWorkoutMetricsUI(session);
-            // Re-hydrate AI analysis badges after the DOM mutation
-            this.updateAiPlanBadges(container);
+            this.refreshFinishChangesUI(session);
 
             // Persist/deletion via API — fire and forget, ignore "not found"
             if (isLocal) {
@@ -2159,53 +2604,60 @@ ${allCards.join('')}
     },
 
     _handleWorkoutClick(e) {
-        const autoBtn = e.target.closest('[data-action="toggle-rest-auto"]');
-        if (autoBtn) {
-            e.stopPropagation();
-            const exIdNum = parseInt(autoBtn.dataset.exId);
-            const isOn = autoBtn.getAttribute('aria-pressed') === 'true';
-            autoBtn.setAttribute('aria-pressed', String(!isOn));
-            if (this.restAutoStart) this.restAutoStart.set(exIdNum, !isOn);
-            return;
-        }
-
-        const modeBtn = e.target.closest('[data-action="rest-timer-mode"]');
-        if (modeBtn) {
-            e.stopPropagation();
-            const mode = modeBtn.dataset.mode;
-            this.saveRestTimerMode(mode);
-            this.updateAllTimerControlsUI();
-            return;
-        }
-
-        const adjustBtn = e.target.closest('[data-action="rest-timer-adjust"]');
+        const adjustBtn = e.target.closest('[data-action="rest-adjust"]');
         if (adjustBtn) {
             e.stopPropagation();
             const step = parseInt(adjustBtn.dataset.step, 10);
             if (!isNaN(step)) {
-                const current = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-                const next = Math.min(600, Math.max(15, current + step));
-                this.updateTimerDuration(next);
+                try { this._timerAudioCtx?.resume?.(); } catch (error) {}
+                this.ensureRestTimerStore().adjust(step);
             }
             return;
         }
 
-        const dismissBtn = e.target.closest('[data-action="dismiss-rest-timer"]');
-        if (dismissBtn) {
+        const skipBtn = e.target.closest('[data-action="rest-skip"]');
+        if (skipBtn) {
             e.stopPropagation();
-            this.stopAndSaveRestTimer(null);
+            this.stopAndSaveRestTimer(this.currentSession);
             return;
         }
 
-        const startTimerBtn = e.target.closest('[data-action="start-rest-timer"]');
-        if (startTimerBtn) {
+        const openRestBtn = e.target.closest('[data-action="open-rest-settings"]');
+        if (openRestBtn) {
             e.stopPropagation();
-            const exId = startTimerBtn.dataset.exId;
-            const exercise = this.currentSession?.exercises?.find(ex => String(ex.id) === String(exId));
-            if (exercise) {
-                this.startRestTimer(null, exercise, this.currentSession);
-            }
+            const exId = openRestBtn.dataset.exId;
+            const exercise = (this.currentSession?.exercises || []).find((ex) => String(ex.id) === String(exId));
+            if (exercise) this.openRestSettingsSheet(this.app, this.currentSession, exercise);
             return;
+        }
+
+        const menuBtn = e.target.closest('[data-action="open-exercise-menu"]');
+        if (menuBtn) {
+            e.stopPropagation();
+            const exId = menuBtn.dataset.exId;
+            const exercise = (this.currentSession?.exercises || []).find((ex) => String(ex.id) === String(exId));
+            if (exercise) this.openExerciseMenu(this.app, this.currentSession, exercise);
+            return;
+        }
+
+        const applyRecBtn = e.target.closest('[data-action="apply-recommendation"]');
+        if (applyRecBtn) {
+            e.stopPropagation();
+            const exId = applyRecBtn.dataset.exId;
+            const exercise = (this.currentSession?.exercises || []).find((ex) => String(ex.id) === String(exId));
+            if (exercise) this.applyRecommendationToExercise(this.app, this.currentSession, exercise);
+            return;
+        }
+
+        const reasonBtn = e.target.closest('[data-action="toggle-rec-reason"]');
+        if (reasonBtn) {
+            e.stopPropagation();
+            const exId = reasonBtn.dataset.exId;
+            const reason = document.querySelector(`[data-rec-reason="${exId}"]`);
+            if (!reason) return;
+            const willShow = reason.hidden;
+            reason.hidden = !willShow;
+            reasonBtn.setAttribute('aria-expanded', String(willShow));
         }
     },
 

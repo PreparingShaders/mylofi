@@ -592,6 +592,8 @@ class WorkoutTemplateExercise(Base):
         String(32), default="weight_reps", server_default=text("'weight_reps'"), nullable=False
     )
     rest_seconds: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    # Explicit superset (combo) group: A..D, NULL outside a combo.
+    superset_group: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     template: Mapped["WorkoutTemplate"] = relationship("WorkoutTemplate", back_populates="exercises")
@@ -689,10 +691,38 @@ class WorkoutSessionExercise(Base):
     )
     equipment: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Per-exercise rest target in seconds (0 = disabled, NULL for cardio and
+    # legacy rows that fall back to the set/template/default value).
+    rest_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    superset_group: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    # Replacement chain link: this exercise replaced the remaining sets of
+    # `substituted_for_id` (A -> B -> C).
+    substituted_for_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("workout_session_exercises.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Idempotency key for POST .../replace so a retried request returns the
+    # session without creating a second replacement exercise.
+    substitution_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     session: Mapped["WorkoutSession"] = relationship("WorkoutSession", back_populates="exercises")
     sets: Mapped[list["WorkoutSet"]] = relationship("WorkoutSet", back_populates="exercise", cascade="all, delete-orphan", order_by="WorkoutSet.set_number")
+
+    @property
+    def muscle_targets(self) -> list:
+        """Parsed snapshot targets, exposed for API responses."""
+        if not self.muscle_targets_json:
+            return []
+        try:
+            data = json.loads(self.muscle_targets_json)
+        except (TypeError, ValueError):
+            return []
+        if isinstance(data, dict):
+            data = data.get("targets", [])
+        return data if isinstance(data, list) else []
 
 
 class WorkoutSet(Base):

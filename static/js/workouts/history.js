@@ -648,12 +648,24 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             const meters = Number(exercise.cardio_distance_m)
                 || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.distance_m) || 0), 0);
             const cardioHead = [seconds ? formatClock(seconds) : '', formatKm(meters)].filter(Boolean).join(' · ') || '—';
+            const substitutedBy = exercise.substituted_by_id != null
+                ? (detail.exercises || []).find((item) => String(item.id) === String(exercise.substituted_by_id))
+                : null;
+            const substitutedFor = exercise.substituted_for_id != null
+                ? (detail.exercises || []).find((item) => String(item.id) === String(exercise.substituted_for_id))
+                : null;
+            const substitutionNote = substitutedBy
+                ? `<div class="text-[10px] font-semibold text-surface-500 dark:text-surface-400 mb-2">Заменено на «${this.escapeHtml(substitutedBy.name)}» после ${exercise.completed_sets} ${exercise.completed_sets === 1 ? 'подхода' : 'подходов'}</div>`
+                : (substitutedFor
+                    ? `<div class="text-[10px] font-semibold text-surface-500 dark:text-surface-400 mb-2">Замена оставшихся подходов: «${this.escapeHtml(substitutedFor.name)}»</div>`
+                    : '');
             return `
                 <div class="glass rounded-2xl p-4">
                     <div class="flex items-start justify-between gap-3 mb-3">
                         <h4 class="font-semibold text-sm min-w-0 flex-1 break-words" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
                         <span class="text-sm font-bold ${cardio ? 'text-sky-600 dark:text-sky-300' : 'text-primary-600 dark:text-primary-400'} flex-shrink-0">${cardio ? cardioHead : formatTonnage(exercise)}</span>
                     </div>
+                    ${substitutionNote}
 
                     <div class="grid grid-cols-3 gap-2 text-center mb-3">
                         <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">

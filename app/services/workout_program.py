@@ -1489,6 +1489,11 @@ async def add_program_day(
                 target_distance_m=exercise_data.target_distance_m,
                 exercise_type=exercise_data.exercise_type or "weight_reps",
                 rest_seconds=exercise_data.rest_seconds,
+                superset_group=(
+                    str(getattr(exercise_data, "superset_group", None)).strip().upper() or None
+                    if getattr(exercise_data, "superset_group", None)
+                    else None
+                ),
                 notes=exercise_data.notes,
             )
         )

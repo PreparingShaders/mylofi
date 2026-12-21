@@ -101,6 +101,8 @@ export const builderMethods = {
                 ? (overrides.targetDistanceM ?? overrides.distanceM ?? null)
                 : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(overrides.restSeconds, 90)),
+            supersetGroup: overrides.supersetGroup ?? null,
+            muscleTargets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
             notes: overrides.notes ?? null,
         };
     },
@@ -120,6 +122,8 @@ export const builderMethods = {
             targetDurationSeconds: cardio ? (te.target_duration_seconds ?? 600) : null,
             targetDistanceM: exerciseType === 'duration_distance' ? (te.target_distance_m ?? null) : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(te.rest_seconds, 90)),
+            supersetGroup: te.superset_group ?? null,
+            muscleTargets: Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : [],
             notes: te.notes ?? null,
         };
     },
@@ -147,7 +151,11 @@ export const builderMethods = {
             targetDistanceM: exerciseType === 'duration_distance'
                 ? (reference?.distance_m ?? ex.target_distance_m ?? null)
                 : null,
-            restSeconds: cardio ? 0 : Math.max(0, toInt(reference?.rest_seconds ?? ex.rest_seconds, 90)),
+            restSeconds: cardio ? 0 : Math.max(0, toInt(ex.rest_seconds ?? reference?.rest_seconds, 90)),
+            supersetGroup: ex.superset_group ?? null,
+            muscleTargets: Array.isArray(ex.muscle_targets)
+                ? ex.muscle_targets
+                : (Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : []),
             notes: ex.notes ?? null,
         };
     },
@@ -180,6 +188,7 @@ export const builderMethods = {
                     : null,
                 exercise_type: ex.exerciseType || 'weight_reps',
                 rest_seconds: cardio ? 0 : Math.max(0, toInt(ex.restSeconds, 90)),
+                superset_group: cardio ? null : (ex.supersetGroup || null),
                 notes: ex.notes ?? null,
             };
         });
@@ -211,6 +220,8 @@ export const builderMethods = {
                     notes: ex.notes ?? null,
                     exercise_type: ex.exerciseType || 'weight_reps',
                     equipment: ex.equipment ?? null,
+                    rest_seconds: cardio ? null : Math.max(0, toInt(ex.restSeconds, 90)),
+                    superset_group: cardio ? null : (ex.supersetGroup || null),
                     sets,
                 };
             }),
@@ -230,6 +241,9 @@ export const builderMethods = {
             notes: draftEx.notes ?? (draftEx.muscleGroup ? `${draftEx.muscleGroup} / ${draftEx.equipment || ''}` : null),
             exercise_type: exerciseType,
             equipment: draftEx.equipment ?? null,
+            muscle_targets: Array.isArray(draftEx.muscleTargets) ? draftEx.muscleTargets : [],
+            rest_seconds: cardio ? null : Math.max(0, toInt(draftEx.restSeconds, 90)),
+            superset_group: cardio ? null : (draftEx.supersetGroup || null),
             sets: Array.from({ length: setCount }, (_, i) => {
                 const baseId = TEMP_SET_ID_BASE - exerciseId * 10 - i;
                 return cardio ? {
@@ -1074,6 +1088,7 @@ export const builderMethods = {
         const exNotes = notes !== undefined
             ? notes
             : (ex.muscle_group ? `${ex.muscle_group} / ${ex.equipment}` : null);
+        const exerciseRest = cardio ? null : Math.max(0, toInt(restSeconds != null ? restSeconds : 90, 90));
         return {
             id: newExerciseId,
             catalog_id: ex.id != null && Number.isFinite(Number(ex.id)) ? Number(ex.id) : null,
@@ -1082,6 +1097,9 @@ export const builderMethods = {
             notes: exNotes,
             exercise_type: type,
             equipment: ex.equipment ?? null,
+            muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+            rest_seconds: exerciseRest,
+            superset_group: null,
             sets: Array.from({ length: count }, (_, i) => cardio ? {
                 id: TEMP_SET_ID_BASE - newExerciseId * 10 - i,
                 exercise_id: newExerciseId,
@@ -1163,6 +1181,9 @@ export const builderMethods = {
             })),
             exercise_type: exerciseType,
             equipment: ex.equipment ?? null,
+            muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+            rest_seconds: cardio ? null : (targetRest != null ? Number(targetRest) : 90),
+            superset_group: draftExercise?.supersetGroup || null,
         };
 
         session.exercises = [...(session.exercises || []), optimisticEx];
@@ -1176,6 +1197,7 @@ export const builderMethods = {
                 target_sets: targetSets,
                 default_reps: cardio ? null : targetReps,
                 default_rest_seconds: cardio ? null : targetRest,
+                superset_group: draftExercise?.supersetGroup || null,
             };
             if (cardio) {
                 if (durationSeconds != null) body.target_duration_seconds = Math.round(Number(durationSeconds));

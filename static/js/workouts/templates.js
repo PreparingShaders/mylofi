@@ -532,6 +532,7 @@ export const templateMethods = {
                 target_distance_m: ex.target_distance_m ?? null,
                 exercise_type: ex.exercise_type || 'weight_reps',
                 rest_seconds: ex.rest_seconds ?? 90,
+                superset_group: ex.superset_group ?? null,
                 notes: ex.notes ?? null,
             })),
         };
@@ -619,14 +620,15 @@ export const templateMethods = {
 
         const endpoint = `/workouts/templates/${template.id}/start`;
         const sessionPromise = API.post(endpoint, {}, app.state.tokens.access);
-        this.renderCountdown(app.elements.pageContent, () => {});
 
         try {
             const session = await sessionPromise;
+            this.playWorkoutLaunchTransition();
             await this.renderWorkoutScreen(app.elements.pageContent, app, session.id);
         } catch (error) {
             if (error?.offlineQueued) {
                 const localSession = await this.startLocalSessionFromTemplate(app, template, endpoint);
+                this.playWorkoutLaunchTransition();
                 await this.renderWorkoutScreen(app.elements.pageContent, app, localSession.key);
                 return;
             }

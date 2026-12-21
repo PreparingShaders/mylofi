@@ -21,6 +21,9 @@ export const LOCAL_AI_ANALYSIS_KEY = 'ai_analysis_session_';
 export const OFFLINE_START_MESSAGE = 'Нет подключения к интернету. Тренировка создана локально и будет синхронизирована при появлении связи';
 export const REST_TIMER_MODE_KEY = 'restTimerMode';
 export const REST_TIMER_PRESET_KEY = 'restTimerLastPreset';
+export const SUPERSET_TRANSITION_KEY = 'supersetTransitionSeconds';
+export const REST_AUTO_START_KEY = 'workoutRestAutoStart_v1';
+export const ACTIVE_EXERCISE_KEY_PREFIX = 'workout_active_exercise_v1:';
 
 // Styles and geometry for the workout screen and the weight/reps drum picker.
 export const TOGGLE_BASE = 'flex-shrink-0 w-9 h-9 rounded-2xl text-lg font-bold transition-all flex items-center justify-center';

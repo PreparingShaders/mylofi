@@ -740,6 +740,7 @@ class WorkoutTemplateExerciseBase(BaseModel):
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: str = Field(default="weight_reps", max_length=32)
     rest_seconds: int = Field(default=90, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
 
@@ -758,6 +759,7 @@ class WorkoutTemplateExerciseUpdate(BaseModel):
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: Optional[str] = Field(None, max_length=32)
     rest_seconds: Optional[int] = Field(None, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
 
@@ -892,8 +894,16 @@ class AddExerciseToSessionRequest(BaseModel):
     target_sets: Optional[int] = Field(None, ge=1)
     default_reps: Optional[int] = Field(None, ge=1)
     default_rest_seconds: Optional[int] = Field(None, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
     target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+
+
+class ReplaceExerciseRequest(BaseModel):
+    """Replace an active session exercise with another catalog row."""
+
+    catalog_id: int = Field(gt=0)
+    client_request_id: Optional[str] = Field(None, max_length=64)
 
 
 class WorkoutSessionExerciseBase(BaseModel):
@@ -905,6 +915,8 @@ class WorkoutSessionExerciseBase(BaseModel):
     notes: Optional[str] = None
     exercise_type: str = Field(default="weight_reps", max_length=32)
     equipment: Optional[str] = Field(None, max_length=50)
+    rest_seconds: Optional[int] = Field(None, ge=0, le=600)
+    superset_group: Optional[str] = Field(None, max_length=8)
 
 
 class WorkoutSessionExerciseCreate(WorkoutSessionExerciseBase):
@@ -919,6 +931,8 @@ class WorkoutSessionExerciseUpdate(BaseModel):
     notes: Optional[str] = None
     exercise_type: Optional[str] = Field(None, max_length=32)
     equipment: Optional[str] = Field(None, max_length=50)
+    rest_seconds: Optional[int] = Field(None, ge=0, le=600)
+    superset_group: Optional[str] = Field(None, max_length=8)
     sets: Optional[List[WorkoutSetItem]] = None
 
 
@@ -928,6 +942,8 @@ class WorkoutSessionExerciseResponse(WorkoutSessionExerciseBase):
     id: int
     session_id: int
     muscle_targets_json: Optional[str] = None
+    muscle_targets: List[dict] = Field(default_factory=list)
+    substituted_for_id: Optional[int] = None
     sets: List[WorkoutSetResponse] = []
 
 

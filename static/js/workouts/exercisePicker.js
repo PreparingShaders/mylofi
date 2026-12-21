@@ -44,12 +44,16 @@ export const ExercisePicker = {
         title = 'Выбрать упражнение',
         selectButtonText = 'Далее',
         allowedEquipment = null,
+        replaceContext = null,
     }) {
         const existing = document.getElementById('exercise-picker-modal');
         if (existing) existing.remove();
 
         this.app = app;
         this.multi = multi;
+        const replaceExercise = replaceContext?.exercise || null;
+        const replaceMode = Boolean(replaceExercise);
+        let showAllReplace = false;
         const baseTitle = title;
         this._closed = false;
         this.selected = new Set(preSelected.map(e => String(e.id || e)));
@@ -66,6 +70,7 @@ export const ExercisePicker = {
             body_muscle_groups: [],
         };
         let exercises = [];
+        let allCatalogExercises = [];
         let search = '';
         let searchTimer = null;
         let settle = null;
@@ -97,7 +102,8 @@ export const ExercisePicker = {
         try {
             const result = await ExerciseCatalogStore.load(token);
             meta = { ...meta, ...(result.meta || {}) };
-            exercises = Array.isArray(result.exercises) ? result.exercises : [];
+            allCatalogExercises = Array.isArray(result.exercises) ? result.exercises : [];
+            exercises = [...allCatalogExercises];
             if (result.fromCache) {
                 app.showToast('Каталог загружен из кэша (оффлайн)', 'info');
             }
@@ -114,6 +120,76 @@ export const ExercisePicker = {
             const allowedSet = new Set(allowedEquipment.map((item) => String(item)));
             exercises = exercises.filter((ex) => allowedSet.has(String(ex?.equipment || '')));
         }
+
+        // Replacement mode: prefilter by compatible type + primary target
+        // groups of the source exercise, excluding the current exercise.
+        const CATEGORY = (type) => (
+            ['duration_only', 'duration_distance'].includes(type || 'weight_reps') ? 'cardio' : 'strength'
+        );
+        const targetsOfExercise = (exercise) => {
+            if (Array.isArray(exercise?.muscle_targets) && exercise.muscle_targets.length) {
+                return exercise.muscle_targets;
+            }
+            if (exercise?.muscle_targets_json) {
+                try {
+                    const parsed = JSON.parse(exercise.muscle_targets_json);
+                    const list = Array.isArray(parsed) ? parsed : parsed?.targets;
+                    if (Array.isArray(list)) return list;
+                } catch (error) {}
+            }
+            return [];
+        };
+        const sourceCatalogRow = replaceMode ? (
+            allCatalogExercises.find((ex) => (
+                (replaceExercise.catalog_id != null && Number(ex.id) === Number(replaceExercise.catalog_id))
+                || String(ex.name || '').trim().toLowerCase() === String(replaceExercise.name || '').trim().toLowerCase()
+            )) || null
+        ) : null;
+        const sourceTargets = replaceMode
+            ? (targetsOfExercise(replaceExercise).length
+                ? targetsOfExercise(replaceExercise)
+                : targetsOfExercise(sourceCatalogRow))
+            : [];
+        const sourcePrimaryGroups = replaceMode
+            ? [...new Set(sourceTargets
+                .filter((t) => (t?.role || 'primary') === 'primary')
+                .map((t) => t?.muscle_group)
+                .filter(Boolean))]
+            : [];
+        const replaceSourceCategory = replaceMode
+            ? CATEGORY(replaceExercise.exercise_type || sourceCatalogRow?.exercise_type)
+            : null;
+        const isRecommendedReplace = (ex) => {
+            if (!replaceMode) return true;
+            if (replaceSourceCategory && CATEGORY(ex?.exercise_type) !== replaceSourceCategory) return false;
+            if (!sourcePrimaryGroups.length) return false;
+            const primaryGroups = targetsOfExercise(ex)
+                .filter((t) => (t?.role || 'primary') === 'primary')
+                .map((t) => t?.muscle_group)
+                .filter(Boolean);
+            if (!primaryGroups.length && ex?.muscle_group) primaryGroups.push(ex.muscle_group);
+            return primaryGroups.some((g) => sourcePrimaryGroups.includes(g));
+        };
+        const selectedGroupsLabel = (list) => list
+            .map((g) => meta.muscle_groups?.[g] || g)
+            .join(' / ');
+        if (replaceMode) {
+            const excluded = new Set(
+                [replaceExercise.catalog_id, sourceCatalogRow?.id]
+                    .filter((id) => id != null)
+                    .map((id) => String(id))
+            );
+            exercises = exercises.filter((ex) => !excluded.has(String(ex.id)));
+            if (!sourcePrimaryGroups.length) showAllReplace = true;
+        }
+        const visibleExercises = (list = exercises) => (
+            replaceMode && !showAllReplace ? list.filter(isRecommendedReplace) : list
+        );
+        const matchesReplaceQuery = (ex) => {
+            if (!replaceMode) return true;
+            if (replaceSourceCategory && CATEGORY(ex?.exercise_type) !== replaceSourceCategory) return false;
+            return true;
+        };
 
         if (mapTarget.region && !mapTarget.group) {
             mapTarget.group = meta.muscle_regions?.[mapTarget.region]?.group || null;
@@ -219,6 +295,16 @@ export const ExercisePicker = {
                 matchedTarget,
                 className: 'ep-exercise-zone',
             });
+            let replaceWarning = '';
+            if (replaceMode && !isRecommendedReplace(ex)) {
+                const exPrimaryTargets = targetsOfExercise(ex);
+                const exGroups = [...new Set((exPrimaryTargets.length
+                    ? exPrimaryTargets.filter((t) => (t?.role || 'primary') === 'primary').map((t) => t?.muscle_group)
+                    : [ex.muscle_group]).filter(Boolean))];
+                if (exGroups.length) {
+                    replaceWarning = `<div class="ep-replace-warning">Цель изменится: ${this.escapeHtml(selectedGroupsLabel(sourcePrimaryGroups) || '—')} → ${this.escapeHtml(selectedGroupsLabel(exGroups))}</div>`;
+                }
+            }
             return `
                 <button type="button"
                         data-ex-id="${ex.id}"
@@ -229,6 +315,7 @@ export const ExercisePicker = {
                         <div class="ep-exercise-body flex-1 min-w-0">
                             <div class="ep-exercise-title font-semibold text-[15px] leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
                             ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
+                            ${replaceWarning}
                         </div>
                         ${multi ? `
                             <svg class="w-5 h-5 flex-shrink-0 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -325,7 +412,10 @@ export const ExercisePicker = {
             if (scrollEl) scrollEl.scrollTop = 0;
         };
 
-        const compactBaseTitle = baseTitle.startsWith('Упражнения:') ? 'Упражнения' : baseTitle;
+        const replacementTitle = replaceMode
+            ? `Замена: ${selectedGroupsLabel(sourcePrimaryGroups) || 'Все упражнения'}`
+            : baseTitle;
+        const compactBaseTitle = replacementTitle.startsWith('Упражнения:') ? 'Упражнения' : replacementTitle;
         const syncHeaderTitle = () => {
             const titleEl = root?.querySelector('#ep-title');
             if (!titleEl) return;
@@ -519,13 +609,34 @@ export const ExercisePicker = {
 
         // The whole body is re-rendered on every state change. Tiles, group
         // headers and the back button are handled by one delegated listener.
+        const replaceToggleHtml = () => {
+            if (!replaceMode) return '';
+            const count = visibleExercises().length;
+            return `
+                <div class="ep-replace-bar">
+                    <span class="ep-replace-bar__title">Замена: ${this.escapeHtml(selectedGroupsLabel(sourcePrimaryGroups) || 'Все упражнения')}</span>
+                    <button type="button" class="ep-replace-toggle" data-ep-show-all aria-pressed="${showAllReplace}">
+                        ${showAllReplace ? 'Только подходящие' : 'Показать все упражнения'}
+                    </button>
+                    <span class="ep-replace-bar__count">${countLabel(count)}</span>
+                </div>
+            `;
+        };
+        const replaceTargetOptions = (targetOptions = null) => (
+            replaceMode
+                ? { role: targetOptions?.role && targetOptions.role !== 'any' ? targetOptions.role : 'primary', ...(targetOptions || {}) }
+                : targetOptions
+        );
+
         const render = (focusSelector) => {
             const listEl = document.getElementById('ep-list');
             if (!listEl) return;
             const scrollEl = document.getElementById('ep-content') || listEl;
 
             const needle = search.trim().toLowerCase();
+            const baseExercises = visibleExercises(exercises);
             let html;
+            const replaceBar = replaceToggleHtml();
 
             if (loadError && exercises.length === 0) {
                 html = emptyHtml('Не удалось загрузить каталог');
@@ -539,38 +650,45 @@ export const ExercisePicker = {
                 };
                 if (needle) {
                     const baseItems = targetActive
-                        ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
-                        : exercises;
+                        ? filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole })
+                        : baseExercises;
                     const matches = baseItems.filter((ex) =>
                         String(ex.name || '').toLowerCase().includes(needle)
                     );
-                    const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
-                    html = matches.length
+                    const targetOptions = replaceTargetOptions(targetActive ? { ...mapTarget, role: mapRole } : null);
+                    html = `${replaceBar}${matches.length
                         ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, !targetActive, targetOptions, tileMetaOpts)}`
-                        : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+                        : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`}`;
                 } else if (searchExpanded) {
                     const items = targetActive
-                        ? filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole })
-                        : exercises;
-                    const targetOptions = targetActive ? { ...mapTarget, role: mapRole } : null;
-                    html = items.length
+                        ? filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole })
+                        : baseExercises;
+                    const targetOptions = replaceTargetOptions(targetActive ? { ...mapTarget, role: mapRole } : null);
+                    html = `${replaceBar}${items.length
                         ? `${mapSplitHeaderHtml(items.length)}${gridHtml(items, !targetActive, targetOptions, tileMetaOpts)}`
-                        : `${mapSplitHeaderHtml(0)}${emptyHtml('Ничего не найдено')}`;
+                        : `${mapSplitHeaderHtml(0)}${emptyHtml('Ничего не найдено')}`}`;
                 } else if (!targetActive) {
-                    html = emptyHtml('Нажмите на мышцу на карте или выберите группу в списке');
+                    html = `${replaceBar}${emptyHtml('Нажмите на мышцу на карте или выберите группу в списке')}`;
                 } else {
-                    const items = filterExercisesByTarget(exercises, { ...mapTarget, role: mapRole });
-                    html = items.length
-                        ? gridHtml(items, false, { ...mapTarget, role: mapRole }, tileMetaOpts)
-                        : emptyHtml('Для этой цели пока нет упражнений');
+                    const items = filterExercisesByTarget(baseExercises, { ...mapTarget, role: mapRole });
+                    html = `${replaceBar}${items.length
+                        ? gridHtml(items, false, replaceTargetOptions({ ...mapTarget, role: mapRole }), tileMetaOpts)
+                        : emptyHtml('Для этой цели пока нет упражнений')}`;
                 }
             } else if (needle) {
-                const matches = exercises.filter(ex =>
+                const matches = baseExercises.filter(ex =>
                     String(ex.name || '').toLowerCase().includes(needle)
                 );
-                html = matches.length
-                    ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true)}`
-                    : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`;
+                const targetOptions = replaceTargetOptions({ role: 'primary' });
+                html = `${replaceBar}${matches.length
+                    ? `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, matches.length)}${gridHtml(matches, true, targetOptions)}`
+                    : `${viewHeaderHtml(`Результаты: «${this.escapeHtml(search)}»`, 0)}${emptyHtml('Ничего не найдено')}`}`;
+            } else if (replaceMode) {
+                const items = baseExercises;
+                const targetOptions = replaceTargetOptions({ role: 'primary' });
+                html = `${replaceBar}${items.length
+                    ? `${viewHeaderHtml(showAllReplace ? 'Все упражнения' : `Замена: ${selectedGroupsLabel(sourcePrimaryGroups)}`, items.length)}${gridHtml(items, true, targetOptions)}`
+                    : `${viewHeaderHtml('Замена', 0)}${emptyHtml('Нет подходящих упражнений — нажмите «Показать все упражнения»')}`}`;
             } else if (activeGroup === null) {
                 html = homeHtml();
             } else if (activeGroup === ALL_GROUPS) {
@@ -850,6 +968,14 @@ export const ExercisePicker = {
         searchToggle?.addEventListener('click', () => setSearchOpen(!searchOpen));
 
         listEl?.addEventListener('click', (e) => {
+            const showAllBtn = e.target.closest('[data-ep-show-all]');
+            if (showAllBtn) {
+                showAllReplace = !showAllReplace;
+                render();
+                const contentEl = root.querySelector('#ep-content');
+                if (contentEl) contentEl.scrollTop = 0;
+                return;
+            }
             const backBtn = e.target.closest('[data-ep-back]');
             if (backBtn) {
                 if (search) {
@@ -880,7 +1006,16 @@ export const ExercisePicker = {
             const row = e.target.closest('[data-ex-id]');
             if (!row) return;
             const ex = exercises.find(item => String(item.id) === String(row.dataset.exId));
-            if (ex) handleSelect(ex);
+            if (!ex) return;
+            if (replaceMode && !isRecommendedReplace(ex)) {
+                const exTargets = targetsOfExercise(ex);
+                const exGroups = [...new Set((exTargets.length
+                    ? exTargets.filter((t) => (t?.role || 'primary') === 'primary').map((t) => t?.muscle_group)
+                    : [ex.muscle_group]).filter(Boolean))];
+                const message = `Цель изменится: ${selectedGroupsLabel(sourcePrimaryGroups) || '—'} → ${selectedGroupsLabel(exGroups) || '—'}`;
+                if (typeof this.app?.showToast === 'function') this.app.showToast(message, 'info');
+            }
+            handleSelect(ex);
         });
 
         if (searchEl) {

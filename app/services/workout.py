@@ -47,6 +47,40 @@ from app.core.timeutils import as_utc_optional as as_utc
 
 logger = logging.getLogger(__name__)
 
+CARDIO_EXERCISE_TYPES = ("duration_only", "duration_distance")
+SUPERSET_GROUPS = ("A", "B", "C", "D")
+
+
+def _is_cardio_type(exercise_type: Optional[str]) -> bool:
+    return (exercise_type or "weight_reps") in CARDIO_EXERCISE_TYPES
+
+
+def _normalize_superset_group(value: Optional[str]) -> Optional[str]:
+    """Normalise a combo group label to A..D or None."""
+    if value is None:
+        return None
+    text = str(value).strip().upper()
+    if not text:
+        return None
+    if text not in SUPERSET_GROUPS:
+        raise ValueError("Группа комбо должна быть одной из A, B, C, D")
+    return text
+
+
+def _catalog_notes(catalog: ExerciseCatalog) -> str:
+    base = f"{catalog.muscle_group} / {catalog.equipment}"
+    if getattr(catalog, "description", None):
+        return f"{base} | {catalog.description}"
+    return base
+
+
+def _default_exercise_rest(exercise_type: Optional[str], requested: Optional[int] = None) -> Optional[int]:
+    if _is_cardio_type(exercise_type):
+        return None
+    if requested is not None:
+        return max(0, min(600, int(requested)))
+    return 90
+
 
 async def create_workout_template(
     db: AsyncSession,
@@ -80,6 +114,7 @@ async def create_workout_template(
             target_distance_m=exercise_data.target_distance_m,
             exercise_type=exercise_data.exercise_type or "weight_reps",
             rest_seconds=exercise_data.rest_seconds,
+            superset_group=_normalize_superset_group(getattr(exercise_data, "superset_group", None)),
             notes=exercise_data.notes,
         )
         db.add(exercise)
@@ -148,6 +183,7 @@ async def update_workout_template(
                 target_distance_m=exercise_data.target_distance_m,
                 exercise_type=exercise_data.exercise_type or "weight_reps",
                 rest_seconds=exercise_data.rest_seconds,
+                superset_group=_normalize_superset_group(getattr(exercise_data, "superset_group", None)),
                 notes=exercise_data.notes,
             )
             db.add(exercise)
@@ -228,7 +264,25 @@ async def create_workout_session(
             or (catalog_row.exercise_type if catalog_row is not None else None)
             or "weight_reps"
         )
-        is_cardio = exercise_type in ("duration_only", "duration_distance")
+        is_cardio = _is_cardio_type(exercise_type)
+        superset_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
+        if is_cardio and superset_group:
+            raise ValueError("Комбо доступно только для силовых упражнений")
+        past_sets = await get_last_exercise_sets(
+            db, user_id, exercise_data.name,
+            catalog_id=catalog_row.id if catalog_row is not None else None,
+        ) or []
+        exercise_rest = exercise_data.rest_seconds
+        if exercise_rest is None and not is_cardio:
+            exercise_rest = (
+                past_sets[0].rest_seconds
+                if past_sets and past_sets[0].rest_seconds is not None
+                else 90
+            )
+        if is_cardio:
+            exercise_rest = None
+        else:
+            exercise_rest = max(0, min(600, int(exercise_rest))) if exercise_rest is not None else 90
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=exercise_data.name,
@@ -237,6 +291,8 @@ async def create_workout_session(
             exercise_type=exercise_type,
             equipment=exercise_data.equipment
             or (catalog_row.equipment if catalog_row is not None else None),
+            rest_seconds=exercise_rest,
+            superset_group=superset_group,
         )
         assign_session_snapshot(exercise, catalog_row)
         db.add(exercise)
@@ -245,7 +301,6 @@ async def create_workout_session(
         # Starting a workout from a draft does not invent a working weight:
         # a missing weight/reps target is filled from the user's last
         # completed sets for this exercise, or left at the neutral default.
-        past_sets = await get_last_exercise_sets(db, user_id, exercise_data.name) or []
         for set_index, set_data in enumerate(exercise_data.sets):
             past = past_sets[set_index] if set_index < len(past_sets) else None
             if is_cardio:
@@ -271,8 +326,10 @@ async def create_workout_session(
                 duration_seconds = set_data.duration_seconds
                 distance_m = set_data.distance_m
             rest_seconds = set_data.rest_seconds
-            if rest_seconds is None and not is_cardio:
-                rest_seconds = (
+            if is_cardio:
+                rest_seconds = None
+            elif rest_seconds is None:
+                rest_seconds = exercise_rest if exercise_rest is not None else (
                     past.rest_seconds
                     if past is not None and past.rest_seconds is not None
                     else 90
@@ -335,19 +392,30 @@ async def sync_offline_session(
         catalog_row = await resolve_session_catalog_row(
             db, user_id, getattr(ex_data, "catalog_id", None), ex_data.name
         )
+        exercise_type = ex_data.exercise_type or "weight_reps"
+        exercise_rest = _default_exercise_rest(
+            exercise_type, getattr(ex_data, "rest_seconds", None)
+        )
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=ex_data.name,
             order=ex_data.order,
             notes=ex_data.notes,
-            exercise_type=ex_data.exercise_type or "weight_reps",
+            exercise_type=exercise_type,
             equipment=ex_data.equipment,
+            rest_seconds=exercise_rest,
+            superset_group=_normalize_superset_group(getattr(ex_data, "superset_group", None)),
         )
         assign_session_snapshot(exercise, catalog_row)
         db.add(exercise)
         await db.flush()
 
         for set_data in ex_data.sets:
+            set_rest = set_data.rest_seconds
+            if _is_cardio_type(exercise_type):
+                set_rest = None
+            elif set_rest is None:
+                set_rest = exercise_rest if exercise_rest is not None else 90
             workout_set = WorkoutSet(
                 exercise_id=exercise.id,
                 set_number=set_data.set_number,
@@ -356,7 +424,7 @@ async def sync_offline_session(
                 rpe=set_data.rpe,
                 is_completed=set_data.is_completed,
                 set_type=getattr(set_data, "set_type", None) or "normal",
-                rest_seconds=set_data.rest_seconds,
+                rest_seconds=set_rest,
                 rest_time_seconds=set_data.rest_time_seconds,
                 duration_seconds=set_data.duration_seconds,
                 distance_m=set_data.distance_m,
@@ -467,6 +535,24 @@ async def update_workout_session(
                         exercise.equipment = exercise_data.equipment
 
                     fields_set = getattr(exercise_data, "model_fields_set", set())
+                    if "superset_group" in fields_set:
+                        group = _normalize_superset_group(exercise_data.superset_group)
+                        if group and _is_cardio_type(exercise.exercise_type):
+                            raise ValueError("Комбо доступно только для силовых упражнений")
+                        exercise.superset_group = group
+                    if "rest_seconds" in fields_set and exercise_data.rest_seconds is not None:
+                        if _is_cardio_type(exercise.exercise_type):
+                            exercise.rest_seconds = None
+                        else:
+                            exercise.rest_seconds = max(0, min(600, int(exercise_data.rest_seconds)))
+                            # Running/planned sets follow the exercise target;
+                            # completed sets keep the goal they were done against.
+                            sets_result = await db.execute(
+                                select(WorkoutSet).where(WorkoutSet.exercise_id == exercise.id)
+                            )
+                            for existing_set in sets_result.scalars().all():
+                                if not existing_set.is_completed:
+                                    existing_set.rest_seconds = exercise.rest_seconds
                     if name_changed or "catalog_id" in fields_set:
                         if name_changed:
                             # Manual rename breaks the old catalog identity and
@@ -517,6 +603,13 @@ async def update_workout_session(
                                         workout_set.completed_at = datetime.now(timezone.utc)
                             else:
                                 # New set
+                                new_set_rest = set_data.rest_seconds
+                                if new_set_rest is None and not _is_cardio_type(exercise.exercise_type):
+                                    new_set_rest = (
+                                        exercise.rest_seconds
+                                        if exercise.rest_seconds is not None
+                                        else 90
+                                    )
                                 workout_set = WorkoutSet(
                                     exercise_id=exercise.id,
                                     set_number=set_data.set_number,
@@ -525,7 +618,7 @@ async def update_workout_session(
                                     rpe=set_data.rpe,
                                     is_completed=set_data.is_completed,
                                     set_type=getattr(set_data, "set_type", None) or "normal",
-                                    rest_seconds=set_data.rest_seconds,
+                                    rest_seconds=new_set_rest,
                                     rest_time_seconds=set_data.rest_time_seconds,
                                     duration_seconds=set_data.duration_seconds,
                                     distance_m=set_data.distance_m,
@@ -543,19 +636,31 @@ async def update_workout_session(
                     getattr(exercise_data, "catalog_id", None),
                     exercise_data.name,
                 )
+                new_type = exercise_data.exercise_type or "weight_reps"
+                new_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
+                if new_group and _is_cardio_type(new_type):
+                    raise ValueError("Комбо доступно только для силовых упражнений")
+                new_rest = _default_exercise_rest(
+                    new_type, getattr(exercise_data, "rest_seconds", None)
+                )
                 exercise = WorkoutSessionExercise(
                     session_id=session.id,
                     name=exercise_data.name,
                     order=exercise_data.order,
                     notes=exercise_data.notes,
-                    exercise_type=exercise_data.exercise_type or "weight_reps",
+                    exercise_type=new_type,
                     equipment=exercise_data.equipment,
+                    rest_seconds=new_rest,
+                    superset_group=new_group,
                 )
                 assign_session_snapshot(exercise, catalog_row)
                 db.add(exercise)
                 await db.flush()
 
                 for set_data in (exercise_data.sets or []):
+                    set_rest = set_data.rest_seconds
+                    if set_rest is None and not _is_cardio_type(new_type):
+                        set_rest = new_rest
                     workout_set = WorkoutSet(
                         exercise_id=exercise.id,
                         set_number=set_data.set_number,
@@ -564,7 +669,7 @@ async def update_workout_session(
                         rpe=set_data.rpe,
                         is_completed=set_data.is_completed,
                         set_type=getattr(set_data, "set_type", None) or "normal",
-                        rest_seconds=set_data.rest_seconds,
+                        rest_seconds=set_rest,
                         rest_time_seconds=set_data.rest_time_seconds,
                         duration_seconds=set_data.duration_seconds,
                         distance_m=set_data.distance_m,
@@ -574,6 +679,23 @@ async def update_workout_session(
                         avg_heart_rate=set_data.avg_heart_rate,
                     )
                     db.add(workout_set)
+
+        await db.flush()
+        # A combo group needs at least two participants; a lone member is
+        # dissolved rather than kept as a misleading badge.
+        all_exercises_result = await db.execute(
+            select(WorkoutSessionExercise)
+            .where(WorkoutSessionExercise.session_id == session.id)
+            .execution_options(populate_existing=True)
+        )
+        all_exercises = list(all_exercises_result.scalars().all())
+        group_counts: Dict[str, int] = {}
+        for ex in all_exercises:
+            if ex.superset_group:
+                group_counts[ex.superset_group] = group_counts.get(ex.superset_group, 0) + 1
+        for ex in all_exercises:
+            if ex.superset_group and group_counts.get(ex.superset_group, 0) < 2:
+                ex.superset_group = None
 
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
@@ -977,6 +1099,13 @@ async def create_session_set(
         if reps is None:
             reps = 10
 
+    if rest_seconds is None and not _is_cardio_type(exercise_type):
+        rest_seconds = (
+            exercise.rest_seconds if exercise.rest_seconds is not None else 90
+        )
+    elif _is_cardio_type(exercise_type):
+        rest_seconds = None
+
     workout_set = WorkoutSet(
         exercise_id=exercise.id,
         set_number=set_number,
@@ -1007,6 +1136,7 @@ async def add_exercise_to_session(
     default_rest_seconds: Optional[int] = None,
     target_duration_seconds: Optional[int] = None,
     target_distance_m: Optional[float] = None,
+    superset_group: Optional[str] = None,
 ) -> Optional[WorkoutSession]:
     """Add a catalog exercise to an in-progress workout session.
 
@@ -1034,13 +1164,18 @@ async def add_exercise_to_session(
         return None
 
     exercise_type = catalog_ex.exercise_type or "weight_reps"
-    is_cardio = exercise_type in ("duration_only", "duration_distance")
+    is_cardio = _is_cardio_type(exercise_type)
+    normalization_group = _normalize_superset_group(superset_group)
+    if is_cardio and normalization_group:
+        raise ValueError("Комбо доступно только для силовых упражнений")
     sets_count = (target_sets or 1) if is_cardio else (target_sets or 3)
     reps = None if is_cardio else (default_reps or 10)
     # Cardio is one continuous effort: a rest target would make the client show
     # a break between intervals that the plan does not have.
     rest = None if is_cardio else (
-        default_rest_seconds if default_rest_seconds is not None else 90
+        max(0, min(600, int(default_rest_seconds)))
+        if default_rest_seconds is not None
+        else 90
     )
 
     max_order = max(
@@ -1054,13 +1189,17 @@ async def add_exercise_to_session(
         order=max_order + 1,
         exercise_type=exercise_type,
         equipment=catalog_ex.equipment,
-        notes=f"{catalog_ex.muscle_group} / {catalog_ex.equipment}{' | ' + (catalog_ex.description or '') if catalog_ex.description else ''}",
+        notes=_catalog_notes(catalog_ex),
+        rest_seconds=rest,
+        superset_group=normalization_group,
     )
     assign_session_snapshot(exercise, catalog_ex)
     db.add(exercise)
     await db.flush()
 
-    past_sets = await get_last_exercise_sets(db, user_id, catalog_ex.name) or []
+    past_sets = await get_last_exercise_sets(
+        db, user_id, catalog_ex.name, catalog_id=catalog_ex.id
+    ) or []
     if past_sets:
         for ps in past_sets[:sets_count]:
             db.add(
@@ -1084,7 +1223,7 @@ async def add_exercise_to_session(
                 exercise_id=exercise.id,
                 set_number=set_num,
                 reps=reps,
-                weight_kg=None if is_cardio else 0.0,
+                weight_kg=None,
                 rest_seconds=rest,
                 duration_seconds=target_duration_seconds if is_cardio else None,
                 distance_m=(
@@ -1095,6 +1234,220 @@ async def add_exercise_to_session(
             )
         )
 
+    await db.commit()
+    return await get_workout_session(db, session.id, user_id)
+
+
+async def replace_session_exercise(
+    db: AsyncSession,
+    user_id: int,
+    session_id: int,
+    exercise_id: int,
+    catalog_id: int,
+    client_request_id: Optional[str] = None,
+) -> Optional[WorkoutSession]:
+    """Replace an exercise with another catalog row, preserving history.
+
+    Mode A (no completed sets): the exercise row is updated in place.
+    Mode B (completed sets exist): completed sets stay on A, incomplete sets are
+    removed, and a new exercise B is inserted right after A with the remaining
+    set count. A and B never share history, weights or recommendations.
+    """
+    session = await get_workout_session(db, session_id, user_id)
+    if not session:
+        return None
+    if session.status != WorkoutSessionStatus.ACTIVE:
+        raise ValueError("Session is not active")
+
+    if client_request_id:
+        existing_request = next(
+            (
+                ex
+                for ex in (session.exercises or [])
+                if getattr(ex, "substitution_request_id", None) == client_request_id
+            ),
+            None,
+        )
+        if existing_request is not None:
+            return await get_workout_session(db, session_id, user_id)
+
+    source = next(
+        (ex for ex in (session.exercises or []) if ex.id == exercise_id),
+        None,
+    )
+    if source is None:
+        return None
+    if source.catalog_id == catalog_id:
+        raise ValueError("Упражнение уже выбрано")
+
+    catalog_result = await db.execute(
+        select(ExerciseCatalog)
+        .where(
+            ExerciseCatalog.id == catalog_id,
+            or_(
+                ExerciseCatalog.user_id.is_(None),
+                ExerciseCatalog.user_id == user_id,
+            ),
+        )
+        .options(selectinload(ExerciseCatalog.muscle_targets))
+    )
+    catalog_row = catalog_result.scalar_one_or_none()
+    if catalog_row is None:
+        raise ValueError("Упражнение каталога не найдено или недоступно")
+    if getattr(catalog_row, "is_active", True) is False and catalog_row.user_id is None:
+        raise ValueError("Упражнение каталога недоступно")
+
+    source_type = source.exercise_type or "weight_reps"
+    target_type = catalog_row.exercise_type or "weight_reps"
+    source_cardio = _is_cardio_type(source_type)
+    target_cardio = _is_cardio_type(target_type)
+    if source_cardio != target_cardio:
+        raise ValueError("Нельзя заменить силовое упражнение на кардио или наоборот")
+
+    source_sets = sorted(list(source.sets or []), key=lambda s: s.set_number)
+    completed_sets = [s for s in source_sets if s.is_completed]
+    incomplete_sets = [s for s in source_sets if not s.is_completed]
+    if not incomplete_sets:
+        raise ValueError("Нет незавершённых подходов для замены")
+
+    target_reps = next(
+        (s.reps for s in incomplete_sets if s.reps is not None and s.reps > 0),
+        10,
+    )
+    past_sets = await get_last_exercise_sets(
+        db, user_id, catalog_row.name, catalog_id=catalog_row.id
+    ) or []
+
+    def build_replacement_sets(
+        ex_id: int,
+        count: int,
+        reference_sets: List[WorkoutSet],
+        rest_value: Optional[int],
+    ) -> None:
+        for index in range(count):
+            past = past_sets[index] if index < len(past_sets) else None
+            reference = reference_sets[index] if index < len(reference_sets) else None
+            if target_cardio:
+                duration_seconds = (
+                    past.duration_seconds if past is not None and past.duration_seconds is not None
+                    else (reference.duration_seconds if reference is not None else None)
+                )
+                distance_m = (
+                    past.distance_m if past is not None and past.distance_m is not None
+                    else (reference.distance_m if reference is not None else None)
+                )
+                incline_percent = (
+                    past.incline_percent if past is not None and past.incline_percent is not None
+                    else (reference.incline_percent if reference is not None else None)
+                )
+                resistance_level = (
+                    past.resistance_level if past is not None and past.resistance_level is not None
+                    else (reference.resistance_level if reference is not None else None)
+                )
+                db.add(
+                    WorkoutSet(
+                        exercise_id=ex_id,
+                        set_number=index + 1,
+                        weight_kg=None,
+                        reps=None,
+                        set_type="normal",
+                        rest_seconds=None,
+                        duration_seconds=duration_seconds,
+                        distance_m=distance_m,
+                        incline_percent=incline_percent,
+                        resistance_level=resistance_level,
+                    )
+                )
+                continue
+            weight_kg = None
+            if past is not None and past.weight_kg is not None and past.weight_kg > 0:
+                weight_kg = past.weight_kg
+            reps = None
+            if past is not None and past.reps is not None and past.reps > 0:
+                reps = past.reps
+            elif reference is not None and reference.reps is not None and reference.reps > 0:
+                reps = reference.reps
+            else:
+                reps = target_reps
+            db.add(
+                WorkoutSet(
+                    exercise_id=ex_id,
+                    set_number=index + 1,
+                    weight_kg=weight_kg,
+                    reps=reps,
+                    set_type="normal",
+                    rest_seconds=rest_value,
+                )
+            )
+
+    if not completed_sets:
+        # Mode A: replace in the same position; history of A never appears.
+        effective_rest = (
+            None
+            if target_cardio
+            else (source.rest_seconds if source.rest_seconds is not None else 90)
+        )
+        for existing_set in list(source.sets or []):
+            await db.delete(existing_set)
+        await db.flush()
+        source.name = catalog_row.name
+        source.exercise_type = target_type
+        source.equipment = catalog_row.equipment
+        source.notes = _catalog_notes(catalog_row)
+        if target_cardio:
+            source.rest_seconds = None
+        assign_session_snapshot(source, catalog_row)
+        if client_request_id:
+            source.substitution_request_id = client_request_id
+        build_replacement_sets(
+            source.id,
+            len(source_sets),
+            source_sets,
+            effective_rest,
+        )
+    else:
+        # Mode B: keep A's completed sets, create B for the remaining sets.
+        for incomplete_set in incomplete_sets:
+            await db.delete(incomplete_set)
+        await db.flush()
+        completed_sets.sort(key=lambda s: s.set_number)
+        for new_number, completed_set in enumerate(completed_sets, start=1):
+            completed_set.set_number = new_number
+        await db.flush()
+
+        for other in list(session.exercises or []):
+            if other.id != source.id and (other.order or 0) > (source.order or 0):
+                other.order = (other.order or 0) + 1
+        await db.flush()
+
+        new_rest = (
+            None
+            if target_cardio
+            else (source.rest_seconds if source.rest_seconds is not None else 90)
+        )
+        replacement = WorkoutSessionExercise(
+            session_id=session.id,
+            name=catalog_row.name,
+            order=(source.order or 0) + 1,
+            exercise_type=target_type,
+            equipment=catalog_row.equipment,
+            notes=_catalog_notes(catalog_row),
+            rest_seconds=new_rest,
+            superset_group=source.superset_group,
+            substituted_for_id=source.id,
+            substitution_request_id=client_request_id,
+        )
+        assign_session_snapshot(replacement, catalog_row)
+        db.add(replacement)
+        await db.flush()
+        build_replacement_sets(
+            replacement.id,
+            len(incomplete_sets),
+            incomplete_sets,
+            new_rest,
+        )
+
+    session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     return await get_workout_session(db, session.id, user_id)
 
@@ -1379,9 +1732,12 @@ async def build_session_exercises_from_template(
             row.name: row for row in catalog_result.scalars().all()
         }
     for ex in template.exercises:
-        past_sets = await get_last_exercise_sets(db, user_id, ex.name) or []
-        target_sets = ex.target_sets
         catalog_ex = catalog_by_name.get(ex.name)
+        past_sets = await get_last_exercise_sets(
+            db, user_id, ex.name,
+            catalog_id=catalog_ex.id if catalog_ex is not None else getattr(ex, "catalog_id", None),
+        ) or []
+        target_sets = ex.target_sets
         exercise_type = ex.exercise_type or "weight_reps"
         # Upgrade the stale column default, but never downgrade a snapshot that
         # already says this exercise is duration-based.
@@ -1396,7 +1752,7 @@ async def build_session_exercises_from_template(
                     set_number=ps.set_number,
                     reps=None,
                     weight_kg=None,
-                    rest_seconds=ex.rest_seconds,
+                    rest_seconds=None,
                     duration_seconds=ps.duration_seconds,
                     distance_m=ps.distance_m,
                     incline_percent=ps.incline_percent,
@@ -1421,7 +1777,7 @@ async def build_session_exercises_from_template(
                     set_number=set_num,
                     reps=None if is_cardio else ex.target_reps,
                     weight_kg=None if is_cardio else 0.0,
-                    rest_seconds=ex.rest_seconds,
+                    rest_seconds=None if is_cardio else ex.rest_seconds,
                     duration_seconds=ex.target_duration_seconds if is_cardio else None,
                     distance_m=ex.target_distance_m if is_cardio else None,
                 )
@@ -1441,6 +1797,8 @@ async def build_session_exercises_from_template(
                 notes=ex.notes,
                 exercise_type=exercise_type,
                 equipment=catalog_ex.equipment if catalog_ex is not None else None,
+                rest_seconds=None if is_cardio else ex.rest_seconds,
+                superset_group=getattr(ex, "superset_group", None),
                 sets=sets_create,
             )
         )
@@ -1482,21 +1840,22 @@ async def build_workout_session(
     for i, ex_id in enumerate(data.exercise_ids):
         ex = ex_by_id[ex_id]
         exercise_type = ex.exercise_type or "weight_reps"
-        is_cardio = exercise_type in ("duration_only", "duration_distance")
+        is_cardio = _is_cardio_type(exercise_type)
+        rest_seconds = None if is_cardio else max(0, min(600, int(data.default_rest_seconds)))
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=ex.name,
             order=i,
             exercise_type=exercise_type,
             equipment=ex.equipment,
-            notes=f"{ex.muscle_group} / {ex.equipment}{' | ' + (ex.description or '') if ex.description else ''}",
+            notes=_catalog_notes(ex),
+            rest_seconds=rest_seconds,
         )
         assign_session_snapshot(exercise, ex)
         db.add(exercise)
         await db.flush()
-        past_sets = await get_last_exercise_sets(db, user_id, ex.name)
+        past_sets = await get_last_exercise_sets(db, user_id, ex.name, catalog_id=ex.id)
         target_sets = 1 if is_cardio else data.default_sets
-        rest_seconds = None if is_cardio else data.default_rest_seconds
         if past_sets:
             for ps in past_sets[:target_sets]:
                 db.add(
@@ -1618,19 +1977,22 @@ async def quick_start_workout(
     await db.flush()
 
     for i, ex in enumerate(selected):
+        ex_type = ex.exercise_type or "weight_reps"
+        ex_rest = _default_exercise_rest(ex_type, default_rest)
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=ex.name,
             order=i,
-            exercise_type=ex.exercise_type or "weight_reps",
+            exercise_type=ex_type,
             equipment=ex.equipment,
             notes=f"{ex.muscle_group} / {ex.equipment} | {default_sets}x{default_reps}",
+            rest_seconds=ex_rest,
         )
         assign_session_snapshot(exercise, ex)
         db.add(exercise)
         await db.flush()
 
-        past_sets = await get_last_exercise_sets(db, user_id, ex.name)
+        past_sets = await get_last_exercise_sets(db, user_id, ex.name, catalog_id=ex.id)
         target_sets = default_sets
         if past_sets:
             for ps in past_sets[:target_sets]:
@@ -2824,9 +3186,21 @@ async def get_workout_session_detail(
             {
                 "id": exercise.id,
                 "name": exercise.name,
+                "catalog_id": exercise.catalog_id,
                 "notes": exercise.notes,
                 "exercise_type": exercise.exercise_type or "weight_reps",
                 "equipment": exercise.equipment,
+                "rest_seconds": exercise.rest_seconds,
+                "superset_group": exercise.superset_group,
+                "substituted_for_id": exercise.substituted_for_id,
+                "substituted_by_id": next(
+                    (
+                        other.id
+                        for other in exercises
+                        if other.substituted_for_id == exercise.id
+                    ),
+                    None,
+                ),
                 "total_sets": total,
                 "completed_sets": completed,
                 "reps": volume_reps,
@@ -2889,16 +3263,47 @@ async def get_workout_session_detail(
     return detail
 
 
-async def get_last_exercise_sets(db: AsyncSession, user_id: int, exercise_name: str) -> Optional[List[WorkoutSet]]:
-    """Get sets of the last completed workout session containing the given exercise with weights"""
-    target = exercise_name.strip().lower()
+def _exercise_matches_history_identity(
+    exercise: WorkoutSessionExercise,
+    target_name: str,
+    catalog_id: Optional[int],
+) -> bool:
+    """Strict identity match: catalog_id wins, legacy NULL rows fall back to name.
+
+    Two different catalog exercises that happen to share a name (or muscle
+    group) must never exchange history, weights or records.
+    """
+    if catalog_id is not None and exercise.catalog_id is not None:
+        return exercise.catalog_id == catalog_id
+    return (exercise.name or "").strip().lower() == target_name
+
+
+async def get_last_exercise_sets(
+    db: AsyncSession,
+    user_id: int,
+    exercise_name: str,
+    catalog_id: Optional[int] = None,
+) -> Optional[List[WorkoutSet]]:
+    """Get sets of the last completed workout session containing the given exercise."""
+    target = (exercise_name or "").strip().lower()
+    if catalog_id is not None:
+        identity_filter = or_(
+            WorkoutSessionExercise.catalog_id == catalog_id,
+            and_(
+                WorkoutSessionExercise.catalog_id.is_(None),
+                func.lower(func.trim(WorkoutSessionExercise.name)) == target,
+            ),
+        )
+    else:
+        identity_filter = WorkoutSessionExercise.name.ilike((exercise_name or "").strip())
+
     matching_session_ids = (
         select(WorkoutSession.id)
         .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSessionExercise.name.ilike(exercise_name.strip()),
+            identity_filter,
         )
     )
 
@@ -2915,23 +3320,28 @@ async def get_last_exercise_sets(db: AsyncSession, user_id: int, exercise_name: 
     if not sessions:
         return []
 
+    def matching_exercises(session: WorkoutSession):
+        return [
+            ex
+            for ex in session.exercises
+            if _exercise_matches_history_identity(ex, target, catalog_id)
+        ]
+
     # Last session (started_at desc) that has any weight > 0 for the exercise.
     for session in sessions:
-        for ex in session.exercises:
-            if ex.name.strip().lower() == target:
-                sets = sorted(ex.sets, key=lambda s: s.set_number)
-                if any(
-                    (s.weight_kg is not None and s.weight_kg > 0)
-                    or (s.duration_seconds is not None and s.duration_seconds > 0)
-                    or (s.distance_m is not None and s.distance_m > 0)
-                    for s in sets
-                ):
-                    return sets
+        for ex in matching_exercises(session):
+            sets = sorted(ex.sets, key=lambda s: s.set_number)
+            if any(
+                (s.weight_kg is not None and s.weight_kg > 0)
+                or (s.duration_seconds is not None and s.duration_seconds > 0)
+                or (s.distance_m is not None and s.distance_m > 0)
+                for s in sets
+            ):
+                return sets
 
     # Fallback to the first session found if none have weights > 0.
-    for ex in sessions[0].exercises:
-        if ex.name.strip().lower() == target:
-            return sorted(ex.sets, key=lambda s: s.set_number)
+    for ex in matching_exercises(sessions[0]):
+        return sorted(ex.sets, key=lambda s: s.set_number)
 
     return []
 
@@ -2942,12 +3352,25 @@ async def get_exercise_progress(
     user_id: int,
     exercise_name: str,
     limit_sessions: int = 20,
+    catalog_id: Optional[int] = None,
 ) -> Optional[dict]:
     """Get comprehensive progress data for a specific exercise.
 
     Returns 1RM trend, volume trend, best sets, weekly volume, and progression alerts.
+    Exercises are matched strictly by catalog id, falling back to a normalized
+    name only for legacy rows that predate catalog links.
     """
-    target = exercise_name.strip().lower()
+    target = (exercise_name or "").strip().lower()
+    if catalog_id is not None:
+        identity_filter = or_(
+            WorkoutSessionExercise.catalog_id == catalog_id,
+            and_(
+                WorkoutSessionExercise.catalog_id.is_(None),
+                func.lower(func.trim(WorkoutSessionExercise.name)) == target,
+            ),
+        )
+    else:
+        identity_filter = WorkoutSessionExercise.name.ilike((exercise_name or "").strip())
 
     # Get all completed sessions with this exercise, ordered chronologically
     sessions_result = await db.execute(
@@ -2956,7 +3379,7 @@ async def get_exercise_progress(
         .where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSessionExercise.name.ilike(exercise_name.strip()),
+            identity_filter,
         )
         .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
         .order_by(WorkoutSession.started_at.asc())
@@ -2980,7 +3403,7 @@ async def get_exercise_progress(
         # Find the exercise in this session
         exercise = None
         for ex in session.exercises:
-            if ex.name.strip().lower() == target:
+            if _exercise_matches_history_identity(ex, target, catalog_id):
                 exercise = ex
                 break
 
@@ -3072,16 +3495,10 @@ async def get_exercise_progress(
                     "prev_e1rm": prev["value"],
                 }
 
-    # Suggested next weight (based on last best set)
+    # The active workout screen computes recommendations deterministically from
+    # the full history (recommendation.js). The old +2.5 kg heuristic ignored
+    # plateaus, RPE and exercise identity, so it is no longer emitted here.
     suggested_next = None
-    if best_sets:
-        last_best = best_sets[0]
-        # Standard progression: +2.5kg for upper, +5kg for lower (heuristic)
-        suggested_next = {
-            "weight_kg": round(last_best["weight_kg"] + 2.5, 1),
-            "reps": last_best["reps"],
-            "based_on": f"{last_best['weight_kg']}×{last_best['reps']} ({last_best['date']})",
-        }
 
     return {
         "exercise_name": exercise_name,

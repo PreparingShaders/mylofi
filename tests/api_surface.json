@@ -210,6 +210,9 @@
     "/api/v1/workouts/sessions/{session_id}/exercises": {
       "post": "add_exercise_to_session_endpoint_api_v1_workouts_sessions__session_id__exercises_post"
     },
+    "/api/v1/workouts/sessions/{session_id}/exercises/{exercise_id}/replace": {
+      "post": "replace_session_exercise_endpoint_api_v1_workouts_sessions__session_id__exercises__exercise_id__replace_post"
+    },
     "/api/v1/workouts/sets": {
       "post": "create_set_endpoint_api_v1_workouts_sets_post"
     },
@@ -319,6 +322,7 @@
     "ProgramProgress",
     "QuickStartWorkoutRequest",
     "QuickStartWorkoutResponse",
+    "ReplaceExerciseRequest",
     "ResendCodeRequest",
     "SynergyCheckinRequest",
     "SynergyCheckinResponse",

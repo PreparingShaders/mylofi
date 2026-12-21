@@ -324,6 +324,54 @@ _QUAD_COMPOUND = [
     ("quadriceps_lateralis", "primary"),
     ("glute_maximus", "secondary"),
 ]
+# Deadlift family: the posterior chain is the prime mover, but the lift is
+# also a full-body brace — lats/traps stabilize the bar, quads/adductors move
+# it off the floor, core and grip work isometrically. Keep the synergist list
+# explicit so the active-workout body map represents the real stimulus.
+_DEADLIFT_CONVENTIONAL = [
+    ("glute_maximus", "primary"),
+    ("hamstrings_mid", "primary"),
+    ("erectors", "primary"),
+    ("quadriceps_rectus", "primary"),
+    ("lats", "secondary"),
+    ("trapezius", "secondary"),
+    ("obliques", "secondary"),
+    ("rectus_abdominis", "secondary"),
+    ("forearm_flexors", "secondary"),
+    ("adductors", "secondary"),
+    ("glute_medius", "secondary"),
+    ("soleus", "secondary"),
+]
+_DEADLIFT_SUMO = [
+    ("glute_maximus", "primary"),
+    ("hamstrings_mid", "primary"),
+    ("erectors", "primary"),
+    ("quadriceps_rectus", "primary"),
+    ("quadriceps_lateralis", "primary"),
+    ("quadriceps_medialis", "primary"),
+    ("adductors", "primary"),
+    ("lats", "secondary"),
+    ("trapezius", "secondary"),
+    ("obliques", "secondary"),
+    ("rectus_abdominis", "secondary"),
+    ("forearm_flexors", "secondary"),
+    ("glute_medius", "secondary"),
+    ("soleus", "secondary"),
+]
+_DEADLIFT_STRAIGHT_LEG = [
+    ("hamstrings_mid", "primary"),
+    ("glute_maximus", "primary"),
+    ("erectors", "secondary"),
+    ("quadriceps_rectus", "secondary"),
+    ("adductors", "secondary"),
+    ("lats", "secondary"),
+    ("trapezius", "secondary"),
+    ("obliques", "secondary"),
+    ("rectus_abdominis", "secondary"),
+    ("forearm_flexors", "secondary"),
+    ("glute_medius", "secondary"),
+    ("soleus", "secondary"),
+]
 
 _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     # Chest compounds
@@ -365,9 +413,9 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Австралийские подтягивания (тяга в наклоне на перекладине)": _ROW,
     "Пуловер на верхнем блоке": [("lats", "primary"), ("teres_major", "secondary"), ("serratus", "secondary"), ("chest_pectoral", "secondary")],
     "Гиперэкстензия": [("erectors", "primary"), ("glute_maximus", "secondary"), ("hamstrings_mid", "secondary")],
-    "Становая тяга с гирей": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
-    "Становая тяга со штангой": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
-    "Становая тяга сумо со штангой": [("glute_maximus", "primary"), ("hamstrings_mid", "primary"), ("erectors", "primary"), ("lats", "secondary"), ("forearm_flexors", "secondary")],
+    "Становая тяга с гирей": _DEADLIFT_CONVENTIONAL,
+    "Становая тяга со штангой": _DEADLIFT_CONVENTIONAL,
+    "Становая тяга сумо со штангой": _DEADLIFT_SUMO,
     "Тяга резинки в наклоне": _ROW,
     # Legs
     "Приседания со штангой": [("quadriceps_rectus", "primary"), ("quadriceps_lateralis", "primary"), ("quadriceps_medialis", "primary"), ("glute_maximus", "secondary"), ("hamstrings_mid", "secondary")],
@@ -391,10 +439,10 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Сгибание ног лежа в тренажере": [("hamstrings_medial", "primary"), ("hamstrings_lateral", "primary")],
     "Сгибания ног сидя в тренажере": [("hamstrings_medial", "primary"), ("hamstrings_lateral", "primary")],
     "Сгибания ног стоя поочередно в тренажере": [("hamstrings_medial", "primary"), ("hamstrings_lateral", "primary")],
-    "Румынская тяга со штангой": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
-    "Румынская тяга с гантелями": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
-    "Румынская тяга с гирей": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
-    "Румынская тяга в тренажере Смита": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
+    "Румынская тяга со штангой": _DEADLIFT_STRAIGHT_LEG,
+    "Румынская тяга с гантелями": _DEADLIFT_STRAIGHT_LEG,
+    "Румынская тяга с гирей": _DEADLIFT_STRAIGHT_LEG,
+    "Румынская тяга в тренажере Смита": _DEADLIFT_STRAIGHT_LEG,
     "Наклоны вперёд со штангой": [("hamstrings_mid", "primary"), ("glute_maximus", "secondary"), ("erectors", "secondary")],
     "Ягодичный мостик со штангой": [("glute_maximus", "primary"), ("hamstrings_mid", "secondary")],
     "Ягодичный мостик в Смите": [("glute_maximus", "primary"), ("hamstrings_mid", "secondary")],
@@ -471,8 +519,8 @@ _CUSTOM_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     "Пуловер на нижнем блоке": [("lats", "primary"), ("chest_pectoral", "secondary")],
     "Пуловер с гантелью лежа на скамье": [("lats", "primary"), ("chest_pectoral", "secondary")],
     "Обратная гиперэкстензия": [("erectors", "primary"), ("glute_maximus", "secondary")],
-    "Мертвая тяга со штангой": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
-    "Становая тяга на прямых ногах": [("hamstrings_mid", "primary"), ("glute_maximus", "primary"), ("erectors", "secondary")],
+    "Мертвая тяга со штангой": _DEADLIFT_STRAIGHT_LEG,
+    "Становая тяга на прямых ногах": _DEADLIFT_STRAIGHT_LEG,
     "Жим гири одной рукой": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
     "Жим гантели одной рукой стоя": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
     "Жим в Смите сидя на плечи": [("deltoid_anterior", "primary"), ("deltoid_lateral", "secondary"), ("triceps_long", "secondary")],
@@ -664,11 +712,7 @@ _DDX_TARGET_REGIONS: dict[str, list[tuple[str, str]]] = {
     ],
     "Жим ногами в тренажёре с независимыми рычагами": _QUAD_COMPOUND,
     # Hamstrings
-    "Румынская тяга на одной ноге с гантелью": [
-        ("hamstrings_mid", "primary"),
-        ("glute_maximus", "primary"),
-        ("erectors", "secondary"),
-    ],
+    "Румынская тяга на одной ноге с гантелью": _DEADLIFT_STRAIGHT_LEG,
     "Сгибание ног лёжа одной ногой в тренажёре": [
         ("hamstrings_medial", "primary"),
         ("hamstrings_lateral", "primary"),
