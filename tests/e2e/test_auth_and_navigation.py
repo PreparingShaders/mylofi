@@ -405,16 +405,110 @@ class TestNavigation:
         assert await page.locator("#meal-carousel").count() > 0
 
     async def test_navigate_to_workouts_tab(self, page: Page):
-        """Test navigation to Workouts tab."""
+        """Test navigation to the redesigned Workouts home."""
         await login(page, "free_user@mylofi.test")
 
         await page.click('.nav-item[data-page="workouts"]')
         await page.wait_for_selector("#page-content")
 
-        # Check for workouts content (uses h2)
-        await page.wait_for_selector('#page-content h1:has-text("Тренировки")', timeout=10000)
-        workouts_title = await page.locator('#page-content h1:has-text("Тренировки")').count()
-        assert workouts_title > 0
+        # The home is a single page: body-map hero on top, no legacy header/tabs.
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+        await page.wait_for_selector('#page-content .workouts-section__title:has-text("Сводка")', timeout=10000)
+        assert await page.locator('#page-content h1:has-text("Тренировки")').count() == 0
+        assert await page.locator('#page-content .workouts-tabs').count() == 0
+        assert await page.locator('#page-content [data-diary-start]').count() == 1
+        assert await page.locator('#page-content [data-diary-repeat-last]').count() == 0
+        assert await page.locator('#page-content [data-week-strip]').count() == 0
+        assert await page.locator('#page-content #muscle-group-list').count() == 0
+        assert await page.locator('#page-content .muscle-hero__view-switch').count() == 1
+        assert await page.locator('#page-content .workouts-compare').count() == 1
+        titles = await page.locator('#page-content .workouts-section__title').all_text_contents()
+        assert titles == ["Шаблоны", "История", "Сводка", "Прогресс по упражнениям", "Личные рекорды"]
+
+    async def test_workouts_muscle_overlay_toggles_on_repeat_tap(self, page: Page):
+        """Tapping a muscle shows the in-map info overlay; second tap clears it."""
+        await login(page, "free_user@mylofi.test")
+        await page.click('.nav-item[data-page="workouts"]')
+        await page.wait_for_selector('#page-content #muscle-map-host path[data-region]', timeout=10000)
+
+        muscle_path = page.locator('#page-content #muscle-map-host path[data-region]').first
+        await muscle_path.dispatch_event('click')
+        await page.wait_for_selector('#page-content #muscle-hero-popover:not([hidden])', timeout=5000)
+        overlay = page.locator('#page-content #muscle-hero-popover')
+        overlay_text = (await overlay.inner_text()).lower()
+        assert "подобрать" in overlay_text
+        assert "упражнения" in overlay_text
+
+        # The tooltip always parks left of the silhouette, whichever side was tapped.
+        await page.wait_for_timeout(650)  # let the slide/scale transition settle
+        layout = await page.evaluate(
+            """() => {
+                const host = document.querySelector('#page-content #muscle-map-host');
+                const tip = document.querySelector('#page-content #muscle-hero-popover');
+                const tipRect = tip.getBoundingClientRect();
+                const hostRect = host.getBoundingClientRect();
+                let bodyLeft = Infinity;
+                let bodyRight = -Infinity;
+                host.querySelectorAll('path[data-region]:not([data-hit])').forEach((p) => {
+                    const r = p.getBoundingClientRect();
+                    if (r.width > 0) {
+                        bodyLeft = Math.min(bodyLeft, r.left);
+                        bodyRight = Math.max(bodyRight, r.right);
+                    }
+                });
+                return {
+                    bodyLeft,
+                    bodyWidth: bodyRight - bodyLeft,
+                    tipRight: tipRect.right,
+                    tipHeight: tipRect.height,
+                    mapHeight: hostRect.height,
+                    open: tip.classList.contains('is-open'),
+                };
+            }"""
+        )
+        assert layout["open"] is True
+        assert layout["tipRight"] <= layout["bodyLeft"]
+        assert layout["mapHeight"] >= 480
+        assert layout["tipHeight"] <= 441
+        assert layout["bodyWidth"] >= 150
+
+        # Repeated tap on the same selected muscle removes the selection + overlay.
+        await muscle_path.dispatch_event('click')
+        await page.wait_for_selector('#page-content #muscle-hero-popover', state='hidden', timeout=5000)
+        assert await page.locator('#page-content #muscle-map-host path.is-selected').count() == 0
+
+    async def test_workouts_legacy_hash_redirects(self, page: Page):
+        """Old deep links redirect to the new views without adding history entries."""
+        await login(page, "free_user@mylofi.test")
+        await page.click('.nav-item[data-page="workouts"]')
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        # Old muscles tab is now the hero on the home.
+        await page.evaluate("() => { location.hash = '#workouts/progress/muscles'; }")
+        await page.wait_for_function("() => location.hash === '#workouts'")
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        # Old progress scrolls to the progress section on the home.
+        await page.evaluate("() => { location.hash = '#statistics'; }")
+        await page.wait_for_function("() => location.hash === '#workouts'")
+        await page.wait_for_selector('#page-content #workouts-progress', timeout=10000)
+
+        # Old history and templates land on their new sub-screens with a back button.
+        await page.evaluate("() => { location.hash = '#history'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/history'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("История")', timeout=10000)
+        assert await page.locator('#page-content [data-workouts-back]').count() == 1
+        await page.click('#page-content [data-workouts-back]')
+        await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
+
+        await page.evaluate("() => { location.hash = '#templates'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/templates'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("Шаблоны")', timeout=10000)
+
+        # Progress history deep link redirects to the history detail route.
+        await page.evaluate("() => { location.hash = '#workouts/progress/history/123'; }")
+        await page.wait_for_function("() => location.hash === '#workouts/history/123'")
+        await page.wait_for_selector('#page-content [data-subscreen-title]:has-text("Тренировка")', timeout=10000)
 
     async def test_navigate_to_profile_tab(self, page: Page):
         """Test navigation to Profile tab."""

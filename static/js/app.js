@@ -124,17 +124,25 @@ const App = {
             if (parsed.sessionId != null) {
                 return { kind: 'session', sessionId: parsed.sessionId };
             }
-            const route = parsed.route || {};
-            if ((route.tab || 'diary') === 'diary') return null;
+            if (parsed.redirect) this.replaceHash(`#${parsed.redirect}`);
+            const route = { ...(parsed.route || { view: 'home' }) };
+            if (parsed.scrollTo && !route.scrollTo) route.scrollTo = parsed.scrollTo;
+            // Every explicit `#workouts...` link is a destination; a stored
+            // active session is handled earlier in loadStateAndShowPage() and
+            // still wins over a plain `#workouts`.
             return { kind: 'route', route };
         }
 
+        // Legacy bottom-level pages redirect into the new workout views.
         const legacy = {
-            history: { tab: 'progress', sub: 'history' },
-            statistics: { tab: 'progress', sub: 'overview' },
-            templates: { tab: 'templates' },
+            history: { route: { view: 'history' }, hash: 'workouts/history' },
+            statistics: { route: { view: 'home', scrollTo: '#workouts-progress' }, hash: 'workouts' },
+            templates: { route: { view: 'templates' }, hash: 'workouts/templates' },
         }[page];
-        if (legacy) return { kind: 'route', route: legacy };
+        if (legacy) {
+            this.replaceHash(`#${legacy.hash}`);
+            return { kind: 'route', route: legacy.route };
+        }
 
         if (['nutrition', 'camera', 'profile', 'admin'].includes(page)) {
             return { kind: 'page', page };
@@ -166,7 +174,7 @@ const App = {
         if (route.kind === 'route') {
             this.applyWorkoutRoute(route.route);
             this._keepWorkoutRoute = true;
-            this.showPage('workouts');
+            Promise.resolve(this.showPage('workouts')).then(() => this.applyPendingWorkoutScroll());
             this._keepWorkoutRoute = false;
             return true;
         }

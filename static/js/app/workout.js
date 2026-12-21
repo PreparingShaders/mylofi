@@ -215,7 +215,7 @@ export const workoutMethods = {
                 this.state.activeWorkout = null;
                 this.state.workoutScreenDismissed = false;
                 this.saveState();
-                this.renderPage('workouts');
+                this.returnToWorkoutsHome();
                 return;
             }
 
@@ -309,26 +309,11 @@ export const workoutMethods = {
         if (!this.isWorkoutScreenOpen()) return;
         const active = session || Workouts.currentSession;
         if (!active) return;
-        // startWorkoutTimer → stopWorkoutTimer → dismissRestTimer clears the
-        // rest timer state, so snapshot it here and restore after so the
-        // count-down target survives the resume.
-        const savedRestTimer = {
-            restTimerStartTime: Workouts.restTimerStartTime,
-            restTimerTargetTimestamp: Workouts.restTimerTargetTimestamp,
-            restTimerPlannedDuration: Workouts.restTimerPlannedDuration,
-            activeRestForSetId: Workouts.activeRestForSetId,
-            lastSavedRestSetId: Workouts.lastSavedRestSetId,
-            restSavedBySetId: Workouts.restSavedBySetId,
-        };
         Workouts.startWorkoutTimer(active);
-        // Restore the snapshot dismissed by stopWorkoutTimer
-        Workouts.restTimerStartTime = savedRestTimer.restTimerStartTime;
-        Workouts.restTimerTargetTimestamp = savedRestTimer.restTimerTargetTimestamp;
-        Workouts.restTimerPlannedDuration = savedRestTimer.restTimerPlannedDuration;
-        Workouts.activeRestForSetId = savedRestTimer.activeRestForSetId;
-        Workouts.lastSavedRestSetId = savedRestTimer.lastSavedRestSetId;
-        Workouts.restSavedBySetId = savedRestTimer.restSavedBySetId;
-        Workouts.rearmRestTimer();
+        // The rest timer is persisted with absolute timestamps; only the UI
+        // ticker needs to be woken up (and the timer restored if the store was
+        // detached while the screen was gone).
+        Workouts.resumeRestTimerTicker();
     },
 
     /**

@@ -48,16 +48,22 @@ WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
 # mid-string, which threw away an otherwise complete analysis.
 LLM_MAX_OUTPUT_TOKENS = 4096
 
+# Fast Gemini models go first; heavier ones stay as fallbacks. The OpenRouter
+# tail must only list models that are currently served (verified against
+# GET https://openrouter.ai/api/v1/models?category=free): the previous qwen /
+# dots-studio / nemotron-content-safety slugs started answering 404, wasting a
+# round-trip and pushing every fallback past the client timeout. All four
+# OpenRouter entries below accept images, so run_text_cascade can reuse them.
 UNIFIED_MODEL_CASCADE = [
-    "gemini-3.5-flash-lite",           # Heavy - moved down
-    "gemini-3.1-flash-lite",           # Fast, stable - FIRST
-    "gemini-3.1-flash-lite-preview",   # Backup fast
-    "gemini-2.5-flash-lite",           # Fast fallback
-    "gemini-3.6-flash",                # Heavy - moved down
-    "qwen/qwen3.8-27b:free",
-    "dots-studio/dots-3-note-preview:free",
-    "nvidia/nemotron-3.5-content-safety:free",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
 ]
 
 
@@ -74,6 +80,11 @@ def build_prompt(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
+    today_meals: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """Backward-compatible wrapper around the versioned dish prompt builder."""
     return build_dish_prompt(
@@ -89,6 +100,11 @@ def build_prompt(
         humor_enabled=humor_enabled,
         user_name=user_name,
         trends=trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
+        today_meals=today_meals,
     )
 
 
@@ -634,6 +650,11 @@ async def analyze_meal_photo(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
+    today_meals: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Analyze meal photo using cascading model fallback.
@@ -663,6 +684,11 @@ async def analyze_meal_photo(
         humor_enabled,
         user_name,
         trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
+        today_meals=today_meals,
     )
 
     def call_model(model_name: str, client: httpx.AsyncClient) -> Awaitable[Dict[str, Any]]:

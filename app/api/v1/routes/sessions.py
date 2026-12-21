@@ -10,11 +10,13 @@ from app.schemas import (
     OfflineSessionSyncRequest,
     QuickStartWorkoutRequest,
     QuickStartWorkoutResponse,
+    ReplaceExerciseRequest,
     TemplateStartRequest,
     WorkoutCompletionRequest,
     WorkoutCompletionResponse,
     WorkoutHistoryResponse,
     WorkoutHistoryStatsResponse,
+    WorkoutMuscleMapResponse,
     WorkoutSessionCreate,
     WorkoutSessionResponse,
     WorkoutSessionUpdate,
@@ -26,6 +28,7 @@ from app.services.ai_workout_service import (
     analyze_workout_session_task,
     build_workout_preview_and_store,
 )
+from app.services.muscle_load import build_muscle_map
 from app.services.workout import (
     add_exercise_to_session,
     build_session_exercises_from_template,
@@ -44,6 +47,7 @@ from app.services.workout import (
     get_workout_statistics,
     get_workout_template,
     quick_start_workout,
+    replace_session_exercise,
     sync_offline_session,
     update_set_completion,
     update_workout_session,
@@ -188,9 +192,14 @@ async def update_workout_session_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Update a workout session (add sets, update reps/weight, etc.)"""
-    session = await update_workout_session(
-        db, session_id, current_user.id, session_data
-    )
+    try:
+        session = await update_workout_session(
+            db, session_id, current_user.id, session_data
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
@@ -403,6 +412,20 @@ async def get_tonnage_endpoint(
     )
 
 
+@router.get("/workouts/muscle-map", response_model=WorkoutMuscleMapResponse)
+async def get_muscle_map_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Rolling 7-day muscle stimulus, recovery, regional balance and coverage.
+
+    The MVP has no period query parameters: acute is always the last 7 days,
+    baseline the previous 21 days, and recovery is evaluated at the current
+    moment.
+    """
+    return await build_muscle_map(db, current_user.id)
+
+
 @router.get("/workouts/history/{session_id}")
 async def get_workout_history_detail_endpoint(
     session_id: int,
@@ -421,12 +444,15 @@ async def get_workout_history_detail_endpoint(
 @router.get("/workouts/exercise-progress")
 async def get_exercise_progress_endpoint(
     exercise_name: str = Query(..., description="Exercise name to get progress for"),
+    catalog_id: Optional[int] = Query(None, gt=0, description="Catalog id for strict exercise matching"),
     limit: int = Query(20, ge=1, le=100, description="Number of sessions to include"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Get progress data for a specific exercise: 1RM trend, volume, best sets, weekly volume."""
-    progress = await get_exercise_progress(db, current_user.id, exercise_name, limit_sessions=limit)
+    progress = await get_exercise_progress(
+        db, current_user.id, exercise_name, limit_sessions=limit, catalog_id=catalog_id
+    )
     if not progress:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found in your history"
@@ -461,6 +487,7 @@ async def update_set_endpoint(
         set_data.resistance_level,
         set_data.calories,
         set_data.avg_heart_rate,
+        set_type=set_data.set_type,
     )
     if not workout_set:
         raise HTTPException(
@@ -494,6 +521,7 @@ async def create_set_endpoint(
         set_data.resistance_level,
         set_data.calories,
         set_data.avg_heart_rate,
+        set_data.set_type,
     )
     if not workout_set:
         raise HTTPException(
@@ -537,10 +565,45 @@ async def add_exercise_to_session_endpoint(
         exercise_data.target_sets,
         exercise_data.default_reps,
         exercise_data.default_rest_seconds,
+        exercise_data.target_duration_seconds,
+        exercise_data.target_distance_m,
+        exercise_data.superset_group,
     )
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session not found, not active, or exercise not accessible",
+        )
+    return session
+
+
+@router.post(
+    "/workouts/sessions/{session_id}/exercises/{exercise_id}/replace",
+    response_model=WorkoutSessionResponse,
+)
+async def replace_session_exercise_endpoint(
+    session_id: int,
+    exercise_id: int,
+    request: ReplaceExerciseRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace an exercise with another catalog row, keeping completed sets."""
+    try:
+        session = await replace_session_exercise(
+            db,
+            current_user.id,
+            session_id,
+            exercise_id,
+            request.catalog_id,
+            client_request_id=request.client_request_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session or exercise not found"
         )
     return session

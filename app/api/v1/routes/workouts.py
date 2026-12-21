@@ -13,11 +13,8 @@ from app.schemas import (
     WorkoutTemplateResponse,
     WorkoutTemplateUpdate,
 )
-from app.services.exercise_data import (
-    EQUIPMENT,
-    MUSCLE_GROUP_ORDER,
-    MUSCLE_GROUPS,
-)
+from app.services.exercise_data import EQUIPMENT
+from app.services.muscle_map import registry_payload
 from app.services.limits import (
     count_workout_templates,
 )
@@ -63,12 +60,10 @@ async def list_exercises(
 
 @router.get("/workouts/exercises/meta")
 async def list_exercise_categories():
-    """Categories reference (muscle groups + equipment) for filters/UI"""
-    return {
-        "muscle_groups": MUSCLE_GROUPS,
-        "muscle_group_order": MUSCLE_GROUP_ORDER,
-        "equipment": EQUIPMENT,
-    }
+    """Categories reference (muscle groups + equipment + body map registry) for filters/UI"""
+    payload = registry_payload()
+    payload["equipment"] = EQUIPMENT
+    return payload
 
 
 @router.post(
@@ -106,7 +101,12 @@ async def update_exercise_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Update a personal exercise"""
-    exercise = await update_exercise(db, exercise_id, current_user.id, exercise_data)
+    try:
+        exercise = await update_exercise(db, exercise_id, current_user.id, exercise_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not exercise:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found"
@@ -171,7 +171,12 @@ async def create_workout_template_endpoint(
     because the admin panel shows it as an activity figure.
     """
     template_count = await count_workout_templates(db, current_user.id)
-    template = await create_workout_template(db, current_user.id, template_data)
+    try:
+        template = await create_workout_template(db, current_user.id, template_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     current_user.created_workouts_count = template_count + 1
     await db.commit()
     return template
@@ -212,9 +217,14 @@ async def update_workout_template_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Update a workout template"""
-    template = await update_workout_template(
-        db, template_id, current_user.id, template_data
-    )
+    try:
+        template = await update_workout_template(
+            db, template_id, current_user.id, template_data
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not template:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"

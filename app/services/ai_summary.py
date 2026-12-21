@@ -36,6 +36,7 @@ from app.services.limits import (
     consume_nutrition_ai,
     is_premium_active,
 )
+from app.prompts.common import user_ai_style
 from app.prompts.nutrition import build_daily_summary_prompt as build_daily_summary_text
 from app.prompts.versions import DAILY_PROMPT_VERSION
 from app.services.ai_vision import (
@@ -224,6 +225,10 @@ def build_daily_summary_prompt(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> str:
     """Prompt for one day's recap, in the user's own nutritionist voice.
 
@@ -300,6 +305,10 @@ def build_daily_summary_prompt(
         humor_enabled=humor_enabled,
         user_name=user_name,
         trends=trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
 
 
@@ -408,6 +417,10 @@ async def generate_daily_summary_payload(
     humor_enabled: Optional[bool] = None,
     user_name: Optional[str] = None,
     trends: Optional[Dict[str, Any]] = None,
+    tone_kindness: Optional[int] = None,
+    tone_directness: Optional[int] = None,
+    tone_humor: Optional[int] = None,
+    tone_sarcasm: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Ask the cascade for one day's recap, bounded as a whole."""
     prompt = build_daily_summary_prompt(
@@ -424,6 +437,10 @@ async def generate_daily_summary_payload(
         humor_enabled=humor_enabled,
         user_name=user_name,
         trends=trends,
+        tone_kindness=tone_kindness,
+        tone_directness=tone_directness,
+        tone_humor=tone_humor,
+        tone_sarcasm=tone_sarcasm,
     )
     result = await asyncio.wait_for(
         run_text_cascade(prompt, _validate_daily_summary),
@@ -528,6 +545,7 @@ async def write_daily_summary(
     # Prior days are the baseline this day is judged against: the recap can call
     # an overrun "не первый день" only because the averages are real numbers.
     trends = await load_nutrition_trends(db, user.id, target_date, tz_offset_minutes)
+    style = user_ai_style(user)
     payload = await generate_daily_summary_payload(
         target_date=target_date,
         totals=totals,
@@ -535,13 +553,17 @@ async def write_daily_summary(
         tz_offset_minutes=tz_offset_minutes,
         user_goal=user.goal,
         targets=targets,
-        persona=user.ai_persona,
-        persona_custom_text=user.ai_persona_custom_text,
-        address_style=user.ai_address_style,
-        response_length=user.ai_response_length,
-        humor_enabled=user.ai_humor_enabled,
-        user_name=user.full_name,
+        persona=style.persona,
+        persona_custom_text=style.persona_custom_text,
+        address_style=style.address_style,
+        response_length=style.response_length,
+        humor_enabled=style.humor_enabled,
+        user_name=style.user_name,
         trends=trends,
+        tone_kindness=style.tone_kindness,
+        tone_directness=style.tone_directness,
+        tone_humor=style.tone_humor,
+        tone_sarcasm=style.tone_sarcasm,
     )
     user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
     logger.info(

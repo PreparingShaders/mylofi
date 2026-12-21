@@ -236,6 +236,15 @@ python -m app.db.seed_test_users
 python -m app.db.clean_test_users
 ```
 
+### Скриншоты лендинга
+
+```bash
+python scripts/seed_landing_demo.py
+python scripts/capture_landing_screenshots.py
+```
+
+`seed_landing_demo.py` наполняет тестовый PRO-профиль `premium_user@mylofi.test` демо-данными (питание, тренировки, замеры, ИИ-отчёты) и сбрасывает его прежние записи. `capture_landing_screenshots.py` снимает интерфейс через Playwright в тёмной и светлой темах и раскладывает оптимизированные WebP в `static/images/{Black,White}/{nutrition,workout,sinergy}/`. Оба шага требуют запущенного сервера на `http://localhost:8000`; перед повторной съёмкой сначала снова выполните сид (скрипт съёмки удаляет активную демо-тренировку после кадра).
+
 ---
 
 ## 🔌 API

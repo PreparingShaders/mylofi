@@ -46,6 +46,7 @@ from app.models import (
     WorkoutSet,
     WorkoutTemplate,
 )
+from app.prompts.common import user_ai_style
 from app.prompts.versions import (
     WORKOUT_PREVIEW_PROMPT_VERSION,
     WORKOUT_SUMMARY_PROMPT_VERSION,
@@ -836,19 +837,24 @@ async def generate_workout_preview_payload(
     performance_lines = [
         _performance_line(entry) for key, entry in performance.items() if key in wanted
     ]
+    style = user_ai_style(user)
     prompt = build_workout_preview_prompt(
         exercises,
         session_name=session_name,
         goal=goal,
         athlete_line=_athlete_line(user),
         performance_lines=performance_lines,
-        persona=user.ai_persona,
-        persona_custom_text=user.ai_persona_custom_text,
-        address_style=user.ai_address_style,
-        response_length=user.ai_response_length,
-        humor_enabled=user.ai_humor_enabled,
-        user_name=user.full_name,
+        persona=style.persona,
+        persona_custom_text=style.persona_custom_text,
+        address_style=style.address_style,
+        response_length=style.response_length,
+        humor_enabled=style.humor_enabled,
+        user_name=style.user_name,
         reduce=reduce,
+        tone_kindness=style.tone_kindness,
+        tone_directness=style.tone_directness,
+        tone_humor=style.tone_humor,
+        tone_sarcasm=style.tone_sarcasm,
     )
     return await asyncio.wait_for(
         run_text_cascade(prompt, _preview_validator(names), "[AI Workout Preview]"),
@@ -1275,6 +1281,7 @@ async def generate_workout_summary_payload(
     rest_stats: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Ask the cascade for one session verdict, bounded as a whole."""
+    style = user_ai_style(user)
     prompt = build_workout_summary_prompt(
         session_name=session_name,
         metrics=metrics,
@@ -1283,13 +1290,17 @@ async def generate_workout_summary_payload(
         notes=notes,
         goal=goal,
         athlete_line=_athlete_line(user),
-        persona=user.ai_persona,
-        persona_custom_text=user.ai_persona_custom_text,
-        address_style=user.ai_address_style,
-        response_length=user.ai_response_length,
-        humor_enabled=user.ai_humor_enabled,
-        user_name=user.full_name,
+        persona=style.persona,
+        persona_custom_text=style.persona_custom_text,
+        address_style=style.address_style,
+        response_length=style.response_length,
+        humor_enabled=style.humor_enabled,
+        user_name=style.user_name,
         rest_stats=rest_stats,
+        tone_kindness=style.tone_kindness,
+        tone_directness=style.tone_directness,
+        tone_humor=style.tone_humor,
+        tone_sarcasm=style.tone_sarcasm,
     )
     result = await asyncio.wait_for(
         run_text_cascade(prompt, _validate_workout_summary, "[AI Workout Summary]"),

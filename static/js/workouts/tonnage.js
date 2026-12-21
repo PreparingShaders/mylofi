@@ -25,10 +25,11 @@ export const tonnageMethods = {
         return this.tonnageState;
     },
 
-    buildTonnageQuery() {
-        const { period, filters } = this.getTonnageState();
+    buildTonnageQuery(periodOverride = null) {
+        const state = this.getTonnageState();
+        const period = periodOverride || state.period;
         const params = new URLSearchParams({ period });
-        Object.entries(filters).forEach(([key, value]) => {
+        Object.entries(state.filters).forEach(([key, value]) => {
             if (value !== '' && value !== null && value !== undefined) params.set(key, value);
         });
         return `/workouts/tonnage?${params.toString()}`;
@@ -39,10 +40,58 @@ export const tonnageMethods = {
         return Object.values(filters).filter(v => v !== '' && v !== null && v !== undefined).length;
     },
 
+    tonnageFilterChips({ meta = {}, templates = [] } = {}) {
+        const { filters } = this.getTonnageState();
+        const chips = [];
+        if (filters.start_date || filters.end_date) {
+            const start = filters.start_date || '…';
+            const end = filters.end_date || '…';
+            chips.push({ key: 'dates', label: `Период: ${start} – ${end}` });
+        }
+        if (filters.muscle_group) {
+            const label = meta?.muscle_groups?.[filters.muscle_group] || filters.muscle_group;
+            chips.push({ key: 'muscle_group', label });
+        }
+        if (filters.exercise_name) {
+            chips.push({ key: 'exercise_name', label: `Упражнение: ${filters.exercise_name}` });
+        }
+        if (filters.template_id) {
+            const template = (templates || []).find(item => String(item.id) === String(filters.template_id));
+            chips.push({ key: 'template_id', label: `Шаблон: ${template?.name || filters.template_id}` });
+        }
+        return chips;
+    },
+
+    clearTonnageFilter(key) {
+        const state = this.getTonnageState();
+        if (key === 'dates') {
+            state.filters.start_date = '';
+            state.filters.end_date = '';
+            return true;
+        }
+        if (key in state.filters) {
+            state.filters[key] = '';
+            return true;
+        }
+        return false;
+    },
+
+    resetTonnageFilters() {
+        this.getTonnageState().filters = {
+            start_date: '',
+            end_date: '',
+            muscle_group: '',
+            exercise_name: '',
+            template_id: '',
+        };
+    },
+
     // Local mirror of get_filtered_tonnage over the already-loaded history, used
     // when the endpoint is unreachable (offline) so the module is never empty.
-    computeLocalTonnage(sessions) {
-        const { period, filters } = this.getTonnageState();
+    computeLocalTonnage(sessions, periodOverride = null) {
+        const state = this.getTonnageState();
+        const period = periodOverride || state.period;
+        const { filters } = state;
         const now = new Date();
         const completed = (sessions || []).filter(s => s.status === 'completed' || !s.status);
         // `all` is unbounded on the server; bound it to the earliest known
@@ -54,7 +103,7 @@ export const tonnageMethods = {
 
         let start;
         if (filters.start_date) start = new Date(`${filters.start_date}T00:00:00Z`);
-        else if (period === 'month') start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+        else if (period === 'month') start = new Date(now.getTime() - 30 * 86400000);
         else if (period === 'all') start = earliest ? new Date(Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth(), 1)) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
         else start = new Date(now.getTime() - 7 * 86400000);
 
@@ -219,7 +268,7 @@ export const tonnageMethods = {
             btn.addEventListener('click', () => this.showTonnageFiltersSheet(app));
         });
         container.querySelectorAll('[data-action="view-statistics"]').forEach(btn => {
-            btn.addEventListener('click', () => this.openWorkoutTab(app, 'progress', { sub: 'overview' }));
+            btn.addEventListener('click', () => app.openWorkoutRoute({ view: 'home', scrollTo: '#workouts-progress' }));
         });
         container.querySelectorAll('[data-role="tonnage-chart"]').forEach(chart => {
             this.bindTonnageChart(chart);
@@ -242,9 +291,9 @@ export const tonnageMethods = {
         const marker = chart.querySelector('[data-tonnage-marker]');
         const guide = chart.querySelector('[data-tonnage-guide]');
         const readout = chart.querySelector('[data-tonnage-readout]');
-        const surface = chart.querySelector('[data-tonnage-surface]');
         const plot = marker?.parentElement || null;
         const defaultIndex = points.length - 1;
+        const defaultReadout = readout?.textContent || '';
 
         const formatValue = (value) => `${Math.round(value).toLocaleString('ru-RU')} кг`;
 
@@ -258,9 +307,9 @@ export const tonnageMethods = {
             return Math.min(100 - inset, Math.max(inset, x));
         };
 
-        const show = (index) => {
+        const place = (index) => {
             const point = points[index];
-            if (!point) return;
+            if (!point) return null;
             const x = clampX(point.x);
             if (marker) {
                 marker.style.left = `${x}%`;
@@ -271,9 +320,23 @@ export const tonnageMethods = {
                 guide.style.left = `${x}%`;
                 guide.classList.remove('opacity-0');
             }
+            return point;
+        };
+
+        const show = (index) => {
+            const point = place(index);
+            if (!point) return;
             if (readout) {
                 readout.textContent = point.label ? `${point.label}: ${formatValue(point.value)}` : formatValue(point.value);
             }
+        };
+
+        // Resting state keeps the period total visible instead of the last
+        // (often empty) bucket; once the user points at or taps a bucket, that
+        // value stays on screen (leaving the plot no longer resets it).
+        const reset = () => {
+            place(defaultIndex);
+            if (readout) readout.textContent = defaultReadout;
         };
 
         chart.querySelectorAll('[data-tonnage-hit]').forEach(hit => {
@@ -281,13 +344,12 @@ export const tonnageMethods = {
             hit.addEventListener('pointerenter', () => show(index));
             // Touch devices have no hover, so a tap pins the same indicator.
             hit.addEventListener('pointerdown', () => show(index));
+            hit.addEventListener('click', () => show(index));
         });
-
-        surface?.addEventListener('pointerleave', () => show(defaultIndex));
 
         // Anchor the indicator on the latest point right after mount, so the
         // chart never opens with a missing/misplaced marker.
-        show(defaultIndex);
+        reset();
     },
 
     async refreshTonnageModule(app) {
@@ -309,7 +371,7 @@ export const tonnageMethods = {
 
     // Bottom sheet with the advanced tonnage filters: date range, muscle group,
     // exercise and source template.
-    async showTonnageFiltersSheet(app) {
+    async showTonnageFiltersSheet(app, { onApply = null } = {}) {
         this.app = app;
         const state = this.getTonnageState();
         const token = app.state.tokens?.access || null;
@@ -427,14 +489,16 @@ export const tonnageMethods = {
             if (action === 'tonnage-filters-reset') {
                 state.filters = { start_date: '', end_date: '', muscle_group: '', exercise_name: '', template_id: '' };
                 close();
-                this.refreshTonnageModule(app);
+                if (onApply) onApply();
+                else this.refreshTonnageModule(app);
             }
             if (action === 'tonnage-filters-apply') {
                 sheet.querySelectorAll('[data-filter]').forEach(input => {
                     state.filters[input.dataset.filter] = input.value || '';
                 });
                 close();
-                this.refreshTonnageModule(app);
+                if (onApply) onApply();
+                else this.refreshTonnageModule(app);
             }
         });
         document.addEventListener('keydown', onKeydown);

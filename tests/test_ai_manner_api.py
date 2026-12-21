@@ -83,3 +83,70 @@ async def test_unknown_manner_value_is_rejected(client):
     response = await client.patch(ENDPOINT, json={"ai_address_style": "shout"})
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_tone_levels_are_stored_returned_and_reset_to_null(client):
+    payload = {
+        "ai_persona": "sarcastic",
+        "ai_tone_kindness": 55,
+        "ai_tone_directness": 60,
+        "ai_tone_humor": 60,
+        "ai_tone_sarcasm": 70,
+    }
+    response = await client.patch(ENDPOINT, json=payload)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ai_tone_kindness"] == 55
+    assert body["ai_tone_directness"] == 60
+    assert body["ai_tone_humor"] == 60
+    assert body["ai_tone_sarcasm"] == 70
+
+    # Explicit null resets one scale to "persona default" without touching the rest.
+    reset = await client.patch(ENDPOINT, json={"ai_tone_kindness": None})
+    assert reset.status_code == 200
+    reset_body = reset.json()
+    assert reset_body["ai_tone_kindness"] is None
+    assert reset_body["ai_tone_directness"] == 60
+    assert reset_body["ai_tone_sarcasm"] == 70
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field",
+    ["ai_tone_kindness", "ai_tone_directness", "ai_tone_humor", "ai_tone_sarcasm"],
+)
+@pytest.mark.parametrize("value", [-1, 101])
+async def test_tone_levels_out_of_range_are_rejected(client, field, value):
+    response = await client.patch(ENDPOINT, json={field: value})
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_switching_persona_keeps_tones_and_clears_custom_text(client):
+    await client.patch(
+        ENDPOINT,
+        json={
+            "ai_persona": "custom",
+            "ai_persona_custom_text": "говори как радиоведущий",
+            "ai_tone_kindness": 30,
+            "ai_tone_directness": 70,
+            "ai_tone_humor": 20,
+            "ai_tone_sarcasm": 15,
+            "ai_humor_enabled": False,
+        },
+    )
+    response = await client.patch(ENDPOINT, json={"ai_persona": "mentor"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ai_persona"] == "mentor"
+    assert body["ai_persona_custom_text"] is None
+    assert body["ai_tone_kindness"] == 30
+    assert body["ai_tone_directness"] == 70
+    assert body["ai_tone_humor"] == 20
+    assert body["ai_tone_sarcasm"] == 15
+    # Legacy flag is still accepted alongside the new scales.
+    assert body["ai_humor_enabled"] is False

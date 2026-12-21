@@ -124,3 +124,58 @@ async def test_formula_mode_still_requires_body_inputs(client):
     response = await client.patch(ENDPOINT, json={"manual_targets": False})
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_weight_update_refreshes_formula_targets(client):
+    await client.patch(
+        ENDPOINT,
+        json={
+            "gender": "male",
+            "age": 32,
+            "height_cm": 186,
+            "weight_kg": 83,
+            "activity_level": "moderate",
+            "goal": "gain",
+        },
+    )
+
+    response = await client.post(
+        "/api/v1/users/me/weight",
+        json={"weight_kg": 85, "tz_offset": 0},
+    )
+    assert response.status_code == 200
+
+    me = await client.get("/api/v1/users/me")
+    user = me.json()
+    # Formula for 85 kg, 186 cm, 32 y.o., male, moderate, gain.
+    assert user["weight_kg"] == 85
+    assert user["targets_manual"] is False
+    assert user["target_calories"] == 3311
+    assert user["target_protein_g"] == 153.0
+
+
+@pytest.mark.asyncio
+async def test_weight_update_keeps_manual_targets_untouched(client):
+    await client.patch(
+        ENDPOINT,
+        json={
+            "manual_targets": True,
+            "target_calories": 2600,
+            "target_protein_g": 170,
+            "target_fat_g": 75,
+            "target_carbs_g": 300,
+        },
+    )
+
+    response = await client.post(
+        "/api/v1/users/me/weight",
+        json={"weight_kg": 85, "tz_offset": 0},
+    )
+    assert response.status_code == 200
+
+    me = await client.get("/api/v1/users/me")
+    user = me.json()
+    assert user["targets_manual"] is True
+    assert user["target_calories"] == 2600
+    assert user["target_protein_g"] == 170.0

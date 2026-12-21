@@ -1,13 +1,23 @@
 /**
- * Dual-mode rest timer: the stopwatch/countdown preferences, start/stop and
- * autosave of the elapsed rest, the live panel updates and the inline "Отдых"
- * labels under finished set rows.
- *
- * Methods are mixed into the `Workouts` singleton, so `this` and shared state
- * (currentSession, activeRest*) resolve exactly as before.
+ * Rest timer UI layer. All timing state lives in `active/restTimerStore.js`
+ * (persisted per session); this module renders the pinned bar, the exercise
+ * rest settings sheet and writes measured rest back to the set/backend.
  */
 import { API } from '../api.js';
-import { REST_TIMER_MODE_KEY, REST_TIMER_PRESET_KEY } from './constants.js';
+import {
+    REST_AUTO_START_KEY,
+    REST_TIMER_MODE_KEY,
+    REST_TIMER_PRESET_KEY,
+    SUPERSET_TRANSITION_KEY,
+} from './constants.js';
+import {
+    createRestTimerStore,
+    findSetInSession as findSetInStoreSession,
+    sessionKeyOf,
+} from './active/restTimerStore.js';
+import { buildRestPlan, getExerciseRestSeconds, isCardioExercise } from './active/setSequence.js';
+
+const REST_PRESETS = [30, 45, 60, 90, 120, 150, 180];
 
 export const timerMethods = {
     getStoredRestTimerMode() {
@@ -19,506 +29,573 @@ export const timerMethods = {
 
     getStoredRestTimerPreset() {
         try {
-            const stored = parseInt(localStorage.getItem(REST_TIMER_PRESET_KEY));
+            const stored = parseInt(localStorage.getItem(REST_TIMER_PRESET_KEY), 10);
             return !isNaN(stored) && stored > 0 ? stored : 90;
         } catch (e) { return 90; }
     },
 
+    getStoredSupersetTransitionSeconds() {
+        try {
+            const stored = parseInt(localStorage.getItem(SUPERSET_TRANSITION_KEY), 10);
+            return stored === 15 ? 15 : 0;
+        } catch (e) { return 0; }
+    },
+
     saveRestTimerMode(mode) {
-        const oldMode = this.restTimerMode;
-        if (oldMode === mode) return;
-
-        // Calculate elapsed time before switching modes
-        const wasRunning = this.restTimerStartTime != null;
-        let elapsedMs = 0;
-        if (wasRunning) {
-            elapsedMs = Math.max(0, Date.now() - this.restTimerStartTime);
-        }
-
-        this.restTimerMode = mode;
-        try { localStorage.setItem(REST_TIMER_MODE_KEY, mode); } catch (e) {}
-
-        if (!wasRunning) {
-            // Changing the mode when no rest is being measured only changes the
-            // preference; it must not arm a timer out of nowhere.
-            this.restTimerOvertime = false;
-            if (mode === 'stopwatch') {
-                this.restTimerTargetTimestamp = null;
-                this.restTimerPlannedDuration = null;
-            } else {
-                const presetSec = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-                this.restTimerPlannedDuration = presetSec * 1000;
-                this.restTimerTargetTimestamp = null;
-            }
-            this.applyRestTimerModeUI();
-            return;
-        }
-
-        // Reset timer state for the new mode, preserving elapsed time
-        this.restTimerStartTime = Date.now() - elapsedMs;
-        this.restTimerOvertime = false;
-
-        if (mode === 'stopwatch') {
-            // Stopwatch: counts up from elapsed time, no target
-            this.restTimerTargetTimestamp = null;
-            this.restTimerPlannedDuration = null;
-        } else {
-            // Timer: count down from preset, starting from elapsed time
-            const presetSec = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-            this.restTimerPlannedDuration = presetSec * 1000;
-            this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
-        }
-
-        this.applyRestTimerModeUI();
+        const nextMode = mode === 'stopwatch' ? 'stopwatch' : 'timer';
+        this.restTimerMode = nextMode;
+        try { localStorage.setItem(REST_TIMER_MODE_KEY, nextMode); } catch (e) {}
+        this.ensureRestTimerStore();
+        this.restTimerStore.changeMode(nextMode, this.restTimerPresetSeconds || this.getStoredRestTimerPreset());
+        this.updateRestTimerUI();
     },
 
     saveRestTimerPreset(seconds) {
-        this.restTimerPresetSeconds = seconds;
-        try { localStorage.setItem(REST_TIMER_PRESET_KEY, String(seconds)); } catch (e) {}
+        const value = Math.max(0, Math.min(600, Math.round(Number(seconds) || 0)));
+        this.restTimerPresetSeconds = value || 90;
+        try { localStorage.setItem(REST_TIMER_PRESET_KEY, String(this.restTimerPresetSeconds)); } catch (e) {}
     },
 
-    applyRestTimerModeUI() {
-        this.restTimerMode = this.restTimerMode || this.getStoredRestTimerMode();
-        this.updateAllTimerControlsUI();
+    saveSupersetTransitionSeconds(seconds) {
+        const value = Number(seconds) === 15 ? 15 : 0;
+        this.supersetTransitionSeconds = value;
+        try { localStorage.setItem(SUPERSET_TRANSITION_KEY, String(value)); } catch (e) {}
         this.updateRestTimerUI();
     },
 
-    updateTimerDuration(seconds) {
-        this.saveRestTimerPreset(seconds);
-        this.updateAllTimerControlsUI();
-        if (this.restTimerStartTime != null) {
-            this.restTimerPlannedDuration = seconds * 1000;
-            this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
-            this.restTimerOvertime = false;
+    ensureRestTimerStore() {
+        if (!this.restTimerStore) {
+            this.restTimerStore = createRestTimerStore({
+                onSettle: (info) => this.handleRestTimerSettled(info),
+                onModeChange: (mode) => {
+                    this.restTimerMode = mode;
+                    try { localStorage.setItem(REST_TIMER_MODE_KEY, mode); } catch (e) {}
+                },
+            });
         }
-        this.updateRestTimerUI();
+        if (!this._restTimerUnsubscribe) {
+            this._restTimerUnsubscribe = this.restTimerStore.subscribe((vm) => {
+                this.onRestTimerViewModel(vm);
+            });
+        }
+        return this.restTimerStore;
     },
 
-    // The set (or, for a manually started timer, the exercise) whose rest is
-    // currently being measured. Kept in one place so the panel and the ticking
-    // display always agree on which card is active.
-    getActiveRestExerciseId(session = this.currentSession) {
-        if (this.activeRestExerciseId != null) return this.activeRestExerciseId;
-        if (this.activeRestForSetId != null && session) {
-            return this.findExerciseOfSet(session, this.activeRestForSetId)?.exercise?.id ?? null;
+    loadRestAutoStartPrefs() {
+        if (this.restAutoStart) return this.restAutoStart;
+        const map = new Map();
+        try {
+            const raw = localStorage.getItem(REST_AUTO_START_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                Object.entries(parsed || {}).forEach(([id, value]) => {
+                    map.set(Number(id), value !== false);
+                });
+            }
+        } catch (error) {
+            // Preferences are optional.
         }
-        return null;
+        this.restAutoStart = map;
+        return map;
+    },
+
+    saveRestAutoStartPrefs() {
+        if (!this.restAutoStart) return;
+        try {
+            const payload = {};
+            this.restAutoStart.forEach((value, key) => { payload[String(key)] = value; });
+            localStorage.setItem(REST_AUTO_START_KEY, JSON.stringify(payload));
+        } catch (error) {}
+    },
+
+    setRestAutoStart(exerciseId, enabled) {
+        this.loadRestAutoStartPrefs();
+        this.restAutoStart.set(Number(exerciseId), Boolean(enabled));
+        this.saveRestAutoStartPrefs();
+    },
+
+    resetRestAutoStartMap() {
+        this.restAutoStart = null;
+    },
+
+    // Cleared by Workouts.destroy(): persisted timer stays for the active session.
+    teardownRestTimerUi() {
+        this.restTimerStore?.suspendTicker();
+        if (this._restTimerUnsubscribe) {
+            this._restTimerUnsubscribe();
+            this._restTimerUnsubscribe = null;
+        }
+    },
+
+    getActiveRestExerciseId() {
+        const state = this.restTimerStore?.getState?.();
+        return state?.ownerExerciseId ?? null;
     },
 
     isRestTimerActiveFor(exerciseId) {
-        if (this.restTimerStartTime == null) return false;
-        const activeExId = this.getActiveRestExerciseId();
-        return activeExId != null && String(activeExId) === String(exerciseId);
+        const state = this.restTimerStore?.getState?.();
+        if (!state) return false;
+        return String(state.ownerExerciseId) === String(exerciseId)
+            || String(state.nextExerciseId) === String(exerciseId);
     },
 
-    // Cached NodeList of the timer faces. The cache is dropped when a panel is
-    // re-rendered; the connectedness check also covers full screen re-renders
-    // that replace the DOM without going through updateTimerPanel().
-    getRestTimerDisplayEls() {
-        const cached = this._restTimerDisplayEls;
-        if (cached && cached.length && cached[0].isConnected) return cached;
-        this._restTimerDisplayEls = document.querySelectorAll('[data-timer-display]');
-        return this._restTimerDisplayEls;
-    },
-
-    // One source of truth for the numbers and the state label of a timer face.
-    // `isActive` is decided by the caller, which knows its exercise id.
-    buildRestTimerViewModel(isActive) {
-        const mode = this.restTimerMode || this.getStoredRestTimerMode();
-        const presetSeconds = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-
-        if (!isActive || this.restTimerStartTime == null) {
-            return {
-                active: false,
-                overtime: false,
-                showProgress: false,
-                progress: 0,
-                value: mode === 'stopwatch' ? '00:00' : this.formatTimer(presetSeconds),
-                ms: '00',
-                state: 'Отдых не запущен',
-            };
+    startRestTimerForSet(session, exercise, set) {
+        if (!session || !exercise || !set) return null;
+        const store = this.ensureRestTimerStore();
+        const plan = buildRestPlan({
+            session,
+            exercise,
+            set,
+            restAutoStart: this.loadRestAutoStartPrefs(),
+            transitionSeconds: this.getStoredSupersetTransitionSeconds(),
+        });
+        if (!plan || plan.kind === 'none') {
+            return null;
         }
-
-        const now = Date.now();
-
-        if (mode === 'stopwatch') {
-            const elapsedMs = Math.max(0, now - this.restTimerStartTime);
-            return {
-                active: true,
-                overtime: false,
-                showProgress: false,
-                progress: 0,
-                value: this.formatTimer(Math.floor(elapsedMs / 1000)),
-                ms: String(Math.floor(elapsedMs / 10) % 100).padStart(2, '0'),
-                state: 'Секундомер',
-            };
-        }
-
-        if (this.restTimerTargetTimestamp == null) {
-            return {
-                active: true,
-                overtime: false,
-                showProgress: false,
-                progress: 0,
-                value: '00:00',
-                ms: '00',
-                state: 'Отдых',
-            };
-        }
-
-        const remaining = Math.max(0, Math.ceil((this.restTimerTargetTimestamp - now) / 1000));
-        const elapsed = Math.max(0, Math.floor((now - this.restTimerStartTime) / 1000));
-
-        if (remaining <= 0) {
-            this.restTimerOvertime = true;
-            return {
-                active: true,
-                overtime: true,
-                showProgress: false,
-                progress: 100,
-                value: this.formatTimer(elapsed),
-                ms: String(Math.floor((now - this.restTimerStartTime) / 10) % 100).padStart(2, '0'),
-                state: 'Перерыв просрочен',
-            };
-        }
-
-        this.restTimerOvertime = false;
-        const totalSeconds = this.restTimerPlannedDuration ? this.restTimerPlannedDuration / 1000 : presetSeconds;
-        return {
-            active: true,
-            overtime: false,
-            showProgress: true,
-            progress: Math.min(100, Math.max(0, (elapsed / totalSeconds) * 100)),
-            value: this.formatTimer(remaining),
-            ms: String(Math.floor((this.restTimerTargetTimestamp - now) / 10) % 100).padStart(2, '0'),
-            state: 'Отдых',
-        };
-    },
-
-    updateAllTimerControlsUI() {
-        const mode = this.restTimerMode || this.getStoredRestTimerMode();
-
-        document.querySelectorAll('[data-rest-timer-widget]').forEach(widget => {
-            widget.querySelectorAll('[data-action="rest-timer-mode"]').forEach(btn => {
-                const isActive = btn.dataset.mode === mode;
-                btn.classList.toggle('is-active', isActive);
-                btn.setAttribute('aria-pressed', String(isActive));
-            });
-
-            const thumb = widget.querySelector('[data-timer-mode-thumb]');
-            if (thumb) {
-                thumb.style.transform = mode === 'stopwatch' ? 'translateX(100%)' : 'translateX(0)';
-            }
-
-            widget.querySelectorAll('[data-action="rest-timer-adjust"]').forEach(btn => {
-                btn.classList.toggle('hidden', mode === 'stopwatch');
-            });
+        const sessionKey = sessionKeyOf(session);
+        if (!sessionKey) return null;
+        this.armTimerAudio();
+        return store.start({
+            sessionKey,
+            kind: plan.kind,
+            mode: this.getStoredRestTimerMode(),
+            ownerSetId: plan.ownerSetId,
+            ownerExerciseId: plan.ownerExerciseId,
+            nextExerciseId: plan.nextExerciseId,
+            nextSetId: plan.nextSetId,
+            durationSec: plan.durationSec,
         });
     },
 
-    // ===== Dual-mode rest timer helpers end =====
-
+    // Manual timer start: uses the exercise's own rest duration.
     startRestTimer(set, exercise, session) {
-        this.stopRestTimer();
-        this.restTimerMode = this.restTimerMode || this.getStoredRestTimerMode();
-        this.restTimerPresetSeconds = this.restTimerPresetSeconds || this.getStoredRestTimerPreset();
-        this.restTimerStartTime = Date.now();
-        this.restTimerOvertime = false;
-        this.restSavedBySetId = null;
-        this.lastSavedRestSetId = null;
-        this.activeRestForSetId = set?.id ?? null;
-        this.activeRestExerciseId = exercise?.id ?? (set ? this.findExerciseOfSet(session || this.currentSession, set.id)?.exercise?.id : null);
-
-        if (this.restTimerMode === 'stopwatch') {
-            // Stopwatch mode: no countdown target, counts up from zero
-            this.restTimerTargetTimestamp = null;
-            this.restTimerPlannedDuration = null;
-        } else {
-            // Timer mode: count down from the configured preset
-            const durationSec = this.restTimerPresetSeconds || set?.rest_seconds || 90;
-            this.restTimerPlannedDuration = durationSec * 1000;
-            this.restTimerTargetTimestamp = this.restTimerStartTime + this.restTimerPlannedDuration;
+        if (exercise && !set) {
+            const rest = getExerciseRestSeconds(exercise);
+            if (!rest) return null;
+            return this.startRestTimerForSet(session || this.currentSession, exercise, {
+                id: null,
+                rest_seconds: rest,
+                is_completed: true,
+            });
         }
-
-        this.applyRestTimerModeUI();
-
-        if (exercise?.id) {
-            const container = this.app?.elements?.pageContent || document;
-            this.updateTimerPanel(exercise.id, exercise, container);
-        } else {
-            this.updateRestTimerUI();
-        }
-
-        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
+        return this.startRestTimerForSet(session || this.currentSession, exercise, set);
     },
 
-    // Low-level: stop the interval without saving.
-    stopRestTimer() {
-        if (this.restTimerInterval) {
-            clearInterval(this.restTimerInterval);
-            this.restTimerInterval = null;
-        }
+    restoreRestTimer(session) {
+        const store = this.ensureRestTimerStore();
+        const vm = store.restore(session);
+        this.onRestTimerViewModel(store.getViewModel());
+        return vm;
     },
 
-    // Stop the active timer and persist the elapsed seconds onto the set it
-    // belongs to (the previous completed set that started this rest period).
-    // Called when the next set is completed, or when the workout is finished.
-    async stopAndSaveRestTimer(session) {
-        const sess = session || this.currentSession;
-        if (!sess || this.restTimerStartTime == null) {
-            this.stopRestTimer();
-            return;
-        }
-        const elapsed = Math.max(0, Math.floor((Date.now() - this.restTimerStartTime) / 1000));
-        
-        // Find the set: activeRestForSetId, or if null, try to find the last completed set for the active exercise
-        let setId = this.activeRestForSetId;
-        if (!setId && this.activeRestExerciseId) {
-            const exercise = sess.exercises?.find(ex => String(ex.id) === String(this.activeRestExerciseId));
-            const lastSet = exercise?.sets?.filter(s => s.is_completed).pop();
-            setId = lastSet?.id;
-        }
-
-        if (setId) {
-            const targetSet = this.findSetInSession(sess, setId);
-            if (targetSet) {
-                targetSet.rest_time_seconds = elapsed;
-                this.applyRestTimeInline(setId, elapsed);
-            }
-            this.lastSavedRestSetId = setId;
-        }
-
-        const ownerEx = setId ? this.findExerciseOfSet(sess, setId)?.exercise : 
-                        (this.activeRestExerciseId ? sess.exercises?.find(ex => String(ex.id) === String(this.activeRestExerciseId)) : null);
-
-        this.stopRestTimer();
-        this.activeRestForSetId = null;
-        this.activeRestExerciseId = null;
-        this.restTimerStartTime = null;
-        this.restTimerTargetTimestamp = null;
-        this.restTimerPlannedDuration = null;
-        this.restTimerOvertime = false;
-        this.updateRestTimerUI();
-
-        if (ownerEx?.id) {
-            this.updateTimerPanel(ownerEx.id, ownerEx, this.app?.elements?.pageContent || document);
-        }
-
-        if (setId && !this.isLocalSession(sess) && this.isRealSetId(setId)) {
-            const token = this.app?.state?.tokens?.access;
-            if (token) {
-                API.patch(`/workouts/sets/${setId}`, { rest_time_seconds: elapsed }, token).catch(() => {});
-            }
-        }
-        if (this.isLocalSession(sess)) {
-            this.persistLocalSession(sess);
-            if (setId) this.recordLocalSetPatch(sess.key, setId, { rest_time_seconds: elapsed });
-        }
+    resumeRestTimerTicker() {
+        const store = this.ensureRestTimerStore();
+        store.resumeTicker();
     },
 
-    // Discard the running timer without persisting (the set that owns the timer
-    // was unchecked). The save chain is forgotten. The "Готов" button uses
-    // stopAndSaveRestTimer() instead, so this is only for abortive paths.
+    stopAndSaveRestTimer(session = this.currentSession) {
+        const store = this.ensureRestTimerStore();
+        if (!store.isActive()) return null;
+        const info = store.settle();
+        // If currentSession was cleared before this call (completion flow),
+        // write the measured rest through the explicitly passed session.
+        if (info && session && String(sessionKeyOf(session)) !== String(sessionKeyOf(this.currentSession))) {
+            this.applySettledRestToSession(session, info);
+        }
+        return info;
+    },
+
     dismissRestTimer() {
-        const setId = this.activeRestForSetId;
-        const sess = this.currentSession;
-        const ownerEx = setId != null && sess ? this.findExerciseOfSet(sess, setId) : { exercise: null };
+        this.ensureRestTimerStore();
+        this.restTimerStore.cancel();
+        this._lastTimerOvertime = false;
+        this.onRestTimerViewModel(this.restTimerStore.getViewModel());
+    },
 
-        this.stopRestTimer();
-        this.activeRestForSetId = null;
-        this.activeRestExerciseId = null;
-        this.restTimerStartTime = null;
-        this.restTimerTargetTimestamp = null;
-        this.restTimerPlannedDuration = null;
-        this.restTimerOvertime = false;
-        this.lastSavedRestSetId = null;
-        this.restSavedBySetId = null;
-        // Persist the current mode so it survives across workouts
-        this.restTimerMode = this.getStoredRestTimerMode();
-
-        // Refresh the Timer panel on the owning exercise card.
-        if (ownerEx.exercise?.id) {
-            this.updateTimerPanel(ownerEx.exercise.id, ownerEx.exercise);
+    rearmRestTimer() {
+        const store = this.ensureRestTimerStore();
+        if (store.isActive()) {
+            store.resumeTicker();
+        } else {
+            this.restoreRestTimer(this.currentSession);
         }
     },
 
-    // Re-arm the interval after a backgrounded/frozen tab resumes. The target
-    // timestamp is kept across the suspend, so the count-down value is correct
-    // immediately; only the ticking interval needs to be re-created.
-    rearmRestTimer() {
-        // In stopwatch mode there's no target timestamp — rearm from start time
-        if (this.restTimerTargetTimestamp == null && this.restTimerStartTime != null) {
-            // Stopwatch mode: rearm if we have a start time
-            this.restTimerMode = 'stopwatch';
-        } else if (this.restTimerTargetTimestamp == null) {
-            return;
-        } else {
-            this.restTimerMode = 'timer';
-        }
-        if (this.restTimerInterval) return;
-        this.applyRestTimerModeUI();
-        this.updateRestTimerUI();
-        this.restTimerInterval = setInterval(() => this.updateRestTimerUI(), 250);
+    // Kept for older callers; all timing is owned by the store now.
+    stopRestTimer() {
+        this.restTimerStore?.suspendTicker();
     },
 
     updateRestTimerUI() {
+        const store = this.ensureRestTimerStore();
+        this.onRestTimerViewModel(store.getViewModel());
+    },
+
+    handleRestTimerSettled(info) {
         const sess = this.currentSession;
-        if (!sess) return;
+        if (sess && String(sessionKeyOf(sess)) === String(info.sessionKey)) {
+            this.applySettledRestToSession(sess, info);
+        }
+    },
 
-        const activeExId = this.getActiveRestExerciseId(sess);
-        const timerDisplays = this.getRestTimerDisplayEls();
+    applySettledRestToSession(session, info) {
+        if (!session || info?.ownerSetId == null) return;
+        const found = this.findExerciseOfSet(session, info.ownerSetId)
+            || this.findSetInSession(session, info.ownerSetId);
+        const targetSet = found?.set || this.findSetInSession(session, info.ownerSetId);
+        if (!targetSet || !targetSet.is_completed) return;
+        targetSet.rest_time_seconds = info.elapsedSeconds;
+        this.lastSavedRestSetId = info.ownerSetId;
+        this.applyRestTimeInline(info.ownerSetId, info.elapsedSeconds);
+        if (this.isLocalSession(session)) {
+            this.persistLocalSession(session);
+            this.recordLocalSetPatch(session.key, info.ownerSetId, { rest_time_seconds: info.elapsedSeconds });
+            this.autoSaveSession(session);
+        } else if (this.isRealSetId(info.ownerSetId)) {
+            const token = this.app?.state?.tokens?.access;
+            if (token) {
+                API.patch(`/workouts/sets/${info.ownerSetId}`, { rest_time_seconds: info.elapsedSeconds }, token)
+                    .catch(() => {});
+            }
+            this.autoSaveSession(session);
+        }
+    },
 
-        timerDisplays.forEach(displayEl => {
-            const exId = displayEl.getAttribute('data-timer-panel-ex-id');
-            const isActive = this.restTimerStartTime != null
-                && activeExId != null
-                && String(exId) === String(activeExId);
+    onRestTimerViewModel(vm) {
+        const active = Boolean(vm?.active);
+        if (active && vm.overtime && !this._lastTimerOvertime) {
+            this.playTimerFinishedSignal();
+        }
+        this._lastTimerOvertime = Boolean(vm?.overtime);
 
-            const vm = this.buildRestTimerViewModel(isActive);
+        const bar = document.getElementById('workout-rest-bar');
+        if (bar) this.updateRestBarDom(bar, vm);
 
-            const valueEl = displayEl.querySelector('[data-timer-value]');
-            const msEl = displayEl.querySelector('[data-timer-ms]');
-            const stateEl = displayEl.querySelector('[data-timer-state]');
-            const progressWrapEl = displayEl.querySelector('[data-timer-progress-wrap]');
-            const progressEl = displayEl.querySelector('[data-timer-progress]');
-            const startBtn = displayEl.querySelector('[data-action="start-rest-timer"]');
-            const saveBtn = displayEl.querySelector('[data-action="dismiss-rest-timer"]');
-
-            if (valueEl) valueEl.textContent = vm.value;
-            if (msEl) msEl.textContent = vm.ms;
-            if (stateEl) stateEl.textContent = vm.state;
-
-            displayEl.classList.toggle('is-active', vm.active);
-            displayEl.classList.toggle('is-overtime', vm.overtime);
-
-            if (progressWrapEl) progressWrapEl.classList.toggle('hidden', !vm.showProgress);
-            if (progressEl) progressEl.style.width = vm.showProgress ? `${vm.progress}%` : '0%';
-            if (startBtn) startBtn.classList.toggle('hidden', vm.active);
-            if (saveBtn) saveBtn.classList.toggle('hidden', !vm.active);
+        document.querySelectorAll('#workout-container .workout-card[data-exercise-id]').forEach((card) => {
+            const exId = card.dataset.exerciseId;
+            const state = this.restTimerStore?.getState?.();
+            const belongs = Boolean(state) && (
+                String(state.ownerExerciseId) === String(exId)
+                || String(state.nextExerciseId) === String(exId)
+            );
+            card.classList.toggle('has-rest-timer', belongs);
+            const dot = card.querySelector('[data-rest-owner-dot]');
+            if (dot) dot.classList.toggle('is-active', belongs);
+        });
+        document.querySelectorAll('[data-rest-config-trigger]').forEach((btn) => {
+            const exId = btn.dataset.exId;
+            btn.classList.toggle('is-timer-running', this.isRestTimerActiveFor(exId));
         });
     },
 
-     // Shared inner markup for the muted rest-time line shown between set rows.
-     restTimeLabelHtml(seconds) {
-         const secs = Math.floor(Number(seconds) || 0);
-         return `<span aria-hidden="true">⏱</span>`
-             + `<span class="font-mono tabular-nums">${this.formatTimer(secs)}</span>`
-             + `<span class="font-semibold">Отдых</span>`;
-     },
+    updateRestBarDom(bar, vm) {
+        if (!vm?.active) {
+            bar.classList.add('is-hidden');
+            bar.classList.remove('is-overtime', 'is-transition', 'is-stopwatch');
+            return;
+        }
+        bar.classList.remove('is-hidden');
+        bar.classList.toggle('is-overtime', Boolean(vm.overtime));
+        bar.classList.toggle('is-transition', vm.kind === 'transition');
+        bar.classList.toggle('is-stopwatch', vm.mode === 'stopwatch');
+        const kindLabel = vm.kind === 'transition' ? 'Переход' : (vm.mode === 'stopwatch' ? 'Секундомер' : 'Отдых');
+        bar.dataset.kind = vm.kind || 'rest';
+        const kindEl = bar.querySelector('[data-rest-kind]');
+        if (kindEl) kindEl.textContent = kindLabel;
+        const timeEl = bar.querySelector('[data-rest-time]');
+        if (timeEl) timeEl.textContent = `${vm.overtime ? '+' : ''}${this.formatTimer(vm.valueSeconds || 0)}`;
+        const progressEl = bar.querySelector('[data-rest-progress]');
+        if (progressEl) progressEl.style.width = `${vm.progress || 0}%`;
+        const captionEl = bar.querySelector('[data-rest-caption]');
+        if (captionEl) captionEl.textContent = this.buildRestCaption(vm);
+        bar.querySelectorAll('[data-action="rest-adjust"]').forEach((btn) => {
+            btn.classList.toggle('hidden', vm.mode === 'stopwatch');
+        });
+        const stopBtn = bar.querySelector('[data-action="rest-skip"]');
+        if (stopBtn) stopBtn.textContent = 'Готово';
+    },
 
-     // Render the timer block inside the merged exercise module: a quiet mode
-     // switch, the timer face with start/save actions, and +/- steppers around
-     // the idle duration. The face is always rendered with the same nodes so
-     // updateRestTimerUI() only has to write values and toggle classes.
-     renderTimerPanel(exercise) {
-         const mode = this.restTimerMode || this.getStoredRestTimerMode();
-         const isActive = this.isRestTimerActiveFor(exercise.id);
-         const vm = this.buildRestTimerViewModel(isActive);
-         const autoOn = !(this.restAutoStart && this.restAutoStart.get(Number(exercise.id)) === false);
+    buildRestCaption(vm) {
+        const state = vm?.state;
+        const sess = this.currentSession;
+        if (!state || !sess) return '';
+        const nextFound = state.nextSetId != null
+            ? this.findExerciseOfSet(sess, state.nextSetId)
+            : { exercise: null, set: null };
+        const exercise = nextFound.exercise
+            || (sess.exercises || []).find((ex) => String(ex.id) === String(state.nextExerciseId));
+        if (!exercise) return '';
+        const setNumber = nextFound.set?.set_number
+            ?? ((exercise.sets || []).filter((s) => !s.is_completed)[0]?.set_number ?? 1);
+        return `Перед: ${exercise.name} · подход ${setNumber}`;
+    },
 
-         return `
-             <div class="rest-timer-widget" data-rest-timer-widget>
-                 <div class="rest-timer-topline">
-                     <div class="rest-timer-mode rest-timer-mode--icons" role="group" aria-label="Режим таймера отдыха">
-                         <button type="button" data-action="rest-timer-mode" data-mode="timer"
-                                 class="rest-timer-mode__btn${mode === 'timer' ? ' is-active' : ''}"
-                                 aria-label="Таймер обратного отсчёта" title="Таймер"
-                                 aria-pressed="${mode === 'timer'}">
-                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg>
-                         </button>
-                         <button type="button" data-action="rest-timer-mode" data-mode="stopwatch"
-                                 class="rest-timer-mode__btn${mode === 'stopwatch' ? ' is-active' : ''}"
-                                 aria-label="Секундомер" title="Секундомер"
-                                 aria-pressed="${mode === 'stopwatch'}">
-                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v4l2.4 1.7"/><path d="M9.5 2.5h5"/><path d="M12 2.5V5"/><path d="M19.2 6.3l1.4 1.4"/></svg>
-                         </button>
-                     </div>
+    armTimerAudio() {
+        // AudioContext must be created/resumed after a user gesture; the click
+        // that completes a set arms it.
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!this._timerAudioCtx) this._timerAudioCtx = new AudioCtx();
+            if (this._timerAudioCtx.state === 'suspended') this._timerAudioCtx.resume().catch(() => {});
+        } catch (error) {}
+    },
 
-                     <button type="button" data-action="toggle-rest-auto" data-ex-id="${exercise.id}"
-                             class="rest-auto-toggle rest-auto-toggle--inline"
-                             aria-label="Автозапуск отдыха после подхода" title="Автозапуск отдыха"
-                             aria-pressed="${autoOn}">
-                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12l1-9z"/></svg>
-                     </button>
-                 </div>
+    playTimerFinishedSignal() {
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                navigator.vibrate([140, 80, 140]);
+            }
+        } catch (error) {}
+        try {
+            const ctx = this._timerAudioCtx;
+            if (!ctx) return;
+            const start = ctx.currentTime;
+            [0, 0.22].forEach((offset) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = 880;
+                gain.gain.setValueAtTime(0.0001, start + offset);
+                gain.gain.exponentialRampToValueAtTime(0.2, start + offset + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.16);
+                osc.connect(gain).connect(ctx.destination);
+                osc.start(start + offset);
+                osc.stop(start + offset + 0.18);
+            });
+        } catch (error) {}
+    },
 
-                 <div class="rest-timer-face${vm.active ? ' is-active' : ''}${vm.overtime ? ' is-overtime' : ''}"
-                      data-timer-display data-timer-panel-ex-id="${exercise.id}">
-                     <div class="rest-timer-face__main">
-                         <div class="rest-timer-face__info">
-                             <div class="rest-timer-face__status">
-                                 <span class="rest-timer-face__dot" aria-hidden="true"></span>
-                                 <span data-timer-state>${vm.state}</span>
-                             </div>
-                             <div class="rest-timer-face__time">
-                                 <button type="button" data-action="rest-timer-adjust" data-step="-15"
-                                         class="rest-timer-step${mode === 'stopwatch' ? ' hidden' : ''}"
-                                         aria-label="Уменьшить отдых на 15 секунд">&minus;</button>
-                                 <span class="rest-timer-face__value" data-timer-value>${vm.value}</span>
-                                 <span class="rest-timer-face__ms" data-timer-ms>${vm.ms}</span>
-                                 <button type="button" data-action="rest-timer-adjust" data-step="15"
-                                         class="rest-timer-step${mode === 'stopwatch' ? ' hidden' : ''}"
-                                         aria-label="Увеличить отдых на 15 секунд">+</button>
-                             </div>
-                         </div>
-                         <div class="rest-timer-face__actions">
-                             <button type="button" data-action="start-rest-timer" data-ex-id="${exercise.id}"
-                                     class="rest-timer-btn rest-timer-btn--start rest-timer-btn--round${vm.active ? ' hidden' : ''}"
-                                     aria-label="Запустить отдых">
-                                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.02-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14z"/></svg>
-                             </button>
-                             <button type="button" data-action="dismiss-rest-timer"
-                                     class="rest-timer-btn rest-timer-btn--save rest-timer-btn--round${vm.active ? '' : ' hidden'}"
-                                     aria-label="Завершить отдых">
-                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
-                             </button>
-                         </div>
-                     </div>
-                     <div class="rest-timer-face__bar${vm.showProgress ? '' : ' hidden'}" data-timer-progress-wrap>
-                         <div class="rest-timer-face__bar-fill" data-timer-progress style="width: ${vm.progress}%"></div>
-                     </div>
-                 </div>
-             </div>
-         `;
-     },
+    renderPinnedRestBarHtml() {
+        return `
+            <div id="workout-rest-bar" class="workout-rest-bar is-hidden" role="status" aria-live="polite">
+                <div class="workout-rest-bar__top">
+                    <span class="workout-rest-bar__kind" data-rest-kind>Отдых</span>
+                    <span class="workout-rest-bar__caption" data-rest-caption></span>
+                </div>
+                <div class="workout-rest-bar__time-row">
+                    <span class="workout-rest-bar__time font-mono tabular-nums" data-rest-time>00:00</span>
+                </div>
+                <div class="workout-rest-bar__progress"><span data-rest-progress></span></div>
+                <div class="workout-rest-bar__actions">
+                    <button type="button" data-action="rest-adjust" data-step="-15" class="workout-rest-bar__btn workout-rest-bar__btn--step" aria-label="Уменьшить отдых на 15 секунд">−15</button>
+                    <button type="button" data-action="rest-adjust" data-step="15" class="workout-rest-bar__btn workout-rest-bar__btn--step" aria-label="Увеличить отдых на 15 секунд">+15</button>
+                    <button type="button" data-action="rest-skip" class="workout-rest-bar__btn workout-rest-bar__btn--primary">Готово</button>
+                </div>
+            </div>
+        `;
+    },
 
-     // Refresh the Timer panel content for an exercise (e.g. after the timer state changes).
-     updateTimerPanel(exerciseId, exercise, container) {
-         const card = this.findExerciseCard(exerciseId, container)
-             || this.findExerciseCard(exerciseId);
-         if (!card) return;
-      const panelContent = card.querySelector('[data-timer-panel-content]');
-      if (!panelContent) {
-          console.warn('[Workouts] Timer panel content not found for exercise', exerciseId);
-          return;
-      }
-       panelContent.innerHTML = this.renderTimerPanel(exercise);
-       // The timer display nodes were just replaced; drop the cached NodeList.
-       this._restTimerDisplayEls = null;
-      },
+    renderRestConfigHtml(exercise) {
+        if (!exercise || isCardioExercise(exercise)) return '';
+        const rest = getExerciseRestSeconds(exercise);
+        const running = this.isRestTimerActiveFor(exercise.id);
+        const label = rest > 0 ? this.formatTimer(rest) : 'Выкл';
+        return `
+            <button type="button" class="exercise-rest-config${running ? ' is-timer-running' : ''}"
+                    data-action="open-rest-settings" data-rest-config-trigger data-ex-id="${exercise.id}"
+                    aria-label="Настроить отдых: ${label}">
+                <span class="exercise-rest-config__dot" data-rest-owner-dot aria-hidden="true"></span>
+                <span class="exercise-rest-config__icon" aria-hidden="true">⏱</span>
+                <span class="exercise-rest-config__label">Отдых</span>
+                <span class="exercise-rest-config__value tabular-nums">${label}</span>
+                <span class="exercise-rest-config__chevron" aria-hidden="true">▾</span>
+            </button>
+        `;
+    },
 
-     refreshAllTimerPanels(container) {
-         const sess = this.currentSession;
-         if (!sess || !sess.exercises) return;
-         sess.exercises.forEach(ex => {
-             this.updateTimerPanel(ex.id, ex, container);
-         });
-     },
+    openRestSettingsSheet(app, session, exercise) {
+        if (!exercise || isCardioExercise(exercise)) return;
+        document.getElementById('restSettingsSheet')?.remove();
+        const rest = getExerciseRestSeconds(exercise);
+        const mode = this.getStoredRestTimerMode();
+        const autoOn = this.loadRestAutoStartPrefs().get(Number(exercise.id)) !== false;
+        const transition = this.getStoredSupersetTransitionSeconds();
+        const hasCombo = Boolean(exercise.superset_group);
+        const sheet = document.createElement('div');
+        sheet.id = 'restSettingsSheet';
+        sheet.className = 'rest-settings-sheet fixed inset-0 z-[85] pointer-events-auto';
+        sheet.innerHTML = `
+            <div class="rest-settings-sheet__backdrop absolute inset-0 bg-black/40 dark:bg-black/65" data-rest-sheet-close></div>
+            <div class="rest-settings-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Настройка отдыха">
+                <div class="rest-settings-sheet__handle" aria-hidden="true"></div>
+                <div class="rest-settings-sheet__head">
+                    <div class="min-w-0">
+                        <div class="rest-settings-sheet__eyebrow">Отдых упражнения</div>
+                        <div class="rest-settings-sheet__title truncate">${this.escapeHtml(exercise.name)}</div>
+                    </div>
+                    <button type="button" class="rest-settings-sheet__close" data-rest-sheet-close aria-label="Закрыть">✕</button>
+                </div>
+                <div class="rest-settings-sheet__body">
+                    <div class="rest-settings-sheet__value-row">
+                        <button type="button" class="rest-settings-step" data-action="rest-sheet-step" data-step="-15" aria-label="Минус 15 секунд">−15</button>
+                        <span class="rest-settings-sheet__value tabular-nums" data-rest-sheet-value>${rest > 0 ? this.formatTimer(rest) : 'Выкл'}</span>
+                        <button type="button" class="rest-settings-step" data-action="rest-sheet-step" data-step="15" aria-label="Плюс 15 секунд">+15</button>
+                    </div>
+                    <div class="rest-settings-presets" role="group" aria-label="Пресеты отдыха">
+                        ${REST_PRESETS.map((sec) => `
+                            <button type="button" class="rest-settings-preset${rest === sec ? ' is-active' : ''}"
+                                    data-action="rest-sheet-preset" data-seconds="${sec}">${this.formatTimer(sec)}</button>
+                        `).join('')}
+                        <button type="button" class="rest-settings-preset${rest === 0 ? ' is-active' : ''}"
+                                data-action="rest-sheet-preset" data-seconds="0">Выкл</button>
+                    </div>
+                    <div class="rest-settings-row">
+                        <span>Автозапуск</span>
+                        <button type="button" class="rest-settings-switch${autoOn ? ' is-on' : ''}"
+                                data-action="rest-sheet-auto" aria-pressed="${autoOn}">
+                            <span class="rest-settings-switch__thumb"></span>
+                        </button>
+                    </div>
+                    <div class="rest-settings-row">
+                        <span>Режим</span>
+                        <div class="rest-settings-segment" role="group" aria-label="Режим таймера">
+                            <button type="button" class="${mode === 'timer' ? 'is-active' : ''}" data-action="rest-sheet-mode" data-mode="timer">Таймер</button>
+                            <button type="button" class="${mode === 'stopwatch' ? 'is-active' : ''}" data-action="rest-sheet-mode" data-mode="stopwatch">Секундомер</button>
+                        </div>
+                    </div>
+                    ${hasCombo ? `
+                    <div class="rest-settings-row">
+                        <span>Переход между упражнениями</span>
+                        <div class="rest-settings-segment" role="group" aria-label="Переход между упражнениями комбо">
+                            <button type="button" class="${transition === 0 ? 'is-active' : ''}" data-action="rest-sheet-transition" data-seconds="0">0 сек</button>
+                            <button type="button" class="${transition === 15 ? 'is-active' : ''}" data-action="rest-sheet-transition" data-seconds="15">15 сек</button>
+                        </div>
+                    </div>` : ''}
+                </div>
+            </div>
+        `;
+        const close = () => {
+            document.removeEventListener('keydown', onKey);
+            sheet.remove();
+            this._restSettingsSheet = null;
+        };
+        const onKey = (event) => { if (event.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        this._restSettingsSheet = { sheet, close, app, session, exercise };
 
+        const rerender = () => {
+            const current = getExerciseRestSeconds(exercise);
+            const valueEl = sheet.querySelector('[data-rest-sheet-value]');
+            if (valueEl) valueEl.textContent = current > 0 ? this.formatTimer(current) : 'Выкл';
+            sheet.querySelectorAll('[data-action="rest-sheet-preset"]').forEach((btn) => {
+                btn.classList.toggle('is-active', Number(btn.dataset.seconds) === current);
+            });
+            const value = sheet.querySelector('[data-rest-sheet-value]');
+            const card = this.findExerciseCard(exercise.id);
+            const cardValue = card?.querySelector('.exercise-rest-config__value');
+            if (cardValue) cardValue.textContent = current > 0 ? this.formatTimer(current) : 'Выкл';
+        };
 
-    // HTML fragment rendered inside the exercise card template after each set
-    // row (except the last) when that set already has a measured rest time.
-    renderRestTimeInline(set) {
-        if (!set || set.rest_time_seconds == null) return '';
-        return `<div class="rest-time-inline flex items-center gap-1.5 ml-3 my-1 text-xs text-surface-600 dark:text-surface-300 font-mono tabular-nums font-semibold">`
-            + `<span aria-hidden="true" class="text-sm">⏱</span>`
-            + `<span class="text-surface-500 uppercase font-semibold text-[10px]">Отдых:</span>`
-            + `<span class="font-mono tabular-nums text-lime-600 dark:text-lime-400 font-bold">${this.formatTimer(set.rest_time_seconds)}</span>`
+        sheet.addEventListener('click', async (event) => {
+            if (event.target.closest('[data-rest-sheet-close]')) {
+                close();
+                return;
+            }
+            const preset = event.target.closest('[data-action="rest-sheet-preset"]');
+            if (preset) {
+                const seconds = Number(preset.dataset.seconds);
+                await this.applyExerciseRestSeconds(session, exercise, seconds);
+                rerender();
+                return;
+            }
+            const step = event.target.closest('[data-action="rest-sheet-step"]');
+            if (step) {
+                const next = Math.max(0, Math.min(600, getExerciseRestSeconds(exercise) + Number(step.dataset.step)));
+                await this.applyExerciseRestSeconds(session, exercise, next);
+                rerender();
+                return;
+            }
+            const autoBtn = event.target.closest('[data-action="rest-sheet-auto"]');
+            if (autoBtn) {
+                const next = autoBtn.getAttribute('aria-pressed') !== 'true';
+                autoBtn.setAttribute('aria-pressed', String(next));
+                autoBtn.classList.toggle('is-on', next);
+                this.setRestAutoStart(exercise.id, next);
+                return;
+            }
+            const modeBtn = event.target.closest('[data-action="rest-sheet-mode"]');
+            if (modeBtn) {
+                this.saveRestTimerMode(modeBtn.dataset.mode);
+                sheet.querySelectorAll('[data-action="rest-sheet-mode"]').forEach((btn) => {
+                    btn.classList.toggle('is-active', btn.dataset.mode === this.getStoredRestTimerMode());
+                });
+                return;
+            }
+            const transitionBtn = event.target.closest('[data-action="rest-sheet-transition"]');
+            if (transitionBtn) {
+                this.saveSupersetTransitionSeconds(Number(transitionBtn.dataset.seconds));
+                sheet.querySelectorAll('[data-action="rest-sheet-transition"]').forEach((btn) => {
+                    btn.classList.toggle('is-active', Number(btn.dataset.seconds) === this.supersetTransitionSeconds);
+                });
+            }
+        });
+        (document.getElementById('modals') || document.body).appendChild(sheet);
+    },
+
+    async applyExerciseRestSeconds(session, exercise, seconds, { silent = false } = {}) {
+        const value = Math.max(0, Math.min(600, Math.round(Number(seconds) || 0)));
+        if (!exercise) return;
+        const previous = exercise.rest_seconds;
+        exercise.rest_seconds = value;
+        for (const set of exercise.sets || []) {
+            if (!set.is_completed) set.rest_seconds = value;
+        }
+        const store = this.ensureRestTimerStore();
+        const state = store.getState();
+        if (state && (String(state.ownerExerciseId) === String(exercise.id)
+            || String(state.nextExerciseId) === String(exercise.id))) {
+            if (value <= 0) {
+                store.cancel();
+            } else if (state.mode !== 'stopwatch') {
+                store.setDuration(value);
+            }
+        }
+        this.saveRestTimerPreset(value > 0 ? value : this.getStoredRestTimerPreset());
+        if (this.sessionChanges) {
+            this.sessionChanges = this.getSessionChanges(this.currentSession || session);
+        }
+        this.recordSessionChangeEvent?.({ type: 'rest', exerciseId: exercise.id, value });
+
+        if (this.isLocalSession(session)) {
+            this.persistLocalSession(session);
+            this.autoSaveSession(session);
+            this.updateWorkoutMetricsUI(session);
+            return;
+        }
+        const token = this.app?.state?.tokens?.access;
+        if (!token || !this.isRealSetId(exercise.id)) return;
+        try {
+            await API.patch(`/workouts/sessions/${session.id}`, {
+                exercises: [{ id: exercise.id, rest_seconds: value }],
+            }, token);
+        } catch (error) {
+            if (!silent && !error?.offlineQueued) {
+                this.app?.showToast?.(error.message || 'Не удалось сохранить отдых', 'error');
+                exercise.rest_seconds = previous;
+            }
+        }
+    },
+
+    restTimeInlineHtml(seconds) {
+        const secs = Math.max(0, Math.floor(Number(seconds) || 0));
+        return `<div class="rest-time-inline">`
+            + `<span class="rest-time-inline__icon" aria-hidden="true">`
+            + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg>`
+            + `</span>`
+            + `<span class="rest-time-inline__label">Отдых</span>`
+            + `<span class="rest-time-inline__value">${this.formatTimer(secs)}</span>`
             + `</div>`;
     },
 
+    // Kept for history and older callers.
+    renderRestTimeInline(set) {
+        if (!set || set.rest_time_seconds == null) return '';
+        return this.restTimeInlineHtml(set.rest_time_seconds);
+    },
+
     applyRestTimeInline(setId, seconds) {
-        const row = document.querySelector(`[data-set-id="${String(setId)}"]`);
+        const row = document.querySelector(`.set-row[data-set-id="${String(setId)}"]`);
         if (!row) return;
         const existing = row.nextElementSibling;
         if (existing && existing.classList.contains('rest-time-inline')) {
@@ -526,11 +603,8 @@ export const timerMethods = {
         }
         if (seconds != null) {
             const wrapper = document.createElement('div');
-            wrapper.className = 'rest-time-inline flex items-center gap-1.5 ml-3 my-1 text-xs text-surface-600 dark:text-surface-300 font-mono tabular-nums font-semibold';
-            wrapper.innerHTML = `<span aria-hidden="true" class="text-sm">⏱</span>`
-                + `<span class="text-surface-500 uppercase font-semibold text-[10px]">Отдых:</span>`
-                + `<span class="font-mono tabular-nums text-lime-600 dark:text-lime-400 font-bold">${this.formatTimer(seconds)}</span>`;
-            row.parentNode.insertBefore(wrapper, row.nextSibling);
+            wrapper.innerHTML = this.restTimeInlineHtml(seconds);
+            row.parentNode.insertBefore(wrapper.firstElementChild, row.nextSibling);
         }
     },
 };

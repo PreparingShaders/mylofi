@@ -79,27 +79,44 @@ export const uiMethods = {
     
     showPage(pageName) {
         console.log(`[App] Showing page: ${pageName}`);
-        // The bottom nav and "back" always land on the diary; the nested workout
+        // The bottom nav and "back" always land on the workout home; nested
         // routes go through openWorkoutRoute() instead and must not be reset.
         if (pageName === 'workouts' && !this._keepWorkoutRoute) {
-            Workouts.setRoute({ tab: 'diary' });
+            Workouts.setRoute({ view: 'home' });
+            this._pendingWorkoutScroll = null;
         }
         this.markPageActive(pageName);
         this.saveState();
         this.updateHash(pageName);
-        this.renderPage(pageName);
+        const rendered = this.renderPage(pageName);
+        return rendered;
     },
 
     /**
-     * Open one of the nested workout routes (`workouts/templates`,
-     * `workouts/progress`, `workouts/progress/history`).
-     *
-     * It renders directly instead of going through showPage() so the tab is not
-     * reset to the diary, and it writes the hash first so a refresh/deep link
-     * lands on the same tab.
+     * Open one of the nested workout routes. It renders directly instead of
+     * going through showPage() so the route is not reset to home, and it writes
+     * the hash first so a refresh/deep link lands on the same view.
      */
     openWorkoutRoute(route = {}) {
+        this._pendingWorkoutScroll = route.scrollTo || null;
         Workouts.setRoute(route);
+        this.state.currentPage = 'workouts';
+        this.markPageActive('workouts');
+        this.saveState();
+        this.updateHash('workouts');
+        return Promise.resolve(this.renderPage('workouts')).then(() => {
+            this.applyPendingWorkoutScroll();
+        });
+    },
+
+    /**
+     * Return to the workouts home after finishing/cancelling a session (or
+     * leaving the tracking screen). Resets any nested route and hash so the
+     * user always lands on the new single-page home.
+     */
+    async returnToWorkoutsHome() {
+        Workouts.setRoute({ view: 'home' });
+        this._pendingWorkoutScroll = null;
         this.state.currentPage = 'workouts';
         this.markPageActive('workouts');
         this.saveState();
@@ -107,18 +124,37 @@ export const uiMethods = {
         return this.renderPage('workouts');
     },
 
+    replaceHash(hash) {
+        const clean = String(hash || '').replace(/^#/, '');
+        if (window.location.hash.slice(1) !== clean) {
+            window.history.replaceState(null, '', `#${clean}`);
+        }
+    },
+
     workoutHashForRoute(route = {}) {
-        const tab = route.tab || 'diary';
-        if (tab === 'templates') {
-            return route.id != null && route.id !== '' ? `workouts/templates/${route.id}` : 'workouts/templates';
+        const normalized = typeof Workouts.normalizeRoute === 'function'
+            ? Workouts.normalizeRoute(route)
+            : route;
+        switch (normalized.view) {
+            case 'templates':
+                return 'workouts/templates';
+            case 'template':
+                return `workouts/templates/${encodeURIComponent(normalized.id ?? '')}`;
+            case 'history':
+                return 'workouts/history';
+            case 'history-detail':
+                return `workouts/history/${encodeURIComponent(normalized.id ?? '')}`;
+            case 'records':
+                return 'workouts/records';
+            case 'exercise':
+                return `workouts/exercise/${encodeURIComponent(normalized.exercise ?? '')}`;
+            case 'program':
+                return normalized.id != null
+                    ? `workouts/program/${encodeURIComponent(normalized.id)}`
+                    : 'workouts/program';
+            default:
+                return 'workouts';
         }
-        if (tab === 'progress') {
-            if (route.sub === 'history') {
-                return route.id != null && route.id !== '' ? `workouts/progress/history/${route.id}` : 'workouts/progress/history';
-            }
-            return 'workouts/progress';
-        }
-        return 'workouts';
     },
 
     parseWorkoutHash(segments = []) {
@@ -127,15 +163,52 @@ export const uiMethods = {
             return { sessionId: a };
         }
         if (section === 'templates') {
-            return { route: { tab: 'templates', id: a != null ? a : null } };
+            return { route: a != null ? { view: 'template', id: a } : { view: 'templates' } };
+        }
+        if (section === 'program') {
+            return { route: a != null ? { view: 'program', id: a } : { view: 'program' } };
+        }
+        if (section === 'history') {
+            return { route: a != null ? { view: 'history-detail', id: a } : { view: 'history' } };
+        }
+        if (section === 'records') {
+            return { route: { view: 'records' } };
+        }
+        if (section === 'exercise' && a != null) {
+            let name = segments.slice(1).join('/');
+            try { name = decodeURIComponent(name); } catch (error) { /* keep raw */ }
+            return { route: { view: 'exercise', exercise: name } };
         }
         if (section === 'progress') {
-            if (a === 'history') {
-                return { route: { tab: 'progress', sub: 'history', id: b != null ? b : null } };
+            if (a === 'muscles') {
+                return { route: { view: 'home' }, redirect: 'workouts', fromLegacyRedirect: true };
             }
-            return { route: { tab: 'progress', sub: 'overview' } };
+            if (a === 'history') {
+                const target = b != null ? `workouts/history/${encodeURIComponent(b)}` : 'workouts/history';
+                return {
+                    route: b != null ? { view: 'history-detail', id: b } : { view: 'history' },
+                    redirect: target,
+                };
+            }
+            return {
+                route: { view: 'home', scrollTo: '#workouts-progress' },
+                redirect: 'workouts',
+                scrollTo: '#workouts-progress',
+            };
         }
-        return { route: { tab: 'diary' } };
+        return { route: { view: 'home' } };
+    },
+
+    applyPendingWorkoutScroll() {
+        const target = this._pendingWorkoutScroll;
+        this._pendingWorkoutScroll = null;
+        if (!target) return;
+        const run = () => {
+            const el = typeof target === 'string' ? document.querySelector(target) : null;
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else setTimeout(run, 0);
     },
     
     async renderPage(pageName) {
@@ -146,6 +219,7 @@ export const uiMethods = {
         // a blink on every tab switch.
         const cancelLoading = Components.deferredLoading(container);
         try {
+            if (pageName !== 'workouts') Workouts.destroyHome?.();
             if (pageName === 'nutrition') await Nutrition.render(container, this);
             else if (pageName === 'workouts') await Workouts.render(container, this);
             else if (pageName === 'camera') await Camera.render(container, this);
@@ -317,25 +391,31 @@ export const uiMethods = {
                 Workouts.renderWorkoutScreen(this.elements.pageContent, this, sessionId);
                 return;
             }
-            if (this.applyWorkoutRoute(parsed.route)) {
-                this.renderPage('workouts');
+            if (parsed.redirect) this.replaceHash(`#${parsed.redirect}`);
+            const route = { ...(parsed.route || { view: 'home' }) };
+            if (parsed.scrollTo && !route.scrollTo) route.scrollTo = parsed.scrollTo;
+            const changed = this.applyWorkoutRoute(route);
+            if (changed) {
+                Promise.resolve(this.renderPage('workouts')).then(() => this.applyPendingWorkoutScroll());
+            } else {
+                this.applyPendingWorkoutScroll();
+                if (Workouts.route?.view === 'home' && route.scrollTo == null && parsed.redirect === 'workouts') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
             }
             return;
         }
 
-        // The old bottom-level pages are now sub-modes of the workout tabs.
+        // Legacy bottom-level pages redirect into the new workout view routes.
         const legacy = {
-            history: { tab: 'progress', sub: 'history' },
-            statistics: { tab: 'progress', sub: 'overview' },
-            templates: { tab: 'templates' },
+            history: { route: { view: 'history' }, hash: 'workouts/history' },
+            statistics: { route: { view: 'home', scrollTo: '#workouts-progress' }, hash: 'workouts' },
+            templates: { route: { view: 'templates' }, hash: 'workouts/templates' },
         }[page];
         if (legacy) {
-            Workouts.setRoute(legacy);
-            this.state.currentPage = 'workouts';
-            this.markPageActive('workouts');
-            this.saveState();
-            this.updateHash('workouts');
-            this.renderPage('workouts');
+            this.replaceHash(`#${legacy.hash}`);
+            this.applyWorkoutRoute(legacy.route);
+            Promise.resolve(this.renderPage('workouts')).then(() => this.applyPendingWorkoutScroll());
             return;
         }
 
@@ -356,13 +436,17 @@ export const uiMethods = {
 
     /**
      * Point the Workouts singleton at a route. Returns true when the visible
-     * tab/sub-tab changed and the page needs a re-render.
+     * view changed and the page needs a re-render.
      */
     applyWorkoutRoute(route = {}) {
         const current = Workouts.route || {};
-        const changed = (route.tab || 'diary') !== (current.tab || 'diary')
-            || (route.sub || null) !== (current.sub || null)
-            || String(route.id ?? '') !== String(current.id ?? '');
+        const next = typeof Workouts.normalizeRoute === 'function'
+            ? Workouts.normalizeRoute(route)
+            : { view: 'home', id: null, exercise: null, scrollTo: null };
+        const changed = next.view !== (current.view || 'home')
+            || String(next.id ?? '') !== String(current.id ?? '')
+            || String(next.exercise ?? '') !== String(current.exercise ?? '');
+        this._pendingWorkoutScroll = route.scrollTo || null;
         Workouts.setRoute(route);
         this.state.currentPage = 'workouts';
         this.markPageActive('workouts');

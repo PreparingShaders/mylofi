@@ -44,7 +44,7 @@ export const actionMethods = {
                 this.toggleLandingMenu(false);
                 break;
             case 'view-history':
-                this.openWorkoutRoute({ tab: 'progress', sub: 'history' });
+                this.openWorkoutRoute({ view: 'history' });
                 break;
             case 'back-to-workouts':
                 // The user closed the workout on purpose: the resume handler
@@ -113,27 +113,33 @@ export const actionMethods = {
             case 'edit-anthropometrics':
                 Profile.openAnthropometricsModal();
                 break;
+            case 'open-ai-style-modal':
+                Profile.openStyleModal();
+                break;
+            case 'close-ai-style-modal':
+                Profile.closeStyleModal();
+                break;
             case 'set-ai-persona':
                 Profile.setPersona(
-                    this.elements.pageContent,
+                    Profile.getStyleContainer(),
                     event.target.closest('[data-action="set-ai-persona"]')?.dataset.value
                 );
                 break;
             case 'save-ai-persona':
-                await Profile.savePersona(this.elements.pageContent);
+                await Profile.savePersona(Profile.getStyleContainer());
                 break;
             case 'set-ai-address':
             case 'set-ai-length': {
                 const target = event.target.closest('[data-action]');
                 Profile.setManner(
-                    this.elements.pageContent,
+                    Profile.getStyleContainer(),
                     action === 'set-ai-address' ? 'address' : 'length',
                     target?.dataset.value
                 );
                 break;
             }
-            case 'toggle-ai-humor':
-                Profile.toggleHumor(this.elements.pageContent);
+            case 'reset-ai-tone':
+                Profile.resetTone(Profile.getStyleContainer());
                 break;
             case 'open-feedback-modal': {
                 const category = event.target.closest('[data-action="open-feedback-modal"]')?.dataset.category || 'question';
@@ -556,7 +562,15 @@ export const actionMethods = {
 
             // Validate workout has exercises with completed sets before confirmation
             const session = Workouts.currentSession;
+            let totalSets = 0;
+            let completedSets = 0;
             if (session) {
+                for (const ex of session.exercises || []) {
+                    for (const s of ex.sets || []) {
+                        totalSets += 1;
+                        if (s.is_completed) completedSets += 1;
+                    }
+                }
                 const hasValidExercises = session.exercises?.some(ex =>
                     ex.sets?.some(s => s.is_completed && (s.weight_kg > 0 || s.reps > 0 || s.duration_seconds > 0 || s.distance_m > 0))
                 );
@@ -574,9 +588,17 @@ export const actionMethods = {
                 }
             }
 
+            const remainingSets = Math.max(0, totalSets - completedSets);
+            const allSetsDone = totalSets > 0 && remainingSets === 0;
+            const finishMessage = allSetsDone
+                ? 'Все подходы выполнены — результат будет сохранён в истории тренировок.'
+                : remainingSets > 0
+                    ? `Невыполненные подходы (${remainingSets}) не будут сохранены. Выполнено ${completedSets} из ${totalSets}.`
+                    : 'Все невыполненные подходы не будут сохранены.';
+
             if (!await Components.confirmModal({
                 title: 'Завершить тренировку?',
-                message: 'Все невыполненные подходы не будут сохранены.',
+                message: finishMessage,
                 confirmText: 'Завершить',
                 confirmClass: 'bg-primary-600 hover:bg-primary-700 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold shadow-md',
                 cancelText: 'Назад'
@@ -601,12 +623,16 @@ export const actionMethods = {
 
             // Persist any in-flight rest timer so its elapsed seconds are recorded
             // on the previous set before the session is closed.
-            await Workouts.stopAndSaveRestTimer();
+            await Workouts.stopAndSaveRestTimer(sessionToComplete);
+            Workouts.clearSessionChangesState(sessionToComplete);
+            Workouts.ensureRestTimerStore().clearSession(
+                sessionToComplete.isLocal ? sessionToComplete.key : String(sessionToComplete.id)
+            );
 
             // A session created offline has no server id yet: close it locally and queue the request
             if (Workouts.completeLocalSession(this)) {
                 await Workouts.clearActiveSessionState(this);
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 return;
             }
 
@@ -647,7 +673,7 @@ export const actionMethods = {
                     // Use saved session reference since currentSession is now null
                     await Workouts.persistCompletedSessionLocally(sessionId, sessionToComplete);
                     this.showToast('Тренировка завершена! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                    await this.renderPage('workouts');
+                    await this.returnToWorkoutsHome();
                     return;
                 }
                 // Network failure: preserve local state, queue completion for retry, clear active session.
@@ -666,7 +692,7 @@ export const actionMethods = {
                         { offlineSessionKey: null }
                     );
                     this.showToast('Тренировка завершена локально! Сеть недоступна, данные будут синхронизированы при появлении связи', 'info');
-                    await this.renderPage('workouts');
+                    await this.returnToWorkoutsHome();
                     return;
                 }
                 // 401/404 or other HTTP error: persist locally so data survives a
@@ -683,11 +709,11 @@ export const actionMethods = {
                     ? 'Тренировка не найдена на сервере.'
                     : (e?.message || 'Ошибка завершения тренировки');
                 this.showToast(msg, 'error');
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 return;
             }
 
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
         } finally {
             // Always release the guard and the button, whatever path was taken.
             this.state.completingWorkout = false;
@@ -768,12 +794,19 @@ export const actionMethods = {
 
         // Cancel discards the in-flight rest timer (no save) and clears all
         // timer state so a continued workout starts fresh.
+        const cancellingSession = Workouts.currentSession;
         Workouts.dismissRestTimer();
+        if (cancellingSession) {
+            Workouts.clearSessionChangesState(cancellingSession);
+            try {
+                localStorage.removeItem(`workout_rest_timer_v1:${cancellingSession.isLocal ? cancellingSession.key : cancellingSession.id}`);
+            } catch (e) {}
+        }
 
         if (Workouts.cancelLocalSession(this)) {
             Workouts.clearActiveSessionState(this);
             this.state.workoutScreenDismissed = false;
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
             return;
         }
         // Defensive: local session key is not an integer — never send it to
@@ -783,7 +816,7 @@ export const actionMethods = {
             Workouts.markSessionCancelledLocally(sessionId);
             Workouts.clearActiveSessionState(this);
             this.showToast('Тренировка отменена', 'info');
-            await this.renderPage('workouts');
+            await this.returnToWorkoutsHome();
             this.state.workoutScreenDismissed = false;
             return;
         }
@@ -797,7 +830,7 @@ export const actionMethods = {
                 await Workouts.markSessionCancelledLocally(sessionId);
                 Workouts.clearActiveSessionState(this);
                 this.showToast('Тренировка отменена', 'info');
-                await this.renderPage('workouts');
+                await this.returnToWorkoutsHome();
                 this.state.workoutScreenDismissed = false;
                 return;
             }
@@ -805,5 +838,5 @@ export const actionMethods = {
             return;
         }
         this.state.workoutScreenDismissed = false;
-        await this.renderPage('workouts');
+        await this.returnToWorkoutsHome();
     },};

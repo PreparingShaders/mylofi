@@ -83,10 +83,24 @@ async def test_trends_average_the_previous_week_and_month(db_session, normal_use
     assert week["avg_protein_g"] == 95
     assert week["avg_fat_g"] == 85
     assert week["avg_carbs_g"] == 205
+    assert "avg_fiber_g" in week
+    assert "avg_sugar_g" in week
+    assert "avg_sodium_mg" in week
+    assert "days_over_sugar" in week
+    assert "days_over_sodium" in week
+    assert "days_under_fiber" in week
     assert week["days_over_fat"] == 1
     assert week["days_over_calories"] == 0
     assert week["days_over_carbs"] == 1
     assert week["days_under_protein"] == 2
+
+    # The 14-day window adds the third active day (5 Dec) without touching the
+    # shorter week that classifies today's overrun as repeated or first-time.
+    fortnight = trends["windows"][14]
+    assert fortnight["days_with_meals"] == 3
+    assert fortnight["avg_calories"] == 2100
+    assert fortnight["avg_fat_g"] == 97
+    assert fortnight["days_over_fat"] == 2
 
     month = trends["windows"][30]
     assert month["days_with_meals"] == 3
@@ -158,6 +172,103 @@ def test_dish_prompt_renders_the_trend_context():
 def test_dish_prompt_without_trends_has_no_trend_block():
     prompt = build_dish_prompt()
     assert "Тренд питания по прошлым дням" not in prompt
+
+
+def test_dish_prompt_passes_remaining_targets_and_todays_meals():
+    prompt = build_dish_prompt(
+        user_goal="lose",
+        targets={
+            "target_calories": 2000,
+            "target_protein_g": 150,
+            "target_fat_g": 80,
+            "target_carbs_g": 200,
+            "target_fiber_g": 28,
+            "target_sugar_g": 22,
+            "target_sodium_mg": 2000,
+        },
+        current_balance={
+            "calories": 1800,
+            "protein_g": 100,
+            "fat_g": 70,
+            "carbs_g": 150,
+            "fiber_g": 12,
+            "sugar_g": 10,
+            "sodium_mg": 1500,
+        },
+        today_meals=[
+            {
+                "time": "08:30",
+                "dish_name": "Овсянка с ягодами",
+                "calories": 350,
+                "protein_g": 12,
+                "fat_g": 6,
+                "carbs_g": 58,
+            },
+            {
+                "time": "13:10",
+                "dish_name": "Куриная грудка с рисом",
+                "calories": 520,
+                "protein_g": 45,
+                "fat_g": 12,
+                "carbs_g": 60,
+            },
+        ],
+    )
+
+    assert "Остаток до дневных норм перед этим приёмом" in prompt
+    assert "жиры 10 г" in prompt
+    assert "калории 200 ккал" in prompt
+    assert "Сегодня уже съедено до этого блюда" in prompt
+    assert "- 08:30: Овсянка с ягодами (350 ккал, белки 12 г, жиры 6 г, углеводы 58 г)" in prompt
+    assert "- 13:10: Куриная грудка с рисом" in prompt
+    assert "18. СЕГОДНЯШНИЙ РАЦИОН И РЕШЕНИЕ О ПРИЁМЕ ПИЩИ" in prompt
+    assert "Не пиши «запас почти закончился», «почти лимит» или «близко к норме»" in prompt
+    # The context is internal: the no-macro-digits rule stays in force.
+    assert "НОЛЬ ЦИФР МАКРОСОВ" in prompt
+
+
+def test_dish_prompt_limits_todays_meal_list_and_keeps_the_newest():
+    meals = [
+        {"time": f"{8 + i:02d}:00", "dish_name": f"Блюдо {i}", "calories": 100}
+        for i in range(20)
+    ]
+    prompt = build_dish_prompt(today_meals=meals)
+
+    assert "Блюдо 0" not in prompt
+    assert "Блюдо 19" in prompt
+    assert "показаны последние 12 из 20 приёмов" in prompt
+
+
+def test_trend_context_includes_two_weeks_and_new_nutrient_counts():
+    prompt = build_dish_prompt(
+        trends={
+            "windows": {
+                14: {
+                    "days": 14,
+                    "days_with_meals": 6,
+                    "avg_calories": 2300,
+                    "avg_protein_g": 110,
+                    "avg_fat_g": 95,
+                    "avg_carbs_g": 260,
+                    "avg_fiber_g": 14,
+                    "avg_sugar_g": 45,
+                    "avg_sodium_mg": 2800,
+                    "days_over_fat": 3,
+                    "days_over_sugar": 2,
+                    "days_over_sodium": 4,
+                    "days_under_fiber": 5,
+                }
+            }
+        }
+    )
+
+    assert "Средние за предыдущие 14 дней" in prompt
+    assert "клетчатка 14 г" in prompt
+    assert "свободный сахар 45 г" in prompt
+    assert "натрий 2800 мг" in prompt
+    assert "сахар - 2" in prompt
+    assert "натрий - 4" in prompt
+    assert "недобор клетчатки - 5" in prompt
 
 
 def test_daily_summary_prompt_renders_the_trend_and_rule():

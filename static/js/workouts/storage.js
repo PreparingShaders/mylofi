@@ -189,10 +189,13 @@ export const storageMethods = {
                 const cardio = exerciseType !== 'weight_reps';
                 return {
                     name: ex.name,
+                    catalog_id: ex.catalog_id ?? null,
                     order: ex.order || 0,
                     notes: ex.notes || null,
                     exercise_type: exerciseType,
                     equipment: ex.equipment ?? null,
+                    rest_seconds: cardio ? null : (ex.rest_seconds ?? null),
+                    superset_group: ex.superset_group ?? null,
                     sets: (ex.sets || []).map(set => ({
                         set_number: set.set_number,
                         weight_kg: cardio ? null : (set.weight_kg ?? null),
@@ -323,6 +326,7 @@ export const storageMethods = {
             }
         } catch (e) {}
         this.setCurrentSession(null);
+        this.restTimerStore?.suspendTicker?.();
         // Single source of truth: also null the app-level mirrors so a later
         // saveState() (navigation/showPage) cannot re-persist the closed
         // session's active_session_id / active_workout and resurrect the card.

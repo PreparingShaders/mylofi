@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import BodyMeasurement
 from app.services.nutrition import local_day_of, utcnow
-from app.services.nutrition_targets import calculate_macro_targets
+from app.services.nutrition_targets import apply_formula_targets, calculate_macro_targets
 
 WEIGHT_MIN_KG = 30.0
 WEIGHT_MAX_KG = 300.0
@@ -541,6 +541,10 @@ async def record_weight(
         latest_exact_date = max_result.scalar_one_or_none()
         if latest_exact_date is None or target_date >= latest_exact_date:
             user.weight_kg = weight_value
+            # A new weight changes the Mifflin-St Jeor result, so formula-mode
+            # targets are refreshed in the same transaction. Manual targets
+            # stay exactly as the user typed them.
+            apply_formula_targets(user)
 
     return record
 

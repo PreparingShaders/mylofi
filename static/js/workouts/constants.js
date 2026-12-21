@@ -21,6 +21,9 @@ export const LOCAL_AI_ANALYSIS_KEY = 'ai_analysis_session_';
 export const OFFLINE_START_MESSAGE = 'Нет подключения к интернету. Тренировка создана локально и будет синхронизирована при появлении связи';
 export const REST_TIMER_MODE_KEY = 'restTimerMode';
 export const REST_TIMER_PRESET_KEY = 'restTimerLastPreset';
+export const SUPERSET_TRANSITION_KEY = 'supersetTransitionSeconds';
+export const REST_AUTO_START_KEY = 'workoutRestAutoStart_v1';
+export const ACTIVE_EXERCISE_KEY_PREFIX = 'workout_active_exercise_v1:';
 
 // Styles and geometry for the workout screen and the weight/reps drum picker.
 export const TOGGLE_BASE = 'flex-shrink-0 w-9 h-9 rounded-2xl text-lg font-bold transition-all flex items-center justify-center';
@@ -47,3 +50,18 @@ export const CAROUSEL_GAP_PX = 16;
 // Icon-only split action next to "Начать тренировку": the label lives in the
 // title and the aria-label so the button is not a mystery on a phone.
 export const AI_START_ICON = '\u{1F916}';
+
+// Single source of truth for the AI program disclaimer shown on cards, in the
+// template detail and before the first launch of an AI-generated workout.
+export const AI_PROGRAM_DISCLAIMER =
+    'Тренировка составлена ИИ-тренером в информационных целях. Это совет, ' +
+    'а не медицинская рекомендация и не гарантия результата. Выполняйте ' +
+    'упражнения с учётом состояния здоровья; при боли или ухудшении ' +
+    'самочувствия остановитесь и обратитесь к врачу. Ответственность за ' +
+    'выполнение и последствия лежит на пользователе.';
+
+export const AI_PROGRAM_BADGE = '✦ ИИ-тренер составил программу';
+export const AI_PROGRAM_BADGE_SHORT = '✦ От ИИ-тренера';
+export const AI_TEMPLATE_ACK_KEY = 'ai_template_disclaimer_ack_v1';
+export const PROGRAM_WIZARD_DRAFT_KEY = 'workout_program_wizard_draft_v1';
+export const PROGRAM_WIZARD_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;

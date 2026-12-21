@@ -1,12 +1,20 @@
 from datetime import date, datetime
-from typing import Annotated, Optional, List
+from typing import Annotated, Literal, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated as TypingAnnotated
 from enum import Enum
 
-
 from app.core.timeutils import as_utc
+
+
+def _muscle_map():
+    # Imported lazily: app.services.__init__ eagerly imports auth/workout, which
+    # in turn import app.schemas. A module-level import here would create a
+    # circular import during pytest collection.
+    from app.services import muscle_map
+
+    return muscle_map
 
 
 # JSON only: the Python object keeps whatever the row carried, and only the wire
@@ -208,6 +216,10 @@ class UserUpdate(BaseModel):
     ai_address_style: Optional[AiAddressStyle] = None
     ai_response_length: Optional[AiResponseLength] = None
     ai_humor_enabled: Optional[bool] = None
+    ai_tone_kindness: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_directness: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_humor: Optional[int] = Field(None, ge=0, le=100)
+    ai_tone_sarcasm: Optional[int] = Field(None, ge=0, le=100)
 
 
 class AnthropometricsUpdate(BaseModel):
@@ -285,10 +297,15 @@ class UserResponse(UserBase):
     ai_address_style: Optional[str] = None
     ai_response_length: Optional[str] = None
     ai_humor_enabled: Optional[bool] = None
+    ai_tone_kindness: Optional[int] = None
+    ai_tone_directness: Optional[int] = None
+    ai_tone_humor: Optional[int] = None
+    ai_tone_sarcasm: Optional[int] = None
     meal_ai_daily_count: int = 0
     last_meal_ai_date: Optional[date] = None
     last_workout_ai_analysis_at: Optional[datetime] = None
     last_nutrition_ai_analysis_at: Optional[datetime] = None
+    last_workout_program_at: Optional[datetime] = None
     created_workouts_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -309,6 +326,7 @@ class UsageLimits(BaseModel):
     meal_ai: UsageLimitEntry
     workout_ai: UsageLimitEntry
     nutrition_ai: UsageLimitEntry
+    program_ai: UsageLimitEntry
     combined_ai: UsageLimitEntry
 
 
@@ -713,6 +731,7 @@ class DailySummaryResponse(BaseModel):
 # Workout schemas
 class WorkoutTemplateExerciseBase(BaseModel):
     name: str = Field(max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: int = 0
     target_sets: int = Field(default=3, ge=1)
     target_reps: Optional[int] = Field(default=10, ge=1)
@@ -721,6 +740,7 @@ class WorkoutTemplateExerciseBase(BaseModel):
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: str = Field(default="weight_reps", max_length=32)
     rest_seconds: int = Field(default=90, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
 
@@ -730,6 +750,7 @@ class WorkoutTemplateExerciseCreate(WorkoutTemplateExerciseBase):
 
 class WorkoutTemplateExerciseUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: Optional[int] = None
     target_sets: Optional[int] = Field(None, ge=1)
     target_reps: Optional[int] = Field(None, ge=1)
@@ -738,6 +759,7 @@ class WorkoutTemplateExerciseUpdate(BaseModel):
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: Optional[str] = Field(None, max_length=32)
     rest_seconds: Optional[int] = Field(None, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
 
@@ -756,6 +778,8 @@ class WorkoutTemplateBase(BaseModel):
 
 class WorkoutTemplateCreate(WorkoutTemplateBase):
     exercises: List[WorkoutTemplateExerciseCreate] = []
+    # Provenance survives duplication: a copy of an AI day stays marked as AI.
+    source: Literal["manual", "ai"] = "manual"
 
 
 class WorkoutTemplateUpdate(BaseModel):
@@ -770,6 +794,9 @@ class WorkoutTemplateResponse(WorkoutTemplateBase):
 
     id: int
     user_id: int
+    source: str = "manual"
+    program_id: Optional[int] = None
+    program_day_index: Optional[int] = None
     exercises: List[WorkoutTemplateExerciseResponse] = []
     created_at: datetime
     updated_at: datetime
@@ -787,6 +814,7 @@ class WorkoutSetBase(BaseModel):
     reps: Optional[int] = Field(None, ge=0)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: bool = False
+    set_type: str = Field(default="normal", max_length=16)
     # Rest target for this set (what the plan asked for) and rest measured after
     # it (what the user actually took). Two fields, because the gap between them
     # is the only thing a rest timer can tell us.
@@ -822,6 +850,7 @@ class WorkoutSetUpdate(BaseModel):
     reps: Optional[int] = Field(None, ge=1)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: Optional[bool] = None
+    set_type: Optional[str] = Field(None, max_length=16)
     rest_seconds: Optional[int] = Field(None, ge=0)
     rest_time_seconds: Optional[int] = Field(None, ge=0)
     duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
@@ -846,6 +875,7 @@ class CreateSetRequest(BaseModel):
 
     exercise_id: int = Field(gt=0)
     set_number: Optional[int] = Field(None, ge=1)
+    set_type: str = Field(default="normal", max_length=16)
     weight_kg: Optional[float] = None
     reps: Optional[int] = Field(None, ge=1)
     rest_seconds: Optional[int] = Field(None, ge=0)
@@ -864,14 +894,29 @@ class AddExerciseToSessionRequest(BaseModel):
     target_sets: Optional[int] = Field(None, ge=1)
     default_reps: Optional[int] = Field(None, ge=1)
     default_rest_seconds: Optional[int] = Field(None, ge=0)
+    superset_group: Optional[str] = Field(None, max_length=8)
+    target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
+    target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+
+
+class ReplaceExerciseRequest(BaseModel):
+    """Replace an active session exercise with another catalog row."""
+
+    catalog_id: int = Field(gt=0)
+    client_request_id: Optional[str] = Field(None, max_length=64)
 
 
 class WorkoutSessionExerciseBase(BaseModel):
     name: str = Field(max_length=255)
+    # The server snapshots targets from this catalog row; client-sent targets
+    # are never trusted or accepted on session payloads.
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: int = 0
     notes: Optional[str] = None
     exercise_type: str = Field(default="weight_reps", max_length=32)
     equipment: Optional[str] = Field(None, max_length=50)
+    rest_seconds: Optional[int] = Field(None, ge=0, le=600)
+    superset_group: Optional[str] = Field(None, max_length=8)
 
 
 class WorkoutSessionExerciseCreate(WorkoutSessionExerciseBase):
@@ -881,10 +926,13 @@ class WorkoutSessionExerciseCreate(WorkoutSessionExerciseBase):
 class WorkoutSessionExerciseUpdate(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = Field(None, max_length=255)
+    catalog_id: Optional[int] = Field(None, gt=0)
     order: Optional[int] = None
     notes: Optional[str] = None
     exercise_type: Optional[str] = Field(None, max_length=32)
     equipment: Optional[str] = Field(None, max_length=50)
+    rest_seconds: Optional[int] = Field(None, ge=0, le=600)
+    superset_group: Optional[str] = Field(None, max_length=8)
     sets: Optional[List[WorkoutSetItem]] = None
 
 
@@ -893,6 +941,9 @@ class WorkoutSessionExerciseResponse(WorkoutSessionExerciseBase):
 
     id: int
     session_id: int
+    muscle_targets_json: Optional[str] = None
+    muscle_targets: List[dict] = Field(default_factory=list)
+    substituted_for_id: Optional[int] = None
     sets: List[WorkoutSetResponse] = []
 
 
@@ -935,6 +986,8 @@ class WorkoutSessionResponse(WorkoutSessionBase):
 
     id: int
     user_id: int
+    program_id: Optional[int] = None
+    program_day_index: Optional[int] = None
     status: WorkoutSessionStatus
     started_at: datetime
     completed_at: Optional[datetime] = None
@@ -975,6 +1028,62 @@ class WorkoutGoal(str, Enum):
     ENDURANCE = "endurance"
 
 
+class ExerciseMuscleTargetIn(BaseModel):
+    muscle_group: Optional[str] = Field(None, max_length=50)
+    region: Optional[str] = Field(None, max_length=64)
+    role: Literal["primary", "secondary"] = "primary"
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        registry = _muscle_map()
+        if self.region:
+            region = registry.normalize_region_key(self.region)
+            entry = registry.MUSCLE_REGIONS.get(region)
+            if entry is None:
+                raise ValueError(f"Неизвестный регион мышцы: {self.region}")
+            if self.muscle_group and self.muscle_group != entry["group"]:
+                raise ValueError("Регион не принадлежит указанной группе мышц")
+            self.region = region
+            self.muscle_group = entry["group"]
+        else:
+            if not self.muscle_group or not registry.is_body_group(self.muscle_group):
+                raise ValueError("Укажите регион или известную группу мышц тела")
+        return self
+
+
+class ExerciseMuscleTargetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    muscle_group: str
+    region: Optional[str] = None
+    role: str
+
+
+def _validate_target_list(targets: List[ExerciseMuscleTargetIn], *, muscle_group: Optional[str] = None) -> None:
+    """Duplicate and minimum-role checks shared by create/update schemas."""
+    seen = set()
+    for target in targets:
+        key = ("region", target.region) if target.region else ("group", target.muscle_group)
+        if key in seen:
+            raise ValueError("Повторяющаяся цель мышцы")
+        seen.add(key)
+
+    if not targets:
+        return
+    if muscle_group == "cardio":
+        raise ValueError("Для кардио цели мышц не задаются")
+    if not any(target.role == "primary" for target in targets):
+        raise ValueError("Нужна хотя бы одна основная цель мышцы")
+    if muscle_group == "full_body":
+        groups = {target.muscle_group for target in targets}
+        if len(groups) < 2:
+            raise ValueError("Для полного тела нужны цели минимум в двух группах мышц")
+    body_groups = _muscle_map().BODY_MUSCLE_GROUPS
+    for target in targets:
+        if target.muscle_group not in body_groups:
+            raise ValueError("Цель должна относиться к группе мышц тела")
+
+
 class ExerciseCatalogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -986,6 +1095,7 @@ class ExerciseCatalogResponse(BaseModel):
     is_compound: bool
     exercise_type: str
     description: Optional[str] = None
+    muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -997,6 +1107,12 @@ class ExerciseCatalogCreate(BaseModel):
     is_compound: bool = True
     exercise_type: str = Field(default="weight_reps", max_length=32)
     description: Optional[str] = None
+    targets: List[ExerciseMuscleTargetIn] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_targets(self):
+        _validate_target_list(self.targets, muscle_group=self.muscle_group)
+        return self
 
 
 class ExerciseCatalogUpdate(BaseModel):
@@ -1006,6 +1122,13 @@ class ExerciseCatalogUpdate(BaseModel):
     is_compound: Optional[bool] = None
     exercise_type: Optional[str] = Field(None, max_length=32)
     description: Optional[str] = None
+    targets: Optional[List[ExerciseMuscleTargetIn]] = None
+
+    @model_validator(mode="after")
+    def validate_targets(self):
+        if self.targets is not None:
+            _validate_target_list(self.targets, muscle_group=self.muscle_group)
+        return self
 
 
 class BuildWorkoutSessionRequest(BaseModel):
@@ -1036,6 +1159,106 @@ class QuickStartWorkoutResponse(BaseModel):
     session_id: int
 
 
+class MuscleMapTargetRange(BaseModel):
+    min: float
+    max: float
+
+
+class MuscleMapWindow(BaseModel):
+    acute_days: int = 7
+    baseline_days: int = 21
+
+
+class MuscleMapGroup(BaseModel):
+    primary_sets_7d: float = 0.0
+    secondary_sets_7d: float = 0.0
+    stimulus_sets_7d: float = 0.0
+    baseline_weekly_stimulus_sets: float = 0.0
+    load_level: int = 0
+    sessions_7d: int = 0
+    min_session_interval_hours: Optional[float] = None
+    last_trained_at: Optional[datetime] = None
+    fatigue_score: float = 0.0
+    recovery_pct: float = 100.0
+    recovery_status: str = "no_data"
+    regional_coverage: float = 0.0
+    volume_status: str = "no_data"
+    target_weekly: Optional[MuscleMapTargetRange] = None
+    ramp_rate: Optional[float] = None
+    mapping_confidence: Optional[str] = None
+
+
+class MuscleMapRegion(BaseModel):
+    group: str
+    primary_sets_7d: float = 0.0
+    secondary_sets_7d: float = 0.0
+    stimulus_sets_7d: float = 0.0
+    baseline_weekly_stimulus_sets: float = 0.0
+    load_level: int = 0
+    target_weekly: Optional[MuscleMapTargetRange] = None
+    balance_status: str = "insufficient_data"
+    mapping_confidence: Optional[str] = None
+
+
+class MuscleMapOverall(BaseModel):
+    has_data: bool = False
+    history_days: float = 0.0
+    confidence: str = "low"
+    mapping_coverage: float = 0.0
+    mapping_confidence: Optional[str] = None
+    invalid_events_count: int = 0
+
+
+class MuscleMapInsight(BaseModel):
+    code: str
+    severity: str = "info"
+    group: Optional[str] = None
+    region: Optional[str] = None
+    related_region: Optional[str] = None
+    metrics: dict = Field(default_factory=dict)
+
+
+class MuscleMapUnmapped(BaseModel):
+    sets: int = 0
+    ambiguous_sets: int = 0
+    exercises: List[str] = Field(default_factory=list)
+    ambiguous_exercises: List[str] = Field(default_factory=list)
+    mapping_confidence: Optional[str] = None
+
+
+class MuscleMapCardioMuscle(BaseModel):
+    minutes_7d: float = 0.0
+    load_level: int = 0
+
+
+class MuscleMapCardio(BaseModel):
+    minutes_7d: float = 0.0
+    seconds_7d: int = 0
+    baseline_weekly_minutes: float = 0.0
+    load_level: int = 0
+    sessions_7d: int = 0
+    last_cardio_at: Optional[datetime] = None
+    recovery_status: str = "no_data"
+    volume_status: str = "below_target"
+    target_weekly: MuscleMapTargetRange = Field(
+        default_factory=lambda: MuscleMapTargetRange(min=120.0, max=180.0)
+    )
+    muscles: dict[str, MuscleMapCardioMuscle] = Field(default_factory=dict)
+
+
+class WorkoutMuscleMapResponse(BaseModel):
+    algorithm_version: int = 1
+    basis: str = "stimulus_sets"
+    generated_at: datetime
+    window: MuscleMapWindow
+    groups: dict[str, MuscleMapGroup]
+    regions: dict[str, MuscleMapRegion]
+    cardio: MuscleMapCardio = Field(default_factory=MuscleMapCardio)
+    overall: MuscleMapOverall
+    insights: List[MuscleMapInsight] = Field(default_factory=list)
+    unmapped: MuscleMapUnmapped
+
+
 # WebSocket schemas
 class WSMessageType(str, Enum):
     MEAL_UPDATE = "meal_update"
@@ -1044,6 +1267,7 @@ class WSMessageType(str, Enum):
     PING = "ping"
     PONG = "pong"
     WORKOUT_PLAN_READY = "workout_plan_ready"
+    WORKOUT_PROGRAM_READY = "workout_program_ready"
     DAILY_SUMMARY_READY = "daily_summary_ready"
 
 
@@ -1078,6 +1302,24 @@ from app.schemas.ai_workout import (  # noqa: E402
     AIWorkoutSummaryResponse,
     WorkoutCompletionRequest,
     WorkoutCompletionResponse,
+)
+from app.schemas.workout_program import (  # noqa: E402
+    ProgramDayExerciseResponse,
+    ProgramDayResponse,
+    ProgramGenerateRequest,
+    ProgramGenerateResponse,
+    ProgramLimitations,
+    ProgramLimitInfo,
+    ProgramPreferencesPayload,
+    ProgramProgress,
+    WorkoutHistoryHints,
+    WorkoutPreferencesResponse,
+    WorkoutProfileHints,
+    WorkoutProgramCreateRequest,
+    WorkoutProgramDayCreate,
+    WorkoutProgramDayOrderRequest,
+    WorkoutProgramResponse,
+    WorkoutProgramUpdate,
 )
 
 __all__ = [
@@ -1165,6 +1407,22 @@ __all__ = [
     "AIWorkoutRecommendation",
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
+    "ProgramDayExerciseResponse",
+    "ProgramDayResponse",
+    "ProgramGenerateRequest",
+    "ProgramGenerateResponse",
+    "ProgramLimitations",
+    "ProgramLimitInfo",
+    "ProgramPreferencesPayload",
+    "ProgramProgress",
+    "WorkoutHistoryHints",
+    "WorkoutPreferencesResponse",
+    "WorkoutProfileHints",
+    "WorkoutProgramCreateRequest",
+    "WorkoutProgramDayCreate",
+    "WorkoutProgramDayOrderRequest",
+    "WorkoutProgramResponse",
+    "WorkoutProgramUpdate",
     "FeedbackCategory",
     "FeedbackStatus",
     "FeedbackResponse",

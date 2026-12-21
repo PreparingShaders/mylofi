@@ -136,15 +136,26 @@ def test_prompt_no_longer_tells_the_model_to_quote_macro_numbers():
     assert "белки 80 г" in prompt
 
 
-def test_sarcastic_persona_teases_the_dish_not_the_user():
+def test_sarcastic_persona_teases_the_dish_with_friendly_user_jabs():
     sarcastic = PERSONA_PROMPTS["sarcastic"]
     assert "иронией" in sarcastic
     assert "блюдом" in sarcastic
-    # explicitly not aimed at the user
-    assert "не над человеком" in sarcastic
-    assert "насмешек над пользователем" in sarcastic
-    # J.A.R.V.I.S. is its own voice now, not a label for irony
+    # Friendly jabs at the user's choices are allowed, but the person is not.
+    assert "подколы" in sarcastic
+    assert "не насмехайся над личностью" in sarcastic
+    assert "не вызывай стыд" in sarcastic
+    # J.A.R.V.I.S. is its own voice, not a label for irony
     assert "Джарвиса" not in sarcastic
+
+
+def test_dish_prompt_requires_voice_and_assessment_in_every_text_field():
+    prompt = _prompt("sarcastic")
+    assert "17. ГОЛОС И ОЦЕНКА В КАЖДОМ ПОЛЕ" in prompt
+    assert "4. ОЦЕНКА И КОММЕНТАРИЙ" in prompt
+    assert "а не сухим описанием состава" in prompt
+    assert "не как перечисление увиденного на фото" in prompt
+    assert "Голос персоны и выбранные уровни тона обязательны во всех трёх текстовых полях" in prompt
+    assert "Нейтральное перечисление ингредиентов без оценки запрещено" in prompt
 
 
 def test_jarvis_persona_is_the_formal_assistant():

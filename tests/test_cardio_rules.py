@@ -22,6 +22,8 @@ from app.models import (
 from app.schemas import OfflineSessionSyncRequest, WorkoutSetCreate
 from app.services.exercise_data import (
     CARDIO_EXERCISES,
+    CURATED_EXERCISE_SEED,
+    DDX_CARDIO_EXERCISES,
     DURATION_ONLY_EXERCISES,
     EQUIPMENT,
     MUSCLE_GROUPS,
@@ -63,6 +65,26 @@ def test_cardio_catalog_is_russian_and_typed() -> None:
         assert item["equipment"] in EQUIPMENT
         assert not any("A" <= ch <= "z" for ch in item["name"])
     assert DURATION_ONLY_EXERCISES == ["Планка", "Боковая планка"]
+
+
+def test_ddx_cardio_catalog_adds_skill_line_and_bike_variants() -> None:
+    assert len(DDX_CARDIO_EXERCISES) == 10
+    assert {item["equipment"] for item in DDX_CARDIO_EXERCISES} == {
+        "skillmill",
+        "ski_erg",
+        "air_bike",
+        "bike",
+        "elliptical",
+        "stair_climber",
+    }
+    for item in DDX_CARDIO_EXERCISES:
+        assert item["muscle_group"] == "cardio"
+        assert item["equipment"] in EQUIPMENT
+        assert item["exercise_type"] in {"duration_only", "duration_distance"}
+        assert not any("A" <= ch <= "z" for ch in item["name"])
+    curated = {item["name"]: item for item in CURATED_EXERCISE_SEED}
+    for item in DDX_CARDIO_EXERCISES:
+        assert curated[item["name"]]["exercise_type"] == item["exercise_type"]
 
 
 def test_cardio_set_schema_accepts_null_reps() -> None:

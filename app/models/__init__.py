@@ -99,6 +99,13 @@ class User(Base):
     ai_response_length: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     ai_humor_enabled: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
+    # Tone scales (0..100). NULL means "not customised, use the persona defaults";
+    # a stored number overrides that scale in every prompt.
+    ai_tone_kindness: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_directness: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_humor: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ai_tone_sarcasm: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     # Push notifications
     push_subscription: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -111,6 +118,8 @@ class User(Base):
     last_meal_ai_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     last_workout_ai_analysis_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_nutrition_ai_analysis_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Weekly quota anchor for AI workout programs (`program_ai` limit).
+    last_workout_program_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_workouts_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
 
     # Activity tracking
@@ -144,6 +153,12 @@ class User(Base):
     )
     synergy_events: Mapped[list["SynergyEvent"]] = relationship(
         "SynergyEvent", back_populates="user", cascade="all, delete-orphan"
+    )
+    workout_programs: Mapped[list["WorkoutProgram"]] = relationship(
+        "WorkoutProgram", back_populates="user", cascade="all, delete-orphan"
+    )
+    workout_preferences: Mapped[Optional["UserWorkoutPreferences"]] = relationship(
+        "UserWorkoutPreferences", back_populates="user", cascade="all, delete-orphan", uselist=False
     )
 
 
@@ -436,6 +451,83 @@ class SynergyEvent(Base):
     )
 
 
+class WorkoutProgram(Base):
+    """A named multi-day workout plan whose days are ordinary templates."""
+
+    __tablename__ = "workout_programs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    goal: Mapped[str] = mapped_column(String(32), default="general", server_default=text("'general'"), nullable=False)
+    split_type: Mapped[str] = mapped_column(String(32), default="custom", server_default=text("'custom'"), nullable=False)
+    days_per_week: Mapped[int] = mapped_column(Integer, default=3, server_default=text("3"), nullable=False)
+    duration_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="manual", server_default=text("'manual'"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="draft", server_default=text("'draft'"), nullable=False)
+    ai_status: Mapped[str] = mapped_column(String(16), default="none", server_default=text("'none'"), nullable=False)
+    ai_error: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    generation_mode: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    preferences_json: Mapped[str] = mapped_column(Text, default="{}", server_default=text("'{}'"), nullable=False)
+    warnings_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ai_prompt_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    activated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    generated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped["User"] = relationship("User", back_populates="workout_programs")
+    days: Mapped[list["WorkoutTemplate"]] = relationship(
+        "WorkoutTemplate",
+        back_populates="program",
+        foreign_keys="WorkoutTemplate.program_id",
+        order_by="WorkoutTemplate.program_day_index",
+    )
+
+    __table_args__ = (
+        Index("ix_workout_programs_user_status", "user_id", "status"),
+        Index(
+            "ux_workout_programs_one_active_per_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
+    )
+
+
+class UserWorkoutPreferences(Base):
+    """Saved answers of the workout program wizard, one row per user."""
+
+    __tablename__ = "user_workout_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    goal: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    experience: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    days_per_week: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    duration_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    split_preference: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    cardio_preference: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    equipment_json: Mapped[str] = mapped_column(Text, default="[]", server_default=text("'[]'"), nullable=False)
+    limitations_json: Mapped[str] = mapped_column(Text, default="{}", server_default=text("'{}'"), nullable=False)
+    preferred_exercise_ids_json: Mapped[str] = mapped_column(Text, default="[]", server_default=text("'[]'"), nullable=False)
+    excluded_exercise_ids_json: Mapped[str] = mapped_column(Text, default="[]", server_default=text("'[]'"), nullable=False)
+    focus_muscles_json: Mapped[str] = mapped_column(Text, default="[]", server_default=text("'[]'"), nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped["User"] = relationship("User", back_populates="workout_preferences")
+
+
 class WorkoutTemplate(Base):
     __tablename__ = "workout_templates"
 
@@ -444,14 +536,36 @@ class WorkoutTemplate(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    program_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("workout_programs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    program_day_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Provenance for the AI badge/disclaimer: `manual` | `ai`.
+    source: Mapped[str] = mapped_column(
+        String(16), default="manual", server_default=text("'manual'"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
     user: Mapped["User"] = relationship("User", back_populates="workout_templates")
+    program: Mapped[Optional["WorkoutProgram"]] = relationship(
+        "WorkoutProgram", back_populates="days", foreign_keys=[program_id]
+    )
     exercises: Mapped[list["WorkoutTemplateExercise"]] = relationship(
         "WorkoutTemplateExercise", back_populates="template", cascade="all, delete-orphan", order_by="WorkoutTemplateExercise.order"
+    )
+
+    __table_args__ = (
+        Index(
+            "ux_workout_templates_program_day",
+            "program_id",
+            "program_day_index",
+            unique=True,
+            postgresql_where=text("program_id IS NOT NULL AND program_day_index IS NOT NULL"),
+            sqlite_where=text("program_id IS NOT NULL AND program_day_index IS NOT NULL"),
+        ),
     )
 
 
@@ -461,6 +575,12 @@ class WorkoutTemplateExercise(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     template_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_templates.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    catalog_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     target_sets: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     # Cardio templates carry time/distance targets instead of reps.
@@ -472,6 +592,8 @@ class WorkoutTemplateExercise(Base):
         String(32), default="weight_reps", server_default=text("'weight_reps'"), nullable=False
     )
     rest_seconds: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    # Explicit superset (combo) group: A..D, NULL outside a combo.
+    superset_group: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     template: Mapped["WorkoutTemplate"] = relationship("WorkoutTemplate", back_populates="exercises")
@@ -483,6 +605,10 @@ class WorkoutSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     template_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("workout_templates.id", ondelete="SET NULL"), nullable=True)
+    program_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("workout_programs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    program_day_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[WorkoutSessionStatus] = mapped_column(Enum(WorkoutSessionStatus), default=WorkoutSessionStatus.ACTIVE, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -544,6 +670,18 @@ class WorkoutSessionExercise(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     session_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Stable catalog link for new history. Older rows keep NULL and are served by
+    # the strict legacy name resolver instead of a guessed backfill.
+    catalog_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Versioned immutable snapshot of the exercise's muscle targets at the time
+    # the exercise was added to this session. Editing the catalog later must not
+    # rewrite history.
+    muscle_targets_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Snapshot of the catalog type/equipment at the moment the exercise was
     # added. Archiving or retyping a catalog row later must not change how an
@@ -553,10 +691,38 @@ class WorkoutSessionExercise(Base):
     )
     equipment: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Per-exercise rest target in seconds (0 = disabled, NULL for cardio and
+    # legacy rows that fall back to the set/template/default value).
+    rest_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    superset_group: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    # Replacement chain link: this exercise replaced the remaining sets of
+    # `substituted_for_id` (A -> B -> C).
+    substituted_for_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("workout_session_exercises.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Idempotency key for POST .../replace so a retried request returns the
+    # session without creating a second replacement exercise.
+    substitution_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     session: Mapped["WorkoutSession"] = relationship("WorkoutSession", back_populates="exercises")
     sets: Mapped[list["WorkoutSet"]] = relationship("WorkoutSet", back_populates="exercise", cascade="all, delete-orphan", order_by="WorkoutSet.set_number")
+
+    @property
+    def muscle_targets(self) -> list:
+        """Parsed snapshot targets, exposed for API responses."""
+        if not self.muscle_targets_json:
+            return []
+        try:
+            data = json.loads(self.muscle_targets_json)
+        except (TypeError, ValueError):
+            return []
+        if isinstance(data, dict):
+            data = data.get("targets", [])
+        return data if isinstance(data, list) else []
 
 
 class WorkoutSet(Base):
@@ -569,6 +735,11 @@ class WorkoutSet(Base):
     reps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     rpe: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # Rate of Perceived Exertion
     is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Set kind: normal / warmup / failure / drop. Warmup is excluded from working
+    # volume analytics (including the body map); old rows default to normal.
+    set_type: Mapped[str] = mapped_column(
+        String(16), default="normal", server_default=text("'normal'"), nullable=False
+    )
     rest_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # Cardio and duration-based sets. Pace/speed are derived from time and
     # distance and are never stored; the columns below are the raw measurements.
@@ -620,6 +791,13 @@ class ExerciseCatalog(Base):
     )
 
     user: Mapped[Optional["User"]] = relationship("User", backref="exercises")
+    muscle_targets: Mapped[list["ExerciseMuscleTarget"]] = relationship(
+        "ExerciseMuscleTarget",
+        back_populates="exercise",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="ExerciseMuscleTarget.id",
+    )
 
     __table_args__ = (
         Index("ix_exercise_catalog_muscle_equipment", "muscle_group", "equipment"),
@@ -642,6 +820,75 @@ class ExerciseCatalog(Base):
             unique=True,
             postgresql_where=text("user_id IS NOT NULL"),
             sqlite_where=text("user_id IS NOT NULL"),
+        ),
+    )
+
+
+class ExerciseMuscleTarget(Base):
+    """Anatomical target of a catalog exercise.
+
+    Roles are fixed (primary/secondary) and stimulus is derived from completed
+    working sets, so there is deliberately no normalised ``share`` column.
+    """
+
+    __tablename__ = "exercise_muscle_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    exercise_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("exercise_catalog.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    muscle_group: Mapped[str] = mapped_column(String(50), nullable=False)
+    region: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    exercise: Mapped["ExerciseCatalog"] = relationship(
+        "ExerciseCatalog", back_populates="muscle_targets"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('primary', 'secondary')",
+            name="ck_exercise_muscle_targets_role",
+        ),
+        # A plain UNIQUE constraint does not stop repeated NULL regions, so the
+        # group-only uniqueness is a partial unique index on both dialects.
+        Index(
+            "ux_exercise_muscle_targets_exercise_region",
+            "exercise_id",
+            "region",
+            unique=True,
+            postgresql_where=text("region IS NOT NULL"),
+            sqlite_where=text("region IS NOT NULL"),
+        ),
+        Index(
+            "ux_exercise_muscle_targets_exercise_group",
+            "exercise_id",
+            "muscle_group",
+            unique=True,
+            postgresql_where=text("region IS NULL"),
+            sqlite_where=text("region IS NULL"),
+        ),
+        Index(
+            "ix_exercise_muscle_targets_muscle_exercise",
+            "muscle_group",
+            "exercise_id",
+        ),
+        Index(
+            "ix_exercise_muscle_targets_region_exercise",
+            "region",
+            "exercise_id",
         ),
     )
 
@@ -722,6 +969,8 @@ __all__ = [
     "PeriodSummary",
     "BodyMeasurement",
     "SynergyEvent",
+    "WorkoutProgram",
+    "UserWorkoutPreferences",
     "WorkoutTemplate",
     "WorkoutTemplateExercise",
     "WorkoutSession",
@@ -730,6 +979,7 @@ __all__ = [
     "WorkoutSessionStatus",
     "UserRole",
     "ExerciseCatalog",
+    "ExerciseMuscleTarget",
     "Feedback",
     "FeedbackStatus",
     "FeedbackCategory",

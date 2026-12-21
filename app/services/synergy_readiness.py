@@ -406,6 +406,13 @@ def weight_distribution_ok(
     series: WeightSeries,
     active_days: list[date],
 ) -> bool:
+    """Require weighings in both the first and last 40% of active days.
+
+    Extra measurements on consecutive days (or a baseline anchor right before
+    the period) are legitimate and must not invalidate an otherwise complete
+    series: users who weigh themselves daily should not be worse off than users
+    who log the bare minimum.
+    """
     if len(active_days) == 0:
         return False
     first_dates, last_dates = _portion_dates(active_days)
@@ -414,18 +421,7 @@ def weight_distribution_ok(
         for p in series.points
         if getattr(p, "measured_on", None) is not None
     }
-    has_first = bool(period_dates & first_dates)
-    has_last = bool(period_dates & last_dates)
-    if not (has_first and has_last):
-        return False
-    ordered_dates = sorted(
-        d for d in (_date_of(getattr(p, "measured_on", None)) for p in series.series)
-        if d is not None
-    )
-    for prev_day, next_day in zip(ordered_dates, ordered_dates[1:]):
-        if (next_day - prev_day).days < 2:
-            return False
-    return True
+    return bool(period_dates & first_dates) and bool(period_dates & last_dates)
 
 
 @dataclass
@@ -541,9 +537,7 @@ def _reason_weight(points: int, required: int, distribution_ok: bool, has_distri
             return "Нужно ещё 1 взвешивание"
         return f"Нужно ещё {needed} {_plural(needed, 'взвешивание', 'взвешивания', 'взвешиваний')}"
     if not distribution_ok:
-        if not has_distribution:
-            return "Нужно взвешивание в начале и в конце периода"
-        return "Между взвешиваниями должно быть не менее 2 дней"
+        return "Нужно взвешивание в начале и в конце периода"
     return ""
 
 
