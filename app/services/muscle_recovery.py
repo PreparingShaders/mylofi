@@ -2,7 +2,9 @@
 
 These are deliberately simple, configurable heuristics ("оценка"), not medical
 norms. Recovery is computed per parent body group; regional recovery is not
-claimed in the MVP.
+claimed in the MVP. Fatigue decays by elapsed hours since each session
+(``now - timestamp``), so it rolls continuously and never resets at a calendar
+week or month boundary.
 """
 
 from __future__ import annotations

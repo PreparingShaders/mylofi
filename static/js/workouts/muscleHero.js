@@ -34,10 +34,10 @@ export const RECOVERY_LABELS = {
 };
 
 export const BALANCE_LABELS = {
-    below_target: 'Ниже ориентира',
-    within_target: 'В ориентире',
-    above_target: 'Выше ориентира',
-    insufficient_data: 'Недостаточно данных',
+    below_target: 'Ниже нормы',
+    within_target: 'В норме',
+    above_target: 'Выше нормы',
+    insufficient_data: 'Мало данных',
     no_data: 'Нет данных',
 };
 

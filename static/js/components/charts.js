@@ -583,7 +583,7 @@ export const chartComponents = {
 
                 <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-surface-400 dark:text-surface-500 pl-16">
                     <span data-tonnage-readout class="font-mono truncate" aria-live="polite">${escapeHtml(defaultReadout)}</span>
-                    <span class="font-mono flex-shrink-0">${points.length > 1 ? `Дельта: ${Math.round(total - (points.length > 1 ? values[0] : 0)).toLocaleString('ru-RU')} кг` : ''}</span>
+                    <span class="font-mono flex-shrink-0">${points.length > 1 ? `Макс: ${Math.round(max).toLocaleString('ru-RU')} кг` : ''}</span>
                 </div>
             </div>
         `;

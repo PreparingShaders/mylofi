@@ -112,13 +112,13 @@ export const homeMethods = {
         const activePromise = API.get('/workouts/sessions/active', token);
         const musclePromise = API.get('/workouts/muscle-map', token);
         const catalogPromise = this.fetchExerciseCatalog(token);
-        const tonnageWeekPromise = API.get('/workouts/tonnage?period=week', token);
+        const tonnageWeekPromise = API.get(this.buildTonnageQuery('week'), token);
 
         const historyPromise = API.get('/workouts/history?limit=50', token);
         const templatesPromise = API.get('/workouts/templates', token);
         const statisticsPromise = API.get('/workouts/statistics', token);
         const summaryPromise = API.get(`/workouts/history/stats?period=${encodeURIComponent(period)}`, token);
-        const periodTonnagePromise = period === 'week' ? null : API.get(`/workouts/tonnage?period=${encodeURIComponent(period)}`, token);
+        const periodTonnagePromise = period === 'week' ? null : API.get(this.buildTonnageQuery(period), token);
 
         // ── Phase A: hero, launch, week strip ──────────────────────────────
         const [activeResult, muscleResult, catalogResult, tonnageResult] = await Promise.allSettled([
@@ -240,7 +240,7 @@ export const homeMethods = {
             .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
         const freshRecord = this.findFreshRecord(recent, records);
         const exerciseProgress = this.computeExerciseProgress(completed);
-        const comparison = this.computeExerciseComparisons(completed, period);
+        const comparison = this.buildTonnageComparison(periodTonnage, period, this.summaryCompareMode);
 
         data.lastSession = lastSession;
         data.recent = recent;
@@ -280,8 +280,11 @@ export const homeMethods = {
                 period,
                 freshRecord,
                 comparison,
+                filters: this.tonnageFilterChips({ meta, templates }),
+                compareMode: this.summaryCompareMode,
             });
             this.bindSummaryEvents(container, app);
+            this.bindTonnageChart?.(summarySlot.querySelector('[data-role="tonnage-chart"]'));
         }
 
         const progressSlot = container.querySelector('#slot-progress');
@@ -390,6 +393,102 @@ export const homeMethods = {
                 this.openWorkoutView(app, 'exercise', { exercise: btn.dataset.exerciseName });
             });
         });
+        container.querySelectorAll('#slot-summary [data-summary-filters-open]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.showTonnageFiltersSheet(app, {
+                    onApply: () => this.refreshHomeSummary(app),
+                });
+            });
+        });
+        container.querySelectorAll('#slot-summary [data-summary-filter-remove]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.clearTonnageFilter(btn.dataset.summaryFilterRemove);
+                this.refreshHomeSummary(app);
+            });
+        });
+        container.querySelectorAll('#slot-summary [data-summary-filter-clear]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.resetTonnageFilters();
+                this.refreshHomeSummary(app);
+            });
+        });
+        container.querySelectorAll('#slot-summary [data-summary-compare]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const next = btn.dataset.summaryCompare === 'workouts' ? 'workouts' : 'groups';
+                if (next === this.summaryCompareMode) return;
+                this.summaryCompareMode = next;
+                this.renderHomeSummary(app);
+            });
+        });
+        container.querySelectorAll('#slot-summary [data-summary-group]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const key = btn.dataset.summaryGroup;
+                if (!key) return;
+                const filters = this.getTonnageState().filters;
+                filters.muscle_group = filters.muscle_group === key ? '' : key;
+                this.refreshHomeSummary(app);
+            });
+        });
+    },
+
+    renderHomeSummary(app) {
+        const data = this._homeData;
+        const container = app?.elements?.pageContent;
+        const slot = container?.querySelector('#slot-summary');
+        if (!data || !slot) return;
+        const period = data.period || this.progressPeriod;
+        const comparison = this.buildTonnageComparison(data.periodTonnage, period, this.summaryCompareMode);
+        data.comparison = comparison;
+        slot.innerHTML = this.renderSummarySection({
+            summary: data.summary,
+            tonnage: data.periodTonnage,
+            period,
+            freshRecord: data.freshRecord,
+            comparison,
+            filters: this.tonnageFilterChips({ meta: data.meta, templates: data.templates }),
+            compareMode: this.summaryCompareMode,
+        });
+        this.bindSummaryEvents(container, app);
+        this.bindTonnageChart?.(slot.querySelector('[data-role="tonnage-chart"]'));
+    },
+
+    async refreshHomeSummary(app) {
+        const data = this._homeData;
+        const container = app?.elements?.pageContent;
+        if (!data || this.route?.view !== 'home' || !container?.querySelector('[data-workouts-home]')) return;
+        const period = data.period || this.progressPeriod;
+        const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
+        const homeRun = this._homeRun;
+        const token = app.state.tokens.access;
+        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
+
+        const slot = container.querySelector('#slot-summary');
+        if (slot) {
+            slot.innerHTML = this.renderSummarySection({
+                period,
+                loading: true,
+                filters,
+                compareMode: this.summaryCompareMode,
+            });
+            this.bindSummaryEvents(container, app);
+        }
+
+        let tonnage = null;
+        try {
+            tonnage = await API.get(this.buildTonnageQuery(period), token);
+        } catch (error) {
+            console.warn('[WorkoutsHome] Tonnage refresh failed:', error);
+        }
+        if (periodRun !== this._homePeriodRun || homeRun !== this._homeRun) return;
+        if (this.route?.view !== 'home' || !container.querySelector('[data-workouts-home]')) return;
+        data.periodTonnage = tonnage;
+        this._progressData = { ...(this._progressData || {}), tonnage };
+        this.renderHomeSummary(app);
     },
 
     async changeHomePeriod(app, next) {
@@ -402,26 +501,29 @@ export const homeMethods = {
         const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
         const homeRun = this._homeRun;
         const token = app.state.tokens.access;
+        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
 
         const summarySlot = container.querySelector('#slot-summary');
         if (summarySlot) {
-            summarySlot.innerHTML = this.renderSummarySection({ period: next, loading: true });
+            summarySlot.innerHTML = this.renderSummarySection({
+                period: next,
+                loading: true,
+                filters,
+                compareMode: this.summaryCompareMode,
+            });
             this.bindSummaryEvents(container, app);
         }
 
-        const tonnagePromise = next === 'week'
-            ? Promise.resolve(data.weekTonnage)
-            : API.get(`/workouts/tonnage?period=${encodeURIComponent(next)}`, token);
         const [summaryResult, tonnageResult] = await Promise.allSettled([
             API.get(`/workouts/history/stats?period=${encodeURIComponent(next)}`, token),
-            tonnagePromise,
+            API.get(this.buildTonnageQuery(next), token),
         ]);
         if (periodRun !== this._homePeriodRun || homeRun !== this._homeRun) return;
         if (this.route?.view !== 'home' || !container.querySelector('[data-workouts-home]')) return;
 
         const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
         const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
-        const comparison = this.computeExerciseComparisons(data.completed || [], next);
+        const comparison = this.buildTonnageComparison(tonnage, next, this.summaryCompareMode);
         data.period = next;
         data.summary = summary;
         data.periodTonnage = tonnage;
@@ -433,18 +535,7 @@ export const homeMethods = {
             comparison,
             period: next,
         };
-
-        const summarySlotNow = container.querySelector('#slot-summary');
-        if (summarySlotNow) {
-            summarySlotNow.innerHTML = this.renderSummarySection({
-                summary,
-                tonnage,
-                period: next,
-                freshRecord: data.freshRecord,
-                comparison,
-            });
-            this.bindSummaryEvents(container, app);
-        }
+        this.renderHomeSummary(app);
     },
 
     // ── Progress section ───────────────────────────────────────────────────

@@ -10,10 +10,13 @@ import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 
 const PERIOD_LABELS = { week: 'Неделя', month: 'Месяц', all: 'Всё время' };
-const PERIOD_TITLES = { week: 'Тоннаж за неделю', month: 'Тоннаж за месяц', all: 'Тоннаж за всё время' };
+const PERIOD_TITLES = { week: 'Тоннаж за 7 дней', month: 'Тоннаж за 30 дней', all: 'Тоннаж за всё время' };
+const PERIOD_WINDOW_LABELS = { week: '7 дней', month: '30 дней', all: 'всё время' };
+const PERIOD_PREVIOUS_LABELS = { week: 'к предыдущим 7 дням', month: 'к предыдущим 30 дням', all: '' };
 
 export const progressMethods = {
     progressPeriod: 'week',
+    summaryCompareMode: 'groups',
     _progressData: null,
 
     renderPeriodTabs(active) {
@@ -28,11 +31,23 @@ export const progressMethods = {
         `;
     },
 
-    renderProgressKpis(summary, tonnage, period) {
-        const workouts = Number(summary?.total_workouts || tonnage?.workouts_count || 0);
-        const total = Number(summary?.total_tonnage_kg || tonnage?.total_tonnage_kg || 0);
-        const duration = Number(summary?.total_duration_seconds || 0);
-        const average = Number(summary?.avg_duration_seconds || 0);
+    renderProgressKpis(summary, tonnage, period, { hasFilters = false } = {}) {
+        // Without filters the history stats count every completed session
+        // (cardio-only included); once filters narrow the summary, the tonnage
+        // payload is the single filtered source for all four cards.
+        const filtered = hasFilters && tonnage;
+        const workouts = Number(filtered
+            ? (tonnage.workouts_count || 0)
+            : (summary?.total_workouts || tonnage?.workouts_count || 0));
+        const total = Number(filtered
+            ? (tonnage.total_tonnage_kg || 0)
+            : (summary?.total_tonnage_kg || tonnage?.total_tonnage_kg || 0));
+        const duration = Number(filtered
+            ? (tonnage.duration_seconds || 0)
+            : (summary?.total_duration_seconds || 0));
+        const average = Number(filtered
+            ? (tonnage.avg_duration_seconds || 0)
+            : (summary?.avg_duration_seconds || 0));
         return `
             <div class="workouts-summary__kpis">
                 <div class="workout-kpi-card">
@@ -55,11 +70,12 @@ export const progressMethods = {
         `;
     },
 
-    renderProgressChart(tonnage, period) {
+    renderProgressChart(tonnage, period, { hasFilters = false } = {}) {
         const total = Number(tonnage?.total_tonnage_kg || 0);
         const delta = tonnage?.delta_percent;
         const previous = Number(tonnage?.previous_total_tonnage_kg || 0);
         const hasSeries = (tonnage?.series || []).some(point => Number(point.tonnage_kg) > 0);
+        const periodLabel = PERIOD_WINDOW_LABELS[period] || PERIOD_WINDOW_LABELS.week;
         return `
             <section class="glass workouts-chart-card" aria-labelledby="progress-chart-title">
                 <div class="flex items-start justify-between gap-3">
@@ -76,8 +92,11 @@ export const progressMethods = {
                 </div>
                 ${hasSeries && previous > 0 ? `
                     <p class="mt-2 text-[11px] text-surface-500 dark:text-surface-400">
-                        Предыдущий период: ${Utils.formatTonnage(previous)}
+                        Предыдущие ${periodLabel}: ${Utils.formatTonnage(previous)}
                     </p>
+                ` : ''}
+                ${hasFilters ? `
+                    <p class="mt-1.5 text-[10px] text-surface-400">Показан тоннаж только по выбранным фильтрам</p>
                 ` : ''}
             </section>
         `;
@@ -114,12 +133,32 @@ export const progressMethods = {
         `;
     },
 
-    renderSummarySection({ summary = null, tonnage = null, period = 'week', freshRecord = null, comparison = null, loading = false } = {}) {
+    renderSummarySection({
+        summary = null,
+        tonnage = null,
+        period = 'week',
+        freshRecord = null,
+        comparison = null,
+        loading = false,
+        filters = [],
+        compareMode = 'groups',
+    } = {}) {
+        const filterCount = Array.isArray(filters) ? filters.length : 0;
         return `
             <section id="workouts-summary" class="workouts-section workouts-section--summary" aria-labelledby="workouts-summary-title">
                 <div class="workouts-section__head">
                     <h2 id="workouts-summary-title" class="workouts-section__title">Сводка</h2>
-                    ${this.renderPeriodTabs(period)}
+                    <div class="workouts-summary__head-actions">
+                        ${this.renderPeriodTabs(period)}
+                        <button type="button" data-summary-filters-open
+                                class="workouts-filter-btn ${filterCount ? 'is-active' : ''}"
+                                aria-label="Фильтры тренировок" title="Фильтры тренировок">
+                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 2v-5.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+                            </svg>
+                            ${filterCount ? `<span class="workouts-filter-btn__count">${filterCount}</span>` : ''}
+                        </button>
+                    </div>
                 </div>
                 <span id="workouts-progress" class="workouts-anchor" aria-hidden="true"></span>
                 ${freshRecord ? `
@@ -128,147 +167,193 @@ export const progressMethods = {
                         <span class="workouts-record-callout__text">${this.escapeHtml(freshRecord.name)} · ${freshRecord.weight} кг × ${freshRecord.reps} <span class="opacity-70">≈${freshRecord.e1rm} кг</span></span>
                     </button>
                 ` : ''}
+                ${filterCount ? `
+                    <div class="workouts-summary__filters">
+                        ${filters.map(chip => `
+                            <button type="button" class="workouts-filter-chip" data-summary-filter-remove="${this.escapeHtml(chip.key)}">
+                                ${this.escapeHtml(chip.label)} <span aria-hidden="true">✕</span>
+                            </button>
+                        `).join('')}
+                        <button type="button" class="workouts-filter-clear" data-summary-filter-clear>Сбросить</button>
+                    </div>
+                ` : ''}
                 ${loading
                     ? `<div class="glass rounded-2xl p-3">${this.workoutSkeleton(4)}</div>`
-                    : `${this.renderProgressKpis(summary, tonnage, period)}
-                       ${this.renderProgressComparison(comparison)}
-                       <div id="home-progress-chart" class="mt-3">${this.renderProgressChart(tonnage, period)}</div>`}
+                    : `${this.renderProgressKpis(summary, tonnage, period, { hasFilters: filterCount > 0 })}
+                       ${this.renderProgressComparison(comparison, { mode: compareMode, period })}
+                       <div id="home-progress-chart" class="mt-3">${this.renderProgressChart(tonnage, period, { hasFilters: filterCount > 0 })}</div>`}
             </section>
         `;
     },
 
     /**
-     * Compare the best estimated 1RM per exercise for the current period against
-     * the previous week/month (or first session for "all time").
+     * Build the comparison card from the tonnage payload: either tonnage by
+     * muscle group for the rolling period vs the previous equal window, or the
+     * two latest matching workouts compared side by side.
      */
-    computeExerciseComparisons(sessions, period = 'week', now = new Date()) {
-        const list = Array.isArray(sessions) ? [...sessions] : [];
-        const byTime = (a, b) => new Date(a.completed_at || a.started_at) - new Date(b.completed_at || b.started_at);
-        list.sort(byTime);
-
-        const windows = { title: 'Сравнение', label: 'к прошлому периоду', empty: 'Пока нет данных для сравнения.' };
-        let currentStart = null;
-        let previousStart = null;
-        let previousEnd = null;
-        if (period === 'week') {
-            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const dayIndex = (today.getDay() + 6) % 7;
-            currentStart = new Date(today);
-            currentStart.setDate(today.getDate() - dayIndex);
-            previousStart = new Date(currentStart);
-            previousStart.setDate(currentStart.getDate() - 7);
-            previousEnd = currentStart;
-            windows.title = 'Сравнение с прошлой неделей';
-            windows.label = 'к прошлой неделе';
-            windows.empty = 'На этой неделе пока нет упражнений с весами.';
-        } else if (period === 'month') {
-            currentStart = new Date(now.getFullYear(), now.getMonth(), 1);
-            previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            previousEnd = currentStart;
-            windows.title = 'Сравнение с прошлым месяцем';
-            windows.label = 'к прошлому месяцу';
-            windows.empty = 'В этом месяце пока нет упражнений с весами.';
-        } else {
-            windows.title = 'Прогресс за всё время';
-            windows.label = 'с первой тренировкой';
-            windows.empty = 'Нужно хотя бы две тренировки с одним упражнением.';
-        }
-
-        const byExercise = new Map();
-        list.forEach(session => {
-            const stamp = new Date(session.completed_at || session.started_at);
-            if (Number.isNaN(stamp.getTime())) return;
-            (session.exercises || []).forEach(exercise => {
-                const sets = (exercise.sets || []).filter(set => set.is_completed && set.weight_kg > 0 && set.reps > 0);
-                if (!sets.length) return;
-                const best = sets.reduce((max, set) => {
-                    const e1rm = set.weight_kg * (1 + set.reps / 30);
-                    return e1rm > max ? e1rm : max;
-                }, 0);
-                const name = String(exercise.name || '').trim();
-                if (!best || !name) return;
-                const key = name.toLowerCase();
-                if (!byExercise.has(key)) {
-                    byExercise.set(key, { name, first: null, last: null, current: null, previous: null, points: 0 });
-                }
-                const entry = byExercise.get(key);
-                if (period === 'all') {
-                    if (entry.first == null) entry.first = best;
-                    entry.last = best;
-                    entry.points += 1;
-                    return;
-                }
-                if (stamp >= currentStart) {
-                    entry.current = Math.max(entry.current || 0, best);
-                    entry.points += 1;
-                } else if (previousStart && stamp >= previousStart && stamp < previousEnd) {
-                    entry.previous = Math.max(entry.previous || 0, best);
-                }
-            });
-        });
-
-        const rows = [];
-        byExercise.forEach(entry => {
-            if (period === 'all') {
-                if (entry.first == null || entry.last == null || entry.points < 2) return;
-                const delta = entry.first > 0 ? Math.round(((entry.last - entry.first) / entry.first) * 100) : 0;
-                rows.push({
-                    name: entry.name,
-                    previous: entry.first,
-                    current: entry.last,
-                    delta,
+    buildTonnageComparison(tonnage, period = 'week', mode = 'groups') {
+        const windowLabel = PERIOD_WINDOW_LABELS[period] || PERIOD_WINDOW_LABELS.week;
+        const previousLabel = PERIOD_PREVIOUS_LABELS[period] ?? '';
+        if (mode === 'workouts') {
+            const workouts = Array.isArray(tonnage?.recent_workouts) ? tonnage.recent_workouts : [];
+            const latest = workouts[0] || null;
+            const previous = workouts[1] || null;
+            let rows = [];
+            if (latest && previous) {
+                const merged = new Map();
+                (previous.groups || []).forEach((group) => {
+                    merged.set(group.key, {
+                        key: group.key,
+                        label: group.label || group.key,
+                        previous: Number(group.tonnage_kg) || 0,
+                        current: 0,
+                    });
                 });
-                return;
+                (latest.groups || []).forEach((group) => {
+                    const entry = merged.get(group.key) || {
+                        key: group.key,
+                        label: group.label || group.key,
+                        previous: 0,
+                        current: 0,
+                    };
+                    entry.label = group.label || entry.label;
+                    entry.current = Number(group.tonnage_kg) || 0;
+                    merged.set(group.key, entry);
+                });
+                rows = [...merged.values()].map((entry) => ({
+                    ...entry,
+                    delta: entry.previous > 0
+                        ? Math.round(((entry.current - entry.previous) / entry.previous) * 100)
+                        : null,
+                }));
+                rows.sort((a, b) => Math.abs(b.current - b.previous) - Math.abs(a.current - a.previous) || b.current - a.current);
             }
-            if (!entry.current) return;
-            const delta = entry.previous > 0
-                ? Math.round(((entry.current - entry.previous) / entry.previous) * 100)
+            const previousTonnage = Number(previous?.tonnage_kg || 0);
+            const latestTonnage = Number(latest?.tonnage_kg || 0);
+            const delta = latest && previous && previousTonnage > 0
+                ? Math.round(((latestTonnage - previousTonnage) / previousTonnage) * 100)
                 : null;
-            rows.push({
-                name: entry.name,
-                previous: entry.previous,
-                current: entry.current,
+            return {
+                mode: 'workouts',
+                title: 'Последняя тренировка',
+                caption: previous ? 'с предыдущей тренировкой' : '',
+                empty: latest ? 'Нужна ещё одна тренировка для сравнения.' : 'Пока нет тренировок для сравнения.',
+                latest,
+                previous,
                 delta,
-            });
-        });
-
-        rows.sort((a, b) => {
-            if (a.delta == null && b.delta == null) return b.current - a.current;
-            if (a.delta == null) return 1;
-            if (b.delta == null) return -1;
-            return b.delta - a.delta;
-        });
-
-        return { ...windows, period, rows: rows.slice(0, 3) };
+                rows: rows.slice(0, 3),
+            };
+        }
+        const breakdown = Array.isArray(tonnage?.breakdown) ? tonnage.breakdown : [];
+        const rows = breakdown
+            .map((item) => {
+                const current = Number(item.tonnage_kg) || 0;
+                const previous = Number(item.previous_tonnage_kg) || 0;
+                const delta = previous > 0
+                    ? Math.round(((current - previous) / previous) * 100)
+                    : null;
+                return {
+                    key: item.key,
+                    label: item.label || item.key,
+                    current,
+                    previous,
+                    delta,
+                    share: Number(item.share) || 0,
+                };
+            })
+            .filter((row) => row.current > 0 || row.previous > 0);
+        return {
+            mode: 'groups',
+            title: `Тоннаж по мышцам · ${windowLabel}`,
+            caption: period === 'all' ? 'доля в общем тоннаже' : previousLabel,
+            empty: 'Пока нет данных для сравнения.',
+            rows: rows.slice(0, 4),
+        };
     },
 
-    renderProgressComparison(comparison) {
+    renderProgressComparison(comparison, { mode = 'groups', period = 'week' } = {}) {
         if (!comparison) return '';
         const rows = Array.isArray(comparison.rows) ? comparison.rows : [];
+        const activeMode = comparison.mode || mode;
+        const modeButton = (key, label) => `
+            <button type="button" data-summary-compare="${key}" aria-pressed="${activeMode === key}"
+                    class="workouts-compare__mode ${activeMode === key ? 'is-active' : ''}">${label}</button>
+        `;
+        let body = '';
+        if (activeMode === 'workouts' && comparison.latest) {
+            const latest = comparison.latest;
+            const delta = comparison.delta;
+            const deltaHtml = delta === null || delta === undefined
+                ? '<span class="workouts-compare__delta is-new">—</span>'
+                : `<span class="workouts-compare__delta ${delta > 0 ? 'is-up' : delta < 0 ? 'is-down' : 'is-flat'}">${delta > 0 ? '+' : ''}${delta}%</span>`;
+            const meta = [
+                Utils.formatRelativeDate(latest.timestamp),
+                latest.sets_count ? `${latest.sets_count} ${Utils.pluralize(latest.sets_count, 'подход', 'подхода', 'подходов')}` : '',
+                latest.duration_seconds ? Utils.formatDurationHuman(latest.duration_seconds) : '',
+            ].filter(Boolean).join(' · ');
+            body += `
+                <div class="workouts-compare__latest">
+                    <div class="min-w-0">
+                        <p class="workouts-compare__latest-name">${this.escapeHtml(latest.name || 'Тренировка')}</p>
+                        <p class="workouts-compare__latest-meta">${this.escapeHtml(meta)}</p>
+                    </div>
+                    <div class="workouts-compare__latest-side">
+                        <span class="workouts-compare__latest-value tabular-nums">${Utils.formatTonnage(latest.tonnage_kg)}</span>
+                        ${deltaHtml}
+                    </div>
+                </div>
+                ${comparison.previous ? `
+                    <p class="workouts-compare__previous">
+                        Предыдущая: ${this.escapeHtml(comparison.previous.name || 'Тренировка')} · ${Utils.formatTonnage(comparison.previous.tonnage_kg)}
+                    </p>
+                ` : ''}
+            `;
+        }
+        if (rows.length) {
+            body += `
+                <div class="workouts-compare__rows">
+                    ${rows.map((row) => {
+                        const valueHtml = row.previous > 0
+                            ? `${Utils.formatTonnage(row.previous)} → ${Utils.formatTonnage(row.current)}`
+                            : Utils.formatTonnage(row.current);
+                        let badge;
+                        if (activeMode === 'groups' && period === 'all') {
+                            badge = `<span class="workouts-compare__delta is-new">${Math.round((row.share || 0) * 100)}%</span>`;
+                        } else if (row.delta === null || row.delta === undefined) {
+                            badge = '<span class="workouts-compare__delta is-new">новое</span>';
+                        } else {
+                            badge = `<span class="workouts-compare__delta ${row.delta > 0 ? 'is-up' : row.delta < 0 ? 'is-down' : 'is-flat'}">${row.delta > 0 ? '+' : ''}${row.delta}%</span>`;
+                        }
+                        const clickable = row.key && row.key !== 'other';
+                        const tag = clickable ? 'button' : 'div';
+                        const attrs = clickable
+                            ? `type="button" data-summary-group="${this.escapeHtml(row.key)}" title="Фильтр по группе"`
+                            : '';
+                        return `
+                            <${tag} class="workouts-compare__row" ${attrs}>
+                                <span class="workouts-compare__name">${this.escapeHtml(row.label)}</span>
+                                <span class="workouts-compare__values tabular-nums">${valueHtml}</span>
+                                ${badge}
+                            </${tag}>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+        if (!body) {
+            body = `<p class="workouts-compare__empty">${this.escapeHtml(comparison.empty || 'Пока нет данных для сравнения.')}</p>`;
+        }
         return `
             <section class="glass workouts-compare" aria-labelledby="home-compare-title">
                 <div class="workouts-compare__head">
                     <h3 id="home-compare-title" class="workouts-chart-card__title">${this.escapeHtml(comparison.title || 'Сравнение')}</h3>
-                    <span class="workouts-compare__hint">1ПМ</span>
-                </div>
-                ${rows.length === 0
-                    ? `<p class="workouts-compare__empty">${this.escapeHtml(comparison.empty || 'Пока нет данных для сравнения.')}</p>`
-                    : `<div class="workouts-compare__rows">
-                        ${rows.map(row => `
-                            <button type="button" class="workouts-compare__row" data-progress-exercise data-exercise-name="${this.escapeHtml(row.name)}">
-                                <span class="workouts-compare__name">${this.escapeHtml(row.name)}</span>
-                                <span class="workouts-compare__values tabular-nums">
-                                    ${row.previous > 0
-                                        ? `≈${Math.round(row.previous)} → ≈${Math.round(row.current)} кг`
-                                        : `≈${Math.round(row.current)} кг`}
-                                </span>
-                                ${row.delta == null
-                                    ? '<span class="workouts-compare__delta is-new">новое</span>'
-                                    : `<span class="workouts-compare__delta ${row.delta > 0 ? 'is-up' : row.delta < 0 ? 'is-down' : 'is-flat'}">${row.delta > 0 ? '+' : ''}${row.delta}%</span>`}
-                            </button>
-                        `).join('')}
+                    <div class="workouts-compare__modes" role="group" aria-label="Вид сравнения">
+                        ${modeButton('groups', 'Мышцы')}
+                        ${modeButton('workouts', 'Тренировка')}
                     </div>
-                    ${comparison.label ? `<p class="workouts-compare__caption">${this.escapeHtml(comparison.label)}</p>` : ''}`}
+                </div>
+                ${body}
+                ${comparison.caption ? `<p class="workouts-compare__caption">${this.escapeHtml(comparison.caption)}</p>` : ''}
             </section>
         `;
     },

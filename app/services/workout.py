@@ -22,12 +22,15 @@ from app.services.exercise_data import (
 from app.services.exercise_muscles import (
     assign_session_snapshot,
     default_targets_for_group,
+    normalize_exercise_name,
+    parse_targets_snapshot,
     resolve_session_catalog_row,
     set_exercise_targets,
     sync_global_exercise_targets,
     targets_from_orm,
     validate_targets,
 )
+from app.services.muscle_map import MUSCLE_GROUPS
 from app.schemas import (
     WorkoutSessionExerciseCreate,
     WorkoutSessionCreate,
@@ -636,33 +639,31 @@ async def get_workout_history_stats(
     db: AsyncSession,
     user_id: int,
     period: str = "all",
+    now: Optional[datetime] = None,
 ) -> dict:
     """Get aggregate statistics for history period.
-    
+
+    Windows are rolling, not calendar-bound: "week" is the last 7 days and
+    "month" the last 30 days ending at ``now``. A workout done on Sunday
+    evening therefore still counts on Monday morning.
+
     Args:
         db: Database session
         user_id: User ID
         period: Time period filter - 'week', 'month', or 'all'
-    
+
     Returns:
         Dictionary with total_workouts, total_tonnage_kg, total_duration_seconds,
         avg_duration_seconds, total_sets, completed_sets
     """
-    from datetime import datetime, timedelta, timezone
-    
-    # Determine date filter based on period
-    now = datetime.now(timezone.utc)
+    now_dt = as_utc(now) or datetime.now(timezone.utc)
     if period == "week":
-        # ISO week: Monday to Sunday of the current week
-        today = now.date()
-        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
-        start_date = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
+        start_date = now_dt - timedelta(days=7)
     elif period == "month":
-        # Calendar month
-        start_date = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        start_date = now_dt - timedelta(days=30)
     else:  # 'all'
         start_date = None
-    
+
     # Base query for completed sessions
     base_query = (
         select(WorkoutSession)
@@ -674,10 +675,12 @@ async def get_workout_history_stats(
             selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets)
         )
     )
-    
+
     if start_date:
-        base_query = base_query.where(WorkoutSession.completed_at >= start_date)
-    
+        base_query = base_query.where(
+            func.coalesce(WorkoutSession.completed_at, WorkoutSession.started_at) >= start_date
+        )
+
     result = await db.execute(base_query.order_by(WorkoutSession.started_at.desc()))
     sessions = result.scalars().all()
     
@@ -1588,20 +1591,22 @@ async def get_workout_statistics(
     from datetime import datetime, timedelta
 
     now = datetime.now(timezone.utc)
-    # ISO week: Monday to Sunday of the current week
-    today = now.date()
-    this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
-    this_week_start_dt = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
-    # Calendar month start
-    month_start_dt = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    # Rolling windows: the last 7 and 30 days ending now, independent of the
+    # calendar week/month boundary.
+    this_week_start_dt = now - timedelta(days=7)
+    month_start_dt = now - timedelta(days=30)
 
     # Total / this week / this month in one pass: the three counts share the
     # same filter, so a single conditional aggregate replaces three round-trips.
     counts_result = await db.execute(
         select(
             func.count(WorkoutSession.id).label("total"),
-            func.count().filter(WorkoutSession.completed_at >= this_week_start_dt).label("week"),
-            func.count().filter(WorkoutSession.completed_at >= month_start_dt).label("month"),
+            func.count().filter(
+                func.coalesce(WorkoutSession.completed_at, WorkoutSession.started_at) >= this_week_start_dt
+            ).label("week"),
+            func.count().filter(
+                func.coalesce(WorkoutSession.completed_at, WorkoutSession.started_at) >= month_start_dt
+            ).label("month"),
         ).where(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
@@ -2002,16 +2007,19 @@ def resolve_tonnage_range(
     period: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    now: Optional[datetime] = None,
 ) -> tuple[datetime, datetime]:
     """Resolve the effective [start, end] window for a tonnage query.
 
+    Period presets are rolling windows ending at ``now``: "week" is the last
+    7 days and "month" the last 30 days, so the summary never resets on Monday
+    or on the first day of a month.
+
     An explicit range always wins over the `period` preset so the bottom sheet
     overrides can narrow or widen the window the inline tabs selected. When only
-    one bound is explicit the other is filled in from the preset, so a lone
-    end date keeps the week/month/all window it was paired with instead of
-    silently starting at the first of the current month.
+    one bound is explicit the other is filled in from the preset.
     """
-    now = datetime.now(timezone.utc)
+    now = as_utc(now) or datetime.now(timezone.utc)
     explicit_start = parse_iso_datetime(start_date)
     explicit_end = parse_iso_datetime(end_date)
 
@@ -2024,14 +2032,11 @@ def resolve_tonnage_range(
         return start, end
 
     if period == "month":
-        preset_start = month_start(now)
+        preset_start = now - timedelta(days=TONNAGE_PERIOD_DAYS["month"])
     elif period == "all":
         preset_start = datetime(1970, 1, 1, tzinfo=timezone.utc)
     else:
-        # ISO week: Monday to Sunday of the current week
-        today = now.date()
-        this_week_start = today - timedelta(days=today.weekday())  # Monday of current week
-        preset_start = datetime.combine(this_week_start, datetime.min.time(), tzinfo=timezone.utc)
+        preset_start = now - timedelta(days=TONNAGE_PERIOD_DAYS["week"])
 
     if explicit_start:
         start = explicit_start
@@ -2106,14 +2111,17 @@ async def get_filtered_tonnage(
     muscle_group: Optional[str] = None,
     exercise_name: Optional[str] = None,
     template_id: Optional[int] = None,
+    now: Optional[datetime] = None,
 ) -> dict:
     """Aggregate exact tonnage (weight_kg * reps) over completed sets.
 
-    Supports the inline period presets as well as the bottom sheet filters
-    (date range, muscle group, exercise, template). The comparison window is
-    the immediately preceding span of equal length, so the UI can show a delta.
+    Supports the inline rolling period presets as well as the bottom sheet
+    filters (date range, muscle group, exercise, template). The comparison
+    window is the immediately preceding span of equal length, so the UI can
+    show a delta. The response also carries a per-muscle-group breakdown and
+    the two most recent matching workouts for the summary comparison card.
     """
-    start, end = resolve_tonnage_range(period, start_date, end_date)
+    start, end = resolve_tonnage_range(period, start_date, end_date, now=now)
     unbounded = (period or "week") == "all" and not start_date and not end_date
 
     query = (
@@ -2122,6 +2130,7 @@ async def get_filtered_tonnage(
             WorkoutSession.name.label("name"),
             WorkoutSession.completed_at.label("completed_at"),
             WorkoutSession.started_at.label("started_at"),
+            WorkoutSession.duration_seconds.label("duration_seconds"),
             func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).label("tonnage"),
             func.count(WorkoutSet.id).label("sets_count"),
         )
@@ -2135,7 +2144,7 @@ async def get_filtered_tonnage(
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
         )
-        .group_by(WorkoutSession.id)
+        .group_by(WorkoutSession.id, WorkoutSession.duration_seconds)
     )
 
     if exercise_name:
@@ -2156,10 +2165,7 @@ async def get_filtered_tonnage(
             ),
         ).where(ExerciseCatalog.muscle_group == muscle_group)
 
-    
     result = await db.execute(query)
-
-    logger.info(f"[Tonnage Debug] Query executed for user_id={user_id}, period={period}, start_date={start_date}, end_date={end_date}, muscle_group={muscle_group}, exercise_name={exercise_name}, template_id={template_id}")
 
     session_rows: List[dict] = []
     for tonnage_row in result.all():
@@ -2171,12 +2177,11 @@ async def get_filtered_tonnage(
                 "session_id": tonnage_row.session_id,
                 "name": tonnage_row.name,
                 "timestamp": stamp,
+                "duration_seconds": int(tonnage_row.duration_seconds or 0),
                 "tonnage": float(tonnage_row.tonnage or 0),
                 "sets_count": int(tonnage_row.sets_count or 0),
             }
         )
-
-    logger.info(f"[Tonnage Debug] Found {len(session_rows)} completed sessions, total_tonnage will be calculated from these")
 
     # `all` starts at the epoch so no data is missed; pull it back to the
     # earliest session so the chart does not open with decades of empty bars.
@@ -2191,14 +2196,20 @@ async def get_filtered_tonnage(
     total_tonnage = 0.0
     total_sets = 0
     total_workouts = 0
+    total_duration = 0
     previous_tonnage = 0.0
+    previous_workouts = 0
+    previous_duration = 0
     for entry in session_rows:
         if previous_start <= entry["timestamp"] < start:
             previous_tonnage += entry["tonnage"]
+            previous_duration += entry["duration_seconds"]
+            previous_workouts += 1
         elif start <= entry["timestamp"] <= end:
             total_tonnage += entry["tonnage"]
             total_sets += entry["sets_count"]
             total_workouts += 1
+            total_duration += entry["duration_seconds"]
 
     granularity = TONNAGE_BUCKET.get(period or "week", "day")
     buckets = build_tonnage_buckets(start, end, granularity)
@@ -2223,6 +2234,173 @@ async def get_filtered_tonnage(
         bucket["start"] = bucket["start"].isoformat()
         bucket["tonnage_kg"] = round(bucket["tonnage_kg"], 1)
 
+    # ---- Per-muscle-group breakdown + latest workouts --------------------
+    breakdown_query = (
+        select(
+            WorkoutSession.id.label("session_id"),
+            WorkoutSession.name.label("session_name"),
+            WorkoutSession.completed_at.label("completed_at"),
+            WorkoutSession.started_at.label("started_at"),
+            WorkoutSession.duration_seconds.label("duration_seconds"),
+            WorkoutSessionExercise.name.label("exercise_name"),
+            WorkoutSessionExercise.catalog_id.label("catalog_id"),
+            WorkoutSessionExercise.muscle_targets_json.label("muscle_targets_json"),
+            func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).label("tonnage"),
+            func.count(WorkoutSet.id).label("sets_count"),
+        )
+        .select_from(WorkoutSession)
+        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
+        .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
+        .where(
+            WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
+            WorkoutSet.is_completed.is_(True),
+            WorkoutSet.weight_kg.isnot(None),
+            WorkoutSet.reps.isnot(None),
+        )
+        .group_by(
+            WorkoutSession.id,
+            WorkoutSession.name,
+            WorkoutSession.completed_at,
+            WorkoutSession.started_at,
+            WorkoutSession.duration_seconds,
+            WorkoutSessionExercise.id,
+            WorkoutSessionExercise.name,
+            WorkoutSessionExercise.catalog_id,
+            WorkoutSessionExercise.muscle_targets_json,
+        )
+    )
+    if exercise_name:
+        breakdown_query = breakdown_query.where(WorkoutSessionExercise.name.ilike(f"%{needle}%"))
+    if template_id:
+        breakdown_query = breakdown_query.where(WorkoutSession.template_id == template_id)
+
+    catalog_result = await db.execute(
+        select(
+            ExerciseCatalog.id,
+            ExerciseCatalog.name,
+            ExerciseCatalog.muscle_group,
+            ExerciseCatalog.user_id,
+        )
+        .where(or_(ExerciseCatalog.user_id.is_(None), ExerciseCatalog.user_id == user_id))
+    )
+    catalog_groups: Dict[str, str] = {}
+    catalog_by_id: Dict[int, str] = {}
+    for row in catalog_result.all():
+        if not row.name or not row.muscle_group:
+            continue
+        catalog_by_id[row.id] = row.muscle_group
+        key = normalize_exercise_name(row.name)
+        if row.user_id == user_id or key not in catalog_groups:
+            catalog_groups[key] = row.muscle_group
+
+    def resolve_group(row) -> str:
+        snapshot = parse_targets_snapshot(row.muscle_targets_json)
+        if snapshot:
+            primary = next(
+                (target for target in snapshot if target.get("role") == "primary"),
+                snapshot[0],
+            )
+            group = primary.get("muscle_group")
+            if group in MUSCLE_GROUPS:
+                return group
+        if row.catalog_id is not None and row.catalog_id in catalog_by_id:
+            group = catalog_by_id[row.catalog_id]
+            if group in MUSCLE_GROUPS:
+                return group
+        group = catalog_groups.get(normalize_exercise_name(row.exercise_name))
+        if group in MUSCLE_GROUPS:
+            return group
+        return "other"
+
+    def group_label(key: str) -> str:
+        if key == "other":
+            return "Другое"
+        return MUSCLE_GROUPS.get(key, key)
+
+    group_current: Dict[str, dict] = {}
+    group_previous: Dict[str, dict] = {}
+    recent_sessions: Dict[int, dict] = {}
+    breakdown_rows = await db.execute(breakdown_query)
+    for row in breakdown_rows.all():
+        stamp = as_utc(row.completed_at) or as_utc(row.started_at)
+        if stamp is None:
+            continue
+        group = resolve_group(row)
+        if muscle_group and group != muscle_group:
+            continue
+        tonnage = float(row.tonnage or 0)
+        sets_count = int(row.sets_count or 0)
+        in_current = start <= stamp <= end
+        in_previous = previous_start <= stamp < start
+        if not in_current and not in_previous and (start_date or end_date):
+            # Explicit date bounds also scope the latest-workout comparison;
+            # the inline week/month tabs do not, so the previous-workout card
+            # keeps working when the rolling window has no sessions yet.
+            continue
+        if in_current or in_previous:
+            bucket = group_current if in_current else group_previous
+            acc = bucket.setdefault(group, {"tonnage": 0.0, "sets": 0})
+            acc["tonnage"] += tonnage
+            acc["sets"] += sets_count
+        session = recent_sessions.get(row.session_id)
+        if session is None:
+            session = {
+                "session_id": row.session_id,
+                "name": row.session_name,
+                "timestamp": stamp,
+                "duration_seconds": int(row.duration_seconds or 0),
+                "tonnage": 0.0,
+                "sets_count": 0,
+                "groups": {},
+            }
+            recent_sessions[row.session_id] = session
+        session["tonnage"] += tonnage
+        session["sets_count"] += sets_count
+        session["groups"][group] = session["groups"].get(group, 0.0) + tonnage
+
+    breakdown = []
+    for group in set(group_current) | set(group_previous):
+        cur = group_current.get(group, {"tonnage": 0.0, "sets": 0})
+        prev = group_previous.get(group, {"tonnage": 0.0, "sets": 0})
+        breakdown.append(
+            {
+                "key": group,
+                "label": group_label(group),
+                "tonnage_kg": round(cur["tonnage"], 1),
+                "previous_tonnage_kg": round(prev["tonnage"], 1),
+                "sets_count": int(cur["sets"]),
+                "share": round(cur["tonnage"] / total_tonnage, 3) if total_tonnage else 0.0,
+            }
+        )
+    breakdown.sort(
+        key=lambda item: (max(item["tonnage_kg"], item["previous_tonnage_kg"]), item["key"]),
+        reverse=True,
+    )
+
+    recent_workouts = []
+    ordered_sessions = sorted(
+        recent_sessions.values(), key=lambda item: item["timestamp"], reverse=True
+    )[:2]
+    for session in ordered_sessions:
+        groups = [
+            {"key": group, "label": group_label(group), "tonnage_kg": round(value, 1)}
+            for group, value in sorted(
+                session["groups"].items(), key=lambda pair: pair[1], reverse=True
+            )
+        ]
+        recent_workouts.append(
+            {
+                "session_id": session["session_id"],
+                "name": session["name"],
+                "timestamp": session["timestamp"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "tonnage_kg": round(session["tonnage"], 1),
+                "sets_count": session["sets_count"],
+                "duration_seconds": session["duration_seconds"],
+                "groups": groups,
+            }
+        )
+
     delta_kg = total_tonnage - previous_tonnage
     has_previous = previous_tonnage > 0
 
@@ -2233,11 +2411,17 @@ async def get_filtered_tonnage(
         "workouts_count": total_workouts,
         "sets_count": total_sets,
         "avg_tonnage_kg": round(total_tonnage / total_workouts, 1) if total_workouts else 0.0,
+        "duration_seconds": int(total_duration),
+        "avg_duration_seconds": int(total_duration // total_workouts) if total_workouts else 0,
         "previous_total_tonnage_kg": round(previous_tonnage, 1) if has_previous else None,
+        "previous_workouts_count": previous_workouts,
+        "previous_duration_seconds": int(previous_duration),
         "delta_kg": round(delta_kg, 1) if has_previous else None,
         "delta_percent": round((delta_kg / previous_tonnage) * 100, 1) if has_previous else None,
         "granularity": granularity,
         "series": buckets,
+        "breakdown": breakdown,
+        "recent_workouts": recent_workouts,
         "filters": {
             "start_date": start_date or None,
             "end_date": end_date or None,
