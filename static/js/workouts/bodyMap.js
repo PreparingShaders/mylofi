@@ -188,15 +188,15 @@ export function createBodyMap(container, {
             const side = pathEl.dataset.side || null;
             const group = binding.group;
             const canonical = binding.region || null;
-            // In pick mode the first tap on any geometric segment opens the whole
-            // group; chips narrow it to a canonical region afterwards.
-            const selectedRegion = state.intent === 'pick' ? null : canonical;
-            state.selection = { group, region: selectedRegion };
+            // Tapping a concrete anatomical region selects that region; segments
+            // without a canonical binding (e.g. scapula landmarks) still fall
+            // back to the whole group.
+            state.selection = { group, region: canonical };
             applySelection();
             onSelect?.({
                 view: state.view,
                 group,
-                region: selectedRegion,
+                region: canonical,
                 geometryRegion,
                 side,
             });

@@ -302,8 +302,8 @@ export const ExercisePicker = {
             if (!payload) return;
             mapTarget = {
                 group: payload.group || null,
-                // In pick intent bodyMap sends region:null so the first tap opens
-                // the whole group; region chips narrow it afterwards.
+                // Clicking a concrete region selects it directly; the region
+                // select still offers "Вся группа" for group-wide filtering.
                 region: payload.region || null,
             };
             renderMapSide();
