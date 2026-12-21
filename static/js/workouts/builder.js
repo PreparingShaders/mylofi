@@ -11,7 +11,7 @@ import { DB } from '../db.js';
 import { TEMP_EXERCISE_ID_BASE, TEMP_SET_ID_BASE } from './constants.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
-import { exerciseMuscleIconsHtml, muscleIconThumbHtml } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, muscleZoneThumbHtml } from './muscleIcon.js';
 
 export const builderMethods = {
     // Fullscreen builder sheet: the name/muscle-group block collapses out of the way
@@ -419,13 +419,12 @@ export const builderMethods = {
                 const isSelected = selected.includes(ex.id);
                 const groupLabel = meta.muscle_groups?.[ex.muscle_group] || ex.muscle_group;
                 const equipmentLabel = meta.equipment?.[ex.equipment] || ex.equipment;
-                const muscleIcons = exerciseMuscleIconsHtml(ex, meta, {
-                    limit: 2,
-                    className: 'ep-exercise-icons',
+                const zonePreview = exerciseZonePreviewHtml(ex, meta, {
+                    className: 'ep-exercise-zone',
                 });
                 return `
                 <label class="flex items-center gap-3 p-3.5 cursor-pointer rounded-2xl border transition-all ${isSelected ? 'border-lime-500 bg-lime-500/10 dark:bg-lime-900/20' : 'glass hover:border-zinc-300 dark:hover:border-white/20'}">
-                    ${muscleIcons}
+                    ${zonePreview}
                     <div class="flex-1 min-w-0 text-left">
                         <div class="font-semibold text-sm text-left text-zinc-900 dark:text-zinc-100 truncate">${this.escapeHtml(ex.name)}</div>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-left">
@@ -600,7 +599,7 @@ export const builderMethods = {
             targetBlock.classList.remove('hidden');
             targetsEl.innerHTML = regions.map(([region, entry]) => {
                 const role = selectedTargets.get(region) || '';
-                const icon = muscleIconThumbHtml(meta.muscle_icons?.regions?.[region] || null);
+                const icon = muscleZoneThumbHtml(meta.muscle_icons?.regions?.[region] || null);
                 const roleLabel = role === 'primary' ? 'Осн.' : role === 'secondary' ? 'Всп.' : '';
                 return `
                     <button type="button" data-ce-region="${this.escapeHtml(region)}"
@@ -727,7 +726,7 @@ export const builderMethods = {
                 <label class="flex items-center gap-2 p-2 cursor-pointer hover:bg-surface-100 dark:hover:bg-white/10 rounded">
                     <input type="checkbox" data-id="${ex.id}"
                            ${selected.includes(ex.id) ? 'checked' : ''}>
-                    ${exerciseMuscleIconsHtml(ex, meta, { limit: 2, className: 'ep-exercise-icons' })}
+                    ${exerciseZonePreviewHtml(ex, meta, { className: 'ep-exercise-zone' })}
                     <div class="flex-1 min-w-0">
                         <div class="font-medium">${this.escapeHtml(ex.name)}</div>
                         <div class="text-xs text-surface-500 dark:text-surface-400">

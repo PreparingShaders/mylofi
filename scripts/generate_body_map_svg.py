@@ -465,10 +465,45 @@ def build_preview() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Standalone isolated muscle icons
+# Standalone muscle-zone previews: full body silhouette + highlighted zone
 # ---------------------------------------------------------------------------
 
-ICON_PADDING = 12.0
+ZONE_STYLE = """
+    .muscle-zone .body-map__base {
+      fill: var(--mz-base, #25272b);
+      stroke: var(--mz-outline, #4a515d);
+      stroke-width: 1;
+      stroke-linejoin: round;
+    }
+    .muscle-zone .body-map__hair {
+      fill: var(--mz-hair, #31353b);
+      stroke: var(--mz-outline, #4a515d);
+      stroke-width: .8;
+      stroke-linejoin: round;
+    }
+    .muscle-zone .body-map__soft {
+      fill: var(--mz-soft, #383c43);
+      stroke: var(--mz-line, #c3c9d3);
+      stroke-opacity: .24;
+      stroke-width: .72;
+      stroke-linejoin: round;
+    }
+    .muscle-zone .body-map__line {
+      fill: none;
+      stroke: var(--mz-line, #c3c9d3);
+      stroke-width: .55;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: .24;
+    }
+    .muscle-zone__target path {
+      fill: var(--mz-zone, #b4ed4d);
+      stroke: var(--mz-zone-stroke, #f4f4f5);
+      stroke-width: .9;
+      stroke-linejoin: round;
+      vector-effect: non-scaling-stroke;
+    }
+"""
 
 
 def _group_shapes(view: str, slug: str) -> list[tuple[str, list[list[float]]]]:
@@ -491,7 +526,7 @@ def _region_shapes(view: str, region: str) -> list[tuple[str, list[list[float]]]
     return shapes
 
 
-def build_muscle_icon_svg(
+def build_muscle_zone_svg(
     *,
     slug: str,
     label: str,
@@ -499,53 +534,39 @@ def build_muscle_icon_svg(
     view: str,
     shapes: list[tuple[str, list[list[float]]]],
 ) -> str:
-    """Isolated muscle/group icon: paths only, tight viewBox, no body base."""
+    """Mini body map with a single highlighted group/region (both sides)."""
     paths: list[str] = []
-    xs: list[float] = []
-    ys: list[float] = []
     for region, pts in shapes:
         d = smooth_closed_path(pts)
         if not d:
             continue
-        xs.extend(float(p[0]) for p in pts)
-        ys.extend(float(p[1]) for p in pts)
-        paths.append(f'      <path data-region="{region}" d="{d}"/>')
-    if not paths or not xs or not ys:
-        raise ValueError(f"no geometry for {kind} icon: {slug} ({view})")
+        paths.append(path_tag(d, region, "right"))
+        paths.append(path_tag(d, region, "left"))
+    if not paths:
+        raise ValueError(f"no geometry for {kind} zone: {slug} ({view})")
 
-    min_x = min(xs) - ICON_PADDING
-    min_y = min(ys) - ICON_PADDING
-    width = max(xs) - min(xs) + 2 * ICON_PADDING
-    height = max(ys) - min(ys) + 2 * ICON_PADDING
-    view_box = f"{_fmt(min_x)} {_fmt(min_y)} {_fmt(width)} {_fmt(height)}"
-    title_id = f"muscle-icon-{kind}-{slug}"
+    title_id = f"muscle-zone-{kind}-{slug}"
     scope_attr = "data-muscle" if kind == "group" else "data-region"
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" '
-        f'class="muscle-icon muscle-icon--{kind}" viewBox="{view_box}" '
+        f'class="muscle-zone muscle-zone--{kind}" viewBox="0 0 {WIDTH} {HEIGHT}" '
         f'data-kind="{kind}" data-view="{view}" {scope_attr}="{slug}" '
         f'role="img" aria-labelledby="{title_id}">\n'
         f'  <title id="{title_id}">{escape(label)}</title>\n'
         "  <style>\n"
-        "    .muscle-icon__shape path {\n"
-        "      fill: var(--mi-fill, #3f4348);\n"
-        "      stroke: var(--mi-stroke, #f4f4f5);\n"
-        "      stroke-width: 1.1;\n"
-        "      stroke-linecap: round;\n"
-        "      stroke-linejoin: round;\n"
-        "      vector-effect: non-scaling-stroke;\n"
-        "    }\n"
-        "  </style>\n"
-        f'  <g class="muscle-icon__shape" {scope_attr}="{slug}" '
-        'fill="#3f4348" stroke="#f4f4f5" stroke-width="1.1" '
-        'stroke-linecap="round" stroke-linejoin="round">\n'
+        + ZONE_STYLE
+        + "  </style>\n"
+        + build_base(view)
+        + "\n"
+        f'  <g class="muscle-zone__target" {scope_attr}="{slug}" '
+        'fill="#b4ed4d" stroke="#f4f4f5" stroke-width="0.9" stroke-linejoin="round">\n'
         + "\n".join(paths)
         + "\n  </g>\n"
         "</svg>\n"
     )
 
 
-def write_muscle_icons() -> list[Path]:
+def write_muscle_zones() -> list[Path]:
     groups_dir = OUT_DIR / "muscles" / "groups"
     regions_dir = OUT_DIR / "muscles" / "regions"
     groups_dir.mkdir(parents=True, exist_ok=True)
@@ -556,7 +577,7 @@ def write_muscle_icons() -> list[Path]:
 
     for slug in MUSCLE_MAP.BODY_MUSCLE_GROUPS:
         view = MUSCLE_MAP.GROUP_ICON_VIEW[slug]
-        svg = build_muscle_icon_svg(
+        svg = build_muscle_zone_svg(
             slug=slug,
             label=MUSCLE_LABELS[slug],
             kind="group",
@@ -570,7 +591,7 @@ def write_muscle_icons() -> list[Path]:
 
     for region, entry in MUSCLE_MAP.MUSCLE_REGIONS.items():
         view = MUSCLE_MAP.REGION_ICON_VIEW[region]
-        svg = build_muscle_icon_svg(
+        svg = build_muscle_zone_svg(
             slug=region,
             label=entry["label"],
             kind="region",
@@ -599,10 +620,10 @@ def main() -> None:
     for name in ("body-front.svg", "body-back.svg", "body-map-preview.svg"):
         path = OUT_DIR / name
         print(f"wrote {path} ({path.stat().st_size} bytes)")
-    icons = write_muscle_icons()
+    zones = write_muscle_zones()
     groups_count = len(MUSCLE_MAP.BODY_MUSCLE_GROUPS)
     regions_count = len(MUSCLE_MAP.MUSCLE_REGIONS)
-    print(f"wrote {len(icons)} muscle icons ({groups_count} groups, {regions_count} regions)")
+    print(f"wrote {len(zones)} muscle zone previews ({groups_count} groups, {regions_count} regions)")
 
 
 if __name__ == "__main__":

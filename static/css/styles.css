@@ -12817,45 +12817,54 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 /* Exercise rows: one quiet metadata line (role · equipment · context) rather
    than a row of neon pills on every card. */
 #ep-list .ep-exercise-card { padding: 10px 12px; }
-/* Isolated muscle icons attached to exercise rows and target pickers. */
-.exercise-muscle-icons {
+/* Mini body-map zone previews attached to exercise rows and target pickers. */
+.exercise-zone-preview {
     display: inline-flex;
-    align-items: center;
-    gap: 3px;
     flex-shrink: 0;
 }
-.muscle-icon-thumb {
+.muscle-zone-thumb {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 28px;
+    width: 30px;
+    height: 46px;
     padding: 2px;
-    border-radius: 7px;
-    background: rgba(63, 67, 72, 0.10);
+    border-radius: 10px;
+    background: rgba(63, 67, 72, 0.12);
+    overflow: hidden;
     flex-shrink: 0;
 }
-.dark .muscle-icon-thumb { background: rgba(255, 255, 255, 0.06); }
-.muscle-icon-thumb img {
+.dark .muscle-zone-thumb { background: rgba(255, 255, 255, 0.05); }
+.muscle-zone-thumb img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: contain;
 }
-.muscle-icon-thumb--secondary { opacity: 0.45; }
-.ep-exercise-icons { gap: 2px; }
-.ep-exercise-icons .muscle-icon-thumb { width: 18px; height: 26px; padding: 1.5px; }
+.muscle-zone-thumb--secondary { opacity: 0.5; }
+.ep-exercise-zone .muscle-zone-thumb {
+    width: 26px;
+    height: 40px;
+    padding: 1.5px;
+    border-radius: 9px;
+}
 .ce-target-chip {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 38px;
-    padding: 5px 7px;
+    min-height: 46px;
+    padding: 4px 7px 4px 4px;
     border-radius: 12px;
     border: 1px solid rgba(113, 113, 122, 0.22);
     background: rgba(113, 113, 122, 0.06);
     text-align: left;
     transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.ce-target-chip .muscle-zone-thumb {
+    width: 24px;
+    height: 38px;
+    padding: 1px;
+    border-radius: 8px;
 }
 .dark .ce-target-chip {
     border-color: rgba(255, 255, 255, 0.1);
@@ -13073,7 +13082,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
         font-size: 9px !important;
         line-height: 1.15 !important;
     }
-    .ep-exercise-icons .muscle-icon-thumb { width: 15px !important; height: 21px !important; }
+    .ep-exercise-zone .muscle-zone-thumb { width: 21px !important; height: 32px !important; }
     #ep-list [data-ex-id] svg {
         width: 16px !important;
         height: 16px !important;

@@ -193,7 +193,7 @@ def test_unknown_slugs_are_rejected():
     assert "vector-effect: non-scaling-stroke" in front
 
 
-def _assert_muscle_icon_svg(
+def _assert_muscle_zone_svg(
     path: Path,
     *,
     kind: str,
@@ -201,39 +201,49 @@ def _assert_muscle_icon_svg(
     view: str,
     allowed_regions: set[str],
 ) -> None:
-    assert path.exists(), f"missing muscle icon: {path}"
+    assert path.exists(), f"missing muscle zone: {path}"
     text = path.read_text(encoding="utf-8")
     assert "<script" not in text
     assert "<image" not in text
     root = ET.fromstring(text)
     assert root.tag == f"{SVG_NS}svg"
-    assert f"muscle-icon--{kind}" in root.attrib.get("class", "")
+    assert f"muscle-zone--{kind}" in root.attrib.get("class", "")
     assert root.attrib.get("data-kind") == kind
     assert root.attrib.get("data-view") == view
+    assert root.attrib.get("viewBox") == "0 0 600 1000"
     scope_attr = "data-muscle" if kind == "group" else "data-region"
     assert root.attrib.get(scope_attr) == slug
-    view_box = [float(part) for part in root.attrib["viewBox"].split()]
-    assert len(view_box) == 4
-    assert view_box[2] > 0 and view_box[3] > 0
     assert root.find(f"{SVG_NS}title") is not None
 
-    # Isolated icon: only right-half muscle paths, no body base, no mirroring.
-    paths = list(root.iter(f"{SVG_NS}path"))
-    assert paths, f"icon has no paths: {slug}"
+    # A body silhouette provides the context for the highlighted zone.
+    base_layer = next(
+        (elem for elem in root.iter(f"{SVG_NS}g")
+         if elem.attrib.get("class") == "body-map__base-layer"),
+        None,
+    )
+    assert base_layer is not None, f"missing body base: {slug}"
+    assert base_layer.find(f"{SVG_NS}path[@class='body-map__base']") is not None
+
+    target = next(
+        (elem for elem in root.iter(f"{SVG_NS}g")
+         if elem.attrib.get("class") == "muscle-zone__target"),
+        None,
+    )
+    assert target is not None, f"missing target layer: {slug}"
+    assert target.attrib.get(scope_attr) == slug
+    paths = list(target.findall(f"{SVG_NS}path"))
+    assert paths, f"zone has no paths: {slug}"
+    sides = set()
     for path_el in paths:
         region = path_el.attrib["data-region"]
         assert region in allowed_regions, f"{slug}: unexpected region {region}"
-        assert "transform" not in path_el.attrib
-
-    groups = [elem for elem in root.iter(f"{SVG_NS}g") if elem.attrib.get(scope_attr) == slug]
-    assert groups
-    assert not any(
-        "body-map__base" in elem.attrib.get("class", "")
-        for elem in root.iter(f"{SVG_NS}path")
-    )
+        side = path_el.attrib.get("data-side")
+        assert side in {"left", "right"}
+        sides.add(side)
+    assert sides == {"left", "right"}
 
 
-def test_every_body_group_has_an_isolated_icon():
+def test_every_body_group_has_a_zone_preview():
     groups_dir = MUSCLES_DIR / "groups"
     assert groups_dir.is_dir()
     generated = {p.name for p in groups_dir.glob("*.svg")}
@@ -247,7 +257,7 @@ def test_every_body_group_has_an_isolated_icon():
             region
             for region, _polys in geometry[view]["groups"][slug]
         }
-        _assert_muscle_icon_svg(
+        _assert_muscle_zone_svg(
             groups_dir / f"{slug}.svg",
             kind="group",
             slug=slug,
@@ -256,7 +266,7 @@ def test_every_body_group_has_an_isolated_icon():
         )
 
 
-def test_every_canonical_muscle_has_an_isolated_icon():
+def test_every_canonical_muscle_has_a_zone_preview():
     regions_dir = MUSCLES_DIR / "regions"
     assert regions_dir.is_dir()
     generated = {p.name for p in regions_dir.glob("*.svg")}
@@ -266,7 +276,7 @@ def test_every_canonical_muscle_has_an_isolated_icon():
     for region, entry in MUSCLE_REGIONS.items():
         view = REGION_ICON_VIEW[region]
         allowed = set(entry["svg_regions"])
-        _assert_muscle_icon_svg(
+        _assert_muscle_zone_svg(
             regions_dir / f"{region}.svg",
             kind="region",
             slug=region,

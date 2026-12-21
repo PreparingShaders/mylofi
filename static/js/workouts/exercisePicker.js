@@ -14,7 +14,7 @@ import { API } from '../api.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
-import { exerciseMuscleIconsHtml } from './muscleIcon.js';
+import { exerciseZonePreviewHtml } from './muscleIcon.js';
 
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -202,9 +202,9 @@ export const ExercisePicker = {
             metaParts.push(`<span>${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>`);
             if (regionText) metaParts.push(`<span>${this.escapeHtml(regionText)}</span>`);
             const metaHtml = metaParts.join('<span class="ep-meta-sep" aria-hidden="true">·</span>');
-            const muscleIcons = exerciseMuscleIconsHtml(ex, meta, {
-                limit: 3,
-                className: 'ep-exercise-icons',
+            const zonePreview = exerciseZonePreviewHtml(ex, meta, {
+                matchedTarget,
+                className: 'ep-exercise-zone',
             });
             return `
                 <button type="button"
@@ -212,7 +212,7 @@ export const ExercisePicker = {
                         aria-pressed="${isSelected}"
                         class="ep-exercise-card glass rounded-xl p-3 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
                     <div class="flex items-center gap-2">
-                        ${muscleIcons}
+                        ${zonePreview}
                         <div class="flex-1 min-w-0">
                             <div class="ep-exercise-title font-semibold text-sm leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
                             ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
