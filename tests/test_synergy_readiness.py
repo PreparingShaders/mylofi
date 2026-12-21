@@ -388,3 +388,60 @@ async def test_no_data_app_active_locked_and_inactive_insufficient():
     inactive = await compute_synergy_readiness(session2, inactive_user, window=window)
     assert inactive.status == "insufficient_activity"
     assert inactive.checklist[0]["action"] == "start_diary"
+
+
+@pytest.mark.asyncio
+async def test_consecutive_and_daily_weighings_do_not_block_ready():
+    today = local_day_of(utcnow(), 0)
+    window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
+
+    # The production bug: 4/3 weighings with two consecutive dates (plus a
+    # later one) used to fail the spacing check even though start/end portions
+    # were covered and the required count was exceeded.
+    session, days = _ready_fixture(today)
+    session._results[3] = _Result([
+        _weight(days[0], 80.0, mid=1),
+        _weight(days[1], 79.9, mid=2),
+        _weight(days[2], 79.8, mid=3),
+        _weight(days[6], 79.4, mid=4),
+    ])
+    readiness = await compute_synergy_readiness(session, _user(today), window=window)
+    assert readiness.status == "ready"
+    assert readiness.readiness == 100
+    weight_block = next(b for b in readiness.blocks if b.key == "weight")
+    assert weight_block.valid is True
+    assert weight_block.current == 4
+    assert weight_block.required == 3
+
+    # Daily tracking plus the pre-period anchor on the previous calendar day
+    # must also stay valid: extra points are a bonus, not a blocker.
+    session2, days2 = _ready_fixture(today)
+    daily = [_weight(days2[0] - timedelta(days=1), 80.5, mid=99)]
+    daily.extend(
+        _weight(day, 80.5 - index * 0.1, mid=index + 1)
+        for index, day in enumerate(days2)
+    )
+    session2._results[3] = _Result(daily)
+    readiness2 = await compute_synergy_readiness(session2, _user(today), window=window)
+    assert readiness2.status == "ready"
+    weight_block2 = next(b for b in readiness2.blocks if b.key == "weight")
+    assert weight_block2.valid is True
+    assert weight_block2.current >= weight_block2.required
+
+
+@pytest.mark.asyncio
+async def test_weighings_still_need_start_and_end_of_period():
+    today = local_day_of(utcnow(), 0)
+    window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
+    session, days = _ready_fixture(today)
+    # Three points exceed the count, but all sit in the first half of the week.
+    session._results[3] = _Result([
+        _weight(days[0], 80.0, mid=1),
+        _weight(days[1], 79.9, mid=2),
+        _weight(days[2], 79.8, mid=3),
+    ])
+    readiness = await compute_synergy_readiness(session, _user(today), window=window)
+    assert readiness.status == "locked"
+    weight_block = next(b for b in readiness.blocks if b.key == "weight")
+    assert weight_block.valid is False
+    assert weight_block.reason == "Нужно взвешивание в начале и в конце периода"
