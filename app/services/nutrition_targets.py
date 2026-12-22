@@ -164,6 +164,7 @@ def calculate_macro_targets(
     gender: Optional[str],
     activity_level: Optional[str] = None,
     goal: Optional[str] = None,
+    target_weight_kg: Optional[float] = None,
 ) -> Optional[MacroTargets]:
     """Mifflin-St Jeor BMR -> TDEE -> goal-adjusted calories and macros.
 
@@ -190,7 +191,13 @@ def calculate_macro_targets(
     raw_calories = _round_half_up(tdee * GOAL_CALORIE_FACTORS[target])
     calories = max(raw_calories, MIN_CALORIES)
 
-    protein = _round_half_up(weight * PROTEIN_GRAMS_PER_KG[target])
+    # Protein is based on the target weight when the user set one: a 150 kg
+    # person cutting to 90 kg does not need 300 g of protein, while a lean
+    # person bulking gets a target appropriate to the goal weight.
+    protein_basis = weight
+    if target_weight_kg is not None:
+        protein_basis = _clamp(float(target_weight_kg), WEIGHT_MIN_KG, WEIGHT_MAX_KG)
+    protein = _round_half_up(protein_basis * PROTEIN_GRAMS_PER_KG[target])
     fat = _round_half_up(calories * FAT_CALORIE_RATIO / KCAL_PER_G["fat"])
     # Protein + fat must fit inside the energy budget. For very heavy profiles
     # on a deficit (or a clamped low target) the fixed gram targets can exceed
@@ -236,6 +243,7 @@ def apply_formula_targets(user, formula: Optional[MacroTargets] = None) -> Optio
             gender=getattr(user, "gender", None),
             activity_level=getattr(user, "activity_level", None),
             goal=getattr(user, "goal", None),
+            target_weight_kg=getattr(user, "target_weight_kg", None),
         )
     if formula is None:
         return None

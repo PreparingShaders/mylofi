@@ -14,6 +14,8 @@ from app.schemas import (
     UserUpdate,
 )
 from app.services.auth import hash_token, revoke_refresh_token
+from app.services.ai_vision import _validate_analysis
+from app.services.ai_synergy_service import _fix_text_units, _synergy_score_ceiling
 from app.services.nutrition_targets import (
     MIN_CALORIES,
     calculate_macro_targets,
@@ -136,3 +138,77 @@ async def test_logout_revokes_rotation_grace_record(db_session, normal_user):
         )
     )
     assert remaining.first() is None
+
+
+def _valid_analysis(**overrides):
+    payload = {
+        "dish_name": "Овсянка",
+        "calories": 350.0,
+        "protein_g": 12.0,
+        "fat_g": 6.0,
+        "carbs_g": 58.0,
+        "fiber_g": 5.0,
+        "sugar_g": 5.0,
+        "sodium_mg": 120.0,
+        "tags": ["каша"],
+        "quality_score": 8.0,
+        "quality_metrics": [{"label": "Белок", "score": 8.0}],
+        "dish_summary": "Хорошая каша.",
+        "dish_description": "Овсянка с ягодами.",
+        "recommendation": "Добавьте белок.",
+    }
+    payload.update(overrides)
+    return payload
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"calories": -100.0},
+        {"protein_g": None},
+        {"protein_g": "12 г"},
+        {"fat_g": float("nan")},
+        {"sodium_mg": 10_000_000.0},
+        {"calories": 1500.0},  # macros are only ~370 kcal
+    ],
+)
+def test_ai_analysis_validation_rejects_bad_numbers(overrides):
+    with pytest.raises(ValueError):
+        _validate_analysis(_valid_analysis(**overrides))
+
+
+def test_ai_analysis_validation_normalises_numeric_strings():
+    result = _validate_analysis(_valid_analysis(calories="350", protein_g="12"))
+    assert result["calories"] == 350.0
+    assert result["protein_g"] == 12.0
+
+
+def test_protein_uses_target_weight_when_set():
+    targets = calculate_macro_targets(150, 180, 35, "male", "light", "lose", 90)
+    assert targets is not None
+    assert targets.protein_g == 180.0  # 90 kg * 2.0
+
+
+def test_synergy_ceiling_penalises_excess_and_allows_target_protein():
+    def agg(calories, protein):
+        return {
+            "user_profile": {"goal": "gain", "weight_kg": 80, "target_calories": 2800},
+            "period_summary": {
+                "days_analyzed": 14,
+                "nutrition": {
+                    "avg_daily_calories": calories,
+                    "avg_daily_protein_g": protein,
+                },
+                "workouts": {"valid_workouts": 4, "tonnage_trend_pct": 5.0},
+                "lifestyle": {"avg_sleep_hours": 8},
+            },
+        }
+
+    assert _synergy_score_ceiling(agg(4500, 170)) == 2
+    # 1.8 g/kg is the app's own target and must not be stuck at 6.
+    assert _synergy_score_ceiling(agg(2800, 144)) == 7
+
+
+def test_synergy_units_are_normalised():
+    fixed = _fix_text_units({"text": "цель 2000 кГц"})
+    assert fixed["text"] == "цель 2000 ккал"

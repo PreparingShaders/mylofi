@@ -30,8 +30,10 @@ from app.services.ai_workout_service import (
 )
 from app.services.muscle_load import build_muscle_map
 from app.services.workout import (
+    MAX_TONNAGE_RANGE_DAYS,
     add_exercise_to_session,
     build_session_exercises_from_template,
+    parse_iso_datetime,
     cancel_workout_session,
     complete_workout_session,
     create_session_set,
@@ -400,6 +402,26 @@ async def get_tonnage_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Exact tonnage (weight_kg * reps) over completed sets, with a period-over-period delta"""
+    # Reject malformed or absurdly wide explicit ranges instead of silently
+    # clamping them or overflowing on year 9999.
+    parsed_start = parse_iso_datetime(start_date) if start_date else None
+    parsed_end = parse_iso_datetime(end_date) if end_date else None
+    if start_date and parsed_start is None:
+        raise HTTPException(status_code=422, detail="Некорректная start_date")
+    if end_date and parsed_end is None:
+        raise HTTPException(status_code=422, detail="Некорректная end_date")
+    if parsed_start and parsed_start.year > 2100:
+        raise HTTPException(status_code=422, detail="start_date вне допустимого диапазона")
+    if parsed_end and parsed_end.year > 2100:
+        raise HTTPException(status_code=422, detail="end_date вне допустимого диапазона")
+    if parsed_start and parsed_end:
+        if parsed_end < parsed_start:
+            parsed_start, parsed_end = parsed_end, parsed_start
+        if (parsed_end - parsed_start).days > MAX_TONNAGE_RANGE_DAYS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Диапазон не должен превышать {MAX_TONNAGE_RANGE_DAYS} дней",
+            )
     return await get_filtered_tonnage(
         db,
         current_user.id,

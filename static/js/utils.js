@@ -273,7 +273,7 @@ export const Utils = {
      * Daily energy and macro targets from the anthropometrics.
      * Returns null when weight, height, age, or gender is missing/invalid.
      */
-    calculateKBZhU({ weight, height, age, gender, activity, goal } = {}) {
+    calculateKBZhU({ weight, height, age, gender, activity, goal, target_weight_kg } = {}) {
         const w = parseFloat(weight);
         const h = parseFloat(height);
         const y = parseInt(age, 10);
@@ -293,7 +293,13 @@ export const Utils = {
         // mirror in app/services/nutrition_targets.py.
         const calories = Math.max(Math.round(tdee * this.GOAL_CALORIE_FACTORS[target]), 1200);
 
-        let protein = Math.round(w * this.PROTEIN_GRAMS_PER_KG[target]);
+        const targetWeight = parseFloat(target_weight_kg);
+        const proteinBasis = Number.isFinite(targetWeight)
+            && targetWeight >= this.LIMITS.weight_kg[0]
+            && targetWeight <= this.LIMITS.weight_kg[1]
+            ? targetWeight
+            : w;
+        let protein = Math.round(proteinBasis * this.PROTEIN_GRAMS_PER_KG[target]);
         let fat = Math.round(calories * this.FAT_CALORIE_RATIO / 9);
         const used = protein * 4 + fat * 9;
         const budget = calories * 0.90;

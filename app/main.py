@@ -128,7 +128,10 @@ async def lifespan(app: FastAPI):
                 f"[Startup] Failed {healed_programs} stuck workout program(s)"
             )
         await seed_exercise_catalog(session)
-    _daily_summary_task = asyncio.create_task(_write_yesterday_summaries())
+    # Daily recaps are generated on demand with the client's tz_offset. The old
+    # startup batch ran in UTC for every user and could file a recap under the
+    # wrong local day for non-UTC users (and that stored row was then served as
+    # ready), so it is no longer started automatically.
     _stuck_meal_cleanup_task = asyncio.create_task(_stuck_meal_cleanup_loop())
     yield
     # Shutdown

@@ -221,6 +221,7 @@ def compute_weight_intake_mismatch(
         gender=getattr(user, "gender", None),
         activity_level=getattr(user, "activity_level", None),
         goal=getattr(user, "goal", None),
+        target_weight_kg=getattr(user, "target_weight_kg", None),
     )
     if formula is None or formula.tdee is None:
         return False

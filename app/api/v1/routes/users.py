@@ -203,6 +203,7 @@ async def update_anthropometrics(
         gender=current_user.gender,
         activity_level=current_user.activity_level,
         goal=current_user.goal,
+        target_weight_kg=current_user.target_weight_kg,
     )
 
     if data.manual_targets:

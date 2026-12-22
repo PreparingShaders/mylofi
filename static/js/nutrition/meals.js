@@ -417,7 +417,8 @@ bindFailedItems() {
         };
         disabled(true);
         try {
-            await API.post(`/nutrition/meals/${mealId}/retry-analysis`, {}, token);
+            const endpoint = this.withTimezone(`/nutrition/meals/${mealId}/retry-analysis`);
+            await API.post(endpoint, {}, token);
             this.app.showToast('Анализ запущен повторно', 'success');
             this.render(this.app.elements.pageContent, this.app);
         } catch (error) {

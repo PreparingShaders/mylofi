@@ -21,6 +21,7 @@ from app.services.limits import (
     reserve_meal_ai,
 )
 from app.services.nutrition import (
+    MAX_RANGE_DAYS,
     create_meal,
     delete_meal,
     delete_photo_files,
@@ -214,6 +215,11 @@ async def get_nutrition_meals_range(
     end = _parse_target_date(end_date, offset)
     if end < start:
         start, end = end, start
+    if (end - start).days + 1 > MAX_RANGE_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Диапазон не должен превышать {MAX_RANGE_DAYS} дней",
+        )
     return await get_meals_for_range(db, current_user.id, start, end, offset)
 
 
@@ -278,13 +284,17 @@ def _parse_target_date(date: str | None, tz_offset_minutes: int = 0) -> date:
 
     The fallback is today *on the client's clock*: the device is the only thing
     that knows where its own midnight is, so a request without a date returns
-    the user's day rather than the server's.
+    the user's day rather than the server's. An explicitly supplied but
+    malformed date is rejected with 422 instead of silently showing today.
     """
     if date:
         try:
             return datetime.fromisoformat(date).date()
         except ValueError:
-            pass
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Некорректная дата. Ожидается формат YYYY-MM-DD",
+            )
     return (utcnow() - timedelta(minutes=tz_offset_minutes)).date()
 
 
@@ -338,6 +348,11 @@ async def get_nutrition_range(
     end = _parse_target_date(end_date, offset)
     if end < start:
         start, end = end, start
+    if (end - start).days + 1 > MAX_RANGE_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Диапазон не должен превышать {MAX_RANGE_DAYS} дней",
+        )
     return await get_period_nutrition_summary(
         db,
         current_user.id,
@@ -406,6 +421,7 @@ async def delete_meal_endpoint(
 async def retry_meal_analysis_endpoint(
     meal_id: int,
     background_tasks: BackgroundTasks,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -458,5 +474,9 @@ async def retry_meal_analysis_endpoint(
 
     # Re-queue the background analysis. The meal was reset to PENDING in the
     # service call above, so the task picks up from the initial processing step.
-    background_tasks.add_task(process_meal_photo_task, meal.id)
+    # Keep the client's timezone offset: without it a retried late-evening meal
+    # would be evaluated against a UTC day balance.
+    background_tasks.add_task(
+        process_meal_photo_task, meal.id, normalize_tz_offset(tz_offset)
+    )
     return meal_to_response(meal)

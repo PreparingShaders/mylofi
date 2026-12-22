@@ -1221,6 +1221,12 @@ async def process_meal_photo_task(
             # would pair a late-night meal with yesterday's totals.
             today = local_day_of(meal.eaten_at, tz_offset_minutes) if meal.eaten_at else utcnow().date()
             start_of_day, end_of_day = day_bounds_utc(today, today, tz_offset_minutes)
+            # "Already eaten before this meal" must only include meals earlier
+            # than this one: a retried/offline photo with an earlier eaten_at
+            # must not be judged against dishes eaten later that day.
+            earlier_filter = []
+            if meal.eaten_at is not None:
+                earlier_filter.append(Meal.eaten_at < meal.eaten_at)
             balance_result = await db.execute(
                 select(
                     func.coalesce(func.sum(Meal.calories), 0).label("calories"),
@@ -1237,6 +1243,7 @@ async def process_meal_photo_task(
                     Meal.eaten_at <= end_of_day,
                     Meal.status == MealStatus.COMPLETED,
                     Meal.id != meal.id,
+                    *earlier_filter,
                 )
             )
             balance_row = balance_result.one()
@@ -1261,6 +1268,7 @@ async def process_meal_photo_task(
                     Meal.eaten_at <= end_of_day,
                     Meal.status == MealStatus.COMPLETED,
                     Meal.id != meal.id,
+                    *earlier_filter,
                 )
                 .order_by(Meal.eaten_at.asc())
                 .limit(50)
