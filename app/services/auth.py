@@ -6,7 +6,7 @@ import secrets
 from jose import jwt, JWTError
 import bcrypt
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,19 +123,31 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
     which replaying the old cookie still minted a fresh token pair.
     """
     token_hash = hash_token(refresh_token)
+    result = await db.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+    )
+    db_token = result.scalar_one_or_none()
+    if db_token is not None:
+        # Drop every rotation-grace record of this user, not only the current
+        # token's hash: a rotated predecessor (T0) still had its grace row
+        # after logout of the successor (T1), so replaying T0 minted a new
+        # session within the 10-second window.
+        await db.execute(
+            delete(RotatedRefreshToken).where(
+                or_(
+                    RotatedRefreshToken.user_id == db_token.user_id,
+                    RotatedRefreshToken.old_token_hash == token_hash,
+                )
+            )
+        )
+        db_token.revoked = True
+        await db.commit()
+        return True
     await db.execute(
         delete(RotatedRefreshToken).where(
             RotatedRefreshToken.old_token_hash == token_hash
         )
     )
-    result = await db.execute(
-        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-    )
-    db_token = result.scalar_one_or_none()
-    if db_token:
-        db_token.revoked = True
-        await db.commit()
-        return True
     await db.commit()
     return False
 

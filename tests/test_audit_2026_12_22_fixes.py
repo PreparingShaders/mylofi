@@ -114,11 +114,21 @@ def test_reference_targets_ignore_nan_and_infinity():
 async def test_logout_revokes_rotation_grace_record(db_session, normal_user):
     now = datetime.now(timezone.utc)
     refresh = "refresh-token-to-revoke"
+    old_refresh_hash = hash_token("previous-rotated-token")
     db_session.add(
         RefreshToken(
             user_id=normal_user.id,
             token_hash=hash_token(refresh),
             expires_at=now + timedelta(days=30),
+        )
+    )
+    # A predecessor token's grace record must be dropped too: replaying it
+    # after logout of the successor used to mint a fresh session.
+    db_session.add(
+        RotatedRefreshToken(
+            user_id=normal_user.id,
+            old_token_hash=old_refresh_hash,
+            expires_at=now + timedelta(seconds=10),
         )
     )
     db_session.add(
@@ -134,7 +144,7 @@ async def test_logout_revokes_rotation_grace_record(db_session, normal_user):
 
     remaining = await db_session.execute(
         RotatedRefreshToken.__table__.select().where(
-            RotatedRefreshToken.old_token_hash == hash_token(refresh)
+            RotatedRefreshToken.user_id == normal_user.id
         )
     )
     assert remaining.first() is None
