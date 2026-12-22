@@ -132,11 +132,12 @@ const SET_FIELD_MODEL = {
     heart_rate: 'avg_heart_rate',
 };
 
-const parseSetField = (field, raw) => {
+const parseSetField = (field, raw, durationUnit = 'minutes') => {
     const text = String(raw ?? '').trim();
     if (field === 'duration') {
-        const minutes = parseFloat(text);
-        return isNaN(minutes) || minutes <= 0 ? null : Math.round(minutes * 60);
+        const value = parseFloat(text);
+        if (isNaN(value) || value <= 0) return null;
+        return durationUnit === 'seconds' ? Math.round(value) : Math.round(value * 60);
     }
     if (field === 'distance') {
         const km = parseFloat(text);
@@ -153,6 +154,11 @@ const parseSetField = (field, raw) => {
 const minutesValue = (set) => {
     if (!cardioSeconds(set)) return '';
     return Number((cardioSeconds(set) / 60).toFixed(1));
+};
+
+const secondsValue = (set) => {
+    if (!cardioSeconds(set)) return '';
+    return Math.round(cardioSeconds(set));
 };
 
 const kmValue = (set) => {
@@ -220,7 +226,7 @@ export const screenMethods = {
             const field = input.dataset.field;
             const modelKey = SET_FIELD_MODEL[field];
             if (!modelKey) return null;
-            const value = parseSetField(field, input.value);
+            const value = parseSetField(field, input.value, input.dataset.durationUnit || 'minutes');
 
             if (session) {
                 const sessionSet = this.findSetInSession(session, setId);
@@ -408,7 +414,11 @@ export const screenMethods = {
                 row.querySelectorAll('[data-field]').forEach(inp => {
                     const modelKey = SET_FIELD_MODEL[inp.dataset.field];
                     if (!modelKey) return;
-                    fieldPayload[modelKey] = parseSetField(inp.dataset.field, inp.value);
+                    fieldPayload[modelKey] = parseSetField(
+                        inp.dataset.field,
+                        inp.value,
+                        inp.dataset.durationUnit || 'minutes',
+                    );
                 });
 
                 const wasCompleted = button.dataset.completed === 'true';
@@ -630,6 +640,7 @@ export const screenMethods = {
     renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise) {
         const equipment = exercise?.equipment || '';
         const hasDistance = (exercise?.exercise_type || '') === 'duration_distance';
+        const durationInSeconds = (exercise?.exercise_type || '') === 'duration_only';
         const showIncline = equipment === 'treadmill' && hasDistance;
         const showResistance = RESISTANCE_EQUIPMENT.has(equipment);
         const dim = set.is_completed ? SET_DIM.join(' ') : '';
@@ -664,11 +675,12 @@ export const screenMethods = {
 
                 <div class="grid grid-cols-2 gap-1.5 w-full">
                     <div class="set-field flex flex-col gap-1 min-w-0">
-                        <label class="${labelClass}">Время, мин</label>
-                        <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
-                               value="${minutesValue(set)}"
+                        <label class="${labelClass}">${durationInSeconds ? 'Время, с' : 'Время, мин'}</label>
+                        <input type="number" min="0" step="${durationInSeconds ? '1' : '0.5'}" placeholder="—" inputmode="${durationInSeconds ? 'numeric' : 'decimal'}"
+                               value="${durationInSeconds ? secondsValue(set) : minutesValue(set)}"
                                class="${fieldClass}"
-                               data-field="duration">
+                               data-field="duration"
+                               data-duration-unit="${durationInSeconds ? 'seconds' : 'minutes'}">
                     </div>
                     ${hasDistance ? `
                     <div class="set-field flex flex-col gap-1 min-w-0">

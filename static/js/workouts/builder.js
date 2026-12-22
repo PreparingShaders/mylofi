@@ -80,6 +80,50 @@ function formatCardioMinutes(value) {
     return number.toFixed(1).replace('.', ',');
 }
 
+function defaultCardioDurationSeconds(exerciseType, muscleGroup = '') {
+    // Static holds like a plank are typed in seconds (30-60s), while steady
+    // cardio machines keep the familiar 10-minute default.
+    if (exerciseType === 'duration_only' && muscleGroup && muscleGroup !== 'cardio') {
+        return 60;
+    }
+    return 600;
+}
+
+function durationUsesSeconds(exerciseType) {
+    return exerciseType === 'duration_only';
+}
+
+function compactNumberOptions(min, max, step = 1, current = null) {
+    const values = new Set();
+    for (let value = min; value <= max; value += step) values.add(value);
+    const numericCurrent = Number(current);
+    if (Number.isFinite(numericCurrent) && numericCurrent >= min) {
+        values.add(Math.round(numericCurrent));
+    }
+    return [...values].sort((a, b) => a - b);
+}
+
+function compactSelectField({
+    label,
+    className,
+    ariaLabel,
+    value,
+    options,
+}) {
+    const selected = Number(value);
+    const optionHtml = options.map((option) => (
+        `<option value="${option}"${option === selected ? ' selected' : ''}>${option}</option>`
+    )).join('');
+    return `
+        <label class="builder-ex-card__field">
+            <span class="builder-ex-card__label">${label}</span>
+            <span class="builder-ex-select-wrap">
+                <select class="builder-ex-select ${className}" aria-label="${ariaLabel}">${optionHtml}</select>
+            </span>
+        </label>
+    `;
+}
+
 export const builderMethods = {
     _destroyBuilderMap() {
         if (this._builderDragCleanup) {
@@ -104,9 +148,9 @@ export const builderMethods = {
     openBuildShell() {
         this.closeBuildModal();
         const html = `
-            <div id="build-modal" class="fixed inset-0 z-50 flex items-end justify-center min-h-screen p-0 sm:p-4 modal-backdrop pointer-events-auto">
+            <div id="build-modal" class="fixed inset-0 z-50 flex items-stretch justify-center min-h-screen p-0 modal-backdrop pointer-events-auto">
                 <div id="bw-sheet"
-                     class="w-full max-w-lg h-[100dvh] sm:h-[90vh] flex flex-col rounded-t-[24px] sm:rounded-[24px] border-t border-zinc-200 dark:border-white/10 shadow-2xl pt-safe-top builder-sheet"
+                     class="w-full max-w-none h-[100dvh] flex flex-col rounded-none border-0 shadow-none pt-safe-top builder-sheet"
                      role="dialog" aria-modal="true" aria-label="Настройка тренировки"></div>
             </div>
         `;
@@ -137,7 +181,9 @@ export const builderMethods = {
             targetReps: cardio ? null : Math.max(1, toInt(overrides.targetReps ?? overrides.reps, 10)),
             targetWeightKg: null,
             targetDurationSeconds: cardio
-                ? (overrides.targetDurationSeconds ?? (overrides.durationSeconds ?? 600))
+                ? (overrides.targetDurationSeconds
+                    ?? overrides.durationSeconds
+                    ?? defaultCardioDurationSeconds(exerciseType, ex.muscle_group))
                 : null,
             targetDistanceM: exerciseType === 'duration_distance'
                 ? (overrides.targetDistanceM ?? overrides.distanceM ?? null)
@@ -161,7 +207,10 @@ export const builderMethods = {
             targetSets: Math.max(1, toInt(te.target_sets, cardio ? 1 : 3)),
             targetReps: cardio ? null : Math.max(1, toInt(te.target_reps, 10)),
             targetWeightKg: null,
-            targetDurationSeconds: cardio ? (te.target_duration_seconds ?? 600) : null,
+            targetDurationSeconds: cardio
+                ? (te.target_duration_seconds
+                    ?? defaultCardioDurationSeconds(exerciseType, catalogRow?.muscle_group))
+                : null,
             targetDistanceM: exerciseType === 'duration_distance' ? (te.target_distance_m ?? null) : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(te.rest_seconds, 90)),
             supersetGroup: te.superset_group ?? null,
@@ -188,7 +237,9 @@ export const builderMethods = {
             targetReps: cardio ? null : Math.max(1, toInt(reference?.reps ?? ex.target_reps, 10)),
             targetWeightKg: null,
             targetDurationSeconds: cardio
-                ? (reference?.duration_seconds ?? ex.target_duration_seconds ?? 600)
+                ? (reference?.duration_seconds
+                    ?? ex.target_duration_seconds
+                    ?? defaultCardioDurationSeconds(exerciseType, catalogRow?.muscle_group ?? ex.muscle_group))
                 : null,
             targetDistanceM: exerciseType === 'duration_distance'
                 ? (reference?.distance_m ?? ex.target_distance_m ?? null)
@@ -654,12 +705,15 @@ export const builderMethods = {
             updateLoadPreview();
         };
 
-        const renderCard = (ex, i, total) => {
+        const renderCard = (ex, i) => {
             const cardio = isCardioType(ex.exerciseType);
             const hasDistance = ex.exerciseType === 'duration_distance';
-            const durationMinutes = Number(ex.targetDurationSeconds) > 0
-                ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
-                : '';
+            const durationInSeconds = durationUsesSeconds(ex.exerciseType);
+            const durationValue = durationInSeconds
+                ? (Number(ex.targetDurationSeconds) > 0 ? Math.round(Number(ex.targetDurationSeconds)) : '')
+                : (Number(ex.targetDurationSeconds) > 0
+                    ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
+                    : '');
             const distanceKm = Number(ex.targetDistanceM) > 0
                 ? Number((Number(ex.targetDistanceM) / 1000).toFixed(2))
                 : '';
@@ -677,11 +731,21 @@ export const builderMethods = {
                 groups.secondaryLabels.length ? `Синергисты: ${groups.secondaryLabels.join(', ')}` : '',
             ].filter(Boolean).join(' · ');
             const safeName = this.escapeHtml(ex.name);
+            const setsField = compactSelectField({
+                label: 'Подходы',
+                className: 'cfg-sets',
+                ariaLabel: `Подходы: ${safeName}`,
+                value: ex.targetSets,
+                options: compactNumberOptions(1, 10, 1, ex.targetSets),
+            });
+            const durationLabel = durationInSeconds ? 'Время, с' : 'Время, мин';
+            const durationUnit = durationInSeconds ? 'seconds' : 'minutes';
             const fieldsHtml = cardio ? `
+                ${setsField}
                 <label class="builder-ex-card__field">
-                    <span class="builder-ex-card__label">Время, мин</span>
-                    <input type="number" inputmode="decimal" step="0.5" min="0" value="${durationMinutes}"
-                           class="builder-ex-input cfg-duration" aria-label="Время, мин: ${safeName}">
+                    <span class="builder-ex-card__label">${durationLabel}</span>
+                    <input type="number" inputmode="${durationInSeconds ? 'numeric' : 'decimal'}" step="${durationInSeconds ? '1' : '0.5'}" min="0" value="${durationValue}"
+                           class="builder-ex-input cfg-duration" data-duration-unit="${durationUnit}" aria-label="${durationLabel}: ${safeName}">
                 </label>
                 ${hasDistance ? `
                 <label class="builder-ex-card__field">
@@ -689,32 +753,26 @@ export const builderMethods = {
                     <input type="number" inputmode="decimal" step="0.01" min="0" value="${distanceKm}"
                            class="builder-ex-input cfg-distance" aria-label="Дистанция, км: ${safeName}">
                 </label>` : ''}` : `
-                <label class="builder-ex-card__field">
-                    <span class="builder-ex-card__label">Подходы</span>
-                    <input type="number" inputmode="numeric" min="1" max="10" value="${ex.targetSets}"
-                           class="builder-ex-input cfg-sets" aria-label="Подходы: ${safeName}">
-                </label>
-                <label class="builder-ex-card__field">
-                    <span class="builder-ex-card__label">Повт.</span>
-                    <input type="number" inputmode="numeric" min="1" max="50" value="${ex.targetReps}"
-                           class="builder-ex-input cfg-reps" aria-label="Повторения: ${safeName}">
-                </label>
-                <label class="builder-ex-card__field">
-                    <span class="builder-ex-card__label">Отдых, с</span>
-                    <input type="number" inputmode="numeric" min="0" max="300" value="${ex.restSeconds}"
-                           class="builder-ex-input cfg-rest" aria-label="Отдых, секунд: ${safeName}">
-                </label>`;
+                ${setsField}
+                ${compactSelectField({
+                    label: 'Повт.',
+                    className: 'cfg-reps',
+                    ariaLabel: `Повторения: ${safeName}`,
+                    value: ex.targetReps,
+                    options: compactNumberOptions(1, 50, 1, ex.targetReps),
+                })}
+                ${compactSelectField({
+                    label: 'Отдых, с',
+                    className: 'cfg-rest',
+                    ariaLabel: `Отдых, секунд: ${safeName}`,
+                    value: ex.restSeconds,
+                    options: compactNumberOptions(0, 300, 15, ex.restSeconds),
+                })}`;
 
-            const fieldCount = cardio ? (hasDistance ? 2 : 1) : 3;
+            const fieldCount = cardio ? (hasDistance ? 3 : 2) : 3;
             return `
                 <div class="builder-ex-card" data-draft-index="${i}">
                     <div class="builder-ex-card__head">
-                        <button type="button" class="builder-ex-drag" data-builder-drag-handle
-                                aria-label="Перетащить упражнение «${safeName}»" title="Потяните, чтобы изменить порядок">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path stroke-linecap="round" d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/>
-                            </svg>
-                        </button>
                         ${exerciseZoneHtml(ex, i)}
                         <div class="builder-ex-card__title">
                             <div class="builder-ex-card__title-row">
@@ -730,18 +788,15 @@ export const builderMethods = {
                         </div>
                         <button type="button" data-builder-action="remove-exercise" data-index="${i}"
                                 class="builder-ex-card__remove" aria-label="Убрать упражнение «${safeName}»">✕</button>
+                        <button type="button" class="builder-ex-drag" data-builder-drag-handle
+                                aria-label="Перетащить упражнение «${safeName}»" title="Перетащить">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                <path stroke-linecap="round" d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/>
+                            </svg>
+                        </button>
                     </div>
                     <div class="builder-ex-card__fields" style="--builder-field-cols: ${fieldCount}">
                         ${fieldsHtml}
-                    </div>
-                    <div class="builder-ex-card__foot">
-                        <span class="builder-ex-card__hint">${total > 1 ? 'Потяните за ручку, чтобы изменить порядок' : 'Порядок упражнений'}</span>
-                        <div class="builder-ex-reorder" role="group" aria-label="Порядок упражнения «${safeName}»">
-                            <button type="button" data-builder-action="move-up" data-index="${i}"
-                                    aria-label="Переместить «${safeName}» выше" ${i === 0 ? 'disabled' : ''}>↑</button>
-                            <button type="button" data-builder-action="move-down" data-index="${i}"
-                                    aria-label="Переместить «${safeName}» ниже" ${i === total - 1 ? 'disabled' : ''}>↓</button>
-                        </div>
                     </div>
                 </div>
             `;
@@ -762,11 +817,15 @@ export const builderMethods = {
                 if (!ex) return;
                 ex.targetSets = parseClamped(card.querySelector('.cfg-sets')?.value, ex.targetSets, 1, 10);
                 if (isCardioType(ex.exerciseType)) {
-                    const rawMinutes = card.querySelector('.cfg-duration')?.value;
-                    const minutes = rawMinutes === null || rawMinutes === undefined || String(rawMinutes).trim() === ''
+                    const durationInput = card.querySelector('.cfg-duration');
+                    const rawDuration = durationInput?.value;
+                    const durationValue = rawDuration === null || rawDuration === undefined || String(rawDuration).trim() === ''
                         ? null
-                        : toFloatOrNull(rawMinutes);
-                    ex.targetDurationSeconds = minutes && minutes > 0 ? Math.round(minutes * 60) : null;
+                        : toFloatOrNull(rawDuration);
+                    const durationUnit = durationInput?.dataset.durationUnit || 'minutes';
+                    ex.targetDurationSeconds = durationValue && durationValue > 0
+                        ? Math.round(durationUnit === 'seconds' ? durationValue : durationValue * 60)
+                        : null;
                     const rawKm = card.querySelector('.cfg-distance')?.value;
                     const km = rawKm === null || rawKm === undefined || String(rawKm).trim() === ''
                         ? null
@@ -787,8 +846,11 @@ export const builderMethods = {
             else if (input.classList.contains('cfg-reps')) input.value = ex.targetReps;
             else if (input.classList.contains('cfg-rest')) input.value = ex.restSeconds;
             else if (input.classList.contains('cfg-duration')) {
+                const durationUnit = input.dataset.durationUnit || 'minutes';
                 input.value = Number(ex.targetDurationSeconds) > 0
-                    ? Number((Number(ex.targetDurationSeconds) / 60).toFixed(2))
+                    ? (durationUnit === 'seconds'
+                        ? Math.round(Number(ex.targetDurationSeconds))
+                        : Number((Number(ex.targetDurationSeconds) / 60).toFixed(2)))
                     : '';
             } else if (input.classList.contains('cfg-distance')) {
                 input.value = Number(ex.targetDistanceM) > 0
@@ -928,7 +990,7 @@ export const builderMethods = {
                 : context === 'program-day'
                     ? 'День плана'
                     : 'Тренировка';
-            const cards = draft.exercises.map((ex, i) => renderCard(ex, i, draft.exercises.length)).join('');
+            const cards = draft.exercises.map((ex, i) => renderCard(ex, i)).join('');
 
             const saveDisabled = offline;
             const primaryBtn = 'builder-btn builder-btn--primary';
@@ -955,7 +1017,6 @@ export const builderMethods = {
             }
 
             sheet.innerHTML = `
-                <div class="builder-grabber"></div>
                 <div class="builder-head">
                     <div class="min-w-0">
                         <div class="builder-eyebrow">${headerSubtitle}</div>
@@ -1036,7 +1097,7 @@ export const builderMethods = {
 
         const setBusy = (busy, activeAction) => {
             sheet.querySelectorAll('[data-builder-action]').forEach((btn) => {
-                if (['add-exercise', 'move-up', 'move-down', 'remove-exercise'].includes(btn.dataset.builderAction)) return;
+                if (['add-exercise', 'remove-exercise'].includes(btn.dataset.builderAction)) return;
                 btn.disabled = Boolean(busy);
                 if (!busy && btn.dataset.originalText) {
                     btn.textContent = btn.dataset.originalText;
@@ -1054,14 +1115,6 @@ export const builderMethods = {
 
         const handleAction = async (action, index, event) => {
             const appToken = app.state.tokens.access;
-            if (action === 'move-up' || action === 'move-down') {
-                syncFromDom();
-                const target = action === 'move-up' ? index - 1 : index + 1;
-                if (target < 0 || target >= draft.exercises.length) return;
-                [draft.exercises[index], draft.exercises[target]] = [draft.exercises[target], draft.exercises[index]];
-                renderHtml();
-                return;
-            }
             if (action === 'remove-exercise') {
                 syncFromDom();
                 draft.exercises.splice(index, 1);
@@ -1242,7 +1295,7 @@ export const builderMethods = {
                     loadMap?.setView?.(nextView);
                 });
             });
-            sheet.querySelectorAll('.builder-ex-card input').forEach((input) => {
+            sheet.querySelectorAll('.builder-ex-card input, .builder-ex-card select').forEach((input) => {
                 input.addEventListener('input', () => {
                     syncFromDom();
                     updateLoadPreview();
