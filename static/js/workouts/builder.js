@@ -772,31 +772,31 @@ export const builderMethods = {
             const fieldCount = cardio ? (hasDistance ? 3 : 2) : 3;
             return `
                 <div class="builder-ex-card" data-draft-index="${i}">
-                    <div class="builder-ex-card__head">
-                        ${exerciseZoneHtml(ex, i)}
-                        <div class="builder-ex-card__title">
-                            <div class="builder-ex-card__title-row">
-                                <span class="builder-ex-card__num" aria-hidden="true">${i + 1}</span>
-                                <h4 class="builder-ex-card__name">${safeName}</h4>
+                    ${exerciseZoneHtml(ex, i)}
+                    <div class="builder-ex-card__main">
+                        <div class="builder-ex-card__title-row">
+                            <span class="builder-ex-card__num" aria-hidden="true">${i + 1}</span>
+                            <h4 class="builder-ex-card__name">${safeName}</h4>
+                            <div class="builder-ex-card__actions">
+                                <button type="button" data-builder-action="remove-exercise" data-index="${i}"
+                                        class="builder-ex-card__remove" aria-label="Убрать упражнение «${safeName}»">✕</button>
+                                <button type="button" class="builder-ex-drag" data-builder-drag-handle
+                                        aria-label="Перетащить упражнение «${safeName}»" title="Перетащить">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                        <path stroke-linecap="round" d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/>
+                                    </svg>
+                                </button>
                             </div>
-                            ${(badges || groups.equipmentLabel) ? `
-                                <div class="builder-ex-card__meta" title="${this.escapeHtml(metaTitle)}">
-                                    ${badges}
-                                    ${groups.equipmentLabel ? `<span class="builder-ex-card__equip">${this.escapeHtml(groups.equipmentLabel)}</span>` : ''}
-                                </div>
-                            ` : ''}
                         </div>
-                        <button type="button" data-builder-action="remove-exercise" data-index="${i}"
-                                class="builder-ex-card__remove" aria-label="Убрать упражнение «${safeName}»">✕</button>
-                        <button type="button" class="builder-ex-drag" data-builder-drag-handle
-                                aria-label="Перетащить упражнение «${safeName}»" title="Перетащить">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                                <path stroke-linecap="round" d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/>
-                            </svg>
-                        </button>
-                    </div>
-                    <div class="builder-ex-card__fields" style="--builder-field-cols: ${fieldCount}">
-                        ${fieldsHtml}
+                        ${(badges || groups.equipmentLabel) ? `
+                            <div class="builder-ex-card__meta" title="${this.escapeHtml(metaTitle)}">
+                                ${badges}
+                                ${groups.equipmentLabel ? `<span class="builder-ex-card__equip">${this.escapeHtml(groups.equipmentLabel)}</span>` : ''}
+                            </div>
+                        ` : ''}
+                        <div class="builder-ex-card__fields" style="--builder-field-cols: ${fieldCount}">
+                            ${fieldsHtml}
+                        </div>
                     </div>
                 </div>
             `;
