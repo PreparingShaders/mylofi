@@ -252,7 +252,7 @@ async def _aggregate_period_data(
         else None
     )
     sugar_pct = (
-        round(total_sugar_g * 4 / total_calories, 4)
+        round(total_sugar_g * 4 / total_calories * 100, 2)
         if total_calories > 0
         else None
     )
@@ -261,14 +261,14 @@ async def _aggregate_period_data(
     )
 
     calorie_target_adherence_pct = (
-        (avg_logged_calories / user.target_calories * 100)
+        round(avg_logged_calories / user.target_calories * 100, 2)
         if user.target_calories and user.target_calories > 0
-        else 0.0
+        else None
     )
     protein_target_adherence_pct = (
-        (avg_daily_protein_g / user.target_protein_g * 100)
+        round(avg_daily_protein_g / user.target_protein_g * 100, 2)
         if user.target_protein_g and user.target_protein_g > 0
-        else 0.0
+        else None
     )
 
     # Workouts + exercises + completed sets.
@@ -381,7 +381,9 @@ async def _aggregate_period_data(
         window,
         required_weight_points,
         excluded_dates=paused_dates,
-        avg_period_calories=avg_period_calories,
+        # Use the per-logged-day average for adaptive TDEE/mismatch: the
+        # calendar-day average includes zero-intake days and biases it low.
+        avg_period_calories=avg_logged_calories,
         coverage=coverage,
         user=user,
     )
@@ -468,8 +470,8 @@ async def _aggregate_period_data(
                 "fiber_g_per_1000_kcal": fiber_g_per_1000_kcal,
                 "sugar_pct": sugar_pct,
                 "sodium_mg": sodium_mg_per_day,
-                "calorie_target_adherence_pct": round(calorie_target_adherence_pct, 2),
-                "protein_target_adherence_pct": round(protein_target_adherence_pct, 2),
+                "calorie_target_adherence_pct": calorie_target_adherence_pct,
+                "protein_target_adherence_pct": protein_target_adherence_pct,
                 "avg_meal_quality_score": round(avg_meal_quality_score, 2),
                 "meals_logged_count": meals_logged_count,
                 "days_with_meals": days_with_meals,
@@ -491,6 +493,17 @@ async def _aggregate_period_data(
     return aggregated
 
 
+def _fix_text_units(value: Any) -> Any:
+    """Normalise common LLM unit slips (e.g. «кГц» instead of «ккал»)."""
+    if isinstance(value, str):
+        return value.replace("кГц", "ккал").replace("кгц", "ккал")
+    if isinstance(value, list):
+        return [_fix_text_units(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _fix_text_units(item) for key, item in value.items()}
+    return value
+
+
 def _validate_synergy(result: Dict[str, Any]) -> Dict[str, Any]:
     """Check the model answer is a usable synergy verdict payload."""
     if not isinstance(result, dict):
@@ -498,6 +511,7 @@ def _validate_synergy(result: Dict[str, Any]) -> Dict[str, Any]:
     for field in REQUIRED_FIELDS:
         if field not in result:
             raise ValueError(f"Missing required field: {field}")
+    result = _fix_text_units(result)
     result["overall_score"] = normalise_score(result["overall_score"])
     if not isinstance(result.get("verdict_headline"), str) or not result["verdict_headline"].strip():
         raise ValueError("verdict_headline must be a non-empty string")
@@ -546,14 +560,17 @@ def _synergy_score_ceiling(aggregated: Dict[str, Any]) -> int:
         cal_deficit_pct = 100.0
 
     protein_per_kg = avg_protein / weight_kg
+    cal_excess_pct = max(0.0, -cal_deficit_pct)
 
     if is_gain and valid_workouts == 0:
         return 2
-    if cal_deficit_pct > 30 or protein_per_kg < 1.0 or (is_gain and valid_workouts == 0):
+    if cal_deficit_pct > 30 or cal_excess_pct > 30 or protein_per_kg < 1.0:
         return 2
-    if cal_deficit_pct > 20 or protein_per_kg < 1.4:
+    if cal_deficit_pct > 20 or cal_excess_pct > 20 or protein_per_kg < 1.4:
         return 4
-    if abs(cal_deficit_pct) <= 15 and 1.4 <= protein_per_kg <= 1.8:
+    # Strict upper bound: 1.8 g/kg is the app's own maintain/gain target and
+    # must fall through to the 7/10 branches, not be capped at 6.
+    if abs(cal_deficit_pct) <= 15 and 1.4 <= protein_per_kg < 1.8:
         return 6
 
     is_excellent = (
@@ -580,7 +597,7 @@ def _synergy_score_ceiling(aggregated: Dict[str, Any]) -> int:
         return 7
 
     ceiling = 10
-    if cal_deficit_pct > 15:
+    if cal_deficit_pct > 15 or cal_excess_pct > 15:
         ceiling = 7
     elif is_gain and protein_per_kg < 1.6:
         ceiling = 7

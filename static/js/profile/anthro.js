@@ -150,6 +150,7 @@ export const anthroMethods = {
             gender: form.gender,
             activity: form.activity,
             goal: form.goal,
+            target_weight_kg: form.target_weight,
         });
     },
 

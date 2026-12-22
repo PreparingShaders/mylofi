@@ -158,7 +158,7 @@ export const SyncEngine = {
         try {
             // Wait for analysis completion using Camera's poll mechanism
             const Camera = window.Camera || (await import('./camera.js')).Camera;
-            const accessToken = item.accessToken || window.App?.state?.tokens?.access;
+            const accessToken = window.App?.state?.tokens?.access || null;
             
             if (!accessToken) {
                 throw new Error('No access token for analysis polling');
@@ -493,6 +493,12 @@ export const SyncEngine = {
 
             try {
                 await this.purgeStaleItems().catch(() => {});
+                // Photos uploaded before a tab crash/close stay in
+                // UPLOADED_AWAITING_ANALYSIS; resume polling them so they are
+                // not stuck forever.
+                this._resumeAwaitingAnalysis().catch((e) =>
+                    console.warn('[SyncEngine] resume awaiting analysis failed:', e)
+                );
                 for (;;) {
                     const items = await DB.getSyncQueuePending(1);
                     if (!items.length) {
@@ -716,6 +722,29 @@ export const SyncEngine = {
         return currentRun;
     },
 
+    async _resumeAwaitingAnalysis() {
+        if (!this._awaitingInFlight) this._awaitingInFlight = new Set();
+        const items = await DB.getSyncQueueAwaitingAnalysis();
+        for (const item of items) {
+            if (this._awaitingInFlight.has(item.id)) continue;
+            if (!item.mealId) {
+                // No server meal id was recorded before the tab closed: put the
+                // upload back to PENDING so it is replayed (idempotent thanks
+                // to client_request_id).
+                await DB.updateSyncQueue(item.id, {
+                    status: DB.SYNC_STATUS.PENDING,
+                    error: null,
+                    updatedAt: Date.now(),
+                });
+                continue;
+            }
+            this._awaitingInFlight.add(item.id);
+            this._waitForPhotoAnalysisAndComplete(item, { meal_id: item.mealId })
+                .catch((e) => console.error('[SyncEngine] Resume analysis wait failed:', e))
+                .finally(() => this._awaitingInFlight.delete(item.id));
+        }
+    },
+
     isMutableCreate(item) {
         return item && (item.method === 'POST' || item.method === 'PUT') && Boolean(item.store);
     },
@@ -760,6 +789,28 @@ export const SyncEngine = {
 
     async clearQueue() {
         return DB.clearSyncQueue();
+    },
+
+    /**
+     * Remove only FAILED queue entries (and their local temp meals), leaving
+     * PENDING offline work untouched. Used by "Очистить все" in the sync-error
+     * block: wiping the whole queue silently destroyed unsent workouts/photos.
+     */
+    async clearFailedQueue() {
+        const items = await DB.getSyncQueueFailed();
+        let removed = 0;
+        for (const item of items) {
+            try {
+                await DB.deleteSyncQueue(item.id);
+                if (item?.tempId) {
+                    try { await DB.deleteMeal(item.tempId); } catch (e) { /* already gone */ }
+                }
+                removed += 1;
+            } catch (e) {
+                console.warn('[SyncEngine] Failed to delete failed queue item:', item.id, e);
+            }
+        }
+        return removed;
     },
 };
 

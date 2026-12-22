@@ -19,7 +19,7 @@ const RESUME_DEBOUNCE_MS = 1000;
 export const workoutMethods = {
     async renderWorkoutScreenSafe(sessionId) {
         if (!sessionId) return;
-        if (window.Workouts && typeof window.Workouts.renderWorkoutScreen === 'function') {
+        if (Workouts && typeof Workouts.renderWorkoutScreen === 'function') {
             let id = sessionId;
             if (typeof id === 'string') {
                 if (id.startsWith('local-')) {
@@ -29,7 +29,7 @@ export const workoutMethods = {
                 }
             }
             try {
-                await window.Workouts.renderWorkoutScreen(this.elements.pageContent, this, id);
+                await Workouts.renderWorkoutScreen(this.elements.pageContent, this, id);
             } catch (e) {
                 console.warn('[App] Failed to auto-resume workout session:', e);
             }
@@ -65,10 +65,12 @@ export const workoutMethods = {
         // восстановлена из любого локального кеша.
         const currentSessionId = this.state.currentSessionId;
         const lastClosedId = localStorage.getItem('last_closed_session_id');
-        if (lastClosedId && (String(currentSessionId) === String(lastClosedId) || !currentSessionId)) {
+        // Only block restoring the SAME locally closed session. A stale key
+        // must not hide an active session started on another device.
+        if (lastClosedId && currentSessionId && String(currentSessionId) === String(lastClosedId)) {
             localStorage.removeItem('active_session_id');
             localStorage.removeItem('active_workout');
-            if (currentSessionId) localStorage.removeItem(`session_${currentSessionId}`);
+            localStorage.removeItem(`session_${currentSessionId}`);
             console.log('[App] resolveActiveWorkout blocked: session closed locally, returning null');
             return null;
         }
@@ -137,6 +139,9 @@ export const workoutMethods = {
         }
 
         if (!active) return null;
+        if (lastClosedId && String(lastClosedId) !== String(active.isLocal ? active.key : active.id)) {
+            localStorage.removeItem('last_closed_session_id');
+        }
         return {
             sessionId: active.isLocal ? active.key : active.id,
             session: active,

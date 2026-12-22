@@ -148,25 +148,16 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-В репозитории сейчас нет `requirements.txt`, поэтому установите актуальный набор явно:
+В репозитории есть зафиксированный набор зависимостей:
 
 ```bash
-pip install \
-  "fastapi==0.112.0" "uvicorn[standard]==0.30.6" \
-  "pydantic==2.8.2" "pydantic-settings==2.4.0" "python-dotenv==1.0.1" \
-  "sqlalchemy==2.0.32" "asyncpg==0.29.0" "alembic==1.13.1" \
-  "python-jose[cryptography]==3.3.0" "bcrypt==5.0.0" "python-multipart==0.0.9" \
-  "email-validator==2.1.0.post1" "websockets==12.0" "httpx==0.27.2" \
-  "pillow==13.0.0" "pillow-heif==1.9.0"
+pip install -r requirements.txt
 ```
 
 Для тестов и линтеров дополнительно:
 
 ```bash
-pip install \
-  "pytest==8.4.2" "pytest-asyncio==0.21.2" \
-  "pytest-playwright==0.9.0" "playwright==1.63.0" \
-  "mypy==1.11.2" "ruff==0.5.7"
+pip install -r requirements-dev.txt
 ```
 
 ### 2. База данных
@@ -204,7 +195,7 @@ cp .env.example .env
 alembic upgrade head
 ```
 
-При старте приложение создаёт недостающие таблицы и загружает каталог упражнений, но схему нужно приводить в актуальное состояние именно миграциями.
+При старте приложение проверяет подключение к БД и загружает каталог упражнений, но схему нужно приводить в актуальное состояние именно миграциями (`alembic upgrade head`). На полностью пустой БД эта команда создаёт актуальную схему и ставит текущий head.
 
 ### 5. Сервер разработки
 
@@ -298,6 +289,8 @@ node --check static/js/app.js
 - [`docs/workouts-improvements-report.md`](docs/workouts-improvements-report.md) — отчёт по тренировкам
 - [`docs/exercise-catalog-target.md`](docs/exercise-catalog-target.md) — целевой каталог упражнений
 - [`docs/bug-audit-report.md`](docs/bug-audit-report.md) — отчёт аудита и исправлений
+- [`docs/full-audit-2026-12-22.md`](docs/full-audit-2026-12-22.md) — полный аудит от 2026-12-22 (баги, архитектура, UX, данные питания и тренировок)
+- [`docs/fix-report-2026-12-22.md`](docs/fix-report-2026-12-22.md) — отчёт об исправлениях по итогам аудита
 
 ---
 

@@ -236,6 +236,10 @@ async loadPeriodData() {
 
     async render(container, app, dateOverride = null) {
         this.app = app;
+        const renderToken = app?._renderToken ?? null;
+        const isStale = () => (
+            renderToken !== null && app?._renderToken !== renderToken
+        ) || !container?.isConnected;
         if (dateOverride) {
             this._state.ui.selectedDate = dateOverride;
         }
@@ -281,6 +285,7 @@ async loadPeriodData() {
                 dailySummaryPromise,
             ]);
             await Promise.all([synergyReportPromise, readinessPromise]);
+            if (isStale()) return;
             const { summary, targets: apiTargets, failedItems, fromCache } = loaded;
             serverMeals = loaded.serverMeals;
             pendingMeals = loaded.pendingMeals;
@@ -361,6 +366,7 @@ async loadPeriodData() {
                 totalMeals,
             });
 
+            if (isStale()) return;
             container.innerHTML = pageHtml;
 
             this.bindDateNav();
@@ -381,6 +387,7 @@ async loadPeriodData() {
             this.watchPendingAnalysis();
 
         } catch (error) {
+            if (isStale()) return;
             console.error('[Nutrition] Render error:', error);
             // Extract technical error details for debugging
             let errorMessage = 'Ошибка загрузки данных';

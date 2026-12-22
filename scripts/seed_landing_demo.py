@@ -162,7 +162,7 @@ DISHES = {
     "buckwheat": {
         "name": "Гречка с омлетом и овощным супом",
         "photo": "buckwheat",
-        "calories": 760,
+        "calories": 780,
         "protein": 44,
         "fat": 24,
         "carbs": 92,
@@ -336,18 +336,24 @@ async def seed_meals(db, user, local_today: date, photo_files: dict[str, str]) -
             # the target range (roughly +/- 5%).
             drift = 0 if day_offset == 0 else ((day_offset * 7 + idx * 3) % 5 - 2) * 0.02
             calories = round(dish["calories"] * (1 + drift))
-            protein = round(dish["protein"] * (1 + drift * 0.6), 1)
+            macro_factor = 1 + drift * 0.6
+            protein = round(dish["protein"] * macro_factor, 1)
+            fat = round(dish["fat"] * macro_factor, 1)
+            carbs = round(dish["carbs"] * macro_factor, 1)
+            fiber = round(dish["fiber"] * macro_factor, 1)
+            sugar = round(dish["sugar"] * macro_factor, 1)
+            sodium = round(dish["sodium"] * macro_factor)
             db.add(Meal(
                 user_id=user.id,
                 photo_path=f"./uploads{os.sep}{filename}",
                 photo_thumbnail_path=f"./uploads{os.sep}thumbnails{os.sep}{filename}",
                 calories=calories,
                 protein_g=protein,
-                fat_g=dish["fat"],
-                carbs_g=dish["carbs"],
-                fiber_g=dish["fiber"],
-                sugar_g=dish["sugar"],
-                sodium_mg=dish["sodium"],
+                fat_g=fat,
+                carbs_g=carbs,
+                fiber_g=fiber,
+                sugar_g=sugar,
+                sodium_mg=sodium,
                 dish_name=dish["name"],
                 tags=json.dumps(tags, ensure_ascii=False),
                 notes=None,

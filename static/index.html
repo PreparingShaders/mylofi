@@ -266,10 +266,12 @@
         input[type="number"] {
             -moz-appearance: textfield;
         }
-        input:focus, select:focus, textarea:focus {
-            outline: none;
-            ring: 2px;
-            ring-color: #52525b;
+        input:focus-visible, select:focus-visible, textarea:focus-visible {
+            outline: 2px solid #71717a;
+            outline-offset: 2px;
+        }
+        .dark input:focus-visible, .dark select:focus-visible, .dark textarea:focus-visible {
+            outline-color: #a1a1aa;
         }
         
         /* Button press state */
@@ -368,7 +370,7 @@
              blurred overlay). A countdown runs while requests are already in
              flight, so its own toasts - "нет сети", "шаблон удалён" - used to land
              behind the blur and go unseen until it lifted. -->
-        <div id="toast-container" class="fixed bottom-24 left-4 right-4 z-[130] flex flex-col gap-2 pointer-events-none"></div>
+        <div id="toast-container" role="status" aria-live="polite" class="fixed bottom-24 left-4 right-4 z-[130] flex flex-col gap-2 pointer-events-none"></div>
 
         <!-- Modals Container -->
         <div id="modals" class="fixed inset-0 z-[120] pointer-events-none"></div>

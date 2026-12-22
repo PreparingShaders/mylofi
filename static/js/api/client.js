@@ -60,6 +60,11 @@ export class APIClient {
             const detail = data?.detail;
             if (typeof data === 'string' && data.trim()) {
                 message = data.trim().slice(0, 200);
+            } else if (Array.isArray(detail) && detail.length) {
+                // FastAPI 422: [{loc, msg, ...}] — show the first readable
+                // message instead of a JSON blob / "[object Object]".
+                const first = detail[0];
+                message = first?.msg || first?.message || message;
             } else if (detail && typeof detail === 'object') {
                 // Tier gates answer with a structured detail: use its human
                 // message, not the JSON blob, so toasts and auth banners read
@@ -73,8 +78,15 @@ export class APIClient {
 
             const error = new Error(message);
             error.status = response.status;
-            error.data = data;
-            error.detail = detail && typeof detail === 'object' ? detail : null;
+            // Keep structured tier detail on `error.detail`, while making
+            // `error.data.detail` a human-readable string for legacy callers
+            // that pass it straight into a toast.
+            if (data && typeof data === 'object' && detail !== undefined && typeof detail !== 'string') {
+                error.data = { ...data, detail: message };
+            } else {
+                error.data = data;
+            }
+            error.detail = detail && typeof detail === 'object' && !Array.isArray(detail) ? detail : null;
             error.isTierLimit = Boolean(
                 error.detail && ['quota_exceeded', 'premium_required'].includes(error.detail.code)
             );
@@ -163,7 +175,16 @@ export class APIClient {
     }
 
     static readCacheKey(endpoint) {
-        return `${READ_CACHE_PREFIX}${endpoint}`;
+        // Include the account id so a cache entry can never leak from one user
+        // to another even if the async cleanup after an account switch loses.
+        let uid = 'anon';
+        try {
+            uid = localStorage.getItem('mylofi_user_id')
+                || (window.App?.state?.user?.id != null ? String(window.App.state.user.id) : 'anon');
+        } catch (error) {
+            uid = 'anon';
+        }
+        return `${READ_CACHE_PREFIX}${uid}:${endpoint}`;
     }
 
     readCacheGet(endpoint) {
@@ -239,7 +260,9 @@ export class APIClient {
         const resource = toResource(endpoint);
         const related = new Set([resource, ...(READ_CACHE_RELATIONSHIPS[resource] || [])]);
         this.listReadCacheKeys().forEach((key) => {
-            if (related.has(toResource(key.slice(READ_CACHE_PREFIX.length)))) {
+            // Strip the user-id prefix ("<uid>:") before comparing resources.
+            const endpointPart = key.slice(READ_CACHE_PREFIX.length).replace(/^[^:]*:/, '');
+            if (related.has(toResource(endpointPart))) {
                 localStorage.removeItem(key);
             }
         });
@@ -259,6 +282,8 @@ export class APIClient {
             this.readCacheSet(endpoint, data);
             return data;
         } catch (error) {
+            // An invalidated session must never be masked by stale cached data.
+            if (error?.authInvalidated) throw error;
             const cachedData = this.readCacheGet(endpoint);
             if (cachedData !== null) {
                 console.warn(`[API] Serving "${endpoint}" from read cache after failed request`);
@@ -366,7 +391,7 @@ export class APIClient {
         return this.request(item.method, item.endpoint, data, accessToken, isFormData, true);
     }
 
-    async request(method, endpoint, data = null, accessToken = null, isFormData = false, skipEnqueue = false, timeoutMs = null) {
+    async request(method, endpoint, data = null, accessToken = null, isFormData = false, skipEnqueue = false, timeoutMs = null, retriedAuth = false) {
         // Photo uploads are the most fragile path on mobile: a large blob
         // crossing a saturated or L3-blocked link can hang forever. Form
         // uploads therefore default to the strict 8s budget; everything else
@@ -423,9 +448,24 @@ export class APIClient {
 
         clearTimeout(timeoutId);
         
-        // Try token refresh for 401 responses
+        // Try token refresh for 401 responses. Only once per request: if a
+        // freshly refreshed token is rejected again the session is broken and
+        // retrying forever would spin the UI and hammer the server.
         if (response.status === 401 && accessToken && window.App) {
-            return this.handleUnauthorized(method, endpoint, data, accessToken, isFormData);
+            if (retriedAuth) {
+                const authError = new Error('Сессия истекла. Войдите снова.');
+                authError.status = 401;
+                authError.authInvalidated = true;
+                if (window.App) {
+                    window.App.clearTokens();
+                    window.App.showScreen('landing');
+                    window.App.renderLanding();
+                }
+                throw authError;
+            }
+            return this.handleUnauthorized(
+                method, endpoint, data, accessToken, isFormData, skipEnqueue, timeoutMs
+            );
         }
 
         // 403 means "signed in, but not allowed" - a spent Free quota, a
@@ -455,19 +495,28 @@ export class APIClient {
         return this.handleResponse(response);
     }
     
-    async handleUnauthorized(method, endpoint, data, accessToken, isFormData) {
+    async handleUnauthorized(method, endpoint, data, accessToken, isFormData, skipEnqueue = false, timeoutMs = null) {
         // While a refresh is already in flight, every concurrent 401 awaits the
         // same shared promise so a single /auth/refresh call serves them all
         // instead of racing separate retries against a revoked refresh token.
         if (this.refreshPromise) {
             return this.refreshPromise.then((newToken) =>
-                this.request(method, endpoint, data, newToken, isFormData)
+                this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true)
             );
         }
 
         const startRefresh = async () => {
             const refreshed = await window.App.refreshAccessToken();
-            if (!refreshed) throw new Error('Token refresh failed');
+            if (!refreshed) {
+                // refreshAccessToken() already cleared the dead session and
+                // returned false; mark it as a terminal auth error so the
+                // catch below logs the user out instead of preserving a ghost
+                // session (an Error without status used to look "transient").
+                const authError = new Error('Сессия истекла. Войдите снова.');
+                authError.status = 401;
+                authError.authInvalidated = true;
+                throw authError;
+            }
             return window.App.state.tokens.access;
         };
 
@@ -477,16 +526,18 @@ export class APIClient {
 
         try {
             const newToken = await this.refreshPromise;
-            return this.request(method, endpoint, data, newToken, isFormData);
+            return this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true);
         } catch (error) {
             // Network errors and upstream 5xx/429 responses during refresh must
             // not wipe tokens — the user is still authenticated; the server is
             // just temporarily unreachable or overloaded.
-            const transient = error?.isNetworkError
+            const transient = !error?.authInvalidated && (
+                error?.isNetworkError
                 || !error?.status
                 || error.status === 408
                 || error.status === 429
-                || error.status >= 500;
+                || error.status >= 500
+            );
             if (transient) {
                 console.error('[API] Token refresh failed (transient), preserving session:', {
                     error: error?.message,

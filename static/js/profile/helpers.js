@@ -948,7 +948,7 @@ export function renderAnthropometrics(user) {
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 21V3m16 18V3M4 8h4m-4 8h4m8-8h4m-4 8h4M8 12h8"/></svg>
             </span>
             <p class="text-xs leading-relaxed text-surface-500 dark:text-zinc-400">
-                Укажите пол, возраст, рост и вес — рассчитаем норму по формуле Миффлина-Сан Жеора. Или задайте свои КБЖУ вручную.
+                Укажите пол, возраст, рост и вес — рассчитаем норму по формуле Миффлина — Сан Жеора. Или задайте свои КБЖУ вручную.
             </p>
         </div>
     `;

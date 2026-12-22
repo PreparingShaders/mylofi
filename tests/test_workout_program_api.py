@@ -27,10 +27,10 @@ async def program_client(db_session, normal_user, monkeypatch):
     """Signed-in client with commits reduced to flushes for isolation."""
     _flush_instead_of_commit(db_session, monkeypatch)
 
-    async def noop_task(program_id, user_id):
+    def noop_job(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(programs_route, "generate_workout_program_task", noop_task)
+    monkeypatch.setattr(programs_route, "schedule_job", noop_job)
 
     async def override_get_db():
         yield db_session

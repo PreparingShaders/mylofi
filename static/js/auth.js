@@ -55,17 +55,22 @@ export const Auth = {
         const status = error?.status;
         const detail = error?.data?.detail;
 
-        // 401 / 400 from the login endpoint almost always means bad creds.
-        if (status === 401 || status === 400) {
-            if (typeof detail === 'string' && detail) {
-                const lower = detail.toLowerCase();
-                if (lower.includes('не найден') || lower.includes('not found') ||
-                    lower.includes('нет такого') || lower.includes('user not found') ||
-                    lower.includes('incorrect') || lower.includes('неверн')) {
-                    return 'Неверный email или пароль';
-                }
-            }
+        // 401 is the only status that means bad credentials. 400 is used by
+        // registration/verification/password-reset for actionable errors
+        // ("email already registered", "wrong code", "code expired"), so its
+        // detail must be shown to the user instead of "wrong email or password".
+        if (status === 401) {
             return 'Неверный email или пароль';
+        }
+        if (status === 400) {
+            if (typeof detail === 'string' && detail) {
+                const known = {
+                    'Email already registered': 'Этот email уже зарегистрирован',
+                    'Invalid email format': 'Проверьте формат email',
+                };
+                return known[detail] || detail;
+            }
+            return 'Проверьте правильность введённых данных';
         }
         if (status === 422) {
             if (typeof detail === 'string' && detail) return detail;
@@ -97,7 +102,8 @@ export const Auth = {
         if (typeof error?.message === 'string' && error.message) {
             // Strip the raw HTTP line we attach in api.js for a friendlier read.
             const msg = error.message;
-            if (msg.startsWith('HTTP 401') || msg.startsWith('HTTP 400')) return 'Неверный email или пароль';
+            if (msg.startsWith('HTTP 401')) return 'Неверный email или пароль';
+            if (msg.startsWith('HTTP 400')) return 'Проверьте правильность введённых данных';
             if (msg.startsWith('HTTP 422')) return 'Проверьте правильность введённых данных';
             if (msg.startsWith('HTTP 5')) return 'Сервер временно недоступен. Попробуйте позже.';
             return msg;
@@ -121,20 +127,43 @@ export const Auth = {
         }
     },
     
+    /**
+     * Disable the submit button associated with a form while an auth request
+     * is in flight (prevents double submits and gives visual feedback).
+     */
+    _setSubmitBusy(formId, busy) {
+        if (!formId) return;
+        const btn = document.querySelector(`button[type="submit"][form="${formId}"]`);
+        if (!btn) return;
+        if (busy) {
+            if (!btn.dataset.originalText) btn.dataset.originalText = btn.textContent;
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+            btn.textContent = 'Подождите...';
+        } else {
+            btn.disabled = false;
+            btn.removeAttribute('aria-busy');
+            if (btn.dataset.originalText) {
+                btn.textContent = btn.dataset.originalText;
+                delete btn.dataset.originalText;
+            }
+        }
+    },
+
     async handleLogin(event, app) {
-        console.log('[Auth] handleLogin called');
         event.preventDefault();
+        const formId = event.target?.id || 'login-form';
+        if (this._authBusy) return;
+        this._authBusy = true;
+        this._setSubmitBusy(formId, true);
         const formData = new FormData(event.target);
-        console.log('[Auth] formData:', Object.fromEntries(formData));
         
         const params = new URLSearchParams();
         params.append('username', formData.get('email'));
         params.append('password', formData.get('password'));
-        console.log('[Auth] params:', params.toString());
         
         try {
             const response = await API.post('/auth/login', params, null, true);
-            console.log('[Auth] login response:', response);
             // Store tokens in localStorage for instant cold-start on next visit.
             // On iOS standalone PWAs, localStorage may be evicted, but the
             // HttpOnly refresh_token cookie survives and is used for recovery.
@@ -165,11 +194,18 @@ export const Auth = {
         } catch (error) {
             console.error('[Auth] Login error:', error);
             this.showError(app, this.extractErrorMessage(error));
+        } finally {
+            this._authBusy = false;
+            this._setSubmitBusy(formId, false);
         }
     },
 
     async handleRegister(event, app) {
         event.preventDefault();
+        const formId = event.target?.id || 'register-form';
+        if (this._authBusy) return;
+        this._authBusy = true;
+        this._setSubmitBusy(formId, true);
         const formData = new FormData(event.target);
 
         try {
@@ -213,6 +249,9 @@ export const Auth = {
         } catch (error) {
             console.error('[Auth] Register error:', error);
             this.showError(app, this.extractErrorMessage(error));
+        } finally {
+            this._authBusy = false;
+            this._setSubmitBusy(formId, false);
         }
     },
 
@@ -271,6 +310,10 @@ export const Auth = {
 
     async handleForgotPassword(event, app, modalEl) {
         event.preventDefault();
+        const formId = event.target?.id || 'forgot-password-form';
+        if (this._authBusy) return;
+        this._authBusy = true;
+        this._setSubmitBusy(formId, true);
         const formData = new FormData(event.target);
         const email = formData.get('email');
 
@@ -285,6 +328,9 @@ export const Auth = {
         } catch (error) {
             console.error('[Auth] Forgot password error:', error);
             this.showError(app, this.extractErrorMessage(error));
+        } finally {
+            this._authBusy = false;
+            this._setSubmitBusy(formId, false);
         }
     },
 
@@ -304,6 +350,10 @@ export const Auth = {
 
     async handleResetPassword(event, app, modalEl) {
         event.preventDefault();
+        const formId = event.target?.id || 'new-password-form';
+        if (this._authBusy) return;
+        this._authBusy = true;
+        this._setSubmitBusy(formId, true);
         const formData = new FormData(event.target);
         const ctx = modalEl._authCtx || {};
         const email = ctx.email || '';
@@ -313,6 +363,8 @@ export const Auth = {
         const passwordConfirm = formData.get('password_confirm');
 
         if (password !== passwordConfirm) {
+            this._authBusy = false;
+            this._setSubmitBusy(formId, false);
             this.showError(app, 'Пароли не совпадают');
             return;
         }
@@ -346,6 +398,9 @@ export const Auth = {
         } catch (error) {
             console.error('[Auth] Reset password error:', error);
             this.showError(app, this.extractErrorMessage(error));
+        } finally {
+            this._authBusy = false;
+            this._setSubmitBusy(formId, false);
         }
     }
 };

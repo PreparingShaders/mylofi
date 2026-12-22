@@ -21,6 +21,7 @@ from app.schemas import AdminPremiumUpdate
 from app.services.auth import (
     generate_verification_code,
     get_password_hash,
+    hash_verification_code,
     verify_password,
     verify_verification_code,
 )
@@ -185,8 +186,11 @@ def test_verification_codes_are_six_digits_and_compared_whole():
         assert len(code) == 6
         assert code.isdigit()
 
-    assert verify_verification_code("123456", "123456") is True
-    assert verify_verification_code("123456", "654321") is False
+    stored_hash = hash_verification_code("123456")
+    assert len(stored_hash) == 64
+    assert "123456" not in stored_hash
+    assert verify_verification_code(stored_hash, "123456") is True
+    assert verify_verification_code(stored_hash, "654321") is False
 
 
 def test_passwords_past_the_bcrypt_limit_are_not_interchangeable():

@@ -295,7 +295,7 @@ export function computeSessionChanges(baseline, session) {
                     exerciseId: final.id,
                     name: final.name,
                     group: currentGroup,
-                    text: `Комбо ${currentGroup}: ${final.name} добавлен${/а$/.test(final.name) ? 'а' : ''}`,
+                    text: `Супер-сет ${currentGroup}: ${final.name} добавлен${/а$/.test(final.name) ? 'а' : ''}`,
                 });
             } else if (!currentGroup && baseGroup) {
                 changes.push({
@@ -304,7 +304,7 @@ export function computeSessionChanges(baseline, session) {
                     exerciseId: final.id,
                     name: final.name,
                     group: baseGroup,
-                    text: `Комбо ${baseGroup}: ${final.name} убран${/а$/.test(final.name) ? 'а' : ''}`,
+                    text: `Супер-сет ${baseGroup}: ${final.name} убран${/а$/.test(final.name) ? 'а' : ''}`,
                 });
             } else if (currentGroup !== baseGroup) {
                 changes.push({
@@ -314,7 +314,7 @@ export function computeSessionChanges(baseline, session) {
                     name: final.name,
                     group: currentGroup,
                     fromGroup: baseGroup,
-                    text: `Комбо ${baseGroup} → ${currentGroup}: ${final.name}`,
+                    text: `Супер-сет ${baseGroup} → ${currentGroup}: ${final.name}`,
                 });
             }
         }
@@ -367,7 +367,7 @@ export function formatChangeLine(change) {
         return `Порядок: ${change.text}`;
     }
     if (change.type === 'combo' && change.action === 'added') {
-        return `Комбо ${change.group}: добавлен ${change.name}`;
+        return `Супер-сет ${change.group}: добавлен ${change.name}`;
     }
     return change.text || '';
 }

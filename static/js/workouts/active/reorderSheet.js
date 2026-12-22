@@ -1,11 +1,11 @@
 /**
  * Full-height reorder sheet with Pointer Events drag-and-drop.
  *
- * Works on touch and desktop: drag the handle (or long-press a row), move the
- * whole combo block, auto-scroll near the edges, release commits immediately.
- * Up/down buttons remain as an accessible fallback. The sheet only computes a
- * new block order and calls `onCommit(orderedBlockIds, previousBlockIds)`;
- * persisting and DOM updates live in the screen layer.
+ * Works on touch and desktop: drag the right-side handle (or long-press a
+ * row), move the whole combo block, auto-scroll near the edges, release
+ * commits immediately. The sheet only computes a new block order and calls
+ * `onCommit(orderedBlockIds, previousBlockIds)`; persisting and DOM updates
+ * live in the screen layer.
  */
 
 import { buildReorderBlocks } from './exerciseActions.js';
@@ -33,7 +33,7 @@ function vibrate(pattern) {
     }
 }
 
-function blockHtml(block, index, total, activeExerciseId, iconHtml) {
+function blockHtml(block, index, activeExerciseId, iconHtml) {
     const isCombo = block.type === 'combo';
     const rows = block.exercises.map((exercise, rowIndex) => {
         const sets = exercise.sets || [];
@@ -42,18 +42,13 @@ function blockHtml(block, index, total, activeExerciseId, iconHtml) {
             && String(exercise.id) === String(activeExerciseId);
         return `
             <div class="reorder-item${isActive ? ' is-active' : ''}" data-ex-id="${escapeHtml(exercise.id)}">
-                <div class="reorder-drag-handle" data-reorder-handle title="Потяните за ручку" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 3v2m0 4v2m0 4v2m0 4v2M13 3v2m0 4v2m0 4v2m0 4v2"/>
-                    </svg>
-                </div>
                 <span class="reorder-item-num">${index + 1}${isCombo ? `.${rowIndex + 1}` : ''}</span>
                 ${iconHtml ? `<span class="reorder-item-icon">${iconHtml}</span>` : ''}
                 <div class="reorder-item-body">
                     <span class="reorder-item-name">${escapeHtml(exercise.name)}</span>
                     <span class="reorder-item-meta">
                         ${completed}/${sets.length} подх.
-                        ${isCombo ? `<span class="reorder-combo-badge reorder-combo-badge--${block.group}">Комбо ${block.group}</span>` : ''}
+                        ${isCombo ? `<span class="reorder-combo-badge reorder-combo-badge--${block.group}">Супер-сет ${block.group}</span>` : ''}
                     </span>
                 </div>
             </div>
@@ -63,12 +58,11 @@ function blockHtml(block, index, total, activeExerciseId, iconHtml) {
         <div class="reorder-block${isCombo ? ` reorder-block--combo reorder-combo--${block.group}` : ''}"
              data-block-id="${escapeHtml(block.id)}"
              ${isCombo ? `data-combo-group="${escapeHtml(block.group)}"` : ''}>
-            ${rows}
-            <div class="reorder-block-actions">
-                <button type="button" data-action="reorder-block-move" data-direction="up"
-                        aria-label="Переместить выше" ${index === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" data-action="reorder-block-move" data-direction="down"
-                        aria-label="Переместить ниже" ${index === total - 1 ? 'disabled' : ''}>↓</button>
+            <div class="reorder-block__rows">${rows}</div>
+            <div class="reorder-drag-handle" data-reorder-handle title="Потяните, чтобы изменить порядок" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 3v2m0 4v2m0 4v2m0 4v2M13 3v2m0 4v2m0 4v2m0 4v2"/>
+                </svg>
             </div>
         </div>
     `;
@@ -99,7 +93,7 @@ export function openReorderSheet({
             <div class="reorder-sheet__head">
                 <div class="min-w-0">
                     <div class="reorder-sheet__eyebrow">Порядок упражнений</div>
-                    <div id="reorder-title" class="reorder-sheet__title">Потяните за ручку или используйте стрелки</div>
+                    <div id="reorder-title" class="reorder-sheet__title">Потяните за ручку справа</div>
                 </div>
                 <button type="button" class="reorder-sheet__close" data-reorder-close aria-label="Закрыть">✕</button>
             </div>
@@ -108,14 +102,13 @@ export function openReorderSheet({
                     ${blocks.map((block, index) => blockHtml(
                         block,
                         index,
-                        blocks.length,
                         activeExerciseId,
                         iconFor ? iconFor(block.exercises[0]) : '',
                     )).join('')}
                 </div>
             </div>
             <div class="reorder-sheet__foot">
-                <span class="reorder-sheet__hint">Порядок сохраняется сразу. Комбо двигается целиком.</span>
+                <span class="reorder-sheet__hint">Порядок сохраняется сразу. Супер-сет двигается целиком.</span>
                 <button type="button" class="reorder-sheet__done" data-reorder-close>Готово</button>
             </div>
         </div>
@@ -154,7 +147,6 @@ export function openReorderSheet({
         const before = previous || previousOrder;
         if (ordered.join('|') === before.join('|')) return;
         renumber();
-        updateButtons();
         try {
             onCommit?.(ordered, before);
         } catch (error) {
@@ -173,34 +165,6 @@ export function openReorderSheet({
             });
         });
     };
-
-    const updateButtons = () => {
-        const blockEls = [...list.querySelectorAll(':scope > .reorder-block')];
-        blockEls.forEach((blockEl, index) => {
-            blockEl.querySelectorAll('[data-action="reorder-block-move"]').forEach((button) => {
-                const dir = button.dataset.direction;
-                button.disabled = (dir === 'up' && index === 0) || (dir === 'down' && index === blockEls.length - 1);
-            });
-        });
-    };
-
-    list.addEventListener('click', (event) => {
-        const moveBtn = event.target.closest('[data-action="reorder-block-move"]');
-        if (!moveBtn || moveBtn.disabled) return;
-        const blockEl = moveBtn.closest('.reorder-block');
-        if (!blockEl) return;
-        const before = currentBlockIds();
-        const direction = moveBtn.dataset.direction;
-        if (direction === 'up') {
-            const prev = blockEl.previousElementSibling;
-            if (prev) prev.before(blockEl);
-        } else {
-            const next = blockEl.nextElementSibling;
-            if (next) next.after(blockEl);
-        }
-        vibrate(8);
-        commit(before);
-    });
 
     const startDrag = (blockEl, pointerEvent) => {
         if (closed) return;

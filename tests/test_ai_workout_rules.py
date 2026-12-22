@@ -443,7 +443,7 @@ def test_validate_leaves_a_compliant_verdict_untouched():
 def test_validate_normalises_scores_onto_the_printed_scale():
     payload = {"ai_summary": GOOD_SUMMARY, "highlights": ["Объём вырос"]}
     assert _validate_workout_summary({**payload, "overall_score": 0.78})["overall_score"] == pytest.approx(7.8)
-    assert _validate_workout_summary({**payload, "overall_score": 42})["overall_score"] == 10.0
+    assert _validate_workout_summary({**payload, "overall_score": 42})["overall_score"] == 4.2
     assert _validate_workout_summary({**payload, "overall_score": -3})["overall_score"] == 1.0
 
 

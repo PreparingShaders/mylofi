@@ -43,7 +43,7 @@ from app.services.synergy_events import (
 
 MIN_MEALS_PER_DAY = 3
 MIN_CARDIO_DURATION_SECONDS = 600
-MIN_STRENGTH_DURATION_SECONDS = 900
+MIN_STRENGTH_DURATION_SECONDS = 600
 MIN_STRENGTH_EXERCISES = 3
 MIN_STRENGTH_COMPLETED_SETS = 6
 MAX_WORKOUTS_PER_DAY = 2
@@ -56,6 +56,10 @@ NUTRITION_DISTRIBUTION_THRESHOLD_DAYS = 7
 MAX_CONSECUTIVE_MISSED_DAYS = 2
 
 CARDIO_EXERCISE_TYPES = ("duration_only", "duration_distance")
+CARDIO_EQUIPMENT = {
+    "treadmill", "bike", "elliptical", "rower", "stair_climber",
+    "jump_rope", "outdoor", "air_bike", "ski_erg", "skillmill",
+}
 VALID_DIRECTIONS = ("down", "same", "up")
 
 
@@ -191,11 +195,25 @@ def _completed_sets(exercise: Any) -> list[Any]:
     sets = getattr(exercise, "sets", None)
     if sets is None:
         return []
-    return [s for s in sets if bool(getattr(s, "is_completed", False))]
+    return [
+        s for s in sets
+        if bool(getattr(s, "is_completed", False))
+        and str(getattr(s, "set_type", "normal") or "normal").lower() != "warmup"
+    ]
+
+
+def _is_cardio_exercise(exercise: Any) -> bool:
+    ex_type = getattr(exercise, "exercise_type", "weight_reps") or "weight_reps"
+    if ex_type == "weight_reps":
+        return False
+    if ex_type == "duration_distance":
+        return True
+    # duration_only includes planks/holds: only cardio equipment counts as cardio.
+    return (getattr(exercise, "equipment", None) or "") in CARDIO_EQUIPMENT
 
 
 def evaluate_workout_session(session: Any) -> bool:
-    """Cardio (600s) vs strength/mixed (900s, 3 exercises, 6 completed sets)."""
+    """Cardio (600s) vs strength/mixed (600s, 3 exercises, 6 completed sets)."""
     if not _is_completed_workout(session):
         return False
     if getattr(session, "started_at", None) is None:
@@ -215,8 +233,7 @@ def evaluate_workout_session(session: Any) -> bool:
         all_sets.extend(_completed_sets(exercise))
 
     is_cardio = exercise_count >= 1 and all(
-        getattr(ex, "exercise_type", "weight_reps") in CARDIO_EXERCISE_TYPES
-        for ex in exercises
+        _is_cardio_exercise(ex) for ex in exercises
     )
     if is_cardio:
         if duration < MIN_CARDIO_DURATION_SECONDS:

@@ -501,18 +501,19 @@ def build_preview(gender: str = "male") -> str:
 
 
 # ---------------------------------------------------------------------------
-# Standalone muscle-zone previews: full body silhouette + highlighted zone
+# Standalone muscle-zone previews: cropped body context + glowing target zone
 # ---------------------------------------------------------------------------
 
 ZONE_STYLE = """
     .muscle-zone .muscle-zone__target path {
-      fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #ffffff);
-      stroke-opacity: 1;
-      stroke-width: 1.5;
+      fill: var(--mz-zone, #b5ed4f);
+      stroke: var(--mz-zone-stroke, #f2ffd9);
+      stroke-opacity: .92;
+      stroke-width: 1.2;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
-      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
+      filter: drop-shadow(0 0 10px rgba(180, 237, 77, .72))
+              drop-shadow(0 0 24px rgba(150, 230, 75, .42));
     }
 """
 
@@ -541,12 +542,15 @@ def _region_shapes(
     return shapes
 
 
-ZONE_VIEW_ASPECT = 0.625  # tall card thumbnail (e.g. 68×104)
-# Zoom around the highlighted muscle instead of always fitting the full arm
-# span: on a small card thumbnail a whole-body view made narrow regions (for
-# example one pectoral head) almost invisible.
-ZONE_MIN_VIEW_WIDTH = 120.0
-ZONE_PADDING_FACTOR = 1.15
+# Zone previews crop to the body area around the targeted muscle and keep that
+# target centered in the frame. The crop zooms in as far as possible while the
+# silhouette inside the frame stays fully within its horizontal bounds (arms and
+# hands are never clipped) and the frame stays inside the body vertically. The
+# frame aspect matches the portrait preview boxes so the crop fills the
+# thumbnail without letterboxing.
+ZONE_VIEW_ASPECT = 0.725  # width / height; matches the enlarged preview boxes
+ZONE_H_PADDING = 15.0
+ZONE_CONTEXT_SCALE = 1.7  # minimum frame height relative to target height
 
 
 def _shapes_bbox(
@@ -563,37 +567,89 @@ def _shapes_bbox(
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _scanline_x_range(
+    poly: list[list[float]], y: float
+) -> tuple[float, float] | None:
+    xs: list[float] = []
+    count = len(poly)
+    for index in range(count):
+        x1, y1 = poly[index]
+        x2, y2 = poly[(index + 1) % count]
+        if (y1 <= y < y2) or (y2 <= y < y1):
+            t = (y - y1) / (y2 - y1)
+            xs.append(x1 + t * (x2 - x1))
+    if not xs:
+        return None
+    return min(xs), max(xs)
+
+
+def _silhouette_x_bounds(
+    view: str, gender: str, y0: float, y1: float
+) -> tuple[float, float]:
+    poly = _geometry(gender)[view]["silhouette"]
+    xs: list[float] = []
+    for _x, y in poly:
+        if y0 <= y <= y1:
+            xs.append(_x)
+    for y in range(math.floor(y0), math.ceil(y1) + 1, 2):
+        rng = _scanline_x_range(poly, float(y))
+        if rng:
+            xs.extend(rng)
+    if not xs:
+        return 0.0, float(WIDTH)
+    return min(xs), max(xs)
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
 def _zone_viewbox_values(
     shapes: list[tuple[str, list[list[float]]]],
+    *,
+    slug: str,
+    view: str,
+    gender: str = "male",
 ) -> tuple[float, float, float, float]:
-    """Zoom around the highlighted zone while keeping some body context.
+    """Crop around the target with the target centered and body context intact.
 
-    The frame is centred on the target with a small padding and only falls back
-    to ``ZONE_MIN_VIEW_WIDTH`` for very tiny zones, so a region stays readable
-    on the card thumbnail instead of becoming a speck inside a full-body shot.
+    The frame is centered on the target bounding box. It grows only until the
+    silhouette across the framed band fits horizontally (with padding) and the
+    frame stays inside the body's vertical bounds, so the target ends up as
+    large and centered as possible without clipping the person left/right.
     """
+    _ = slug
     min_x, min_y, max_x, max_y = _shapes_bbox(shapes)
-    bbox_w = max_x - min_x
-    bbox_h = max_y - min_y
-    center_x = (min_x + max_x) / 2
-    center_y = (min_y + max_y) / 2
+    target_cx = (min_x + max_x) / 2.0
+    target_cy = (min_y + max_y) / 2.0
+    target_h = max(max_y - min_y, 1.0)
 
-    view_w = max(
-        bbox_w * ZONE_PADDING_FACTOR,
-        bbox_h * ZONE_PADDING_FACTOR * ZONE_VIEW_ASPECT,
-        ZONE_MIN_VIEW_WIDTH,
+    height = min(
+        float(HEIGHT),
+        max(target_h * ZONE_CONTEXT_SCALE, (target_h + 2.0 * ZONE_H_PADDING) / ZONE_VIEW_ASPECT),
     )
-    view_h = view_w / ZONE_VIEW_ASPECT
-    if view_w > WIDTH:
-        view_w = float(WIDTH)
-        view_h = view_w / ZONE_VIEW_ASPECT
-    if view_h > HEIGHT:
-        view_h = float(HEIGHT)
-        view_w = view_h * ZONE_VIEW_ASPECT
+    top = 0.0
+    xmin, xmax = 0.0, float(WIDTH)
+    for _ in range(12):
+        top = _clamp(target_cy - height / 2.0, 0.0, float(HEIGHT) - height)
+        xmin, xmax = _silhouette_x_bounds(view, gender, top, top + height)
+        needed_w = (xmax - xmin) + 2.0 * ZONE_H_PADDING
+        needed_h = needed_w / ZONE_VIEW_ASPECT
+        if needed_h <= height + 0.25:
+            break
+        height = min(float(HEIGHT), needed_h)
 
-    view_x = min(max(center_x - view_w / 2, 0.0), WIDTH - view_w)
-    view_y = min(max(center_y - view_h / 2, 0.0), HEIGHT - view_h)
-    return view_x, view_y, view_w, view_h
+    width = height * ZONE_VIEW_ASPECT
+    # Center horizontally on the target when possible, then nudge only as far
+    # as needed so the framed silhouette keeps its horizontal padding.
+    left = target_cx - width / 2.0
+    min_left = max(0.0, xmax + ZONE_H_PADDING - width)
+    max_left = min(float(WIDTH) - width, xmin - ZONE_H_PADDING)
+    if min_left <= max_left:
+        left = _clamp(left, min_left, max_left)
+    else:
+        left = _clamp(left, 0.0, float(WIDTH) - width)
+    return left, top, width, height
 
 
 def _bbox_intersects(
@@ -697,7 +753,9 @@ def build_muscle_zone_svg(
 
     title_id = f"muscle-zone-{kind}-{slug}"
     scope_attr = "data-muscle" if kind == "group" else "data-region"
-    view_box = _zone_viewbox_values(shapes)
+    view_box = _zone_viewbox_values(
+        shapes, slug=slug, view=view, gender=gender
+    )
     target_regions = {region for region, _pts in shapes}
     view_box_text = " ".join(_fmt(value) for value in view_box)
     return (

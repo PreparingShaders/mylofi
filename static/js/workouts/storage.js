@@ -179,6 +179,7 @@ export const storageMethods = {
     buildOfflineSyncPayload(session) {
         return {
             name: session.name || 'Свободная тренировка',
+            client_session_id: session.key || (session.id != null ? String(session.id) : null),
             template_id: session.template_id || null,
             notes: session.notes || null,
             started_at: session.started_at,

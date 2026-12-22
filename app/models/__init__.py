@@ -63,6 +63,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, server_default="1")
+    # Incremented on logout-all/password reset/deactivation; embedded in access
+    # JWTs as `ver` so previously issued access tokens stop working at once.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     # Profile data
     height_cm: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -184,7 +187,7 @@ class VerificationCode(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    code: Mapped[str] = mapped_column(String(6), nullable=False)
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
     purpose: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -228,6 +231,9 @@ class Meal(Base):
     sugar_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     sodium_mg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
+    # Stable client id for an upload attempt; a timeout retry with the same id
+    # returns the already-created meal instead of creating a duplicate.
+    client_request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     # Metadata
     dish_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     tags: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON array as string
@@ -268,6 +274,13 @@ class Meal(Base):
         # updated_at, because a retry of an old upload resets the row to
         # PENDING without changing created_at.
         Index("ix_meals_status_updated", "status", "updated_at"),
+        Index(
+            "ux_meals_user_client_request_id",
+            "user_id",
+            "client_request_id",
+            unique=True,
+            postgresql_where=text("client_request_id IS NOT NULL"),
+        ),
     )
 
     @property
@@ -345,6 +358,33 @@ class DailySummary(Base):
     user: Mapped["User"] = relationship("User", back_populates="daily_summaries")
 
     __table_args__ = (UniqueConstraint("user_id", "date", name="uq_daily_summaries_user_date"),)
+
+
+class BackgroundJob(Base):
+    """Durable queue for work that used to live only in BackgroundTasks.
+
+    A row is written before the response returns; the in-process kick and the
+    polling worker both claim it atomically, so a crash/restart does not lose
+    meal analysis, AI program generation or workout AI analysis.
+    """
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    kind: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    run_after: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_background_jobs_status_run_after", "status", "run_after"),
+    )
 
 
 class PeriodSummary(Base):
@@ -583,8 +623,9 @@ class WorkoutTemplateExercise(Base):
     )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     target_sets: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
-    # Cardio templates carry time/distance targets instead of reps.
-    target_reps: Mapped[Optional[int]] = mapped_column(Integer, default=10, nullable=True)
+    # Cardio templates carry time/distance targets instead of reps. No column
+    # default: passing None for a duration exercise must store NULL, not 10.
+    target_reps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_weight_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_distance_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -609,6 +650,7 @@ class WorkoutSession(Base):
         Integer, ForeignKey("workout_programs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     program_day_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    client_session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[WorkoutSessionStatus] = mapped_column(Enum(WorkoutSessionStatus), default=WorkoutSessionStatus.ACTIVE, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -967,6 +1009,7 @@ __all__ = [
     "MealStatus",
     "DailySummary",
     "PeriodSummary",
+    "BackgroundJob",
     "BodyMeasurement",
     "SynergyEvent",
     "WorkoutProgram",

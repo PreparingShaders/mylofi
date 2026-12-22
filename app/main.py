@@ -1,12 +1,15 @@
+import math
 import mimetypes
 import os
 import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +21,8 @@ from app.models import Feedback, Meal, User
 from app.services.ai_summary import generate_pending_daily_summaries
 from app.services.nutrition import fail_stale_meals
 from app.services.ai_workout_program_service import fail_stale_workout_programs
+from app.services.ai_workout_service import fail_stale_workout_plans
+from app.services.job_queue import background_job_worker, reset_running_jobs
 from app.services.workout import seed_exercise_catalog
 from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
@@ -61,6 +66,7 @@ for _noisy_logger in ("httpx", "httpcore", "sqlalchemy", "sqlalchemy.engine"):
 # collected mid-flight, which would kill the run halfway through its users.
 _daily_summary_task: asyncio.Task | None = None
 _stuck_meal_cleanup_task: asyncio.Task | None = None
+_job_worker_task: asyncio.Task | None = None
 
 
 async def _write_yesterday_summaries() -> None:
@@ -104,6 +110,11 @@ async def _stuck_meal_cleanup_loop() -> None:
                     logger.info(
                         f"[Cleanup] Failed {stale_programs} stuck workout program(s)"
                     )
+                stale_plans = await fail_stale_workout_plans(session, older_than_minutes=5)
+                if stale_plans:
+                    logger.info(
+                        f"[Cleanup] Failed {stale_plans} stuck AI workout plan(s)"
+                    )
         except asyncio.CancelledError:
             break
         except Exception:
@@ -114,7 +125,7 @@ async def _stuck_meal_cleanup_loop() -> None:
 async def lifespan(app: FastAPI):
     # Startup
     await init_db()
-    global _daily_summary_task, _stuck_meal_cleanup_task
+    global _daily_summary_task, _stuck_meal_cleanup_task, _job_worker_task
     async with async_session_maker() as session:
         # A restart is the usual reason a meal never left pending/processing:
         # the analysis task died with the previous process and cannot report
@@ -128,16 +139,28 @@ async def lifespan(app: FastAPI):
                 f"[Startup] Failed {healed_programs} stuck workout program(s)"
             )
         await seed_exercise_catalog(session)
-    _daily_summary_task = asyncio.create_task(_write_yesterday_summaries())
+    # Daily recaps are generated on demand with the client's tz_offset. The old
+    # startup batch ran in UTC for every user and could file a recap under the
+    # wrong local day for non-UTC users (and that stored row was then served as
+    # ready), so it is no longer started automatically.
+    await reset_running_jobs()
     _stuck_meal_cleanup_task = asyncio.create_task(_stuck_meal_cleanup_loop())
+    _job_worker_task = asyncio.create_task(background_job_worker())
     yield
-    # Shutdown
-    if _daily_summary_task is not None:
-        _daily_summary_task.cancel()
-        _daily_summary_task = None
-    if _stuck_meal_cleanup_task is not None:
-        _stuck_meal_cleanup_task.cancel()
-        _stuck_meal_cleanup_task = None
+    # Shutdown: cancel background loops and await them so no task is left
+    # running after the DB pool is closed.
+    tasks = [
+        task
+        for task in (_daily_summary_task, _stuck_meal_cleanup_task, _job_worker_task)
+        if task is not None
+    ]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _daily_summary_task = None
+    _stuck_meal_cleanup_task = None
+    _job_worker_task = None
     await close_db()
 
 
@@ -147,7 +170,29 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
 )
+
+# The default validation handler echoes the offending `input` value. JSON
+# allows the NaN/Infinity literals, but Starlette refuses to serialize them
+# (allow_nan=False), so rejecting NaN used to answer 500 instead of 422.
+def _json_safe(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": jsonable_encoder(_json_safe(exc.errors()))},
+    )
+
 
 # CORS
 app.add_middleware(

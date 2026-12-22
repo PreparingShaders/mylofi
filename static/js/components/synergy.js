@@ -548,7 +548,7 @@ export const synergyComponents = {
             const diff = hasCalTarget ? roundNum(calValue - targetCalories) : null;
             const hint = hasCalTarget
                 ? `${pct}% от цели · цель ${roundNum(targetCalories)}`
-                : 'среднее за период';
+                : 'среднее за день с записями';
             calCell = renderMetric('Ккал', roundNum(calValue), hint, diff != null ? signed(diff) : '');
         } else {
             calCell = renderMetric('Ккал', null, 'нет данных');
@@ -561,7 +561,7 @@ export const synergyComponents = {
             const diff = hasProteinTarget ? roundNum(proteinValue - targetProtein) : null;
             const hint = hasProteinTarget
                 ? `${pct}% от цели · цель ${roundNum(targetProtein)} г`
-                : 'среднее за период';
+                : 'среднее за день с записями';
             proteinCell = renderMetric('Белок', `${roundNum(proteinValue)} г`, hint, diff != null ? signed(diff, 'г') : '');
         } else {
             proteinCell = renderMetric('Белок', null, 'нет данных');

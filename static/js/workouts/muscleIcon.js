@@ -134,7 +134,7 @@ function addGroupClass(svg, group, className) {
     return svg.replace(groupPattern, `$1 ${className}$2`);
 }
 
-function decorateZoneSvg(svg, targets, meta) {
+export function decorateZoneSvg(svg, targets, meta) {
     let output = svg;
     const decorate = (target, className, groupClass) => {
         if (!target) return;

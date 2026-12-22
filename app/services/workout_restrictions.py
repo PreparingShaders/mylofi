@@ -77,6 +77,9 @@ LOWER_BACK_KEYWORDS = (
     "румынская тяга",
     "тяга штанги в наклоне",
     "тяга т-грифа",
+    "наклоны вперёд",
+    "наклоны вперед",
+    "good morning",
 )
 
 SHOULDER_OVERHEAD_KEYWORDS = (

@@ -28,10 +28,10 @@ import logging
 import math
 import re
 import threading
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import case, func, literal, or_, select
+from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -147,7 +147,7 @@ MAX_RECOMMENDATION_CHARS = 400
 # than living in the UI copy, so the wording sits next to the rule that produced it.
 REASON_NO_EXERCISES = "Нет упражнений для плана"
 REASON_PREVIEW_FAILED = "Не удалось составить план тренировки"
-REASON_NO_SETS = "Нет выполненных подходов с весом"
+REASON_NO_SETS = "Нет выполненных подходов"
 REASON_FAILED = "Не удалось разобрать тренировку"
 REASON_NOT_ANALYZED = "Тренировка ещё не разобрана"
 REASON_NOT_FOUND = "Тренировка не найдена"
@@ -223,10 +223,19 @@ MUSCLE_GROUP_LABELS = {
     "shoulders": "Плечи",
     "biceps": "Бицепс",
     "triceps": "Трицепс",
+    "forearms": "Предплечья",
     "abs": "Пресс",
     "calves": "Икры",
+    "cardio": "Кардио",
+    "full_body": "Всё тело",
     OTHER_MUSCLE_GROUP: "Прочие мышцы",
 }
+
+# Warmup sets are not working volume and must not reach AI metrics/prompts.
+WARMUP_SET_FILTER = or_(
+    WorkoutSet.set_type.is_(None),
+    func.lower(WorkoutSet.set_type) != "warmup",
+)
 
 _MUSCLE_RU_RE = re.compile(
     r"\b(" + "|".join(re.escape(k) for k in MUSCLE_GROUP_LABELS if k != OTHER_MUSCLE_GROUP) + r")\b",
@@ -434,7 +443,7 @@ async def load_workout_metrics(db: AsyncSession, session_id: int) -> Dict[str, A
         .select_from(WorkoutSession)
         .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
         .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
-        .where(WorkoutSession.id == session_id)
+        .where(WorkoutSession.id == session_id, WARMUP_SET_FILTER)
         .group_by(WorkoutSession.id)
     )
     row = result.first()
@@ -490,6 +499,7 @@ async def load_muscle_volume(db: AsyncSession, session_id: int, user_id: int) ->
             WorkoutSet.is_completed.is_(True),
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
+            WARMUP_SET_FILTER,
         )
         .group_by(muscle_group)
         .order_by(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps).desc())
@@ -574,6 +584,7 @@ async def _load_working_sets(
             WorkoutSet.is_completed.is_(True),
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
+            WARMUP_SET_FILTER,
             *(
                 [WorkoutSession.id != exclude_session_id]
                 if exclude_session_id is not None
@@ -650,6 +661,7 @@ async def load_recent_performance(
             WorkoutSet.is_completed.is_(True),
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
+            WARMUP_SET_FILTER,
             *(
                 [WorkoutSession.id != exclude_session_id]
                 if exclude_session_id is not None
@@ -703,10 +715,13 @@ async def load_recent_performance(
                 recent_sets.append(dict(pair))
             if len(recent_sets) >= MAX_HISTORY_SETS:
                 break
+        newest_pair = working_sets.get((key, newest["session_id"])) or {}
         profile[key] = {
             "name": newest["name"],
-            "last_weight_kg": newest["top_weight_kg"],
-            "last_reps": newest["top_reps"],
+            # Use the actual top working set pair (weight and reps from the
+            # same set), not independent maxima that may come from two sets.
+            "last_weight_kg": newest_pair.get("weight_kg", newest["top_weight_kg"]),
+            "last_reps": newest_pair.get("reps", newest["top_reps"]),
             "best_e1rm_kg": round(max((entry["best_e1rm"] for entry in entries), default=0.0), 1),
             "recent_sets": recent_sets,
             "tonnage_trend": [round(entry["tonnage_kg"], 1) for entry in trend],
@@ -751,18 +766,43 @@ def _muscle_line(entry: Dict[str, Any]) -> str:
 PREVIEW_REQUIRED_FIELDS = ["recommendations"]
 
 
-def _preview_validator(requested: Sequence[str]) -> Any:
+def _preview_validator(requested: Sequence[str], performance: Optional[Dict[str, Dict[str, Any]]] = None) -> Any:
     """Build the validate callback that knows which exercises were asked for."""
 
     allowed = [" ".join(str(name).split()).lower() for name in requested]
 
     def validate(result: Dict[str, Any]) -> Dict[str, Any]:
-        return _validate_workout_preview(result, allowed)
+        return _validate_workout_preview(result, allowed, performance)
 
     return validate
 
 
-def _validate_workout_preview(result: Dict[str, Any], allowed: Sequence[str]) -> Dict[str, Any]:
+def _bounded_preview_weight(
+    raw: Any,
+    performance: Optional[Dict[str, Dict[str, Any]]],
+    exercise_key: str,
+) -> Optional[float]:
+    """Never let the model invent or wildly inflate a working weight.
+
+    Without performance context (legacy direct calls) keep the old 0..500
+    validation. With context: no history -> no weight; history -> at most +10%
+    of the user's last working weight.
+    """
+    if performance is None:
+        return _clean_optional_number(raw, 0, PREVIEW_MAX_WEIGHT_KG)
+    entry = performance.get(exercise_key) or {}
+    last_weight = float(entry.get("last_weight_kg") or 0)
+    if last_weight <= 0:
+        return None
+    ceiling = min(PREVIEW_MAX_WEIGHT_KG, last_weight * 1.10)
+    return _clean_optional_number(raw, 0, ceiling)
+
+
+def _validate_workout_preview(
+    result: Dict[str, Any],
+    allowed: Sequence[str],
+    performance: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Check the answer is a usable plan and normalise its ranges.
 
     The plan is matched back onto the requested exercises by name and anything
@@ -802,7 +842,9 @@ def _validate_workout_preview(result: Dict[str, Any], allowed: Sequence[str]) ->
                 "name": _flatten(item.get("name"), 255) or wanted,
                 "sets": _clean_int(item.get("sets"), 1, PREVIEW_MAX_SETS),
                 "reps": _clean_int(item.get("reps"), 1, PREVIEW_MAX_REPS),
-                "weight_kg": _clean_optional_number(item.get("weight_kg"), 0, PREVIEW_MAX_WEIGHT_KG),
+                "weight_kg": _bounded_preview_weight(
+                    item.get("weight_kg"), performance, wanted
+                ),
                 "rest_seconds": _clean_int(item.get("rest_seconds"), 0, PREVIEW_MAX_REST_SECONDS),
                 "focus": _clean_tip(item.get("focus")),
                 "motivation": _clean_tip(item.get("motivation")),
@@ -857,7 +899,9 @@ async def generate_workout_preview_payload(
         tone_sarcasm=style.tone_sarcasm,
     )
     return await asyncio.wait_for(
-        run_text_cascade(prompt, _preview_validator(names), "[AI Workout Preview]"),
+        run_text_cascade(
+            prompt, _preview_validator(names, performance), "[AI Workout Preview]"
+        ),
         timeout=WORKOUT_AI_TASK_TIMEOUT,
     )
 
@@ -1096,14 +1140,16 @@ async def build_workout_preview_and_store(
             logger.exception(
                 f"[AI Workout Preview] Failed to store plan for session {session_id}: {e}"
             )
+            # Roll back first so the FAILED status is not discarded by the
+            # rollback that follows it (which used to leave "pending" forever).
+            try:
+                await fresh_db.rollback()
+            except Exception:
+                pass
             if session is not None:
-                session.ai_plan_status = AI_PLAN_STATUS_FAILED
-                session.ai_plan_json = None
                 try:
-                    await fresh_db.rollback()
-                except Exception:
-                    pass
-                try:
+                    session.ai_plan_status = AI_PLAN_STATUS_FAILED
+                    session.ai_plan_json = None
                     await fresh_db.commit()
                 except Exception:
                     pass
@@ -1182,6 +1228,36 @@ def _parse_stored_plan(raw: Optional[str], session_id: Optional[int] = None) -> 
         logger.warning(f"[AI Workout Preview] Stored plan for session {session_id} is not readable JSON")
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+async def fail_stale_workout_plans(
+    db: AsyncSession,
+    *,
+    older_than_minutes: int = 5,
+    now: Optional[datetime] = None,
+) -> int:
+    """Fail AI workout previews left `pending` by a crashed/lost worker.
+
+    Without this a session whose background job died stays "Готовится…"
+    forever and the preview endpoint keeps waiting on it.
+    """
+    moment = now or utcnow()
+    cutoff = moment - timedelta(minutes=older_than_minutes)
+    result = await db.execute(
+        update(WorkoutSession)
+        .where(
+            WorkoutSession.ai_plan_status == AI_PLAN_STATUS_PENDING,
+            WorkoutSession.updated_at < cutoff,
+        )
+        .values(
+            ai_plan_status=AI_PLAN_STATUS_FAILED,
+            ai_plan_json=None,
+            updated_at=moment,
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    await db.commit()
+    return int(result.rowcount or 0)
 
 
 def load_stored_ai_plan(session: WorkoutSession) -> Optional[Dict[str, Any]]:
@@ -1543,7 +1619,9 @@ async def analyze_workout_session(
         )
 
     metrics = await load_workout_metrics(db, session.id)
-    if metrics["completed_sets"] == 0 or metrics["tonnage_kg"] <= 0:
+    if metrics["completed_sets"] == 0:
+        # Bodyweight and cardio sessions have zero tonnage but are still valid
+        # workouts for a coach verdict.
         return await build_summary_payload(
             db,
             session,
@@ -1631,6 +1709,7 @@ __all__ = [
     "build_workout_preview_and_store",
     "build_workout_preview_prompt",
     "build_workout_summary_prompt",
+    "fail_stale_workout_plans",
     "generate_workout_preview_payload",
     "generate_workout_summary_payload",
     "get_workout_analysis",

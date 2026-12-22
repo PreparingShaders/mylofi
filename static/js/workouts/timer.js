@@ -457,7 +457,7 @@ export const timerMethods = {
                     ${hasCombo ? `
                     <div class="rest-settings-row">
                         <span>Переход между упражнениями</span>
-                        <div class="rest-settings-segment" role="group" aria-label="Переход между упражнениями комбо">
+                        <div class="rest-settings-segment" role="group" aria-label="Переход между упражнениями супер-сета">
                             <button type="button" class="${transition === 0 ? 'is-active' : ''}" data-action="rest-sheet-transition" data-seconds="0">0 сек</button>
                             <button type="button" class="${transition === 15 ? 'is-active' : ''}" data-action="rest-sheet-transition" data-seconds="15">15 сек</button>
                         </div>

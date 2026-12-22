@@ -513,30 +513,24 @@ export const offlineMethods = {
 
                 const weight_kg = weightInput ? parseFloat(weightInput.value) : null;
                 const reps = repsInput ? parseInt(repsInput.value, 10) : null;
-                // The row types minutes and kilometres; the model stores seconds
-                // and metres.
-                const durationMinutes = durationInput ? parseFloat(durationInput.value) : null;
+                // The row stores minutes or seconds (data-duration-unit) and
+                // kilometres; the model stores seconds and metres.
+                const durationUnit = durationInput?.dataset?.durationUnit || 'minutes';
+                const durationValue = durationInput ? parseFloat(durationInput.value) : null;
                 const distanceKm = distanceInput ? parseFloat(distanceInput.value) : null;
-                const duration_seconds = durationMinutes > 0 ? Math.round(durationMinutes * 60) : null;
+                const duration_seconds = durationValue > 0
+                    ? Math.round(durationUnit === 'seconds' ? durationValue : durationValue * 60)
+                    : null;
                 const distance_m = distanceKm > 0 ? Math.round(distanceKm * 1000) : null;
                 const incline_percent = inclineInput && inclineInput.value !== '' ? parseFloat(inclineInput.value) : null;
                 const resistance_level = resistanceInput && resistanceInput.value !== '' ? parseInt(resistanceInput.value, 10) : null;
                 const calories = caloriesInput && caloriesInput.value !== '' ? parseInt(caloriesInput.value, 10) : null;
                 const avg_heart_rate = heartRateInput && heartRateInput.value !== '' ? parseInt(heartRateInput.value, 10) : null;
+                // Completion is an explicit user action (the toggle button).
+                // Pre-filled values copied from history must never mark a set
+                // completed on their own, otherwise finishing an untouched
+                // workout writes every planned set as done.
                 const is_completed = toggleBtn?.dataset.completed === 'true';
-
-                // AUTO-COMPLETE: If weight and reps are filled (for weight_reps exercises)
-                // or duration is filled (for duration_only/duration_distance exercises),
-                // treat as completed even without checkbox.
-                const exType = existingEx?.exercise_type || 'weight_reps';
-                const hasWeightRepsData = weight_kg !== null && !isNaN(weight_kg) && reps !== null && !isNaN(reps);
-                const hasDurationData = duration_seconds !== null && !isNaN(duration_seconds);
-                let inferredCompleted = false;
-                if (exType === 'weight_reps') {
-                    inferredCompleted = hasWeightRepsData;
-                } else if (exType === 'duration_only' || exType === 'duration_distance') {
-                    inferredCompleted = hasDurationData;
-                }
 
                 // Find existing set in session to preserve set_number, exercise_id, rest_seconds, etc.
                 let existingSet = null;
@@ -554,7 +548,7 @@ export const offlineMethods = {
                 mergedSet.resistance_level = resistance_level;
                 mergedSet.calories = calories;
                 mergedSet.avg_heart_rate = avg_heart_rate;
-                mergedSet.is_completed = is_completed || inferredCompleted;
+                mergedSet.is_completed = is_completed;
 
                 sets.push(mergedSet);
             });

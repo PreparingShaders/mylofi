@@ -23,15 +23,14 @@ from app.schemas import (
     WorkoutSetResponse,
     WorkoutSetUpdate,
 )
-from app.services.ai_workout_service import (
-    AI_PLAN_STATUS_PENDING,
-    analyze_workout_session_task,
-    build_workout_preview_and_store,
-)
+from app.services.ai_workout_service import AI_PLAN_STATUS_PENDING
+from app.services.job_queue import enqueue_job, schedule_job
 from app.services.muscle_load import build_muscle_map
 from app.services.workout import (
+    MAX_TONNAGE_RANGE_DAYS,
     add_exercise_to_session,
     build_session_exercises_from_template,
+    parse_iso_datetime,
     cancel_workout_session,
     complete_workout_session,
     create_session_set,
@@ -61,6 +60,7 @@ from fastapi import (
     Query,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
@@ -99,11 +99,20 @@ async def quick_start_session(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
 
     if getattr(request, "with_ai_plan", False):
         session.ai_plan_status = AI_PLAN_STATUS_PENDING
         await db.commit()
-        background_tasks.add_task(build_workout_preview_and_store, session.id)
+        job_id = await enqueue_job(
+            db, "workout_preview", {"session_id": session.id}
+        )
+        schedule_job(background_tasks, job_id)
 
 
     return QuickStartWorkoutResponse(session_id=session.id)
@@ -134,6 +143,12 @@ async def create_workout_session_endpoint(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
     return session
 
 
@@ -232,25 +247,34 @@ async def complete_workout_session_endpoint(
         "with_ai_analysis=%s duration_seconds=%s",
         session_id, current_user.id, data.with_ai_analysis, data.duration_seconds,
     )
-    session = await complete_workout_session(
-        db,
-        session_id,
-        current_user.id,
-        duration_seconds=data.duration_seconds,
-    )
+    try:
+        session = await complete_workout_session(
+            db,
+            session_id,
+            current_user.id,
+            duration_seconds=data.duration_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
 
     if data.with_ai_analysis:
-        background_tasks.add_task(
-            analyze_workout_session_task,
-            session.id,
-            current_user.id,
-            notes=data.notes,
-            force=False,
+        job_id = await enqueue_job(
+            db,
+            "workout_analysis",
+            {
+                "session_id": session.id,
+                "user_id": current_user.id,
+                "notes": data.notes,
+                "force": False,
+            },
         )
+        schedule_job(background_tasks, job_id)
         return WorkoutCompletionResponse(
             session_id=session.id,
             message="Workout completed; AI analysis started.",
@@ -270,7 +294,12 @@ async def cancel_workout_session_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Cancel a workout session"""
-    session = await cancel_workout_session(db, session_id, current_user.id)
+    try:
+        session = await cancel_workout_session(db, session_id, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
@@ -334,12 +363,26 @@ async def start_workout_from_template(
         name=template.name,
         exercises=session_exercises,
     )
-    session = await create_workout_session(db, current_user.id, session_data)
+    try:
+        session = await create_workout_session(db, current_user.id, session_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
 
     if data.with_ai_plan:
         session.ai_plan_status = AI_PLAN_STATUS_PENDING
         await db.commit()
-        background_tasks.add_task(build_workout_preview_and_store, session.id)
+        job_id = await enqueue_job(
+            db, "workout_preview", {"session_id": session.id}
+        )
+        schedule_job(background_tasks, job_id)
 
         session = await get_workout_session(db, session.id, current_user.id)
         if session is None:
@@ -400,6 +443,26 @@ async def get_tonnage_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Exact tonnage (weight_kg * reps) over completed sets, with a period-over-period delta"""
+    # Reject malformed or absurdly wide explicit ranges instead of silently
+    # clamping them or overflowing on year 9999.
+    parsed_start = parse_iso_datetime(start_date) if start_date else None
+    parsed_end = parse_iso_datetime(end_date) if end_date else None
+    if start_date and parsed_start is None:
+        raise HTTPException(status_code=422, detail="Некорректная start_date")
+    if end_date and parsed_end is None:
+        raise HTTPException(status_code=422, detail="Некорректная end_date")
+    if parsed_start and parsed_start.year > 2100:
+        raise HTTPException(status_code=422, detail="start_date вне допустимого диапазона")
+    if parsed_end and parsed_end.year > 2100:
+        raise HTTPException(status_code=422, detail="end_date вне допустимого диапазона")
+    if parsed_start and parsed_end:
+        if parsed_end < parsed_start:
+            parsed_start, parsed_end = parsed_end, parsed_start
+        if (parsed_end - parsed_start).days > MAX_TONNAGE_RANGE_DAYS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Диапазон не должен превышать {MAX_TONNAGE_RANGE_DAYS} дней",
+            )
     return await get_filtered_tonnage(
         db,
         current_user.id,
@@ -522,6 +585,7 @@ async def create_set_endpoint(
         set_data.calories,
         set_data.avg_heart_rate,
         set_data.set_type,
+        set_data.rpe,
     )
     if not workout_set:
         raise HTTPException(

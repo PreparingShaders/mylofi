@@ -100,7 +100,7 @@ export const authComponents = {
                     ${errorBanner}
                     <div class="auth-modal__field-group">
                         <label for="register-email" class="auth-modal__field-label">Email</label>
-                        <input type="email" id="register-email" name="email" placeholder="Email" required autocomplete="email" class="auth-modal__input">
+                        <input type="email" id="register-email" name="email" placeholder="Email" required autocomplete="email" class="auth-modal__input" value="${escapeHtml(ctx.email || '')}">
                     </div>
                     <div class="auth-modal__field-group">
                         <label for="register-name" class="auth-modal__field-label">Имя</label>
@@ -179,6 +179,9 @@ export const authComponents = {
                     <input type="hidden" name="code" data-auth-code-value>
                 </form>
                 <div class="auth-modal__footer">
+                    <button type="button" class="auth-modal__footer-btn auth-modal__footer-btn--secondary" data-action="switch-auth-mode" data-mode="${isReset ? 'forgot-password' : 'register'}">
+                        Назад
+                    </button>
                     <button type="button" class="auth-modal__footer-btn auth-modal__footer-btn--secondary auth-modal__resend-btn" data-action="resend-code" data-auth-resend data-resend-purpose="${ctx.purpose || 'register'}">
                         <span class="auth-modal__resend-text">Запросить повторно</span>
                         <span class="auth-modal__resend-timer" data-auth-resend-timer hidden>(30с)</span>

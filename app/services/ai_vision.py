@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import re
 import time
 from typing import Awaitable, Callable, Optional, Dict, Any, List
@@ -425,6 +426,43 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
     for field in REQUIRED_FIELDS:
         if field not in result:
             raise ValueError(f"Missing required field: {field}")
+
+    # Validate the nutrition numbers here, not later in the background task:
+    # a null/"62 г"/NaN/negative value must reject this model answer and let
+    # the cascade try the next model instead of failing the meal or poisoning
+    # the daily totals with impossible values.
+    numeric_limits = {
+        "calories": (0.0, 10000.0),
+        "protein_g": (0.0, 1000.0),
+        "fat_g": (0.0, 1000.0),
+        "carbs_g": (0.0, 1500.0),
+        "fiber_g": (0.0, 500.0),
+        "sugar_g": (0.0, 1000.0),
+        "sodium_mg": (0.0, 50000.0),
+    }
+    for field, (low, high) in numeric_limits.items():
+        raw = result.get(field)
+        if raw is None or isinstance(raw, bool):
+            raise ValueError(f"{field} must be a finite number")
+        try:
+            number = float(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{field} must be a finite number")
+        if not math.isfinite(number) or number < low or number > high:
+            raise ValueError(f"{field} is out of range")
+        result[field] = number
+
+    # Calories must roughly agree with the macro sum (4P + 9F + 4C). Allow
+    # rounding, fiber/alcohol differences and model estimation error.
+    macro_kcal = (
+        result["protein_g"] * 4.0
+        + result["fat_g"] * 9.0
+        + result["carbs_g"] * 4.0
+    )
+    if result["calories"] > 0 and macro_kcal > 0:
+        tolerance = max(80.0, result["calories"] * 0.25)
+        if abs(macro_kcal - result["calories"]) > tolerance:
+            raise ValueError("calories do not match the macro sum")
 
     # `tags` is stored as JSON and later validated as List[str] by the response
     # schema. A model that answers a bare string or a list of numbers used to

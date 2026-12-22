@@ -87,6 +87,9 @@
     "/api/v1/nutrition/daily-summary": {
       "get": "get_nutrition_daily_summary_api_v1_nutrition_daily_summary_get"
     },
+    "/api/v1/nutrition/daily-summary/regenerate": {
+      "post": "regenerate_nutrition_daily_summary_api_v1_nutrition_daily_summary_regenerate_post"
+    },
     "/api/v1/nutrition/logs": {
       "get": "get_nutrition_logs_api_v1_nutrition_logs_get"
     },

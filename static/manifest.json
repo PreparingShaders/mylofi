@@ -65,15 +65,15 @@
         {
             "name": "Сфотографировать еду",
             "short_name": "Камера",
-            "description": "Быстро добавить прием пищи по фото",
-            "url": "/?page=camera",
+            "description": "Быстро добавить приём пищи по фото",
+            "url": "/#camera",
             "icons": [{ "src": "/static/icons/camera-shortcut.png", "sizes": "192x192" }]
         },
         {
             "name": "Начать тренировку",
             "short_name": "Тренировка",
             "description": "Запустить активную тренировку",
-            "url": "/?page=workouts",
+            "url": "/#workouts",
             "icons": [{ "src": "/static/icons/workout-shortcut.png", "sizes": "192x192" }]
         }
     ],

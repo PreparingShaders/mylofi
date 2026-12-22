@@ -94,43 +94,66 @@ export const tonnageMethods = {
         const { filters } = state;
         const now = new Date();
         const completed = (sessions || []).filter(s => s.status === 'completed' || !s.status);
-        // `all` is unbounded on the server; bound it to the earliest known
-        // session so the chart does not open with decades of empty buckets.
+        const startOfLocalDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        const localKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const localMonthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+        const parseLocalDate = (value, endOfDay = false) => {
+            const [y, m, d] = String(value).split('-').map(Number);
+            if (!y || !m || !d) return null;
+            return endOfDay
+                ? new Date(y, m - 1, d, 23, 59, 59, 999)
+                : new Date(y, m - 1, d, 0, 0, 0, 0);
+        };
+
         const earliest = completed
             .map(s => new Date(s.completed_at || s.started_at))
             .filter(d => !isNaN(d.getTime()))
             .reduce((min, d) => (min === null || d < min ? d : min), null);
 
         let start;
-        if (filters.start_date) start = new Date(`${filters.start_date}T00:00:00Z`);
-        else if (period === 'month') start = new Date(now.getTime() - 30 * 86400000);
-        else if (period === 'all') start = earliest ? new Date(Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth(), 1)) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-        else start = new Date(now.getTime() - 7 * 86400000);
+        if (filters.start_date) start = parseLocalDate(filters.start_date) || startOfLocalDay(now);
+        else if (period === 'month') start = startOfLocalDay(new Date(now.getTime() - 30 * 86400000));
+        else if (period === 'all') start = earliest
+            ? new Date(earliest.getFullYear(), earliest.getMonth(), 1)
+            : new Date(now.getFullYear(), now.getMonth(), 1);
+        else start = startOfLocalDay(new Date(now.getTime() - 7 * 86400000));
 
-        const end = filters.end_date ? new Date(`${filters.end_date}T23:59:59Z`) : now;
+        const end = filters.end_date ? (parseLocalDate(filters.end_date, true) || now) : now;
         const needle = (filters.exercise_name || '').trim().toLowerCase();
-        const templateId = filters.template_id ? parseInt(filters.template_id) : null;
+        const templateId = filters.template_id ? parseInt(filters.template_id, 10) : null;
+        const muscleGroup = filters.muscle_group || '';
 
-        const bucketMap = new Map();
         const granularity = period === 'all' ? 'month' : 'day';
-        const cursor = new Date(start);
-        cursor.setUTCHours(0, 0, 0, 0);
-        const last = new Date(end);
-        last.setUTCHours(0, 0, 0, 0);
-        while (cursor <= last) {
-            const key = granularity === 'month'
-                ? `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`
-                : cursor.toISOString().slice(0, 10);
-            bucketMap.set(key, {
-                key,
-                label: granularity === 'month'
-                    ? `${cursor.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' })} ${cursor.getUTCFullYear()}`
-                    : `${cursor.getUTCDate()} ${cursor.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' })}`,
-                tonnage_kg: 0,
-                workouts: 0,
-                sets_count: 0,
-            });
-            cursor.setUTCDate(cursor.getUTCDate() + 1);
+        const bucketMap = new Map();
+        if (granularity === 'month') {
+            const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+            const lastMonth = new Date(end.getFullYear(), end.getMonth(), 1);
+            while (cursor <= lastMonth) {
+                const key = localMonthKey(cursor);
+                bucketMap.set(key, {
+                    key,
+                    label: `${cursor.toLocaleDateString('ru-RU', { month: 'short' })} ${cursor.getFullYear()}`,
+                    tonnage_kg: 0,
+                    workouts: 0,
+                    sets_count: 0,
+                });
+                cursor.setMonth(cursor.getMonth() + 1);
+            }
+        } else {
+            const cursor = startOfLocalDay(start);
+            const lastDay = startOfLocalDay(end);
+            while (cursor <= lastDay) {
+                const key = localKey(cursor);
+                bucketMap.set(key, {
+                    key,
+                    label: `${cursor.getDate()} ${cursor.toLocaleDateString('ru-RU', { month: 'short' })}`,
+                    tonnage_kg: 0,
+                    workouts: 0,
+                    sets_count: 0,
+                });
+                cursor.setDate(cursor.getDate() + 1);
+            }
         }
 
         let total = 0;
@@ -146,8 +169,17 @@ export const tonnageMethods = {
             let sessionSets = 0;
             (session.exercises || []).forEach(ex => {
                 if (needle && !(ex.name || '').trim().toLowerCase().includes(needle)) return;
+                if (muscleGroup) {
+                    const targets = Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [];
+                    const primary = new Set(
+                        targets.filter(t => t && t.role === 'primary').map(t => t.muscle_group)
+                    );
+                    if (!primary.size && ex.muscle_group) primary.add(ex.muscle_group);
+                    if (!primary.has(muscleGroup)) return;
+                }
                 (ex.sets || []).forEach(set => {
                     if (!set.is_completed) return;
+                    if (String(set.set_type || 'normal').toLowerCase() === 'warmup') return;
                     if (set.weight_kg == null) return;
                     if (set.reps == null) return;
                     sessionTonnage += set.weight_kg * set.reps;
@@ -155,12 +187,14 @@ export const tonnageMethods = {
                 });
             });
 
+            // Sessions without any matching set are excluded, like the
+            // server's inner join does.
+            if (sessionSets === 0) return;
+
             total += sessionTonnage;
             sets += sessionSets;
             workouts += 1;
-            const key = granularity === 'month'
-                ? stamp.toISOString().slice(0, 7)
-                : stamp.toISOString().slice(0, 10);
+            const key = granularity === 'month' ? localMonthKey(stamp) : localKey(stamp);
             const bucket = bucketMap.get(key);
             if (bucket) {
                 bucket.tonnage_kg += sessionTonnage;

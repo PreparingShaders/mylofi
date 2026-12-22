@@ -94,8 +94,8 @@ const showcaseChapters = [
             'Понятные точки роста без общих советов.',
             'Один сводный отчёт за 14, 30 дней или свой период.',
         ],
-        badge: 'PRO · в разработке',
-        plannedNote: 'Планируемые возможности PRO:',
+        badge: 'PRO · доступен',
+        plannedNote: 'Возможности PRO:',
         chips: [
             { text: 'Безлимитный ручной пересчёт' },
             { text: 'Полная история отчётов' },
@@ -163,8 +163,8 @@ const pricingTiers = [
     {
         id: 'pro',
         name: 'PRO',
-        badge: 'В разработке',
-        description: 'Безлимиты и ИИ-Синергия — скоро',
+        badge: 'Доступен',
+        description: 'Безлимиты и ИИ-Синергия',
         features: [
             'Безлимитные фото блюд',
             'Безлимитный ИИ-разбор тренировок',
@@ -173,8 +173,9 @@ const pricingTiers = [
             'ИИ-Синергия: питание + тренировки',
             'Всё из тарифа Free',
         ],
-        planNote: 'Планируемые возможности — появятся после запуска PRO.',
-        cta: 'soon',
+        planNote: 'PRO уже доступен в приложении — оформить можно через поддержку.',
+        cta: 'register',
+        ctaLabel: 'Выбрать PRO',
     },
 ];
 
@@ -743,7 +744,7 @@ export const Landing = {
                         <div class="landing-tier__cta">
                             ${tier.cta === 'register' ? `
                                 <button type="button" data-action="show-register" class="landing-btn landing-btn--primary w-full">
-                                    Начать бесплатно
+                                    ${tier.ctaLabel || 'Начать бесплатно'}
                                     ${icon('arrowRight', 'w-4 h-4 landing-btn__arrow')}
                                 </button>
                             ` : `
@@ -765,8 +766,8 @@ export const Landing = {
                 ${this.sectionHeading({
                     id: 'landing-pricing',
                     eyebrow: 'Тарифы',
-                    title: 'Бесплатный старт — и PRO в разработке',
-                    subtitle: 'Основные функции доступны сразу и бесплатно. PRO с безлимитами и ИИ-Синергией уже в разработке.',
+                    title: 'Бесплатный старт — и PRO без лимитов',
+                    subtitle: 'Основные функции доступны сразу и бесплатно. PRO с безлимитами и ИИ-Синергией уже доступен в приложении.',
                 })}
                 <div class="grid md:grid-cols-2 gap-5 sm:gap-6 max-w-4xl mx-auto items-stretch">
                     ${pricingTiers.map(tierCard).join('')}

@@ -144,6 +144,9 @@ class TestOfflinePhotoQueue:
     async def test_offline_photo_syncs_when_the_network_returns(self, page: Page):
         user_id, token = await _create_signed_in_user()
 
+        await page.context.add_cookies(
+            [{"name": "access_token", "value": token, "url": BASE_URL}]
+        )
         await page.context.add_init_script(
             "try {"
             f"localStorage.setItem('access_token', {json.dumps(token)});"

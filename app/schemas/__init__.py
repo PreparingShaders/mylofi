@@ -29,6 +29,10 @@ UtcDateTime = Annotated[
 # standard EmailStr validation. These are commonly used in E2E tests.
 def _validate_test_email(v: str) -> str:
     """Validate email but allow reserved test domains."""
+    # Normalise case/whitespace once at the boundary: otherwise
+    # User@Example.com and user@example.com could become two accounts and login
+    # would depend on the exact spelling.
+    v = str(v).strip().lower()
     # Basic email format check
     if "@" not in v or v.count("@") != 1:
         raise ValueError("Invalid email format")
@@ -140,6 +144,7 @@ class TokenPayload(BaseModel):
     sub: str
     exp: int
     type: str
+    ver: int = 0
 
 
 class UserRegister(BaseModel):
@@ -195,21 +200,26 @@ class UserBase(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    # JSON allows NaN/Infinity literals; one stored NaN used to break profile
+    # serialization for the whole account. Reject them and bound every numeric
+    # field at the API boundary.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     full_name: Optional[str] = Field(None, max_length=255)
-    height_cm: Optional[float] = None
-    weight_kg: Optional[float] = None
+    height_cm: Optional[float] = Field(None, ge=100, le=250)
+    weight_kg: Optional[float] = Field(None, ge=30, le=300)
     measured_on: Optional[date] = None
-    tz_offset: Optional[int] = None
+    tz_offset: Optional[int] = Field(None, ge=-840, le=840)
     birth_date: Optional[datetime] = None
-    gender: Optional[str] = None
-    age: Optional[int] = None
-    activity_level: Optional[str] = None
-    goal: Optional[str] = None
-    target_weight_kg: Optional[float] = None
-    target_calories: Optional[int] = None
-    target_protein_g: Optional[float] = None
-    target_fat_g: Optional[float] = None
-    target_carbs_g: Optional[float] = None
+    gender: Optional[Literal["male", "female"]] = None
+    age: Optional[int] = Field(None, ge=18, le=100)
+    activity_level: Optional[Literal["sedentary", "light", "moderate", "active", "athlete"]] = None
+    goal: Optional[Literal["lose", "maintain", "gain"]] = None
+    target_weight_kg: Optional[float] = Field(None, ge=30, le=300)
+    target_calories: Optional[int] = Field(None, ge=800, le=10000)
+    target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
+    target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
+    target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
     push_subscription: Optional[str] = None
     ai_persona: Optional[AiPersona] = None
     ai_persona_custom_text: Optional[str] = Field(None, max_length=1000)
@@ -231,18 +241,20 @@ class AnthropometricsUpdate(BaseModel):
     their numbers should not have to fill the formula fields.
     """
 
+    model_config = ConfigDict(allow_inf_nan=False)
+
     gender: Optional[Gender] = None
-    age: Optional[int] = Field(None, ge=10, le=100)
+    age: Optional[int] = Field(None, ge=18, le=100)
     height_cm: Optional[float] = Field(None, ge=100, le=250)
     weight_kg: Optional[float] = Field(None, ge=30, le=300)
     measured_on: Optional[date] = None
-    tz_offset: Optional[int] = None
+    tz_offset: Optional[int] = Field(None, ge=-840, le=840)
     activity_level: str = Field(default="moderate", max_length=50)
     goal: UserGoal = UserGoal.MAINTAIN
     target_weight_kg: Optional[float] = Field(None, ge=30, le=300)
 
     manual_targets: bool = False
-    target_calories: Optional[int] = Field(None, ge=500, le=10000)
+    target_calories: Optional[int] = Field(None, ge=800, le=10000)
     target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
     target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
     target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
@@ -263,6 +275,18 @@ class AnthropometricsUpdate(BaseModel):
             if missing:
                 raise ValueError(
                     "Укажите калории, белки, жиры и углеводы для своей нормы"
+                )
+            protein = float(self.target_protein_g or 0)
+            fat = float(self.target_fat_g or 0)
+            carbs = float(self.target_carbs_g or 0)
+            if protein <= 0 or fat <= 0 or carbs <= 0:
+                raise ValueError("Белки, жиры и углеводы должны быть больше нуля")
+            macro_kcal = protein * 4 + fat * 9 + carbs * 4
+            target = float(self.target_calories or 0)
+            tolerance = max(100.0, target * 0.20)
+            if abs(macro_kcal - target) > tolerance:
+                raise ValueError(
+                    "Сумма БЖУ не сходится с целевой калорийностью (допуск 20%)"
                 )
         elif any(
             value is None
@@ -599,18 +623,18 @@ class MealUpdate(BaseModel):
     # the meal and every daily summary containing it with a persistent 500.
     model_config = ConfigDict(allow_inf_nan=False)
 
-    calories: Optional[float] = None
-    protein_g: Optional[float] = None
-    fat_g: Optional[float] = None
-    carbs_g: Optional[float] = None
-    fiber_g: Optional[float] = None
-    sugar_g: Optional[float] = None
-    sodium_mg: Optional[float] = None
-    dish_name: Optional[str] = None
+    calories: Optional[float] = Field(None, ge=0, le=10000)
+    protein_g: Optional[float] = Field(None, ge=0, le=1000)
+    fat_g: Optional[float] = Field(None, ge=0, le=1000)
+    carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+    fiber_g: Optional[float] = Field(None, ge=0, le=500)
+    sugar_g: Optional[float] = Field(None, ge=0, le=1000)
+    sodium_mg: Optional[float] = Field(None, ge=0, le=50000)
+    dish_name: Optional[str] = Field(None, max_length=255)
     tags: Optional[List[str]] = None
     notes: Optional[str] = None
     eaten_at: Optional[datetime] = None
-    quality_score: Optional[float] = None
+    quality_score: Optional[float] = Field(None, ge=0, le=10)
     quality_reason: Optional[str] = None
     ai_insight: Optional[str] = None
 
@@ -730,16 +754,18 @@ class DailySummaryResponse(BaseModel):
 
 # Workout schemas
 class WorkoutTemplateExerciseBase(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: str = Field(max_length=255)
     catalog_id: Optional[int] = Field(None, gt=0)
     order: int = 0
-    target_sets: int = Field(default=3, ge=1)
-    target_reps: Optional[int] = Field(default=10, ge=1)
-    target_weight_kg: Optional[float] = None
+    target_sets: int = Field(default=3, ge=1, le=20)
+    target_reps: Optional[int] = Field(default=10, ge=1, le=200)
+    target_weight_kg: Optional[float] = Field(None, ge=0, le=1000)
     target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: str = Field(default="weight_reps", max_length=32)
-    rest_seconds: int = Field(default=90, ge=0)
+    rest_seconds: int = Field(default=90, ge=0, le=1800)
     superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
@@ -749,16 +775,18 @@ class WorkoutTemplateExerciseCreate(WorkoutTemplateExerciseBase):
 
 
 class WorkoutTemplateExerciseUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: Optional[str] = Field(None, max_length=255)
     catalog_id: Optional[int] = Field(None, gt=0)
     order: Optional[int] = None
-    target_sets: Optional[int] = Field(None, ge=1)
-    target_reps: Optional[int] = Field(None, ge=1)
-    target_weight_kg: Optional[float] = None
+    target_sets: Optional[int] = Field(None, ge=1, le=20)
+    target_reps: Optional[int] = Field(None, ge=1, le=200)
+    target_weight_kg: Optional[float] = Field(None, ge=0, le=1000)
     target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
     exercise_type: Optional[str] = Field(None, max_length=32)
-    rest_seconds: Optional[int] = Field(None, ge=0)
+    rest_seconds: Optional[int] = Field(None, ge=0, le=1800)
     superset_group: Optional[str] = Field(None, max_length=8)
     notes: Optional[str] = None
 
@@ -807,11 +835,11 @@ class WorkoutSetBase(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     set_number: int = Field(ge=1)
-    weight_kg: Optional[float] = None
+    weight_kg: Optional[float] = Field(None, ge=0, le=1000)
     # Nullable because duration-based sets have no repetitions. A completed
     # weight set still has to provide reps; that rule lives in the service,
     # which knows the exercise type.
-    reps: Optional[int] = Field(None, ge=0)
+    reps: Optional[int] = Field(None, ge=0, le=500)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: bool = False
     set_type: str = Field(default="normal", max_length=16)
@@ -846,8 +874,8 @@ class WorkoutSetItem(WorkoutSetCreate):
 class WorkoutSetUpdate(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
-    weight_kg: Optional[float] = None
-    reps: Optional[int] = Field(None, ge=1)
+    weight_kg: Optional[float] = Field(None, ge=0, le=1000)
+    reps: Optional[int] = Field(None, ge=1, le=500)
     rpe: Optional[float] = Field(None, ge=1, le=10)
     is_completed: Optional[bool] = None
     set_type: Optional[str] = Field(None, max_length=16)
@@ -873,11 +901,14 @@ class WorkoutSetResponse(WorkoutSetBase):
 class CreateSetRequest(BaseModel):
     """Create a single set on an existing session exercise."""
 
+    model_config = ConfigDict(allow_inf_nan=False)
+
     exercise_id: int = Field(gt=0)
     set_number: Optional[int] = Field(None, ge=1)
     set_type: str = Field(default="normal", max_length=16)
-    weight_kg: Optional[float] = None
-    reps: Optional[int] = Field(None, ge=1)
+    weight_kg: Optional[float] = Field(None, ge=0, le=1000)
+    reps: Optional[int] = Field(None, ge=1, le=500)
+    rpe: Optional[float] = Field(None, ge=1, le=10)
     rest_seconds: Optional[int] = Field(None, ge=0)
     duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
@@ -959,6 +990,9 @@ class WorkoutSessionCreate(WorkoutSessionBase):
 
 class OfflineSessionSyncRequest(WorkoutSessionBase):
     """Full session data from an offline-completed workout."""
+    # Stable client-generated id so retrying the same offline completion is
+    # idempotent on the server instead of creating duplicate workouts.
+    client_session_id: Optional[str] = Field(None, max_length=64)
     started_at: datetime
     completed_at: datetime
     # 24 hours is already implausible for one workout; without an upper bound

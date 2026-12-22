@@ -20,6 +20,9 @@ class ConnectionManager:
         self.active_connections[user_id].add(websocket)
         self.connection_user[websocket] = user_id
 
+    def connection_count(self, user_id: int) -> int:
+        return len(self.active_connections.get(user_id, ()))
+
     def disconnect(self, websocket: WebSocket):
         user_id = self.connection_user.pop(websocket, None)
         if user_id and user_id in self.active_connections:
@@ -112,7 +115,7 @@ async def get_websocket_user(
             user_id = int(payload.sub)
             result = await db.execute(select(User).where(User.id == user_id, User.is_active))
             user = result.scalar_one_or_none()
-            if user:
+            if user and int(payload.ver or 0) == int(getattr(user, "token_version", 0) or 0):
                 return user_id
         except (ValueError, TypeError):
             pass

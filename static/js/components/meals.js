@@ -167,7 +167,7 @@ export const mealComponents = {
             };
         }
 
-        const near = worst(checks.filter((c) => c.ratio >= 0.85));
+        const near = worst(checks.filter((c) => c.label !== 'Калории' && c.ratio >= 0.85));
         if (near) {
             return {
                 tone: 'warn',
@@ -342,10 +342,13 @@ export const mealComponents = {
         const radius = (size - stroke) / 2;
         const circumference = 2 * Math.PI * radius;
 
+        // Arc length reflects each macro's share of energy (4/9/4 kcal per g),
+        // not raw grams: 20 g fat and 40 g carbs are nearly equal in calories,
+        // not a 1:2 ratio. The legend below still prints grams.
         const segments = [
-            { tone: 'protein', value: protein },
-            { tone: 'fat', value: fat },
-            { tone: 'carbs', value: carbs },
+            { tone: 'protein', value: protein * 4 },
+            { tone: 'fat', value: fat * 9 },
+            { tone: 'carbs', value: carbs * 4 },
         ];
 
         // Each arc starts where the previous one ended, the first at 172deg so the
@@ -1227,7 +1230,7 @@ export const mealComponents = {
                     <div class="w-6 h-6 rounded-full border-2 border-red-500/30 bg-red-500/10 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
                     </div>
-                    <span class="text-xs font-semibold text-white bg-black/50 px-3 py-1 rounded-full backdrop-blur-sm">${isStuck ? 'Анализ застрел' : 'Ошибка анализа'}</span>
+                    <span class="text-xs font-semibold text-white bg-black/50 px-3 py-1 rounded-full backdrop-blur-sm">${isStuck ? 'Анализ завис' : 'Ошибка анализа'}</span>
                 </div>
             `
             : `

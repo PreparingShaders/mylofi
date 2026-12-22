@@ -1,6 +1,7 @@
 """Pytest configuration for E2E tests."""
 
 import asyncio
+import os
 import uuid
 
 import pytest
@@ -19,8 +20,12 @@ pytest_plugins = ["pytest_asyncio"]
 
 def _engine():
     settings = get_settings()
+    # Tests run against TEST_DATABASE_URL when provided, otherwise against the
+    # configured DATABASE_URL. Point TEST_DATABASE_URL at a throwaway database
+    # to avoid touching development data.
+    database_url = os.getenv("TEST_DATABASE_URL") or settings.DATABASE_URL
     return create_async_engine(
-        settings.DATABASE_URL,
+        database_url,
         echo=False,
         pool_pre_ping=False,
     )

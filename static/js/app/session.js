@@ -20,9 +20,16 @@ const USER_DATA_LOCAL_KEYS = new Set([
     'active_session_id',
     'active_workout',
     'last_closed_session_id',
+    'last_active_page',
     'offline_local_session',
     'offline_closed_sessions',
     'offline_sync_queue',
+    'restTimerMode',
+    'restTimerLastPreset',
+    'supersetTransitionSeconds',
+    'workoutRestAutoStart_v1',
+    'ai_template_disclaimer_ack_v1',
+    'workout_program_wizard_draft_v1',
 ]);
 const USER_DATA_LOCAL_PREFIXES = [
     READ_CACHE_PREFIX,
@@ -30,6 +37,11 @@ const USER_DATA_LOCAL_PREFIXES = [
     'synergy_snapshot:',
     'completed_session_',
     'session_',
+    'workout_rest_timer_v1:',
+    'workout_changes_v1:',
+    'workout_active_exercise_v1:',
+    'ai_plan_session_',
+    'ai_analysis_session_',
 ];
 const USER_DATA_DB_STORES = [
     'sync_queue',
@@ -132,8 +144,8 @@ export const sessionMethods = {
         this.disconnectRealtime();
         
         // Clean up module-level listeners
-        if (window.Nutrition?.destroy) Nutrition.destroy();
-        if (window.Workouts?.destroy) Workouts.destroy();
+        if (typeof Nutrition?.destroy === 'function') Nutrition.destroy();
+        if (typeof Workouts?.destroy === 'function') Workouts.destroy();
     },
 
     saveState() {
@@ -206,7 +218,7 @@ export const sessionMethods = {
         };
     },
     
-    async refreshAccessToken() {
+    async refreshAccessToken({ clearOnFailure = true } = {}) {
         try {
             // The refresh token is HttpOnly-cookie only, so there is nothing to
             // read from localStorage or send in the body. The browser attaches
@@ -235,7 +247,13 @@ export const sessionMethods = {
             if (transient) {
                 throw error;
             }
-            this.clearTokens();
+            // The live channel asks for a renewal without owning the session:
+            // a missing/expired refresh cookie must not sign out a user whose
+            // access token is still valid. REST 401 handling keeps the default
+            // and clears the dead session.
+            if (clearOnFailure) {
+                this.clearTokens();
+            }
             return false;
         }
     },

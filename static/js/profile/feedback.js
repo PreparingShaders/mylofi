@@ -147,8 +147,9 @@ export const feedbackMethods = {
 
     handleFeedbackImages(files, modalEl, state) {
         const previewsContainer = modalEl.querySelector('#feedback-image-previews');
-        const counter = modalEl.querySelector('#feedback-image-count');
         const submitBtn = modalEl.querySelector('[data-action="submit-feedback"]');
+        if (!state.imageIds) state.imageIds = new WeakMap();
+        if (!state.nextImageId) state.nextImageId = 1;
 
         for (const file of Array.from(files)) {
             if (state.selectedImages.length >= MAX_FEEDBACK_IMAGES) break;
@@ -159,13 +160,19 @@ export const feedbackMethods = {
             }
 
             state.selectedImages.push(file);
+            const imageId = state.nextImageId++;
+            state.imageIds.set(file, imageId);
             const reader = new FileReader();
             reader.onload = (e) => {
+                // The modal may have been closed or the file removed while
+                // the reader was still working.
+                if (!previewsContainer?.isConnected) return;
+                if (!state.selectedImages.includes(file)) return;
                 const preview = document.createElement('div');
                 preview.className = 'relative w-20 h-20 rounded-xl overflow-hidden flex-shrink-0';
                 preview.innerHTML = `
                     <img src="${e.target.result}" alt="Preview" class="w-full h-full object-cover">
-                    <button type="button" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/50 text-white flex items-center justify-center text-xs" data-action="remove-feedback-image" data-index="${state.selectedImages.length - 1}">
+                    <button type="button" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/50 text-white flex items-center justify-center text-xs" data-action="remove-feedback-image" data-image-id="${imageId}" aria-label="Удалить изображение">
                         ×
                     </button>
                 `;
@@ -187,13 +194,18 @@ export const feedbackMethods = {
             counter.textContent = `${state.selectedImages.length} / ${MAX_FEEDBACK_IMAGES}`;
         }
 
-        // Bind remove buttons
+        // Bind remove buttons by stable image id, not by array index: indices
+        // shift after the first removal and are not known yet when FileReader
+        // finishes for a multi-file selection.
         previewsContainer?.querySelectorAll('[data-action="remove-feedback-image"]').forEach((btn) => {
             btn.onclick = (e) => {
                 e.stopPropagation();
-                const index = parseInt(btn.dataset.index, 10);
-                state.selectedImages.splice(index, 1);
-                btn.closest('.relative').remove();
+                const imageId = Number(btn.dataset.imageId);
+                const index = state.selectedImages.findIndex(
+                    (file) => state.imageIds?.get(file) === imageId
+                );
+                if (index >= 0) state.selectedImages.splice(index, 1);
+                btn.closest('.relative')?.remove();
                 this.updateFeedbackImageCounter(modalEl, state);
                 const submitBtn = modalEl.querySelector('[data-action="submit-feedback"]');
                 const message = modalEl.querySelector('#feedback-message')?.value?.trim();

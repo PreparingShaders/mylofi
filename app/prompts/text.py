@@ -523,12 +523,19 @@ def format_weight(value: Any) -> str:
 def normalise_score(raw: Any, low: float = 1.0, high: float = 10.0) -> float:
     """Put a model score on the 1-10 scale the UI prints.
 
-    Models answer either 1.0-10.0 or the same judgement written as 0.0-1.0; a
-    value below 1.0 can only be the second form (1.0 itself is a valid, if
-    terrible, score on the first), so it is scaled up. Everything is then clamped
-    so the badge can never read "0.8/10" or "85/10".
+    Models answer 1.0-10.0, the same judgement as 0.0-1.0, or occasionally a
+    0-100 percentage. Values below 1 are scaled up as the 0-1 form, values
+    above 10 are treated as 0-100 (85 -> 8.5), NaN/Infinity fall back to the
+    floor instead of silently becoming 10/10.
     """
-    score = float(raw)
+    try:
+        score = float(raw)
+    except (TypeError, ValueError):
+        return low
+    if not math.isfinite(score):
+        return low
     if 0.0 < score < 1.0:
         score *= 10.0
+    elif score > high:
+        score = score / 10.0
     return max(low, min(high, score))

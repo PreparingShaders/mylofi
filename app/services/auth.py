@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import hashlib
+import hmac
 import logging
 import secrets
 from jose import jwt, JWTError
 import bcrypt
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -98,7 +99,10 @@ def hash_token(token: str) -> str:
 
 async def create_user_tokens(db: AsyncSession, user: User) -> tuple[str, str]:
     """Create access and refresh tokens for a user, store refresh token hash in DB"""
-    access_token = create_access_token({"sub": str(user.id), "email": user.email})
+    version = int(getattr(user, "token_version", 0) or 0)
+    access_token = create_access_token(
+        {"sub": str(user.id), "email": user.email, "ver": version}
+    )
     refresh_token = create_refresh_token({"sub": str(user.id)})
 
     # Store refresh token hash in DB
@@ -117,16 +121,38 @@ async def create_user_tokens(db: AsyncSession, user: User) -> tuple[str, str]:
 
 
 async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
-    """Revoke a refresh token"""
+    """Revoke a refresh token and drop its rotation-grace record.
+
+    Without removing RotatedRefreshToken, logout left a 10-second window in
+    which replaying the old cookie still minted a fresh token pair.
+    """
     token_hash = hash_token(refresh_token)
     result = await db.execute(
         select(RefreshToken).where(RefreshToken.token_hash == token_hash)
     )
     db_token = result.scalar_one_or_none()
-    if db_token:
+    if db_token is not None:
+        # Drop every rotation-grace record of this user, not only the current
+        # token's hash: a rotated predecessor (T0) still had its grace row
+        # after logout of the successor (T1), so replaying T0 minted a new
+        # session within the 10-second window.
+        await db.execute(
+            delete(RotatedRefreshToken).where(
+                or_(
+                    RotatedRefreshToken.user_id == db_token.user_id,
+                    RotatedRefreshToken.old_token_hash == token_hash,
+                )
+            )
+        )
         db_token.revoked = True
         await db.commit()
         return True
+    await db.execute(
+        delete(RotatedRefreshToken).where(
+            RotatedRefreshToken.old_token_hash == token_hash
+        )
+    )
+    await db.commit()
     return False
 
 
@@ -149,6 +175,12 @@ async def revoke_all_user_refresh_tokens(db: AsyncSession, user_id: int) -> None
     await db.execute(
         delete(RotatedRefreshToken).where(RotatedRefreshToken.user_id == user_id)
     )
+    # Invalidate already-issued access JWTs too: bumping token_version makes
+    # get_current_user reject any token minted before logout-all/password reset.
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    if user is not None:
+        user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
     await db.commit()
 
 
@@ -278,9 +310,24 @@ def generate_verification_code() -> str:
     return "".join(str(secrets.randbelow(10)) for _ in range(VERIFICATION_CODE_LENGTH))
 
 
+def hash_verification_code(code: str) -> str:
+    """Keyed hash stored in the DB instead of the plaintext one-time code.
+
+    A leaked database dump/backup no longer exposes live reset/registration
+    codes; the 6-digit value is only known to the email recipient and this
+    process (pepper = SECRET_KEY).
+    """
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        str(code).strip().encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def verify_verification_code(stored_code: str, provided_code: str) -> bool:
-    """Compare two codes without leaking their first differing position."""
-    return secrets.compare_digest(str(stored_code), str(provided_code))
+    """Compare a provided code against the stored keyed hash in constant time."""
+    expected = hash_verification_code(provided_code)
+    return secrets.compare_digest(str(stored_code), expected)
 
 
 async def store_verification_code(
@@ -290,8 +337,13 @@ async def store_verification_code(
     password_hash: str | None = None,
     full_name: str | None = None,
 ) -> str:
-    """Create or replace a verification code for (email, purpose)."""
+    """Create or replace a verification code for (email, purpose).
+
+    Returns the plaintext code for delivery by email; only its keyed hash is
+    persisted.
+    """
     code = generate_verification_code()
+    code_hash = hash_verification_code(code)
     expires_at = datetime.now(timezone.utc) + timedelta(
         minutes=VERIFICATION_CODE_TTL_MINUTES
     )
@@ -304,14 +356,14 @@ async def store_verification_code(
     )
     existing = result.scalar_one_or_none()
     if existing:
-        existing.code = code
+        existing.code = code_hash
         existing.expires_at = expires_at
         existing.password_hash = password_hash
         existing.full_name = full_name
     else:
         db_code = VerificationCode(
             email=email,
-            code=code,
+            code=code_hash,
             purpose=purpose,
             expires_at=expires_at,
             password_hash=password_hash,
@@ -335,7 +387,7 @@ async def store_verification_code(
         existing = result.scalar_one_or_none()
         if existing is None:
             raise
-        existing.code = code
+        existing.code = code_hash
         existing.expires_at = expires_at
         existing.password_hash = password_hash
         existing.full_name = full_name

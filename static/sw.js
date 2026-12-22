@@ -1,9 +1,9 @@
 // Bumped whenever a shell asset changes: /static is served cache-first with
 // ignoreSearch, so a `?v=` query on the URL does not bust it - only a new cache
 // name does.
-const SHELL_CACHE = 'mylofi-shell-v173';
-const RUNTIME_CACHE = 'mylofi-runtime-v173';
-const CATALOG_CACHE = 'mylofi-catalog-v173';
+const SHELL_CACHE = 'mylofi-shell-v174';
+const RUNTIME_CACHE = 'mylofi-runtime-v174';
+const CATALOG_CACHE = 'mylofi-catalog-v174';
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE, CATALOG_CACHE];
 
 const OFFLINE_FALLBACK_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mylofi — офлайн</title><link rel="stylesheet" href="/static/css/styles.css"></head><body><div class="min-h-screen flex items-center justify-center p-4"><div class="text-center"><h1 class="text-2xl font-bold mb-2">Офлайн</h1><p class="text-surface-500">Проверьте подключение к интернету. Данные, сохранённые локально, будут синхронизированы при возвращении связи.</p></div></div></body></html>';
@@ -20,6 +20,7 @@ const SHELL_ASSETS = [
     '/static/index.html',
     '/static/manifest.json',
     '/static/css/styles.css',
+    '/static/css/tailwind.browser.js',
     '/static/fonts/inter/inter-cyrillic-ext.woff2',
     '/static/fonts/inter/inter-cyrillic.woff2',
     '/static/fonts/inter/inter-latin-ext.woff2',
@@ -179,6 +180,7 @@ const SHELL_ASSETS = [
     '/static/js/workouts/bodyMap.js',
     '/static/js/workouts/bodyMapGender.js',
     '/static/js/workouts/builder.js',
+    '/static/js/workouts/builderMuscleLoad.js',
     '/static/js/workouts/constants.js',
     '/static/js/workouts/dashboard.js',
     '/static/js/workouts/exerciseCatalogStore.js',
@@ -253,7 +255,13 @@ self.addEventListener('message', (event) => {
         self.skipWaiting();
     }
     if (event.data?.type === 'TRIGGER_SYNC') {
-        event.waitUntil(syncPendingPhotos());
+        // The app owns the IndexedDB queue and replays it with the live
+        // session token; the SW only nudges open clients to flush it.
+        event.waitUntil(
+            self.clients.matchAll({ includeUncontrolled: true }).then((clients) => {
+                clients.forEach((client) => client.postMessage({ type: 'FLUSH_OFFLINE_QUEUE' }));
+            })
+        );
     }
 });
 
@@ -399,112 +407,3 @@ self.addEventListener('sync', (event) => {
         );
     }
 });
-
-async function syncPendingPhotos() {
-    try {
-        const db = await openIndexedDB();
-        const tx = db.transaction('pendingPhotos', 'readonly');
-        const photos = await getAll(tx.objectStore('pendingPhotos'));
-
-        for (const photo of photos) {
-            try {
-                const formData = new FormData();
-                formData.append('file', photo.blob, photo.filename || 'photo.png');
-                formData.append('eaten_at', photo.eatenAt);
-                if (photo.notes) formData.append('notes', photo.notes);
-
-                const response = await fetch('/api/v1/nutrition/photos', {
-                    method: 'POST',
-                    body: formData,
-                    headers: { 'Authorization': `Bearer ${photo.accessToken}` }
-                });
-
-                if (response.ok) {
-                    const deleteTx = db.transaction('pendingPhotos', 'readwrite');
-                    await deleteTx.objectStore('pendingPhotos').delete(photo.id);
-                }
-            } catch (error) {
-                console.error('[SW] Sync photo failed:', error);
-            }
-        }
-    } catch (error) {
-        console.error('[SW] Sync photos error:', error);
-    }
-}
-
-function openIndexedDB() {
-    return new Promise((resolve, reject) => {
-        const request = indexedDB.open('mylofi-offline', 2);
-        request.onupgradeneeded = (event) => {
-            const db = event.target.result;
-            const oldVersion = event.oldVersion;
-
-            if (!db.objectStoreNames.contains('pendingPhotos')) {
-                db.createObjectStore('pendingPhotos', { keyPath: 'id', autoIncrement: true });
-            }
-
-            if (oldVersion < 2) {
-                if (!db.objectStoreNames.contains('templates')) {
-                    const store = db.createObjectStore('templates', { keyPath: 'id' });
-                    store.createIndex('updated_at', 'updated_at', { unique: false });
-                    store.createIndex('sync_status', 'sync_status', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('workouts')) {
-                    const store = db.createObjectStore('workouts', { keyPath: 'id' });
-                    store.createIndex('date', 'date', { unique: false });
-                    store.createIndex('sync_status', 'sync_status', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('meals')) {
-                    const store = db.createObjectStore('meals', { keyPath: 'id' });
-                    store.createIndex('eaten_at', 'eaten_at', { unique: false });
-                    store.createIndex('sync_status', 'sync_status', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('PRs')) {
-                    const store = db.createObjectStore('PRs', { keyPath: 'id' });
-                    store.createIndex('exercise_id', 'exercise_id', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('sync_queue')) {
-                    const store = db.createObjectStore('sync_queue', { keyPath: 'id', autoIncrement: true });
-                    store.createIndex('status', 'status', { unique: false });
-                    store.createIndex('createdAt', 'createdAt', { unique: false });
-                }
-            }
-        };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-}
-
-function getAll(store, value) {
-    return new Promise((resolve, reject) => {
-        const request = value !== undefined
-            ? store.getAll(IDBKeyRange.only(value))
-            : store.getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-}
-
-function getOne(store, key) {
-    return new Promise((resolve, reject) => {
-        const request = store.get(key);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-}
-
-function deleteFromStore(store, key) {
-    return new Promise((resolve, reject) => {
-        const request = store.delete(key);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-    });
-}
-
-function txDone(tx) {
-    return new Promise((resolve, reject) => {
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-    });
-}

@@ -235,10 +235,10 @@ export const summaryMethods = {
     /**
      * Manual recap trigger, bound to both actions on the daily-summary
      * card: "Сформировать итог..." on a finished day without a recap, and
-     * the refresh glyph on a stored one. Both ask the endpoint with
-     * `force=true` for the same day the card names, so the day is re-read and
-     * the stored row rewritten in place - the card then swaps in the fresh
-     * payload without a reload.
+     * the refresh glyph on a stored one. Both POST to the regenerate endpoint
+     * for the same day the card names, so the day is re-read and the stored
+     * row rewritten in place - the card then swaps in the fresh payload
+     * without a reload.
      *
      * Never throws: a failed generation toasts and leaves the card as it
      * was, exactly like the read path it rides on.
@@ -254,7 +254,7 @@ export const summaryMethods = {
         // it predates the structured sections, where one forced pass upgrades
         // the old prose-only card to the current layout.
         if (isRegeneration && cached && cached.available === true && this.hasStructuredSections(cached)) {
-            this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+            this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
             return;
         }
 
@@ -263,11 +263,11 @@ export const summaryMethods = {
 
 const token = this.app.state.tokens.access;
         const recapDate = this.recapDate();
-        const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(recapDate)}&force=true`;
+        const endpoint = `/nutrition/daily-summary/regenerate?date=${encodeURIComponent(recapDate)}`;
         try {
             // Invalidate cache BEFORE re-fetching so no stale data can be served during the race window
             API.invalidateReadCache('/nutrition/daily-summary');
-            const data = await API.get(this.withTimezone(endpoint), token);
+            const data = await API.postImmediate(this.withTimezone(endpoint), {}, token);
             const payload = (data && typeof data === 'object') ? data : null;
             if (payload?.available === true) {
                 // Filed under the day the request was made for, not the day the
@@ -399,7 +399,7 @@ const token = this.app.state.tokens.access;
                 // Old prose-only recaps are allowed one forced pass; a recap that
                 // already has the structured sections stays locked until tomorrow.
                 if (cached && cached.available === true && this.hasStructuredSections(cached)) {
-                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
                     return;
                 }
                 this.generateDailySummary(true);

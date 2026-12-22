@@ -70,10 +70,10 @@ async def test_formula_mode_recalculates_and_clears_the_manual_flag(client):
         ENDPOINT,
         json={
             "manual_targets": True,
-            "target_calories": 9999,
-            "target_protein_g": 10,
-            "target_fat_g": 10,
-            "target_carbs_g": 10,
+            "target_calories": 3000,
+            "target_protein_g": 180,
+            "target_fat_g": 90,
+            "target_carbs_g": 300,
         },
     )
 
@@ -97,9 +97,10 @@ async def test_formula_mode_recalculates_and_clears_the_manual_flag(client):
         "bmr": 1838,
         "tdee": 2848,
         "calories": 3275,
-        "protein_g": 149.0,
+        # Protein follows the target weight (86 kg), not current 83 kg.
+        "protein_g": 155.0,
         "fat_g": 91.0,
-        "carbs_g": 465.0,
+        "carbs_g": 459.0,
     }
     assert body["user"]["targets_manual"] is False
     assert body["user"]["target_calories"] == 3275

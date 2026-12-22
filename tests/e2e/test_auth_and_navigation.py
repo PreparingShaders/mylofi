@@ -15,7 +15,7 @@ import pytest
 import pytest_asyncio
 from app.core.config import get_settings
 from app.models import User, VerificationCode
-from app.services.auth import create_access_token
+from app.services.auth import create_access_token, hash_verification_code
 from playwright.async_api import BrowserContext, Page, async_playwright
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -53,7 +53,12 @@ async def fresh_db():
 
 
 async def get_latest_verification_code(email: str) -> str | None:
-    """Fetch the most recent unexpired verification code for *email* from the DB."""
+    """Fetch the most recent unexpired verification code for *email* from the DB.
+
+    The DB stores only a keyed hash of the 6-digit code, so for e2e tests we
+    recover the code from the small 10^6 keyspace locally (the test process
+    has the same SECRET_KEY as the server).
+    """
     async with fresh_db() as db:
         stmt = (
             select(VerificationCode.code)
@@ -65,7 +70,16 @@ async def get_latest_verification_code(email: str) -> str | None:
             .limit(1)
         )
         result = await db.execute(stmt)
-        return result.scalar_one_or_none()
+        stored = result.scalar_one_or_none()
+    if not stored:
+        return None
+    if len(stored) == 6 and stored.isdigit():
+        return stored  # legacy plaintext row (pre-migration)
+    for candidate in range(1_000_000):
+        code = f"{candidate:06d}"
+        if hash_verification_code(code) == stored:
+            return code
+    return None
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -578,6 +592,9 @@ class TestTierLimits:
                 {"sub": str(user.id), "email": user.email}
             )
 
+        await page.context.add_cookies(
+            [{"name": "access_token", "value": token, "url": BASE_URL}]
+        )
         await page.context.add_init_script(
             "try {"
             f"localStorage.setItem('access_token', {json.dumps(token)});"
@@ -629,8 +646,9 @@ class TestLogout:
         await page.click('.nav-item[data-page="profile"]')
         await page.wait_for_selector("#page-content")
 
-        # Click logout button
+        # Click logout button and confirm the dialog
         await page.click('button[data-action="logout"]')
+        await page.click("[data-modal-confirm]")
 
         # Should be back on landing
         await page.wait_for_selector("#screen-landing:not(.hidden)", timeout=5000)

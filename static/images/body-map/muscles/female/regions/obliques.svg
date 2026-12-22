@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="body-map body-map--front muscle-zone muscle-zone--region" viewBox="216.2 295.2 167.7 268.3" data-kind="region" data-view="front" data-region="obliques" role="img" aria-labelledby="muscle-zone-region-obliques">
+<svg xmlns="http://www.w3.org/2000/svg" class="body-map body-map--front muscle-zone muscle-zone--region" viewBox="123.2 185.5 353.5 487.6" data-kind="region" data-view="front" data-region="obliques" role="img" aria-labelledby="muscle-zone-region-obliques">
   <title id="muscle-zone-region-obliques">Косые мышцы пресса</title>
   <style>
 
@@ -126,13 +126,14 @@
     }
 
     .muscle-zone .muscle-zone__target path {
-      fill: var(--mz-zone, #b4ed4d);
-      stroke: var(--mz-zone-stroke, #ffffff);
-      stroke-opacity: 1;
-      stroke-width: 1.5;
+      fill: var(--mz-zone, #b5ed4f);
+      stroke: var(--mz-zone-stroke, #f2ffd9);
+      stroke-opacity: .92;
+      stroke-width: 1.2;
       stroke-linejoin: round;
       vector-effect: non-scaling-stroke;
-      filter: drop-shadow(0 0 2px rgba(180, 237, 77, .65));
+      filter: drop-shadow(0 0 10px rgba(180, 237, 77, .72))
+              drop-shadow(0 0 24px rgba(150, 230, 75, .42));
     }
   </style>
   <g class="body-map__base-layer" aria-hidden="true">
@@ -177,6 +178,15 @@
       <path data-region="obliques" data-side="right" d="M364.3 400.7C363.5 398.9 362.8 400.5 362.1 401.4C360.7 403.1 359.9 406.1 357.9 408.6C355.4 411.8 350.7 413.7 348.6 418.6C345.7 425.3 343.9 436.4 342.9 443.6C342.2 448.3 343 451.4 343.6 454.3C344 456.1 344.6 457.3 345.7 457.9C346.8 458.5 348.1 458.8 350 457.9C353.5 456.2 358.7 452.8 362.1 450C364.9 447.8 366.8 445.4 368.6 442.9C370.4 440.4 372.3 438 372.9 435C373.5 431.8 373.2 428.8 372.1 424.3C370.4 417.4 366.9 406.6 364.3 400.7Z"/>
       <path data-region="obliques" data-side="left" d="M364.3 400.7C363.5 398.9 362.8 400.5 362.1 401.4C360.7 403.1 359.9 406.1 357.9 408.6C355.4 411.8 350.7 413.7 348.6 418.6C345.7 425.3 343.9 436.4 342.9 443.6C342.2 448.3 343 451.4 343.6 454.3C344 456.1 344.6 457.3 345.7 457.9C346.8 458.5 348.1 458.8 350 457.9C353.5 456.2 358.7 452.8 362.1 450C364.9 447.8 366.8 445.4 368.6 442.9C370.4 440.4 372.3 438 372.9 435C373.5 431.8 373.2 428.8 372.1 424.3C370.4 417.4 366.9 406.6 364.3 400.7Z" transform="translate(600 0) scale(-1 1)"/>
       </g>
+    </g>
+    <g class="body-map__group" data-muscle="back" data-level="0" aria-label="Спина" data-label="Спина">
+      <title>Спина</title>
+      <path data-region="trapezius_front" data-side="right" d="M332.1 210.7C332.2 212.7 334 216.3 335.7 219.3C337.6 222.8 340 228.2 342.9 230C345.2 231.5 348.4 230 351.4 229.3C355 228.5 360.3 226.9 362.9 225.7C363.9 225.3 363.8 225.3 362.1 224.3C354.5 220 342.6 213.5 335 210C332.6 208.9 332 209.6 332.1 210.7Z"/>
+      <path data-region="trapezius_front" data-side="left" d="M332.1 210.7C332.2 212.7 334 216.3 335.7 219.3C337.6 222.8 340 228.2 342.9 230C345.2 231.5 348.4 230 351.4 229.3C355 228.5 360.3 226.9 362.9 225.7C363.9 225.3 363.8 225.3 362.1 224.3C354.5 220 342.6 213.5 335 210C332.6 208.9 332 209.6 332.1 210.7Z" transform="translate(600 0) scale(-1 1)"/>
+      <path data-region="sternocleidomastoid" data-side="right" d="M325 184.3C324.1 182.7 319.4 186.7 317.9 190C315.8 194.6 316.1 200.8 314.3 207.9C311.8 217.5 306.9 231.4 305 240C304.5 242.1 306.2 240.5 307.1 240C308.6 239.1 310.6 238.4 312.1 235.7C314.7 231.1 317.2 223.8 319.3 217.9C321.3 212.3 323.3 207 324.3 201.4C325.2 195.8 326.2 186.5 325 184.3Z"/>
+      <path data-region="sternocleidomastoid" data-side="left" d="M325 184.3C324.1 182.7 319.4 186.7 317.9 190C315.8 194.6 316.1 200.8 314.3 207.9C311.8 217.5 306.9 231.4 305 240C304.5 242.1 306.2 240.5 307.1 240C308.6 239.1 310.6 238.4 312.1 235.7C314.7 231.1 317.2 223.8 319.3 217.9C321.3 212.3 323.3 207 324.3 201.4C325.2 195.8 326.2 186.5 325 184.3Z" transform="translate(600 0) scale(-1 1)"/>
+      <path data-region="sternocleidomastoid_medial" data-side="right" d="M329.3 242.9C330.3 245.6 346.9 250 355 254.3C362.6 258.4 374.5 268.3 376.4 267.9C378.1 267.6 369.4 256.9 365.7 252.1C362.3 247.8 358.4 243.3 355 240.7C352.9 239.1 352.3 239 349.3 239.3C343.7 239.8 328.4 240.6 329.3 242.9Z"/>
+      <path data-region="sternocleidomastoid_medial" data-side="left" d="M329.3 242.9C330.3 245.6 346.9 250 355 254.3C362.6 258.4 374.5 268.3 376.4 267.9C378.1 267.6 369.4 256.9 365.7 252.1C362.3 247.8 358.4 243.3 355 240.7C352.9 239.1 352.3 239 349.3 239.3C343.7 239.8 328.4 240.6 329.3 242.9Z" transform="translate(600 0) scale(-1 1)"/>
     </g>
     <g class="body-map__group" data-muscle="chest" data-level="0" aria-label="Грудь" data-label="Грудь">
       <title>Грудь</title>

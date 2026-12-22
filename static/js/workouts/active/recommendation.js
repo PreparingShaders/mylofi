@@ -63,13 +63,17 @@ function timestampOf(session) {
 }
 
 function extractWorkSets(sets) {
-    return (sets || []).filter((set) => (
-        set?.is_completed
-        && set?.set_type !== 'warmup'
-        && Number(set?.weight_kg) > 0
-        && Number.isFinite(Number(set?.reps))
-        && Number(set.reps) > 0
-    ));
+    return (sets || []).filter((set) => {
+        const type = String(set?.set_type || 'normal').toLowerCase();
+        return (
+            set?.is_completed
+            && type !== 'warmup'
+            && type !== 'drop'
+            && Number(set?.weight_kg) > 0
+            && Number.isFinite(Number(set?.reps))
+            && Number(set.reps) > 0
+        );
+    });
 }
 
 function bestSet(sets) {
@@ -220,12 +224,9 @@ export function computeRecommendation({
     const e1rmDrop = prevMaxE1rm > 0 ? (prevMaxE1rm - lastE1rm) / prevMaxE1rm : 0;
     const lastRpe = last.maxRpe;
 
-    // 2. Regression: e1RM fell by >= 3% and the effort/rep failure confirms it.
-    if (
-        prevMaxE1rm > 0
-        && e1rmDrop >= 0.03
-        && ((lastRpe != null && lastRpe >= 9) || !last.achieved)
-    ) {
+    // 2. Regression: e1RM fell by >= 3%. It does not require RPE or missed
+    // reps: most users never fill RPE, and a real 10% drop must not be ignored.
+    if (prevMaxE1rm > 0 && e1rmDrop >= 0.03) {
         const weightKg = roundToStep(lastWeight * 0.9, stepKg);
         return {
             ...result,
@@ -237,10 +238,13 @@ export function computeRecommendation({
         };
     }
 
-    // 3. Plateau: last three sessions did not grow in top weight/e1RM (±1%).
+    // 3. Plateau: last three sessions stayed within ±1% of top weight/e1RM.
+    // A decrease is regression, not a plateau to "increase" from.
     const lastThree = entries.slice(-3);
     const firstOfThree = lastThree[0];
-    const topFlat = last.topWeight <= firstOfThree.topWeight;
+    const topFlat = firstOfThree.topWeight > 0
+        ? Math.abs(last.topWeight - firstOfThree.topWeight) / firstOfThree.topWeight <= 0.01
+        : true;
     const e1rmFlat = firstOfThree.e1rm > 0
         ? Math.abs(last.e1rm - firstOfThree.e1rm) / firstOfThree.e1rm <= 0.01
         : true;

@@ -9,7 +9,7 @@
 import { API } from '../api.js';
 import { Components, escapeHtml } from '../components.js';
 import { ExercisePicker } from './exercisePicker.js';
-import { exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
+import { decorateZoneSvg, exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import {
     buildRestPlan,
@@ -132,11 +132,12 @@ const SET_FIELD_MODEL = {
     heart_rate: 'avg_heart_rate',
 };
 
-const parseSetField = (field, raw) => {
+const parseSetField = (field, raw, durationUnit = 'minutes') => {
     const text = String(raw ?? '').trim();
     if (field === 'duration') {
-        const minutes = parseFloat(text);
-        return isNaN(minutes) || minutes <= 0 ? null : Math.round(minutes * 60);
+        const value = parseFloat(text);
+        if (isNaN(value) || value <= 0) return null;
+        return durationUnit === 'seconds' ? Math.round(value) : Math.round(value * 60);
     }
     if (field === 'distance') {
         const km = parseFloat(text);
@@ -153,6 +154,11 @@ const parseSetField = (field, raw) => {
 const minutesValue = (set) => {
     if (!cardioSeconds(set)) return '';
     return Number((cardioSeconds(set) / 60).toFixed(1));
+};
+
+const secondsValue = (set) => {
+    if (!cardioSeconds(set)) return '';
+    return Math.round(cardioSeconds(set));
 };
 
 const kmValue = (set) => {
@@ -220,7 +226,7 @@ export const screenMethods = {
             const field = input.dataset.field;
             const modelKey = SET_FIELD_MODEL[field];
             if (!modelKey) return null;
-            const value = parseSetField(field, input.value);
+            const value = parseSetField(field, input.value, input.dataset.durationUnit || 'minutes');
 
             if (session) {
                 const sessionSet = this.findSetInSession(session, setId);
@@ -408,7 +414,11 @@ export const screenMethods = {
                 row.querySelectorAll('[data-field]').forEach(inp => {
                     const modelKey = SET_FIELD_MODEL[inp.dataset.field];
                     if (!modelKey) return;
-                    fieldPayload[modelKey] = parseSetField(inp.dataset.field, inp.value);
+                    fieldPayload[modelKey] = parseSetField(
+                        inp.dataset.field,
+                        inp.value,
+                        inp.dataset.durationUnit || 'minutes',
+                    );
                 });
 
                 const wasCompleted = button.dataset.completed === 'true';
@@ -630,6 +640,7 @@ export const screenMethods = {
     renderCardioSetRowHtml(set, setIndex, setsArr, prevText, exercise) {
         const equipment = exercise?.equipment || '';
         const hasDistance = (exercise?.exercise_type || '') === 'duration_distance';
+        const durationInSeconds = (exercise?.exercise_type || '') === 'duration_only';
         const showIncline = equipment === 'treadmill' && hasDistance;
         const showResistance = RESISTANCE_EQUIPMENT.has(equipment);
         const dim = set.is_completed ? SET_DIM.join(' ') : '';
@@ -664,11 +675,12 @@ export const screenMethods = {
 
                 <div class="grid grid-cols-2 gap-1.5 w-full">
                     <div class="set-field flex flex-col gap-1 min-w-0">
-                        <label class="${labelClass}">Время, мин</label>
-                        <input type="number" min="0" step="0.5" placeholder="—" inputmode="decimal"
-                               value="${minutesValue(set)}"
+                        <label class="${labelClass}">${durationInSeconds ? 'Время, с' : 'Время, мин'}</label>
+                        <input type="number" min="0" step="${durationInSeconds ? '1' : '0.5'}" placeholder="—" inputmode="${durationInSeconds ? 'numeric' : 'decimal'}"
+                               value="${durationInSeconds ? secondsValue(set) : minutesValue(set)}"
                                class="${fieldClass}"
-                               data-field="duration">
+                               data-field="duration"
+                               data-duration-unit="${durationInSeconds ? 'seconds' : 'minutes'}">
                     </div>
                     ${hasDistance ? `
                     <div class="set-field flex flex-col gap-1 min-w-0">
@@ -1259,7 +1271,8 @@ ${allCards.join('')}
         if (inlineSvg) {
             const svgText = this._zoneSvgCache?.get(entry.src);
             if (svgText) {
-                return `<span class="workout-card__muscle workout-card__muscle--svg" title="${this.escapeHtml(title)}">${svgText}</span>`;
+                const decorated = decorateZoneSvg(svgText, targets, meta);
+                return `<span class="workout-card__muscle workout-card__muscle--svg" title="${this.escapeHtml(title)}">${decorated}</span>`;
             }
         }
         const thumb = muscleZoneThumbHtml(entry, { className: 'workout-card__muscle-thumb' });
@@ -1401,7 +1414,7 @@ ${allCards.join('')}
                         <span>Настройки</span>
                     </button>
                 </div>
-                ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">КОМБО ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}
+                ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">СУПЕР-СЕТ ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}
                 ${substitutedBy ? `<div class="workout-card__replace-note">Заменено на «${this.escapeHtml(substitutedBy.name)}»</div>` : ''}
                 ${replacesExercise ? `<div class="workout-card__replace-note">Замена: «${this.escapeHtml(replacesExercise.name)}»</div>` : ''}
                 ${this.renderRecommendationHtml(ex, rec)}
@@ -1871,7 +1884,7 @@ ${allCards.join('')}
         const handle = openReorderSheet({
             session,
             activeExerciseId: this.activeExerciseId,
-            iconFor: (exercise) => this.getExerciseMuscleThumbHtml(exercise, { inlineSvg: false }),
+            iconFor: (exercise) => this.getExerciseMuscleThumbHtml(exercise, { inlineSvg: true }),
             onCommit: (orderedBlockIds, previousBlockIds) => {
                 this.commitReorderExercises(app, session, sessionId, orderedBlockIds, previousBlockIds);
             },
@@ -1971,8 +1984,8 @@ ${allCards.join('')}
                     <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="replace">Заменить упражнение</button>
                     <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="reorder">Изменить порядок</button>
                     ${isCardio ? '' : (exercise.superset_group
-                        ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из комбо</button>'
-                        : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в комбо</button>')}
+                        ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из супер-сета</button>'
+                        : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в супер-сет</button>')}
                 </div>
             </div>
         `;
@@ -1994,7 +2007,7 @@ ${allCards.join('')}
             if (action === 'rest') this.openRestSettingsSheet(app, session, exercise);
             else if (action === 'replace') await this.openReplaceExercise(app, session, exercise);
             else if (action === 'reorder') this.showReorderExercisesModal(app, session, session.isLocal ? session.key : session.id);
-            else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из комбо: ${exercise.name}`);
+            else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из супер-сета: ${exercise.name}`);
             else if (action === 'combo-add') this.openComboPicker(app, session, exercise);
         });
         (document.getElementById('modals') || document.body).appendChild(sheet);
@@ -2016,10 +2029,10 @@ ${allCards.join('')}
         sheet.className = 'exercise-menu-sheet fixed inset-0 z-[84] pointer-events-auto';
         sheet.innerHTML = `
             <div class="exercise-menu-sheet__backdrop absolute inset-0 bg-black/40 dark:bg-black/65" data-combo-picker-close></div>
-            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Добавить в комбо">
+            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Добавить в супер-сет">
                 <div class="exercise-menu-sheet__handle" aria-hidden="true"></div>
                 <div class="exercise-menu-sheet__head">
-                    <span class="exercise-menu-sheet__title">Добавить в комбо</span>
+                    <span class="exercise-menu-sheet__title">Добавить в супер-сет</span>
                     <button type="button" class="rest-settings-sheet__close" data-combo-picker-close aria-label="Закрыть">✕</button>
                 </div>
                 <div class="exercise-menu-sheet__list">
@@ -2027,7 +2040,7 @@ ${allCards.join('')}
                         <div class="exercise-menu-sheet__label">Существующие группы</div>
                         ${existingGroups.map(({ group, members }) => `
                             <button type="button" class="exercise-menu-sheet__item" data-combo-group="${group}">
-                                Комбо ${group} · ${members.map((m) => this.escapeHtml(m.name)).join(', ')}
+                                Супер-сет ${group} · ${members.map((m) => this.escapeHtml(m.name)).join(', ')}
                             </button>
                         `).join('')}
                     ` : ''}
@@ -2057,7 +2070,7 @@ ${allCards.join('')}
                 close();
                 await this.applyComboAction(app, session, exercise.id,
                     () => addToCombo(session, exercise.id, group),
-                    `Добавлено в комбо ${group}`);
+                    `Добавлено в супер-сет ${group}`);
                 return;
             }
             const partnerBtn = event.target.closest('[data-combo-partner]');
@@ -2066,7 +2079,7 @@ ${allCards.join('')}
                 close();
                 await this.applyComboAction(app, session, exercise.id,
                     () => addToCombo(session, exercise.id, partnerId),
-                    'Комбо создано');
+                    'Супер-сет создан');
             }
         });
         (document.getElementById('modals') || document.body).appendChild(sheet);
@@ -2077,7 +2090,7 @@ ${allCards.join('')}
         try {
             mutate();
         } catch (error) {
-            app?.showToast?.(error?.message || 'Не удалось изменить комбо', 'error');
+            app?.showToast?.(error?.message || 'Не удалось изменить супер-сет', 'error');
             return;
         }
         const sessionId = session.isLocal ? session.key : session.id;
@@ -2094,7 +2107,7 @@ ${allCards.join('')}
                 await API.patch(`/workouts/sessions/${session.id}`, { exercises: payload }, app.state.tokens.access);
             } catch (error) {
                 session.exercises = snapshot;
-                app?.showToast?.(error?.message || 'Не удалось сохранить комбо', 'error');
+                app?.showToast?.(error?.message || 'Не удалось сохранить супер-сет', 'error');
                 return;
             }
         }
@@ -2566,6 +2579,11 @@ ${allCards.join('')}
             } else if (token && this.isRealSetId(removedSet.id)) {
                 API.delete(`/workouts/sets/${removedSet.id}`, token)
                     .catch(err => {
+                        if (err?.offlineQueued) {
+                            // The deletion is queued; keep the row removed in UI.
+                            app.showToast('Удаление подхода сохранено локально и выполнится при появлении связи', 'info');
+                            return;
+                        }
                         const msg = err?.message || '';
                         const isNotFound = err?.status === 404
                             || msg.toLowerCase().includes('not found')

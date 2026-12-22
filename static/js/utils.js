@@ -256,7 +256,7 @@ export const Utils = {
     PROTEIN_GRAMS_PER_KG: { lose: 2.0, maintain: 1.8, gain: 1.8 },
     FAT_CALORIE_RATIO: 0.25,
     LIMITS: {
-        age: [10, 100],
+        age: [18, 100],
         height_cm: [100, 250],
         weight_kg: [30, 300],
     },
@@ -273,7 +273,7 @@ export const Utils = {
      * Daily energy and macro targets from the anthropometrics.
      * Returns null when weight, height, age, or gender is missing/invalid.
      */
-    calculateKBZhU({ weight, height, age, gender, activity, goal } = {}) {
+    calculateKBZhU({ weight, height, age, gender, activity, goal, target_weight_kg } = {}) {
         const w = parseFloat(weight);
         const h = parseFloat(height);
         const y = parseInt(age, 10);
@@ -289,16 +289,26 @@ export const Utils = {
 
         const bmr = Math.max(10 * w + 6.25 * h - 5 * y + this.GENDER_BMR_OFFSETS[gender], 0);
         const tdee = bmr * this.ACTIVITY_FACTORS[activityLevel];
-        const calories = Math.round(tdee * this.GOAL_CALORIE_FACTORS[target]);
+        // Same 1200 kcal safety floor and coherent macro scaling as the Python
+        // mirror in app/services/nutrition_targets.py.
+        const calories = Math.max(Math.round(tdee * this.GOAL_CALORIE_FACTORS[target]), 1200);
 
-        const protein = Math.round(w * this.PROTEIN_GRAMS_PER_KG[target]);
-        const fat = Math.round(calories * this.FAT_CALORIE_RATIO / 9);
-        // Carbs absorb the remainder, floored at 10% of the energy budget so
-        // rounding can never produce an incoherent split.
-        const carbs = Math.max(
-            Math.round((calories - protein * 4 - fat * 9) / 4),
-            Math.round(calories * 0.1 / 4)
-        );
+        const targetWeight = parseFloat(target_weight_kg);
+        const proteinBasis = Number.isFinite(targetWeight)
+            && targetWeight >= this.LIMITS.weight_kg[0]
+            && targetWeight <= this.LIMITS.weight_kg[1]
+            ? targetWeight
+            : w;
+        let protein = Math.round(proteinBasis * this.PROTEIN_GRAMS_PER_KG[target]);
+        let fat = Math.round(calories * this.FAT_CALORIE_RATIO / 9);
+        const used = protein * 4 + fat * 9;
+        const budget = calories * 0.90;
+        if (used > budget && used > 0) {
+            const scale = budget / used;
+            protein = Math.floor(protein * scale);
+            fat = Math.floor(fat * scale);
+        }
+        const carbs = Math.max(Math.round((calories - protein * 4 - fat * 9) / 4), 0);
 
         return {
             bmr: Math.round(bmr),

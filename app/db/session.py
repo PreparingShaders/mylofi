@@ -1,3 +1,4 @@
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from app.core.config import get_settings
@@ -33,8 +34,14 @@ async def get_db() -> AsyncSession:
 
 
 async def init_db() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    """Verify the database connection.
+
+    Schema creation belongs to Alembic (`alembic upgrade head`); the startup
+    hook used to run Base.metadata.create_all, which could mask missed
+    migrations and leave the schema out of sync with the migration chain.
+    """
+    async with engine.connect() as conn:
+        await conn.execute(select(1))
 
 
 async def close_db() -> None:

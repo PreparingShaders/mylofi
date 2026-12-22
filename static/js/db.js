@@ -244,7 +244,9 @@ export const DB = {
             isFormData: item.isFormData ?? Boolean(item.formData),
             tempId: item.tempId ?? null,
             store: item.store ?? null,
-            accessToken: item.accessToken ?? null,
+            // Credentials are never persisted in the offline queue: replay
+            // always uses the live session token (API.replayQueuedItem).
+            accessToken: null,
             offlineSessionKey: item.offlineSessionKey ?? null,
             status: item.status ?? SYNC_STATUS.PENDING,
             retryCount: item.retryCount ?? 0,
@@ -342,6 +344,13 @@ export const DB = {
         const tx = db.transaction('sync_queue', 'readonly');
         const index = tx.objectStore('sync_queue').index('status');
         return promisify(index.getAll(IDBKeyRange.only(SYNC_STATUS.FAILED)));
+    },
+
+    async getSyncQueueAwaitingAnalysis() {
+        const db = await openDB();
+        const tx = db.transaction('sync_queue', 'readonly');
+        const index = tx.objectStore('sync_queue').index('status');
+        return promisify(index.getAll(IDBKeyRange.only(SYNC_STATUS.UPLOADED_AWAITING_ANALYSIS)));
     },
 
     async getSyncQueueByPhotoHash(photoHash, endpoint) {

@@ -162,9 +162,10 @@ bindFailedItems() {
                 const itemId = btn.dataset.syncItemId;
                 if (!itemId) return;
                 try {
-                    await DB.deleteSyncQueue(Number(itemId));
-                    // Also delete the local meal if it exists
+                    // Read before deleting: after delete the record is gone and
+                    // its tempId could no longer be used to clean up the local meal.
                     const item = await DB.get('sync_queue', Number(itemId));
+                    await DB.deleteSyncQueue(Number(itemId));
                     if (item?.tempId) {
                         await DB.deleteMeal(item.tempId);
                     }
@@ -192,7 +193,21 @@ bindFailedItems() {
         const clearBtn = container.querySelector('#clear-failed');
         if (clearBtn) {
             clearBtn.onclick = async () => {
-                await SyncEngine.clearQueue();
+                const failed = await DB.getSyncQueueFailed();
+                if (!failed.length) return;
+                const confirmed = await Components.confirmModal({
+                    title: 'Очистить ошибки синхронизации?',
+                    message: `Будут удалены только неудавшиеся записи (${failed.length}). Неотправленные, но ещё ожидающие операции останутся в очереди.`,
+                    confirmText: 'Очистить ошибки',
+                    confirmClass: 'bg-red-600 hover:bg-red-700 text-white font-semibold',
+                    cancelText: 'Отмена',
+                });
+                if (!confirmed) return;
+                try {
+                    await SyncEngine.clearFailedQueue();
+                } catch (e) {
+                    console.error('[Nutrition] Clear failed queue error:', e);
+                }
                 await this.updateCarouselInPlace();
             };
         }
@@ -361,6 +376,12 @@ bindFailedItems() {
                         await this.loadData();
                         this.render(this.app.elements.pageContent, this.app);
                     } catch (error) {
+                        if (error?.offlineQueued) {
+                            // DELETE is queued for replay when the network returns.
+                            this.app.showToast('Удаление сохранено локально и выполнится при появлении связи', 'info');
+                            await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+                            return;
+                        }
                         console.error('[Nutrition] Delete error:', error);
                         this.app.showToast('Ошибка удаления', 'error');
                     }
@@ -381,7 +402,7 @@ bindFailedItems() {
     async retryMealAnalysis(mealId, btnEl) {
         // NEW: Temp IDs can't retry analysis - not synced yet
         if (isTempMealId(mealId)) {
-            this.app.showToast('Блюдо еще не синхронизировано. Дождитесь загрузки.', 'info');
+            this.app.showToast('Блюдо ещё не синхронизировано. Дождитесь загрузки.', 'info');
             return;
         }
 
@@ -396,7 +417,8 @@ bindFailedItems() {
         };
         disabled(true);
         try {
-            await API.post(`/nutrition/meals/${mealId}/retry-analysis`, {}, token);
+            const endpoint = this.withTimezone(`/nutrition/meals/${mealId}/retry-analysis`);
+            await API.post(endpoint, {}, token);
             this.app.showToast('Анализ запущен повторно', 'success');
             this.render(this.app.elements.pageContent, this.app);
         } catch (error) {

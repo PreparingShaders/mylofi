@@ -51,7 +51,7 @@ export const realtimeMethods = {
 
         console.log('[App] Renewing the access token for the live channel');
         try {
-            const refreshed = await this.refreshAccessToken();
+            const refreshed = await this.refreshAccessToken({ clearOnFailure: false });
             if (!refreshed) return null;
         } catch (error) {
             console.warn('[App] Token renewal for the live channel failed:', error);

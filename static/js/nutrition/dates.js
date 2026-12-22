@@ -157,12 +157,28 @@ export const dateMethods = {
         if (this._state.ui.selectedPeriod === 'month') {
             return this.formatMonthYear(this._state.ui.selectedDate);
         }
-        // Week and custom both name the exact window they load, so the header
-        // and the caption under the ring can never disagree.
-        const { start, end } = this.periodRange();
-        return start === end
-            ? this.formatDayMonthISO(start)
-            : `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
+        // Week names the full Monday–Sunday calendar week, exactly like the
+        // backend caption (including future days); custom uses its saved range.
+        if (this._state.ui.selectedPeriod === 'week') {
+            const today = this.todayISO();
+            const anchor = this._state.ui.selectedDate && this._state.ui.selectedDate <= today
+                ? this._state.ui.selectedDate
+                : today;
+            const start = this.startOfWeek(anchor);
+            const end = this.shiftDate(start, 6);
+            return `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
+        }
+        const start = this._state.ui.customRange?.start;
+        const end = this._state.ui.customRange?.end;
+        if (start && end) {
+            return start === end
+                ? this.formatDayMonthISO(start)
+                : `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
+        }
+        const { start: fallbackStart, end: fallbackEnd } = this.periodRange();
+        return fallbackStart === fallbackEnd
+            ? this.formatDayMonthISO(fallbackStart)
+            : `${this.formatDayMonthISO(fallbackStart)} — ${this.formatDayMonthISO(fallbackEnd)}`;
     },
 
     /** One caption line under the ring: the covered range and how full it is. */

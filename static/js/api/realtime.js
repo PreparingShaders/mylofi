@@ -119,7 +119,10 @@ export class RealtimeSocket {
 
     buildSocket() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${protocol}//${window.location.host}${WS_PATH}?token=${encodeURIComponent(this.token)}`;
+        // Auth travels in the HttpOnly access_token cookie attached by the
+        // browser to this same-origin handshake; the token is never put in the
+        // URL (logs/history/proxies).
+        const url = `${protocol}//${window.location.host}${WS_PATH}`;
         return new WebSocket(url);
     }
 
