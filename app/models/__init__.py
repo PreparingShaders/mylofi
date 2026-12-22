@@ -583,8 +583,9 @@ class WorkoutTemplateExercise(Base):
     )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     target_sets: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
-    # Cardio templates carry time/distance targets instead of reps.
-    target_reps: Mapped[Optional[int]] = mapped_column(Integer, default=10, nullable=True)
+    # Cardio templates carry time/distance targets instead of reps. No column
+    # default: passing None for a duration exercise must store NULL, not 10.
+    target_reps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_weight_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     target_distance_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -609,6 +610,7 @@ class WorkoutSession(Base):
         Integer, ForeignKey("workout_programs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     program_day_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    client_session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[WorkoutSessionStatus] = mapped_column(Enum(WorkoutSessionStatus), default=WorkoutSessionStatus.ACTIVE, nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

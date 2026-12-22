@@ -10,6 +10,7 @@ from fastapi import (
     status,
 )
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -145,7 +146,30 @@ async def generate_workout_program(
         request_id=payload.request_id,
     )
     db.add(program)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A concurrent request with the same request_id or another pending
+        # program won the race at the unique index; answer with the winner
+        # instead of creating duplicates or returning 500.
+        await db.rollback()
+        if payload.request_id:
+            existing_result = await db.execute(
+                select(WorkoutProgram).where(
+                    WorkoutProgram.user_id == current_user.id,
+                    WorkoutProgram.request_id == payload.request_id,
+                )
+            )
+            existing = existing_result.scalar_one_or_none()
+            if existing is not None:
+                return ProgramGenerateResponse(
+                    program_id=existing.id,
+                    ai_status=existing.ai_status or "pending",
+                )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="План уже готовится. Подождите несколько секунд",
+        )
     await db.refresh(program)
 
     background_tasks.add_task(generate_workout_program_task, program.id, current_user.id)

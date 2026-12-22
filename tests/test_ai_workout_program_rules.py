@@ -223,9 +223,11 @@ def test_validator_drops_unknown_ids_duplicates_and_clamps_params():
     assert len(validated["days"]) == 1
     exercises = validated["days"][0]["exercises"]
     assert [item["catalog_id"] for item in exercises] == [1, 2, 5]
-    assert exercises[0]["sets"] == 8
+    # Params are clamped and the day's total sets stay within max_sets.
     assert exercises[0]["reps"] == 30
     assert exercises[0]["rest_seconds"] == 300
+    assert sum(item["sets"] for item in exercises) <= blueprint["days"][0]["max_sets"]
+    assert all(item["sets"] >= 1 for item in exercises)
     assert all("weight_kg" not in item for item in exercises)
     assert validated["warnings"] == ["Ограничение учтено"]
 
@@ -236,7 +238,11 @@ def test_validator_cardio_params_and_missing_day_raises():
         _ex(2, "Скручивания на полу", "abs", "bodyweight", False),
         _ex(3, "Бег на улице", "cardio", "outdoor", False, "duration_distance"),
     ]
-    prefs = _prefs(days_per_week=1, available_equipment=["bodyweight", "outdoor"])
+    prefs = _prefs(
+        days_per_week=1,
+        available_equipment=["bodyweight", "outdoor"],
+        cardio_preference="after_strength",
+    )
     blueprint = build_program_blueprint(prefs, pool)
     allowed_by_id = {row.id: row for row in pool}
     result = {

@@ -985,6 +985,9 @@ class WorkoutSessionCreate(WorkoutSessionBase):
 
 class OfflineSessionSyncRequest(WorkoutSessionBase):
     """Full session data from an offline-completed workout."""
+    # Stable client-generated id so retrying the same offline completion is
+    # idempotent on the server instead of creating duplicate workouts.
+    client_session_id: Optional[str] = Field(None, max_length=64)
     started_at: datetime
     completed_at: datetime
     # 24 hours is already implausible for one workout; without an upper bound

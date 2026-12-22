@@ -63,6 +63,7 @@ from fastapi import (
     Query,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
@@ -101,6 +102,12 @@ async def quick_start_session(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
 
     if getattr(request, "with_ai_plan", False):
         session.ai_plan_status = AI_PLAN_STATUS_PENDING
@@ -136,6 +143,12 @@ async def create_workout_session_endpoint(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
     return session
 
 
@@ -234,12 +247,17 @@ async def complete_workout_session_endpoint(
         "with_ai_analysis=%s duration_seconds=%s",
         session_id, current_user.id, data.with_ai_analysis, data.duration_seconds,
     )
-    session = await complete_workout_session(
-        db,
-        session_id,
-        current_user.id,
-        duration_seconds=data.duration_seconds,
-    )
+    try:
+        session = await complete_workout_session(
+            db,
+            session_id,
+            current_user.id,
+            duration_seconds=data.duration_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
@@ -272,7 +290,12 @@ async def cancel_workout_session_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Cancel a workout session"""
-    session = await cancel_workout_session(db, session_id, current_user.id)
+    try:
+        session = await cancel_workout_session(db, session_id, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
@@ -336,7 +359,18 @@ async def start_workout_from_template(
         name=template.name,
         exercises=session_exercises,
     )
-    session = await create_workout_session(db, current_user.id, session_data)
+    try:
+        session = await create_workout_session(db, current_user.id, session_data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уже есть активная тренировка. Завершите или отмените её сначала.",
+        )
 
     if data.with_ai_plan:
         session.ai_plan_status = AI_PLAN_STATUS_PENDING

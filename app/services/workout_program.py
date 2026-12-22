@@ -130,9 +130,20 @@ SLOT_TEMPLATES: Dict[str, List[Dict[str, Any]]] = {
 
 CARDIO_SLOT = {
     "key": "cardio",
-    "label": "Кардио в конце тренировки",
+    "label": "Кардио",
     "muscle_groups": ["cardio"],
     "compound": False,
+}
+
+# Extra slots beyond the base template must stay consistent with the split day:
+# a pull day should never receive a "chest accessory" slot.
+ACCESSORY_BY_KIND = {
+    "full_body": ("accessory_shoulders", "accessory_arms", "accessory_glutes", "accessory_back", "accessory_chest"),
+    "upper": ("accessory_shoulders", "accessory_arms", "accessory_back", "accessory_chest"),
+    "lower": ("accessory_glutes", "accessory_shoulders", "accessory_arms"),
+    "push": ("accessory_chest", "accessory_shoulders", "accessory_arms"),
+    "pull": ("accessory_back", "accessory_shoulders", "accessory_arms"),
+    "legs": ("accessory_glutes", "accessory_shoulders", "accessory_arms"),
 }
 
 KIND_TITLES = {
@@ -378,9 +389,11 @@ def _day_slots(
 ) -> List[Dict[str, Any]]:
     base = list(SLOT_TEMPLATES.get(kind) or SLOT_TEMPLATES["full_body"])
     if target_exercises > len(base):
-        extras = SLOT_TEMPLATES["accessory"]
+        by_key = {slot["key"]: slot for slot in SLOT_TEMPLATES["accessory"]}
+        keys = ACCESSORY_BY_KIND.get(kind, tuple(by_key))
         for i in range(target_exercises - len(base)):
-            base.append(extras[i % len(extras)])
+            key = keys[i % len(keys)]
+            base.append(by_key[key])
     elif target_exercises < len(base):
         # Keep the last slot for core when shortening so every day has balance.
         core = [s for s in base if s["key"] == "core"]
@@ -388,11 +401,10 @@ def _day_slots(
         base = head + core[:1]
         base = base[: max(2, target_exercises)]
 
-    if include_cardio:
-        if separate_cardio_day and is_last_day:
-            base.append(CARDIO_SLOT)
-        elif not separate_cardio_day:
-            base.append(CARDIO_SLOT)
+    # With separate_days the cardio block gets its own day added by
+    # build_program_blueprint instead of being appended to a strength day.
+    if include_cardio and not separate_cardio_day:
+        base.append(CARDIO_SLOT)
     return [_slot_payload(slot, allowed_exercises) for slot in base]
 
 
@@ -440,7 +452,10 @@ def build_program_blueprint(
             is_last_day=index == len(kinds) - 1,
         )
         max_exercises = max(limits["max_exercises"], min(limits["target_exercises"] + 1, len(slots)))
-        max_exercises = min(limits["max_exercises"] + (1 if include_cardio else 0), len(slots))
+        max_exercises = min(
+            limits["max_exercises"] + (1 if include_cardio and not separate_cardio_day else 0),
+            len(slots),
+        )
         min_exercises = min(limits["min_exercises"], max_exercises)
         days.append(
             {
@@ -454,6 +469,22 @@ def build_program_blueprint(
                 "max_sets": limits["max_sets"],
             }
         )
+
+    if include_cardio and separate_cardio_day:
+        cardio_slot = _slot_payload(CARDIO_SLOT, allowed_exercises)
+        if cardio_slot["allowed_ids"]:
+            days.append(
+                {
+                    "index": len(days),
+                    "kind": "cardio",
+                    "title": "Кардио",
+                    "focus": "Отдельная кардио-сессия",
+                    "slots": [cardio_slot],
+                    "min_exercises": 1,
+                    "max_exercises": min(3, len(cardio_slot["allowed_ids"])),
+                    "max_sets": 3,
+                }
+            )
 
     warnings: List[str] = []
     if preferences.days_per_week >= 5 and preferences.experience in ("novice", "returning"):
@@ -469,6 +500,7 @@ def build_program_blueprint(
         "limits": limits,
         "warnings": warnings,
         "cardio_included": include_cardio,
+        "limitations": list(limitations.tags or ["none"]),
     }
 
 
@@ -551,6 +583,8 @@ def validate_workout_program(
     goal = blueprint.get("goal") or "general"
     experience = blueprint.get("experience") or "novice"
     defaults = goal_param_defaults(goal, experience)
+    limitations_tags = set(blueprint.get("limitations") or [])
+    heart_pressure = "heart_pressure" in limitations_tags
     normalized_days: List[Dict[str, Any]] = []
 
     for day_index, blueprint_day in enumerate(plan_days):
@@ -562,7 +596,14 @@ def validate_workout_program(
             raise ValueError(f"В дне {day_index + 1} нет списка упражнений")
 
         max_exercises = int(blueprint_day.get("max_exercises") or 6)
-        min_exercises = max(2, int(blueprint_day.get("min_exercises") or 2))
+        configured_min = int(blueprint_day.get("min_exercises") or 2)
+        min_exercises = configured_min if configured_min == 1 else max(2, configured_min)
+        max_sets = int(blueprint_day.get("max_sets") or 0)
+        allowed_slot_ids = {
+            int(ex_id)
+            for slot in (blueprint_day.get("slots") or [])
+            for ex_id in (slot.get("allowed_ids") or [])
+        }
         cleaned: List[Dict[str, Any]] = []
         seen_ids: set[int] = set()
 
@@ -576,6 +617,10 @@ def validate_workout_program(
             catalog_row = allowed_by_id.get(catalog_id)
             if catalog_row is None:
                 continue
+            # The model may only choose exercises belonging to this day's
+            # planned movement slots (push day cannot get a pull slot, etc.).
+            if allowed_slot_ids and catalog_id not in allowed_slot_ids:
+                continue
             if catalog_id in seen_ids:
                 continue
             seen_ids.add(catalog_id)
@@ -587,7 +632,10 @@ def validate_workout_program(
                     minutes = raw_ex.get("minutes")
                     if minutes is not None:
                         duration = float(minutes) * 60
-                duration_seconds = _clamp_int(duration, 300, 5400, 600)
+                if ex_type == "duration_only":
+                    duration_seconds = _clamp_int(duration, 20, 600, 60)
+                else:
+                    duration_seconds = _clamp_int(duration, 300, 5400, 600)
                 distance_m = None
                 if ex_type == "duration_distance":
                     distance_m = _clamp_float(raw_ex.get("distance_m"), 200.0, 30000.0)
@@ -609,6 +657,9 @@ def validate_workout_program(
                 sets = _clamp_int(raw_ex.get("sets"), 1, 8, defaults["sets"])
                 reps = _clamp_int(raw_ex.get("reps"), 1, 30, defaults["reps"])
                 rest = _clamp_int(raw_ex.get("rest_seconds"), 30, 300, defaults["rest"])
+                if heart_pressure:
+                    sets = min(sets, 3)
+                    rest = min(300, rest + 30)
                 cleaned.append(
                     {
                         "catalog_id": catalog_id,
@@ -623,10 +674,19 @@ def validate_workout_program(
             if len(cleaned) >= max_exercises:
                 break
 
-        if len(cleaned) < min_exercises or len(cleaned) < 2:
+        # Keep the day's total working sets within the blueprint budget: trim
+        # the largest exercises first, never below one set each.
+        if max_sets > 0:
+            while sum(item["sets"] for item in cleaned) > max_sets:
+                largest = max(cleaned, key=lambda item: item["sets"])
+                if largest["sets"] <= 1:
+                    break
+                largest["sets"] -= 1
+
+        if len(cleaned) < min_exercises or (min_exercises >= 2 and len(cleaned) < 2):
             raise ValueError(
                 f"В дне {day_index + 1} осталось {len(cleaned)} допустимых упражнений, "
-                f"нужно минимум {max(2, min_exercises)}"
+                f"нужно минимум {min_exercises}"
             )
 
         title = _clean_text(raw_day.get("title"), 120) or blueprint_day.get("title") or f"День {day_index + 1}"
@@ -690,7 +750,10 @@ def default_exercise_params(
 ) -> Dict[str, Any]:
     ex_type = _catalog_attr(ex, "exercise_type", "weight_reps") or "weight_reps"
     if ex_type in ("duration_only", "duration_distance"):
-        duration = 900 if goal in ("fat_loss", "endurance") else 600
+        if ex_type == "duration_only":
+            duration = 60
+        else:
+            duration = 900 if goal in ("fat_loss", "endurance") else 600
         return {
             "sets": 1,
             "reps": None,

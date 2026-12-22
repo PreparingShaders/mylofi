@@ -1,7 +1,8 @@
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Dict, Iterable, Tuple
+from typing import Optional, List, Dict, Iterable, Tuple, Any
 import logging
 from sqlalchemy import select, func, or_, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -240,6 +241,27 @@ async def create_workout_session(
         if template is None:
             raise ValueError("Template not found")
 
+    # Resolve and validate every exercise BEFORE inserting the session row:
+    # a validation error must not leave an uncommitted ACTIVE session behind
+    # (which now also collides with the one-active-session unique index).
+    resolved_exercises = []
+    for exercise_data in session_data.exercises:
+        catalog_row = await resolve_session_catalog_row(
+            db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
+        )
+        exercise_type = (
+            getattr(exercise_data, "exercise_type", None)
+            or (catalog_row.exercise_type if catalog_row is not None else None)
+            or "weight_reps"
+        )
+        is_cardio = _is_cardio_type(exercise_type)
+        superset_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
+        if is_cardio and superset_group:
+            raise ValueError("Супер-сет доступен только для силовых упражнений")
+        resolved_exercises.append(
+            (exercise_data, catalog_row, exercise_type, is_cardio, superset_group)
+        )
+
     session = WorkoutSession(
         user_id=user_id,
         template_id=session_data.template_id,
@@ -255,19 +277,7 @@ async def create_workout_session(
     db.add(session)
     await db.flush()
 
-    for i, exercise_data in enumerate(session_data.exercises):
-        catalog_row = await resolve_session_catalog_row(
-            db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
-        )
-        exercise_type = (
-            getattr(exercise_data, "exercise_type", None)
-            or (catalog_row.exercise_type if catalog_row is not None else None)
-            or "weight_reps"
-        )
-        is_cardio = _is_cardio_type(exercise_type)
-        superset_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
-        if is_cardio and superset_group:
-            raise ValueError("Супер-сет доступен только для силовых упражнений")
+    for i, (exercise_data, catalog_row, exercise_type, is_cardio, superset_group) in enumerate(resolved_exercises):
         past_sets = await get_last_exercise_sets(
             db, user_id, exercise_data.name,
             catalog_id=catalog_row.id if catalog_row is not None else None,
@@ -364,6 +374,24 @@ async def sync_offline_session(
 ) -> WorkoutSession:
     """Create a server session from offline-completed workout data."""
     from app.models import WorkoutSession, WorkoutSessionExercise, WorkoutSet, WorkoutSessionStatus
+    from app.core.timeutils import as_utc
+
+    started_at = as_utc(session_data.started_at)
+    completed_at = as_utc(session_data.completed_at)
+    if started_at is None or completed_at is None or completed_at < started_at:
+        raise ValueError("Дата завершения тренировки не может быть раньше начала")
+
+    client_session_id = getattr(session_data, "client_session_id", None)
+    if client_session_id:
+        existing_result = await db.execute(
+            select(WorkoutSession).where(
+                WorkoutSession.user_id == user_id,
+                WorkoutSession.client_session_id == client_session_id,
+            )
+        )
+        existing = existing_result.scalar_one_or_none()
+        if existing is not None:
+            return await get_workout_session(db, existing.id, user_id)
 
     template = None
     if session_data.template_id is not None:
@@ -373,6 +401,7 @@ async def sync_offline_session(
 
     session = WorkoutSession(
         user_id=user_id,
+        client_session_id=client_session_id,
         template_id=session_data.template_id,
         program_id=getattr(template, "program_id", None) if template is not None else None,
         program_day_index=(
@@ -380,13 +409,28 @@ async def sync_offline_session(
         ),
         name=session_data.name,
         notes=session_data.notes,
-        started_at=session_data.started_at,
-        completed_at=session_data.completed_at,
+        started_at=started_at,
+        completed_at=completed_at,
         status=WorkoutSessionStatus.COMPLETED,
         duration_seconds=session_data.duration_seconds,
     )
     db.add(session)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Another retry of the same offline session won the race.
+        await db.rollback()
+        if client_session_id:
+            existing_result = await db.execute(
+                select(WorkoutSession).where(
+                    WorkoutSession.user_id == user_id,
+                    WorkoutSession.client_session_id == client_session_id,
+                )
+            )
+            existing = existing_result.scalar_one_or_none()
+            if existing is not None:
+                return await get_workout_session(db, existing.id, user_id)
+        raise
 
     for ex_data in session_data.exercises:
         catalog_row = await resolve_session_catalog_row(
@@ -499,6 +543,8 @@ async def update_workout_session(
     session = await get_workout_session(db, session_id, user_id)
     if not session:
         return None
+    if getattr(session, "status", None) != WorkoutSessionStatus.ACTIVE:
+        raise ValueError("Изменять можно только активную тренировку")
 
     update_data = session_data.model_dump(exclude_unset=True, exclude={"exercises"})
     for field, value in update_data.items():
@@ -585,22 +631,38 @@ async def update_workout_session(
                                 )
                                 workout_set = set_result.scalar_one_or_none()
                                 if workout_set:
-                                    workout_set.weight_kg = set_data.weight_kg
-                                    workout_set.reps = set_data.reps
-                                    workout_set.rpe = set_data.rpe
-                                    workout_set.is_completed = set_data.is_completed
-                                    if "set_type" in getattr(set_data, "model_fields_set", set()) and set_data.set_type:
+                                    set_fields = getattr(set_data, "model_fields_set", set())
+                                    if "weight_kg" in set_fields:
+                                        workout_set.weight_kg = set_data.weight_kg
+                                    if "reps" in set_fields:
+                                        workout_set.reps = set_data.reps
+                                    if "rpe" in set_fields:
+                                        workout_set.rpe = set_data.rpe
+                                    if "is_completed" in set_fields:
+                                        if set_data.is_completed and not workout_set.is_completed:
+                                            workout_set.completed_at = datetime.now(timezone.utc)
+                                        elif not set_data.is_completed:
+                                            workout_set.completed_at = None
+                                            workout_set.rest_time_seconds = None
+                                        workout_set.is_completed = set_data.is_completed
+                                    if "set_type" in set_fields and set_data.set_type:
                                         workout_set.set_type = set_data.set_type
-                                    workout_set.rest_seconds = set_data.rest_seconds
-                                    workout_set.rest_time_seconds = set_data.rest_time_seconds
-                                    workout_set.duration_seconds = set_data.duration_seconds
-                                    workout_set.distance_m = set_data.distance_m
-                                    workout_set.incline_percent = set_data.incline_percent
-                                    workout_set.resistance_level = set_data.resistance_level
-                                    workout_set.calories = set_data.calories
-                                    workout_set.avg_heart_rate = set_data.avg_heart_rate
-                                    if set_data.is_completed and not workout_set.completed_at:
-                                        workout_set.completed_at = datetime.now(timezone.utc)
+                                    if "rest_seconds" in set_fields:
+                                        workout_set.rest_seconds = set_data.rest_seconds
+                                    if "rest_time_seconds" in set_fields:
+                                        workout_set.rest_time_seconds = set_data.rest_time_seconds
+                                    if "duration_seconds" in set_fields:
+                                        workout_set.duration_seconds = set_data.duration_seconds
+                                    if "distance_m" in set_fields:
+                                        workout_set.distance_m = set_data.distance_m
+                                    if "incline_percent" in set_fields:
+                                        workout_set.incline_percent = set_data.incline_percent
+                                    if "resistance_level" in set_fields:
+                                        workout_set.resistance_level = set_data.resistance_level
+                                    if "calories" in set_fields:
+                                        workout_set.calories = set_data.calories
+                                    if "avg_heart_rate" in set_fields:
+                                        workout_set.avg_heart_rate = set_data.avg_heart_rate
                             else:
                                 # New set
                                 new_set_rest = set_data.rest_seconds
@@ -630,6 +692,8 @@ async def update_workout_session(
                                 db.add(workout_set)
             else:
                 # New exercise
+                if not exercise_data.name or not str(exercise_data.name).strip():
+                    raise ValueError("Укажите название упражнения")
                 catalog_row = await resolve_session_catalog_row(
                     db,
                     user_id,
@@ -646,7 +710,7 @@ async def update_workout_session(
                 exercise = WorkoutSessionExercise(
                     session_id=session.id,
                     name=exercise_data.name,
-                    order=exercise_data.order,
+                    order=exercise_data.order if exercise_data.order is not None else 0,
                     notes=exercise_data.notes,
                     exercise_type=new_type,
                     equipment=exercise_data.equipment,
@@ -727,6 +791,8 @@ async def complete_workout_session(
     # move completed_at forward or recompute the duration from a later clock.
     if getattr(session, "status", None) == WorkoutSessionStatus.COMPLETED:
         return session
+    if getattr(session, "status", None) == WorkoutSessionStatus.CANCELLED:
+        raise ValueError("Нельзя завершить отменённую тренировку")
 
     completed_sets = [s for ex in session.exercises for s in ex.sets if s.is_completed]
     total_sets = [s for ex in session.exercises for s in ex.sets]
@@ -769,6 +835,10 @@ async def cancel_workout_session(db: AsyncSession, session_id: int, user_id: int
     session = await get_workout_session(db, session_id, user_id)
     if not session:
         return None
+    if getattr(session, "status", None) == WorkoutSessionStatus.CANCELLED:
+        return session
+    if getattr(session, "status", None) != WorkoutSessionStatus.ACTIVE:
+        raise ValueError("Нельзя отменить завершённую тренировку")
 
     session.status = WorkoutSessionStatus.CANCELLED
     completed_at = datetime.now(timezone.utc)
@@ -889,6 +959,8 @@ async def get_workout_history_stats(
         total_duration_seconds += session.duration_seconds or 0
         for exercise in session.exercises or []:
             for set_ in exercise.sets or []:
+                if _is_warmup_set(getattr(set_, "set_type", None)):
+                    continue
                 total_sets += 1
                 if set_.is_completed:
                     completed_sets += 1
@@ -937,6 +1009,7 @@ async def update_set_completion(
         .where(
             WorkoutSet.id == set_id,
             WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.ACTIVE,
         )
     )
     workout_set = result.scalar_one_or_none()
@@ -995,6 +1068,7 @@ async def delete_workout_set(
         .where(
             WorkoutSet.id == set_id,
             WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.ACTIVE,
         )
     )
     workout_set = result.scalar_one_or_none()
@@ -1053,6 +1127,7 @@ async def create_session_set(
         .where(
             WorkoutSessionExercise.id == exercise_id,
             WorkoutSession.user_id == user_id,
+            WorkoutSession.status == WorkoutSessionStatus.ACTIVE,
         )
         .options(
             selectinload(WorkoutSessionExercise.sets),
@@ -1210,6 +1285,7 @@ async def add_exercise_to_session(
                     set_number=ps.set_number,
                     reps=None if is_cardio else ps.reps,
                     weight_kg=None if is_cardio else ps.weight_kg,
+                    set_type=ps.set_type or "normal",
                     rest_seconds=rest,
                     duration_seconds=ps.duration_seconds if is_cardio else None,
                     distance_m=ps.distance_m if is_cardio else None,
@@ -1456,8 +1532,8 @@ async def replace_session_exercise(
 
 # ===== Exercise Catalog =====
 WORKOUT_GOAL_SETTINGS = {
-    "strength": {"default_sets": 3, "default_reps": 5, "default_rest_seconds": 90},
-    "hypertrophy": {"default_sets": 3, "default_reps": 10, "default_rest_seconds": 60},
+    "strength": {"default_sets": 3, "default_reps": 5, "default_rest_seconds": 150},
+    "hypertrophy": {"default_sets": 3, "default_reps": 10, "default_rest_seconds": 90},
     "endurance": {"default_sets": 2, "default_reps": 15, "default_rest_seconds": 45},
 }
 
@@ -1768,6 +1844,7 @@ async def build_session_exercises_from_template(
                     set_number=ps.set_number,
                     reps=ps.reps,
                     weight_kg=ps.weight_kg,
+                    set_type=ps.set_type or "normal",
                     rest_seconds=ex.rest_seconds,
                 )
                 for ps in past_sets[:target_sets]
@@ -1866,6 +1943,7 @@ async def build_workout_session(
                         set_number=ps.set_number,
                         reps=None if is_cardio else ps.reps,
                         weight_kg=None if is_cardio else ps.weight_kg,
+                        set_type=ps.set_type or "normal",
                         rest_seconds=rest_seconds,
                         duration_seconds=ps.duration_seconds if is_cardio else None,
                         distance_m=ps.distance_m if is_cardio else None,
@@ -1890,6 +1968,38 @@ async def build_workout_session(
     return await get_workout_session(db, session.id, user_id)
 
 
+QUICK_START_PREFERRED_KEYWORDS = {
+    "quadriceps": ("фронтальные приседания", "приседания со штангой", "приседания в смите", "жим ногами"),
+    "glutes": ("ягодичный мостик со штангой", "румынская тяга", "ягодичный мостик с гантелями", "жим ногами"),
+    "chest": ("жим штанги лежа", "жим гантелей лежа", "жим в хаммере"),
+    "back": ("подтягивания", "тяга штанги в наклоне", "тяга верхнего блока", "тяга т-грифа"),
+    "shoulders": ("армейский жим стоя", "жим гантелей сидя", "жим арнольда", "армейский жим сидя"),
+    "biceps": ("подъем штанги на бицепс", "подъём штанги на бицепс", "сгибания рук с гантелями", "молот"),
+    "triceps": ("разгибания на блоке", "французский жим", "жим узким хватом"),
+    "abs": ("подъем ног", "подъём ног", "скручивания", "планка"),
+}
+QUICK_START_EQUIPMENT_PRIORITY = {
+    "barbell": 0,
+    "dumbbell": 1,
+    "machine": 2,
+    "plate_loaded": 3,
+    "smith_machine": 4,
+    "hammer": 5,
+    "cable": 6,
+    "bodyweight": 7,
+    "kettlebell": 8,
+}
+
+
+def _quick_start_rank(exercise: ExerciseCatalog, group: str) -> tuple:
+    name = (exercise.name or "").lower()
+    preferred = QUICK_START_PREFERRED_KEYWORDS.get(group, ())
+    for index, keyword in enumerate(preferred):
+        if keyword in name:
+            return (0, index, QUICK_START_EQUIPMENT_PRIORITY.get(exercise.equipment, 99), exercise.id or 0)
+    return (1, 0, QUICK_START_EQUIPMENT_PRIORITY.get(exercise.equipment, 99), exercise.id or 0)
+
+
 async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool = False) -> List[ExerciseCatalog]:
     """The catalog picks a quick start is built from, for a goal.
 
@@ -1901,6 +2011,10 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
     variant, which keeps the compound lifts and drops the accessories. It is
     the same selection the coach is asked to trim, so the plan and the session
     agree on what "shorter" means.
+
+    Selection is ranked by movement quality (barbell/base lifts first) instead
+    of alphabetical order, which used to put Bulgarian split squats and
+    machine presses into a "strength" quick start.
     """
     selected: List[ExerciseCatalog] = []
     for group in MAJOR_MUSCLE_GROUPS:
@@ -1910,14 +2024,14 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
                 ExerciseCatalog.muscle_group == group,
                 ExerciseCatalog.is_compound.is_(True),
                 ExerciseCatalog.is_active.is_(True),
+                ExerciseCatalog.user_id.is_(None),
             )
             .options(selectinload(ExerciseCatalog.muscle_targets))
-            .order_by(ExerciseCatalog.name)
-            .limit(1)
         )
-        ex = result.scalar_one_or_none()
-        if ex:
-            selected.append(ex)
+        candidates = list(result.scalars().all())
+        if candidates:
+            candidates.sort(key=lambda ex: _quick_start_rank(ex, group))
+            selected.append(candidates[0])
 
     if not reduce and goal in ("hypertrophy", "endurance"):
         for group in ("biceps", "triceps", "abs"):
@@ -1927,14 +2041,15 @@ async def select_quick_start_exercises(db: AsyncSession, goal: str, reduce: bool
                     ExerciseCatalog.muscle_group == group,
                     ExerciseCatalog.is_compound.is_(False),
                     ExerciseCatalog.is_active.is_(True),
+                    ExerciseCatalog.exercise_type == "weight_reps",
+                    ExerciseCatalog.user_id.is_(None),
                 )
                 .options(selectinload(ExerciseCatalog.muscle_targets))
-                .order_by(ExerciseCatalog.name)
-                .limit(1)
             )
-            ex = result.scalar_one_or_none()
-            if ex:
-                selected.append(ex)
+            candidates = list(result.scalars().all())
+            if candidates:
+                candidates.sort(key=lambda ex: _quick_start_rank(ex, group))
+                selected.append(candidates[0])
 
     return selected
 
@@ -1969,9 +2084,10 @@ async def quick_start_workout(
     default_reps = settings["default_reps"]
     default_rest = settings["default_rest_seconds"]
 
+    quick_labels = {"strength": "силовая тренировка", "hypertrophy": "гипертрофия", "endurance": "выносливость"}
     session = WorkoutSession(
         user_id=user_id,
-        name=f"Quick-start: {goal.title()} Workout" + (" (reduced)" if reduce else ""),
+        name=f"Quick-start: {quick_labels.get(goal, goal)}" + (" (сокращённая)" if reduce else ""),
         started_at=datetime.now(timezone.utc),
         status=WorkoutSessionStatus.ACTIVE,
     )
@@ -1980,14 +2096,20 @@ async def quick_start_workout(
 
     for i, ex in enumerate(selected):
         ex_type = ex.exercise_type or "weight_reps"
+        is_duration = ex_type in ("duration_only", "duration_distance")
         ex_rest = _default_exercise_rest(ex_type, default_rest)
+        notes = (
+            f"{ex.muscle_group} / {ex.equipment} | 1 подход"
+            if is_duration
+            else f"{ex.muscle_group} / {ex.equipment} | {default_sets}x{default_reps}"
+        )
         exercise = WorkoutSessionExercise(
             session_id=session.id,
             name=ex.name,
             order=i,
             exercise_type=ex_type,
             equipment=ex.equipment,
-            notes=f"{ex.muscle_group} / {ex.equipment} | {default_sets}x{default_reps}",
+            notes=notes,
             rest_seconds=ex_rest,
         )
         assign_session_snapshot(exercise, ex)
@@ -1995,6 +2117,28 @@ async def quick_start_workout(
         await db.flush()
 
         past_sets = await get_last_exercise_sets(db, user_id, ex.name, catalog_id=ex.id)
+        if is_duration:
+            default_duration = 60 if ex_type == "duration_only" else 600
+            default_distance = 3000.0 if ex_type == "duration_distance" else None
+            last = past_sets[0] if past_sets else None
+            db.add(
+                WorkoutSet(
+                    exercise_id=exercise.id,
+                    set_number=1,
+                    reps=None,
+                    weight_kg=None,
+                    rest_seconds=0,
+                    duration_seconds=(
+                        (last.duration_seconds if last and last.duration_seconds else default_duration)
+                    ),
+                    distance_m=(
+                        (last.distance_m if last and last.distance_m else default_distance)
+                        if ex_type == "duration_distance" else None
+                    ),
+                )
+            )
+            continue
+
         target_sets = default_sets
         if past_sets:
             for ps in past_sets[:target_sets]:
@@ -2004,6 +2148,7 @@ async def quick_start_workout(
                         set_number=ps.set_number,
                         reps=ps.reps,
                         weight_kg=ps.weight_kg,
+                        set_type=ps.set_type or "normal",
                         rest_seconds=default_rest,
                     )
                 )
@@ -2072,6 +2217,7 @@ async def get_workout_statistics(
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
             WorkoutSet.is_completed,
             WorkoutSet.weight_kg.isnot(None),
+            WORKING_SET_FILTER,
         )
     )
     volume_data = volume_result.first()
@@ -2111,6 +2257,7 @@ async def get_workout_statistics(
             WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
             WorkoutSet.is_completed,
             WorkoutSet.weight_kg.isnot(None),
+            WORKING_SET_FILTER,
         )
         .group_by(WorkoutSessionExercise.name)
         .order_by(
@@ -2129,14 +2276,28 @@ async def get_workout_statistics(
         for row in muscle_group_result.all()
     ]
 
-    # Personal records (best estimated 1RM per exercise across all completed sessions)
-    records_result = await db.execute(
+    # Personal records: all fields come from the single set with the best
+    # estimated 1RM. Independent MAX(weight), MAX(reps) and MAX(date) could
+    # stitch together a combination the user never performed.
+    e1rm_expr = WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)
+    pr_subq = (
         select(
-            WorkoutSessionExercise.name,
-            func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).label("best_e1rm"),
-            func.max(WorkoutSet.weight_kg).label("best_weight"),
-            func.max(WorkoutSet.reps).label("best_reps"),
-            func.max(WorkoutSession.completed_at).label("achieved_at"),
+            WorkoutSessionExercise.name.label("name"),
+            e1rm_expr.label("best_e1rm"),
+            WorkoutSet.weight_kg.label("best_weight"),
+            WorkoutSet.reps.label("best_reps"),
+            WorkoutSession.completed_at.label("achieved_at"),
+            func.row_number()
+            .over(
+                partition_by=WorkoutSessionExercise.name,
+                order_by=(
+                    e1rm_expr.desc(),
+                    WorkoutSet.weight_kg.desc(),
+                    WorkoutSet.reps.desc(),
+                    WorkoutSession.completed_at.desc(),
+                ),
+            )
+            .label("rn"),
         )
         .select_from(WorkoutSessionExercise)
         .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
@@ -2148,9 +2309,20 @@ async def get_workout_statistics(
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.weight_kg > 0,
             WorkoutSet.reps.isnot(None),
+            WORKING_SET_FILTER,
         )
-        .group_by(WorkoutSessionExercise.name)
-        .order_by(func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).desc())
+        .subquery()
+    )
+    records_result = await db.execute(
+        select(
+            pr_subq.c.name,
+            pr_subq.c.best_e1rm,
+            pr_subq.c.best_weight,
+            pr_subq.c.best_reps,
+            pr_subq.c.achieved_at,
+        )
+        .where(pr_subq.c.rn == 1)
+        .order_by(pr_subq.c.best_e1rm.desc())
         .limit(10)
     )
     personal_records = [
@@ -2585,6 +2757,7 @@ async def get_filtered_tonnage(
             WorkoutSet.is_completed.is_(True),
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
+            WORKING_SET_FILTER,
         )
         .group_by(WorkoutSession.id, WorkoutSession.duration_seconds)
     )
@@ -2699,6 +2872,7 @@ async def get_filtered_tonnage(
             WorkoutSet.is_completed.is_(True),
             WorkoutSet.weight_kg.isnot(None),
             WorkoutSet.reps.isnot(None),
+            WORKING_SET_FILTER,
         )
         .group_by(
             WorkoutSession.id,
@@ -2874,6 +3048,32 @@ async def get_filtered_tonnage(
     }
 
 
+def _is_warmup_set(set_type: Optional[str]) -> bool:
+    return (set_type or "normal").strip().lower() == "warmup"
+
+
+# SQL predicate matching working (non-warmup) sets. NULL legacy rows are kept.
+WORKING_SET_FILTER = or_(
+    WorkoutSet.set_type.is_(None),
+    func.lower(WorkoutSet.set_type) != "warmup",
+)
+
+
+CARDIO_EQUIPMENT = {
+    "treadmill", "bike", "elliptical", "rower", "stair_climber",
+    "jump_rope", "outdoor", "air_bike", "ski_erg", "skillmill",
+}
+
+
+def _is_cardio_exercise(exercise: Any) -> bool:
+    ex_type = getattr(exercise, "exercise_type", None) or "weight_reps"
+    if ex_type == "weight_reps":
+        return False
+    if ex_type == "duration_distance":
+        return True
+    return (getattr(exercise, "equipment", None) or "") in CARDIO_EQUIPMENT
+
+
 def estimate_one_rep_max(weight_kg: Optional[float], reps: Optional[int]) -> float:
     """Epley formula: estimated 1RM from a single set."""
     if not weight_kg or not reps:
@@ -2885,6 +3085,8 @@ def _session_tonnage(exercises: List[WorkoutSessionExercise], only_completed: bo
     total = 0.0
     for exercise in exercises or []:
         for workout_set in exercise.sets or []:
+            if _is_warmup_set(getattr(workout_set, "set_type", None)):
+                continue
             if only_completed and not workout_set.is_completed:
                 continue
             total += (workout_set.weight_kg or 0) * (workout_set.reps or 0)
@@ -2895,6 +3097,8 @@ def _session_best_set(exercises: List[WorkoutSessionExercise]) -> Optional[dict]
     best = None
     for exercise in exercises or []:
         for workout_set in exercise.sets or []:
+            if _is_warmup_set(getattr(workout_set, "set_type", None)):
+                continue
             if not workout_set.is_completed:
                 continue
             if not workout_set.weight_kg or not workout_set.reps:
@@ -3007,9 +3211,14 @@ async def get_workout_session_detail(
     cardio_distance_m = 0.0
     cardio_exercises_count = 0
     for exercise in exercises:
-        if (exercise.exercise_type or "weight_reps") != "weight_reps":
+        # duration_only holds (planks) are not cardio: count cardio only for
+        # actual cardio movements so a strength session with a plank is not
+        # reported as "кардио 1:00".
+        if _is_cardio_exercise(exercise):
             cardio_exercises_count += 1
         for workout_set in exercise.sets or []:
+            if _is_warmup_set(getattr(workout_set, "set_type", None)):
+                continue
             metrics["total_sets"] += 1
             if not workout_set.is_completed:
                 continue
@@ -3086,6 +3295,7 @@ async def get_workout_session_detail(
                 WorkoutSet.is_completed.is_(True),
                 WorkoutSet.weight_kg.isnot(None),
                 WorkoutSet.reps.isnot(None),
+                WORKING_SET_FILTER,
             )
             .group_by(WorkoutSessionExercise.session_id, WorkoutSessionExercise.name)
         )
@@ -3163,6 +3373,8 @@ async def get_workout_session_detail(
         cardio_duration = 0
         cardio_distance = 0.0
         for workout_set in exercise.sets or []:
+            if _is_warmup_set(getattr(workout_set, "set_type", None)):
+                continue
             total += 1
             if not workout_set.is_completed:
                 continue
@@ -3217,6 +3429,7 @@ async def get_workout_session_detail(
                         "weight_kg": workout_set.weight_kg,
                         "reps": workout_set.reps,
                         "rpe": workout_set.rpe,
+                        "set_type": workout_set.set_type,
                         "is_completed": workout_set.is_completed,
                         "rest_seconds": workout_set.rest_seconds,
                         "rest_time_seconds": workout_set.rest_time_seconds,
@@ -3329,21 +3542,29 @@ async def get_last_exercise_sets(
             if _exercise_matches_history_identity(ex, target, catalog_id)
         ]
 
-    # Last session (started_at desc) that has any weight > 0 for the exercise.
+    def working_sets(sets):
+        # Only performed working sets are history to prefill from: a planned
+        # but unchecked weight or a warmup set must not become next session's
+        # working target.
+        usable = [
+            s for s in sets
+            if s.is_completed and not _is_warmup_set(getattr(s, "set_type", None))
+        ]
+        if any(
+            (s.weight_kg is not None and s.weight_kg > 0)
+            or (s.duration_seconds is not None and s.duration_seconds > 0)
+            or (s.distance_m is not None and s.distance_m > 0)
+            for s in usable
+        ):
+            return sorted(usable, key=lambda s: s.set_number)
+        return []
+
+    # Last session (started_at desc) that has any completed working set.
     for session in sessions:
         for ex in matching_exercises(session):
-            sets = sorted(ex.sets, key=lambda s: s.set_number)
-            if any(
-                (s.weight_kg is not None and s.weight_kg > 0)
-                or (s.duration_seconds is not None and s.duration_seconds > 0)
-                or (s.distance_m is not None and s.distance_m > 0)
-                for s in sets
-            ):
-                return sets
-
-    # Fallback to the first session found if none have weights > 0.
-    for ex in matching_exercises(sessions[0]):
-        return sorted(ex.sets, key=lambda s: s.set_number)
+            usable = working_sets(ex.sets or [])
+            if usable:
+                return usable
 
     return []
 
@@ -3385,6 +3606,7 @@ async def get_exercise_progress(
         )
         .options(selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets))
         .order_by(WorkoutSession.started_at.asc())
+        .distinct()
     )
     sessions = sessions_result.scalars().all()
 
@@ -3402,17 +3624,22 @@ async def get_exercise_progress(
         if not session_date:
             continue
 
-        # Find the exercise in this session
-        exercise = None
-        for ex in session.exercises:
-            if _exercise_matches_history_identity(ex, target, catalog_id):
-                exercise = ex
-                break
-
-        if not exercise:
+        # Find every occurrence of the exercise in this session (a replaced or
+        # repeated exercise can appear twice); aggregate their sets instead of
+        # losing the second one.
+        matching = [
+            ex for ex in session.exercises
+            if _exercise_matches_history_identity(ex, target, catalog_id)
+        ]
+        if not matching:
             continue
 
-        completed_sets = [s for s in exercise.sets if s.is_completed and s.weight_kg and s.weight_kg > 0 and s.reps]
+        completed_sets = [
+            s for ex in matching for s in (ex.sets or [])
+            if s.is_completed
+            and not _is_warmup_set(getattr(s, "set_type", None))
+            and s.weight_kg and s.weight_kg > 0 and s.reps
+        ]
         if not completed_sets:
             # Bodyweight or no weighted sets
             continue

@@ -750,6 +750,10 @@ async def retry_meal_analysis(
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return None
+    # The endpoint checked the meal before waiting on the user row lock; refresh
+    # it so a concurrent retry/completion that happened while we waited is seen
+    # instead of acting on the stale identity-map instance.
+    await db.refresh(meal)
 
     if not meal.photo_path or not os.path.exists(meal.photo_path):
         logger.error(f"[Retry] Photo file missing for meal {meal_id}")
