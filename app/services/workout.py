@@ -1040,6 +1040,7 @@ async def create_session_set(
     calories: Optional[int] = None,
     avg_heart_rate: Optional[int] = None,
     set_type: Optional[str] = None,
+    rpe: Optional[float] = None,
 ) -> Optional[WorkoutSet]:
     """Add a single set to an existing session exercise.
 
@@ -1111,6 +1112,7 @@ async def create_session_set(
         set_number=set_number,
         weight_kg=weight_kg,
         reps=reps,
+        rpe=rpe,
         set_type=set_type or "normal",
         rest_seconds=rest_seconds,
         duration_seconds=duration_seconds,

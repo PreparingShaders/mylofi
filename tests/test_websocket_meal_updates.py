@@ -15,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.db.session import get_db
 from app.main import app
 from app.models import MealStatus
 from app.services import nutrition
@@ -47,6 +46,29 @@ class FakeSession:
 
     async def execute(self, statement):
         return FakeResult(self._user)
+
+
+class FakeSessionFactory:
+    """Async context manager mimicking async_session_maker()."""
+
+    def __init__(self, user):
+        self._user = user
+
+    def __call__(self):
+        return self
+
+    async def __aenter__(self):
+        return FakeSession(self._user)
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+def _use_fake_ws_db(monkeypatch, user_id=7):
+    monkeypatch.setattr(
+        "app.api.v1.routes.ws.async_session_maker",
+        FakeSessionFactory(FakeUser(user_id)),
+    )
 
 
 class FakeSocket:
@@ -144,29 +166,23 @@ async def test_notify_meal_analysis_update_never_raises(monkeypatch):
     )
 
 
-def test_websocket_answers_ping_with_pong():
+def test_websocket_answers_ping_with_pong(monkeypatch):
     token = create_access_token({"sub": "7"})
-    app.dependency_overrides[get_db] = lambda: FakeSession(FakeUser(7))
-    try:
-        client = TestClient(app)
-        with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
-            websocket.send_text(json.dumps({"type": "ping"}))
-            assert websocket.receive_json() == {"type": "pong"}
-    finally:
-        app.dependency_overrides.pop(get_db, None)
+    _use_fake_ws_db(monkeypatch)
+    client = TestClient(app)
+    with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
+        websocket.send_text(json.dumps({"type": "ping"}))
+        assert websocket.receive_json() == {"type": "pong"}
 
 
-def test_websocket_refuses_an_invalid_token():
-    app.dependency_overrides[get_db] = lambda: FakeSession(FakeUser(7))
-    try:
-        client = TestClient(app)
-        with pytest.raises(WebSocketDisconnect) as excinfo:
-            with client.websocket_connect("/api/v1/ws?token=not-a-token") as websocket:
-                websocket.receive_json()
-        # 4001 tells the client that reconnecting with this token is pointless.
-        assert excinfo.value.code == 4001
-    finally:
-        app.dependency_overrides.pop(get_db, None)
+def test_websocket_refuses_an_invalid_token(monkeypatch):
+    _use_fake_ws_db(monkeypatch)
+    client = TestClient(app)
+    with pytest.raises(WebSocketDisconnect) as excinfo:
+        with client.websocket_connect("/api/v1/ws?token=not-a-token") as websocket:
+            websocket.receive_json()
+    # 4001 tells the client that reconnecting with this token is pointless.
+    assert excinfo.value.code == 4001
 
 
 def test_the_client_addresses_the_registered_websocket_route():
@@ -208,40 +224,34 @@ def test_the_client_addresses_the_registered_websocket_route():
     )
 
 
-def test_an_unknown_websocket_path_is_refused_before_the_handshake():
+def test_an_unknown_websocket_path_is_refused_before_the_handshake(monkeypatch):
     """What the browser reports as 403: a close before the handshake."""
-    app.dependency_overrides[get_db] = lambda: FakeSession(FakeUser(7))
-    try:
-        client = TestClient(app)
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect("/api/v1?token=whatever") as websocket:
-                websocket.receive_json()
-    finally:
-        app.dependency_overrides.pop(get_db, None)
+    _use_fake_ws_db(monkeypatch)
+    client = TestClient(app)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/v1?token=whatever") as websocket:
+            websocket.receive_json()
 
 
-def test_the_push_reaches_a_connected_client():
+def test_the_push_reaches_a_connected_client(monkeypatch):
     """The whole chain: the endpoint registers the socket, the push finds it."""
     from app.ws.manager import manager
 
     token = create_access_token({"sub": "7"})
-    app.dependency_overrides[get_db] = lambda: FakeSession(FakeUser(7))
-    try:
-        client = TestClient(app)
-        with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
-            asyncio.run(
-                manager.notify_meal_update(
-                    db=None,
-                    meal_id=42,
-                    status=MealStatus.COMPLETED,
-                    user_id=7,
-                    dish_name="Овсянка",
-                )
+    _use_fake_ws_db(monkeypatch)
+    client = TestClient(app)
+    with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
+        asyncio.run(
+            manager.notify_meal_update(
+                db=None,
+                meal_id=42,
+                status=MealStatus.COMPLETED,
+                user_id=7,
+                dish_name="Овсянка",
             )
-            message = websocket.receive_json()
-            assert message["type"] == "meal_update"
-            assert message["payload"]["meal_id"] == 42
-            assert message["payload"]["status"] == "completed"
-            assert message["payload"]["dish_name"] == "Овсянка"
-    finally:
-        app.dependency_overrides.pop(get_db, None)
+        )
+        message = websocket.receive_json()
+        assert message["type"] == "meal_update"
+        assert message["payload"]["meal_id"] == 42
+        assert message["payload"]["status"] == "completed"
+        assert message["payload"]["dish_name"] == "Овсянка"

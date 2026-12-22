@@ -117,8 +117,17 @@ async def create_user_tokens(db: AsyncSession, user: User) -> tuple[str, str]:
 
 
 async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
-    """Revoke a refresh token"""
+    """Revoke a refresh token and drop its rotation-grace record.
+
+    Without removing RotatedRefreshToken, logout left a 10-second window in
+    which replaying the old cookie still minted a fresh token pair.
+    """
     token_hash = hash_token(refresh_token)
+    await db.execute(
+        delete(RotatedRefreshToken).where(
+            RotatedRefreshToken.old_token_hash == token_hash
+        )
+    )
     result = await db.execute(
         select(RefreshToken).where(RefreshToken.token_hash == token_hash)
     )
@@ -127,6 +136,7 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token: str) -> bool:
         db_token.revoked = True
         await db.commit()
         return True
+    await db.commit()
     return False
 
 

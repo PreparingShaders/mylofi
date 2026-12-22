@@ -1,21 +1,21 @@
 import json
 import logging
 
-from app.db.session import get_db
+from app.db.session import async_session_maker
 from app.ws.manager import get_websocket_user, manager
 from fastapi import (
     APIRouter,
-    Depends,
     Query,
     WebSocket,
     WebSocketDisconnect,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 WS_CLOSE_UNAUTHORIZED = 4001
+WS_CLOSE_TOO_MANY = 4008
+MAX_WS_CONNECTIONS_PER_USER = 5
 
 
 # ===== WebSocket =====
@@ -23,7 +23,6 @@ WS_CLOSE_UNAUTHORIZED = 4001
 async def websocket_endpoint(
     websocket: WebSocket,
     token: str = Query(...),
-    db: AsyncSession = Depends(get_db),
 ):
     """Live channel for background-analysis updates.
 
@@ -33,13 +32,22 @@ async def websocket_endpoint(
     is why the handshake is deliberately cheap and the ping/pong exchange is
     the only traffic it expects.
     """
-    user_id = await get_websocket_user(websocket, db, token)
+    # Authenticate with a short-lived session: a request-scoped DB dependency
+    # would keep a pool connection occupied for the whole lifetime of the
+    # socket, so ~30 open sockets could exhaust the pool for the entire API.
+    async with async_session_maker() as db:
+        user_id = await get_websocket_user(websocket, db, token)
     if not user_id:
         # Accepted first, closed second: a browser can only report a close
         # code when the handshake succeeded, and 4001 tells the client that
         # retrying with this token is pointless.
         await websocket.accept()
         await websocket.close(code=WS_CLOSE_UNAUTHORIZED, reason="Invalid or expired token")
+        return
+
+    if manager.connection_count(user_id) >= MAX_WS_CONNECTIONS_PER_USER:
+        await websocket.accept()
+        await websocket.close(code=WS_CLOSE_TOO_MANY, reason="Too many connections")
         return
 
     await manager.connect(websocket, user_id)

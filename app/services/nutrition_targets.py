@@ -53,9 +53,12 @@ SODIUM_MG_DEFAULT = 2000.0
 
 KCAL_PER_G = {"protein": 4, "fat": 9, "carbs": 4}
 
-AGE_MIN, AGE_MAX = 10, 100
+AGE_MIN, AGE_MAX = 18, 100
 HEIGHT_MIN_CM, HEIGHT_MAX_CM = 100.0, 250.0
 WEIGHT_MIN_KG, WEIGHT_MAX_KG = 30.0, 300.0
+# Mifflin-St Jeor is an adult formula; below this floor a target is unsafe to
+# present as a daily norm without medical supervision.
+MIN_CALORIES = 1200
 
 __all__ = [
     "ACTIVITY_FACTORS",
@@ -145,13 +148,13 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 def _round_half_up(value: float) -> int:
-    """Round halves away from zero, matching JS ``Math.round``.
+    """Round halves towards +infinity, matching JS ``Math.round``.
 
-    Python's built-in ``round`` is banker's rounding, so 372.5 would become 372
-    here and 373 in the browser. Using one rule on both sides keeps the live
-    preview and the persisted targets identical.
+    Python's built-in ``round`` uses banker's rounding, so 372.5 would become 372
+    here and 373 in the browser. ``floor(x + 0.5)`` matches JS for the positive
+    nutrition values and for negative halves too.
     """
-    return int(math.floor(value + 0.5)) if value >= 0 else -int(math.floor(-value + 0.5))
+    return int(math.floor(value + 0.5))
 
 
 def calculate_macro_targets(
@@ -184,16 +187,25 @@ def calculate_macro_targets(
     bmr = max(bmr, 0.0)
 
     tdee = bmr * ACTIVITY_FACTORS[activity]
-    calories = _round_half_up(tdee * GOAL_CALORIE_FACTORS[target])
+    raw_calories = _round_half_up(tdee * GOAL_CALORIE_FACTORS[target])
+    calories = max(raw_calories, MIN_CALORIES)
 
     protein = _round_half_up(weight * PROTEIN_GRAMS_PER_KG[target])
     fat = _round_half_up(calories * FAT_CALORIE_RATIO / KCAL_PER_G["fat"])
-    # Carbs close the gap the protein and fat shares leave, but never below a
-    # 10% floor, so rounding can never produce an incoherent split.
+    # Protein + fat must fit inside the energy budget. For very heavy profiles
+    # on a deficit (or a clamped low target) the fixed gram targets can exceed
+    # it; scale both down proportionally so the macro sum stays coherent.
+    used = protein * KCAL_PER_G["protein"] + fat * KCAL_PER_G["fat"]
+    budget = calories * 0.90
+    if used > budget and used > 0:
+        scale = budget / used
+        protein = int(math.floor(protein * scale))
+        fat = int(math.floor(fat * scale))
     carbs = _round_half_up(
-        (calories - protein * KCAL_PER_G["protein"] - fat * KCAL_PER_G["fat"]) / KCAL_PER_G["carbs"]
+        (calories - protein * KCAL_PER_G["protein"] - fat * KCAL_PER_G["fat"])
+        / KCAL_PER_G["carbs"]
     )
-    carbs = max(carbs, _round_half_up(calories * 0.1 / KCAL_PER_G["carbs"]))
+    carbs = max(carbs, 0)
 
     return MacroTargets(
         bmr=_round_half_up(bmr),
@@ -250,7 +262,7 @@ def calculate_reference_nutrient_targets(
     except (TypeError, ValueError):
         kcal = None
 
-    if kcal is None or kcal <= 0:
+    if kcal is None or not math.isfinite(kcal) or kcal <= 0:
         fiber_g: Optional[float] = None
         sugar_g: Optional[float] = None
     else:

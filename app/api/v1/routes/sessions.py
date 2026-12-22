@@ -522,6 +522,7 @@ async def create_set_endpoint(
         set_data.calories,
         set_data.avg_heart_rate,
         set_data.set_type,
+        set_data.rpe,
     )
     if not workout_set:
         raise HTTPException(

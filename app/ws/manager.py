@@ -20,6 +20,9 @@ class ConnectionManager:
         self.active_connections[user_id].add(websocket)
         self.connection_user[websocket] = user_id
 
+    def connection_count(self, user_id: int) -> int:
+        return len(self.active_connections.get(user_id, ()))
+
     def disconnect(self, websocket: WebSocket):
         user_id = self.connection_user.pop(websocket, None)
         if user_id and user_id in self.active_connections:

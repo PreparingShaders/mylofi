@@ -86,12 +86,45 @@ async def update_current_user(
     update_data = user_data.model_dump(exclude_unset=True)
     measured_on = update_data.pop("measured_on", None)
     tz_offset = update_data.pop("tz_offset", None)
+    weight_present = "weight_kg" in update_data
+    weight_kg = update_data.pop("weight_kg", None)
 
     if "push_subscription" in update_data:
         current_user.push_subscription = update_data.pop("push_subscription")
 
-    if "weight_kg" in update_data:
-        weight_kg = update_data.pop("weight_kg")
+    # Explicitly writing target_* through this generic endpoint switches the
+    # profile into manual mode; otherwise the next weighing would silently
+    # overwrite these values with the formula again.
+    target_fields = {
+        "target_calories",
+        "target_protein_g",
+        "target_fat_g",
+        "target_carbs_g",
+    }
+    if target_fields.intersection(update_data):
+        current_user.targets_manual = True
+
+    # Persona and manner keys are validated as enums, so they arrive as members:
+    # store the plain values the columns and the prompt builder both work with.
+    for field in ("ai_persona", "ai_address_style", "ai_response_length"):
+        value = update_data.get(field)
+        if isinstance(value, (AiPersona, AiAddressStyle, AiResponseLength)):
+            update_data[field] = value.value
+
+    # A persona switch to anything but "custom" retires the custom wording, so
+    # switching back does not silently revive an instruction the user left behind.
+    if (
+        "ai_persona" in update_data
+        and update_data["ai_persona"] != AiPersona.CUSTOM.value
+    ):
+        update_data["ai_persona_custom_text"] = None
+
+    # Apply profile fields first so a weight update in the same request
+    # recalculates the formula from the NEW goal/activity/height/age/gender.
+    for field, value in update_data.items():
+        setattr(current_user, field, value)
+
+    if weight_present:
         if weight_kg is None:
             current_user.weight_kg = None
         else:
@@ -109,24 +142,9 @@ async def update_current_user(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=str(exc),
                 )
-
-    # Persona and manner keys are validated as enums, so they arrive as members:
-    # store the plain values the columns and the prompt builder both work with.
-    for field in ("ai_persona", "ai_address_style", "ai_response_length"):
-        value = update_data.get(field)
-        if isinstance(value, (AiPersona, AiAddressStyle, AiResponseLength)):
-            update_data[field] = value.value
-
-    # A persona switch to anything but "custom" retires the custom wording, so
-    # switching back does not silently revive an instruction the user left behind.
-    if (
-        "ai_persona" in update_data
-        and update_data["ai_persona"] != AiPersona.CUSTOM.value
-    ):
-        update_data["ai_persona_custom_text"] = None
-
-    for field, value in update_data.items():
-        setattr(current_user, field, value)
+    elif not current_user.targets_manual:
+        # Goal/activity/body changes must not leave stale formula targets.
+        apply_formula_targets(current_user)
 
     current_user.updated_at = utcnow()
     await db.commit()

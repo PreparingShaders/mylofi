@@ -423,7 +423,7 @@ export const formComponents = {
                                 <div class="grid grid-cols-2 gap-2.5 mt-2.5">
                                     <div>
                                         <label for="anthro-age" class="${labelClass}">Возраст</label>
-                                        <input type="number" inputmode="numeric" id="anthro-age" data-field="age" min="10" max="100" placeholder="30"
+                                        <input type="number" inputmode="numeric" id="anthro-age" data-field="age" min="18" max="100" placeholder="30"
                                                value="${escapeHtml(user.age ?? '')}" class="${fieldClass}">
                                     </div>
                                     <div>

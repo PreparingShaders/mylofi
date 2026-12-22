@@ -5,14 +5,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Substrings that mark a value as an example/placeholder rather than a real
 # secret. A production start must never run with one of these in SECRET_KEY.
-_PLACEHOLDER_SECRET_MARKERS = (
+SECRET_KEY_PLACEHOLDER_MARKERS = (
     "your-",
     "your_",
     "change-in-production",
     "change_in_production",
+    "change-me",
+    "change_me",
+    "changeme",
     "your-super-secret",
     "placeholder",
-    "changeme",
 )
 
 # A signing key shorter than this is brute-forceable; HS256 needs real entropy.
@@ -62,9 +64,9 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"SECRET_KEY must be at least {_MIN_SECRET_KEY_LENGTH} characters long"
             )
-        lowered = value.lower()
-        for marker in _PLACEHOLDER_SECRET_MARKERS:
-            if marker in lowered:
+        lowered = value.lower().replace("-", "_")
+        for marker in SECRET_KEY_PLACEHOLDER_MARKERS:
+            if marker.replace("-", "_") in lowered:
                 raise ValueError(
                     "SECRET_KEY is a placeholder value; generate a real secret "
                     'with: python -c "import secrets;print(secrets.token_urlsafe(48))"'
