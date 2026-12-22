@@ -132,7 +132,7 @@ export class BaseSheet {
             this.today = options.today || nutrition.todayISO();
             this.start = options.start;
             this.end = options.end;
-            this.isRange = options.isRange ?? (nutrition.selectedPeriod !== 'day');
+            this.isRange = options.isRange ?? (nutrition._state?.ui?.selectedPeriod !== 'day');
             this.initialStart = this.start;
             this.initialEnd = this.end;
             this._startChangeHandler = null;
@@ -214,12 +214,14 @@ export class BaseSheet {
 
                 this.close();
 
+                const ui = this.nutrition._state.ui;
                 if (this.isRange) {
-                    this.nutrition.selectedPeriod = 'custom';
-                    this.nutrition.customRange = { start, end };
-                    this.nutrition.selectedDate = end;
+                    ui.selectedPeriod = 'custom';
+                    ui.customRange = { start, end };
+                    ui.selectedDate = end;
                 } else {
-                    this.nutrition.selectedDate = start;
+                    ui.selectedPeriod = 'day';
+                    ui.selectedDate = start;
                 }
 
                 await this.nutrition.render(this.nutrition.app.elements.pageContent, this.nutrition.app);

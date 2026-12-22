@@ -93,7 +93,7 @@ export class MealCard {
                     <div class="meal-card-hero__status-glyph">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
                     </div>
-                    <span class="meal-card-hero__status-label">${isStuck ? 'Анализ застрел' : 'Ошибка анализа'}</span>
+                    <span class="meal-card-hero__status-label">${isStuck ? 'Анализ завис' : 'Ошибка анализа'}</span>
                 </div>
             `
             : `<h3 class="meal-card-hero__name">${escName}</h3>`;

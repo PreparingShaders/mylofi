@@ -147,6 +147,14 @@ export const editMealMethods = {
             this.app.showToast('Блюдо обновлено', 'success');
             await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
         } catch (error) {
+            if (error?.offlineQueued) {
+                // PATCH is already in the offline queue; treat it as saved
+                // locally instead of showing an error and keeping the sheet.
+                this.closeEditMealModal();
+                this.app.showToast('Изменения сохранены локально и отправятся при появлении связи', 'info');
+                await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
+                return;
+            }
             console.error('[Nutrition] Edit meal error:', error);
             this.app.showToast(error?.data?.detail || 'Ошибка сохранения', 'error');
         } finally {

@@ -355,7 +355,7 @@ export const formComponents = {
         `).join('');
 
         const modeButtons = [
-            { value: 'formula', label: 'По формуле', hint: 'Миффлин-Сан Жеор' },
+            { value: 'formula', label: 'По формуле', hint: 'Миффлина — Сан Жеора' },
             { value: 'manual', label: 'Своя норма', hint: 'Ввести КБЖУ самому' },
         ].map(({ value, label, hint }) => `
             <button type="button" data-action="set-anthro-mode" data-mode="${value}" aria-pressed="${value === currentMode}"

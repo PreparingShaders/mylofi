@@ -2579,6 +2579,11 @@ ${allCards.join('')}
             } else if (token && this.isRealSetId(removedSet.id)) {
                 API.delete(`/workouts/sets/${removedSet.id}`, token)
                     .catch(err => {
+                        if (err?.offlineQueued) {
+                            // The deletion is queued; keep the row removed in UI.
+                            app.showToast('Удаление подхода сохранено локально и выполнится при появлении связи', 'info');
+                            return;
+                        }
                         const msg = err?.message || '';
                         const isNotFound = err?.status === 404
                             || msg.toLowerCase().includes('not found')

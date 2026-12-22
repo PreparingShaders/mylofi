@@ -125,7 +125,7 @@ export const Camera = {
             icon.outerHTML = `<svg class="w-8 h-8 text-emerald-400 camera-loading-check-pop" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>`;
         }
         const hintEl = overlay.querySelector('#camera-loading-hint');
-        if (hintEl) hintEl.textContent = 'Анализ завершен!';
+        if (hintEl) hintEl.textContent = 'Анализ завершён!';
     },
 
     /**
@@ -614,7 +614,6 @@ export const Camera = {
             },
             tempId,
             store: 'meals',
-            accessToken: this.app?.state?.tokens?.access || window.App?.state?.tokens?.access || localStorage.getItem('access_token') || null,
         };
 
         await DB.atomicWrite('meals', meal, syncItem);

@@ -310,8 +310,8 @@ const App = {
         this.disconnectRealtime();
         
         // Clean up modules
-        if (window.Nutrition?.destroy) Nutrition.destroy();
-        if (window.Workouts?.destroy) Workouts.destroy();
+        if (typeof Nutrition?.destroy === 'function') Nutrition.destroy();
+        if (typeof Workouts?.destroy === 'function') Workouts.destroy();
         
         // Clear state
         this.state.tokens = { access: null, refresh: null };

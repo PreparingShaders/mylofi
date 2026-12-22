@@ -852,7 +852,23 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                     });
                 } catch (err) {
                     console.error('[Workouts] Delete session failed:', err);
-                    app.showToast(err?.offlineQueued ? 'Офлайн: удаление недоступно, повторите при подключении' : (err?.message || 'Не удалось удалить тренировку'), 'error');
+                    if (err?.offlineQueued) {
+                        // DELETE was queued by the API layer and will run when
+                        // the connection returns; reflect it locally now.
+                        this.forgetAiPlan(sessionId);
+                        this.forgetAiAnalysis(sessionId);
+                        this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
+                        app.showToast('Удаление сохранено локально и выполнится при появлении связи', 'info');
+                        if (app.openWorkoutRoute) {
+                            app.openWorkoutRoute({ view: 'history' });
+                            return;
+                        }
+                        await this.renderHistory(container, app, {
+                            limit: this.historyState?.limit || 20,
+                        });
+                        return;
+                    }
+                    app.showToast(err?.message || 'Не удалось удалить тренировку', 'error');
                 }
             });
         }

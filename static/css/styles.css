@@ -710,10 +710,11 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-card-hero__actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
     flex-shrink: 0;
 }
 .meal-card-hero__action {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -722,6 +723,13 @@ input[type="date"]::-webkit-datetime-edit {
     border-radius: 9999px;
     color: rgba(255, 255, 255, 0.9);
     transition: background-color 0.15s ease, color 0.15s ease;
+}
+/* Keep the visual circle compact while giving the touch target the 44px
+   minimum recommended for mobile controls. */
+.meal-card-hero__action::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
 }
 .meal-card-hero__action:hover {
     background: rgba(0, 0, 0, 0.65);
@@ -2056,10 +2064,12 @@ input[type="date"]::-webkit-datetime-edit {
 }
 
 /* Input focus */
-input, select, textarea:focus {
-    outline: none;
-    ring: 2px;
-    ring-color: #52525b;
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid #71717a;
+    outline-offset: 2px;
+}
+.dark input:focus-visible, .dark select:focus-visible, .dark textarea:focus-visible {
+    outline-color: #a1a1aa;
 }
 
 /* Button press state */

@@ -9,6 +9,7 @@
  */
 import { API } from '../api.js';
 import { Components } from '../components.js';
+import { DB } from '../db.js';
 import { Nutrition } from '../nutrition.js';
 import { Profile } from '../profile.js';
 import { clientTimezone } from '../utils.js';
@@ -88,7 +89,32 @@ export const actionMethods = {
                 );
                 break;
             }
-            case 'logout':
+            case 'logout': {
+                // Logout wipes every user-scoped cache and the offline queue, so
+                // ask first — especially when unsynced work would be lost.
+                let pendingCount = 0;
+                try {
+                    const pending = await DB.getSyncQueuePending();
+                    pendingCount = Array.isArray(pending) ? pending.length : 0;
+                } catch (error) {
+                    pendingCount = 0;
+                }
+                const confirmed = await Components.confirmModal({
+                    title: 'Выйти из аккаунта?',
+                    message: pendingCount > 0
+                        ? `Есть несинхронизированные изменения (${pendingCount}). При выходе они будут потеряны без возможности восстановления.`
+                        : 'Локальные данные этого аккаунта на устройстве будут очищены.',
+                    confirmText: 'Выйти',
+                    confirmClass: 'bg-red-600 hover:bg-red-700 text-white font-semibold',
+                    cancelText: 'Остаться',
+                });
+                if (!confirmed) break;
+
+                const logoutBtn = event?.target?.closest?.('[data-action="logout"]');
+                if (logoutBtn) {
+                    logoutBtn.disabled = true;
+                    logoutBtn.classList.add('opacity-60', 'pointer-events-none');
+                }
                 // The refresh token is an HttpOnly cookie, so clearing memory
                 // is not enough: ask the server to revoke the session and
                 // delete the cookies. The flag covers the offline case.
@@ -107,6 +133,7 @@ export const actionMethods = {
                 this.showScreen('landing');
                 this.renderLanding();
                 break;
+            }
             case 'show-admin':
                 this.showPage('admin');
                 break;
@@ -339,6 +366,10 @@ export const actionMethods = {
     },
 
     openAuthModal(mode = 'login', ctx = {}) {
+        // Guard against double-tap/duplicate opens stacking two modals with the
+        // same element ids and duplicate keydown listeners.
+        const existing = this.elements.modals?.querySelector('.auth-modal') || document.querySelector('.auth-modal');
+        if (existing) return;
         const host = this.elements.modals || document.body;
         const html = Components.authModal(mode, ctx);
         const wrapper = document.createElement('div');

@@ -144,7 +144,7 @@ async def verify_register(
     if stored.expires_at < datetime.now(timezone.utc):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Срок действия кода истёл. Запросите новый код.",
+            detail="Срок действия кода истёк. Запросите новый код.",
         )
 
     if not verify_verification_code(stored.code, verify_data.code):
@@ -315,7 +315,7 @@ async def verify_reset_code(
     if stored.expires_at < datetime.now(timezone.utc):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Срок действия кода истёл. Запросите новый код.",
+            detail="Срок действия кода истёк. Запросите новый код.",
         )
 
     if not verify_verification_code(stored.code, verify_data.code):
@@ -358,7 +358,7 @@ async def reset_password(
     if stored.expires_at < datetime.now(timezone.utc):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Срок действия кода истёл. Запросите новый код.",
+            detail="Срок действия кода истёк. Запросите новый код.",
         )
 
     if not verify_verification_code(stored.code, reset_data.code):

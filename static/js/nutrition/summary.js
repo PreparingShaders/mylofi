@@ -254,7 +254,7 @@ export const summaryMethods = {
         // it predates the structured sections, where one forced pass upgrades
         // the old prose-only card to the current layout.
         if (isRegeneration && cached && cached.available === true && this.hasStructuredSections(cached)) {
-            this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+            this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
             return;
         }
 
@@ -399,7 +399,7 @@ const token = this.app.state.tokens.access;
                 // Old prose-only recaps are allowed one forced pass; a recap that
                 // already has the structured sections stays locked until tomorrow.
                 if (cached && cached.available === true && this.hasStructuredSections(cached)) {
-                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчет будет доступен завтра.', 'info');
+                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
                     return;
                 }
                 this.generateDailySummary(true);

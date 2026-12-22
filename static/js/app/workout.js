@@ -19,7 +19,7 @@ const RESUME_DEBOUNCE_MS = 1000;
 export const workoutMethods = {
     async renderWorkoutScreenSafe(sessionId) {
         if (!sessionId) return;
-        if (window.Workouts && typeof window.Workouts.renderWorkoutScreen === 'function') {
+        if (Workouts && typeof Workouts.renderWorkoutScreen === 'function') {
             let id = sessionId;
             if (typeof id === 'string') {
                 if (id.startsWith('local-')) {
@@ -29,7 +29,7 @@ export const workoutMethods = {
                 }
             }
             try {
-                await window.Workouts.renderWorkoutScreen(this.elements.pageContent, this, id);
+                await Workouts.renderWorkoutScreen(this.elements.pageContent, this, id);
             } catch (e) {
                 console.warn('[App] Failed to auto-resume workout session:', e);
             }

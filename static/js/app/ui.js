@@ -214,6 +214,10 @@ export const uiMethods = {
     async renderPage(pageName) {
         const container = this.elements.pageContent;
         if (!container) return;
+        // A render generation token: slow async renders (e.g. Nutrition waits on
+        // several API calls) must not overwrite a newer screen the user already
+        // navigated to.
+        const renderToken = (this._renderToken = (this._renderToken || 0) + 1);
         // Do not blank the current page right away: a fast render swaps content
         // in place, and a slow one gets a spinner after a short delay instead of
         // a blink on every tab switch.
@@ -235,6 +239,7 @@ export const uiMethods = {
                 await Admin.render(container, this);
             }
         } catch (error) {
+            if (this._renderToken !== renderToken) return;
             console.error('[App] Render error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки');
         } finally {
