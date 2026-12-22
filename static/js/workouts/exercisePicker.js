@@ -339,6 +339,13 @@ export const ExercisePicker = {
                 className: 'ep-exercise-zone',
                 gender: mapGender,
             });
+            const hasSecondary = targetsOfExercise(ex).some((target) => target?.role === 'secondary');
+            const legendHtml = zonePreview ? `
+                <div class="ep-zone-legend" aria-hidden="true">
+                    <span class="ep-zone-legend__item"><span class="ep-zone-legend__dot ep-zone-legend__dot--primary"></span>Основные</span>
+                    ${hasSecondary ? '<span class="ep-zone-legend__item"><span class="ep-zone-legend__dot ep-zone-legend__dot--secondary"></span>Синергисты</span>' : ''}
+                </div>
+            ` : '';
             let replaceWarning = '';
             if (replaceMode && !isRecommendedReplace(ex)) {
                 const exPrimaryTargets = targetsOfExercise(ex);
@@ -359,6 +366,7 @@ export const ExercisePicker = {
                         <div class="ep-exercise-body flex-1 min-w-0">
                             <div class="ep-exercise-title font-semibold text-[15px] leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
                             ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
+                            ${legendHtml}
                             ${replaceWarning}
                         </div>
                         ${multi ? `

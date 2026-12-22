@@ -9,7 +9,7 @@
 import { API } from '../api.js';
 import { Components, escapeHtml } from '../components.js';
 import { ExercisePicker } from './exercisePicker.js';
-import { exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
+import { decorateZoneSvg, exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import {
     buildRestPlan,
@@ -1259,7 +1259,8 @@ ${allCards.join('')}
         if (inlineSvg) {
             const svgText = this._zoneSvgCache?.get(entry.src);
             if (svgText) {
-                return `<span class="workout-card__muscle workout-card__muscle--svg" title="${this.escapeHtml(title)}">${svgText}</span>`;
+                const decorated = decorateZoneSvg(svgText, targets, meta);
+                return `<span class="workout-card__muscle workout-card__muscle--svg" title="${this.escapeHtml(title)}">${decorated}</span>`;
             }
         }
         const thumb = muscleZoneThumbHtml(entry, { className: 'workout-card__muscle-thumb' });
@@ -1871,7 +1872,7 @@ ${allCards.join('')}
         const handle = openReorderSheet({
             session,
             activeExerciseId: this.activeExerciseId,
-            iconFor: (exercise) => this.getExerciseMuscleThumbHtml(exercise, { inlineSvg: false }),
+            iconFor: (exercise) => this.getExerciseMuscleThumbHtml(exercise, { inlineSvg: true }),
             onCommit: (orderedBlockIds, previousBlockIds) => {
                 this.commitReorderExercises(app, session, sessionId, orderedBlockIds, previousBlockIds);
             },
