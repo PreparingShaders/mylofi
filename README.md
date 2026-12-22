@@ -298,6 +298,7 @@ node --check static/js/app.js
 - [`docs/workouts-improvements-report.md`](docs/workouts-improvements-report.md) — отчёт по тренировкам
 - [`docs/exercise-catalog-target.md`](docs/exercise-catalog-target.md) — целевой каталог упражнений
 - [`docs/bug-audit-report.md`](docs/bug-audit-report.md) — отчёт аудита и исправлений
+- [`docs/full-audit-2026-12-22.md`](docs/full-audit-2026-12-22.md) — полный аудит от 2026-12-22 (баги, архитектура, UX, данные питания и тренировок)
 
 ---
 
