@@ -16600,8 +16600,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 .reorder-sheet__panel { padding-top: 10px; }
 .reorder-sheet__body { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; }
-.reorder-sheet__list { display: flex; flex-direction: column; gap: 8px; }
+.reorder-sheet__list { width: 100%; display: flex; flex-direction: column; gap: 8px; }
 .reorder-block {
+    width: 100%;
+    box-sizing: border-box;
     display: flex;
     align-items: stretch;
     gap: 6px;
@@ -16628,7 +16630,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     background: rgba(132, 204, 22, 0.07);
 }
 .reorder-block__rows {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    width: 100%;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -16653,6 +16656,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     width: 40px;
     min-height: 88px;
     flex: 0 0 40px;
+    align-self: stretch;
+    margin-left: auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -16701,8 +16706,17 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     overflow: hidden;
 }
 .reorder-item-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.reorder-item-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reorder-item-meta { font-size: 10px; opacity: 0.62; display: flex; align-items: center; gap: 5px; }
+.reorder-item-name {
+    font-size: 13px;
+    line-height: 1.25;
+    font-weight: 700;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.reorder-item-meta { font-size: 10px; opacity: 0.62; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; }
 .reorder-combo-badge {
     padding: 1px 5px;
     border-radius: 999px;
