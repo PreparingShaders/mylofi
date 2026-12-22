@@ -48,7 +48,7 @@ function blockHtml(block, index, activeExerciseId, iconHtml) {
                     <span class="reorder-item-name">${escapeHtml(exercise.name)}</span>
                     <span class="reorder-item-meta">
                         ${completed}/${sets.length} подх.
-                        ${isCombo ? `<span class="reorder-combo-badge reorder-combo-badge--${block.group}">Комбо ${block.group}</span>` : ''}
+                        ${isCombo ? `<span class="reorder-combo-badge reorder-combo-badge--${block.group}">Супер-сет ${block.group}</span>` : ''}
                     </span>
                 </div>
             </div>
@@ -108,7 +108,7 @@ export function openReorderSheet({
                 </div>
             </div>
             <div class="reorder-sheet__foot">
-                <span class="reorder-sheet__hint">Порядок сохраняется сразу. Комбо двигается целиком.</span>
+                <span class="reorder-sheet__hint">Порядок сохраняется сразу. Супер-сет двигается целиком.</span>
                 <button type="button" class="reorder-sheet__done" data-reorder-close>Готово</button>
             </div>
         </div>

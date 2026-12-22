@@ -321,7 +321,7 @@ export function addToCombo(session, exerciseId, partnerIdOrGroup) {
     const exercises = session?.exercises || [];
     const exercise = exercises.find((ex) => String(ex.id) === String(exerciseId));
     if (!exercise) throw new Error('Упражнение не найдено');
-    if (isCardio(exercise.exercise_type)) throw new Error('Комбо доступно только для силовых упражнений');
+    if (isCardio(exercise.exercise_type)) throw new Error('Супер-сет доступен только для силовых упражнений');
     const existingGroup = normalizeGroup(partnerIdOrGroup);
     if (existingGroup && COMBO_GROUPS.includes(existingGroup)) {
         const members = getComboGroupMembers(session, existingGroup);
@@ -331,13 +331,13 @@ export function addToCombo(session, exerciseId, partnerIdOrGroup) {
     }
     const partner = exercises.find((ex) => String(ex.id) === String(partnerIdOrGroup));
     if (!partner || String(partner.id) === String(exercise.id)) {
-        throw new Error('Выберите второе упражнение для комбо');
+        throw new Error('Выберите второе упражнение для супер-сета');
     }
-    if (isCardio(partner.exercise_type)) throw new Error('Комбо доступно только для силовых упражнений');
+    if (isCardio(partner.exercise_type)) throw new Error('Супер-сет доступен только для силовых упражнений');
     let group = normalizeGroup(partner.superset_group) || normalizeGroup(exercise.superset_group);
     if (!group) {
         group = nextAvailableComboGroup(session);
-        if (!group) throw new Error('Можно создать не больше 4 групп комбо');
+        if (!group) throw new Error('Можно создать не больше 4 супер-сетов');
     }
     exercise.superset_group = group;
     partner.superset_group = group;

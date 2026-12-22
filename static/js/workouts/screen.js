@@ -1414,7 +1414,7 @@ ${allCards.join('')}
                         <span>Настройки</span>
                     </button>
                 </div>
-                ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">КОМБО ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}
+                ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">СУПЕР-СЕТ ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}
                 ${substitutedBy ? `<div class="workout-card__replace-note">Заменено на «${this.escapeHtml(substitutedBy.name)}»</div>` : ''}
                 ${replacesExercise ? `<div class="workout-card__replace-note">Замена: «${this.escapeHtml(replacesExercise.name)}»</div>` : ''}
                 ${this.renderRecommendationHtml(ex, rec)}
@@ -1984,8 +1984,8 @@ ${allCards.join('')}
                     <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="replace">Заменить упражнение</button>
                     <button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="reorder">Изменить порядок</button>
                     ${isCardio ? '' : (exercise.superset_group
-                        ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из комбо</button>'
-                        : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в комбо</button>')}
+                        ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из супер-сета</button>'
+                        : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в супер-сет</button>')}
                 </div>
             </div>
         `;
@@ -2007,7 +2007,7 @@ ${allCards.join('')}
             if (action === 'rest') this.openRestSettingsSheet(app, session, exercise);
             else if (action === 'replace') await this.openReplaceExercise(app, session, exercise);
             else if (action === 'reorder') this.showReorderExercisesModal(app, session, session.isLocal ? session.key : session.id);
-            else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из комбо: ${exercise.name}`);
+            else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из супер-сета: ${exercise.name}`);
             else if (action === 'combo-add') this.openComboPicker(app, session, exercise);
         });
         (document.getElementById('modals') || document.body).appendChild(sheet);
@@ -2029,10 +2029,10 @@ ${allCards.join('')}
         sheet.className = 'exercise-menu-sheet fixed inset-0 z-[84] pointer-events-auto';
         sheet.innerHTML = `
             <div class="exercise-menu-sheet__backdrop absolute inset-0 bg-black/40 dark:bg-black/65" data-combo-picker-close></div>
-            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Добавить в комбо">
+            <div class="exercise-menu-sheet__panel absolute bottom-0 left-0 right-0" role="dialog" aria-modal="true" aria-label="Добавить в супер-сет">
                 <div class="exercise-menu-sheet__handle" aria-hidden="true"></div>
                 <div class="exercise-menu-sheet__head">
-                    <span class="exercise-menu-sheet__title">Добавить в комбо</span>
+                    <span class="exercise-menu-sheet__title">Добавить в супер-сет</span>
                     <button type="button" class="rest-settings-sheet__close" data-combo-picker-close aria-label="Закрыть">✕</button>
                 </div>
                 <div class="exercise-menu-sheet__list">
@@ -2040,7 +2040,7 @@ ${allCards.join('')}
                         <div class="exercise-menu-sheet__label">Существующие группы</div>
                         ${existingGroups.map(({ group, members }) => `
                             <button type="button" class="exercise-menu-sheet__item" data-combo-group="${group}">
-                                Комбо ${group} · ${members.map((m) => this.escapeHtml(m.name)).join(', ')}
+                                Супер-сет ${group} · ${members.map((m) => this.escapeHtml(m.name)).join(', ')}
                             </button>
                         `).join('')}
                     ` : ''}
@@ -2070,7 +2070,7 @@ ${allCards.join('')}
                 close();
                 await this.applyComboAction(app, session, exercise.id,
                     () => addToCombo(session, exercise.id, group),
-                    `Добавлено в комбо ${group}`);
+                    `Добавлено в супер-сет ${group}`);
                 return;
             }
             const partnerBtn = event.target.closest('[data-combo-partner]');
@@ -2079,7 +2079,7 @@ ${allCards.join('')}
                 close();
                 await this.applyComboAction(app, session, exercise.id,
                     () => addToCombo(session, exercise.id, partnerId),
-                    'Комбо создано');
+                    'Супер-сет создан');
             }
         });
         (document.getElementById('modals') || document.body).appendChild(sheet);
@@ -2090,7 +2090,7 @@ ${allCards.join('')}
         try {
             mutate();
         } catch (error) {
-            app?.showToast?.(error?.message || 'Не удалось изменить комбо', 'error');
+            app?.showToast?.(error?.message || 'Не удалось изменить супер-сет', 'error');
             return;
         }
         const sessionId = session.isLocal ? session.key : session.id;
@@ -2107,7 +2107,7 @@ ${allCards.join('')}
                 await API.patch(`/workouts/sessions/${session.id}`, { exercises: payload }, app.state.tokens.access);
             } catch (error) {
                 session.exercises = snapshot;
-                app?.showToast?.(error?.message || 'Не удалось сохранить комбо', 'error');
+                app?.showToast?.(error?.message || 'Не удалось сохранить супер-сет', 'error');
                 return;
             }
         }

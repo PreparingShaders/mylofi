@@ -63,7 +63,7 @@ def _normalize_superset_group(value: Optional[str]) -> Optional[str]:
     if not text:
         return None
     if text not in SUPERSET_GROUPS:
-        raise ValueError("Группа комбо должна быть одной из A, B, C, D")
+        raise ValueError("Группа супер-сета должна быть одной из A, B, C, D")
     return text
 
 
@@ -267,7 +267,7 @@ async def create_workout_session(
         is_cardio = _is_cardio_type(exercise_type)
         superset_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
         if is_cardio and superset_group:
-            raise ValueError("Комбо доступно только для силовых упражнений")
+            raise ValueError("Супер-сет доступен только для силовых упражнений")
         past_sets = await get_last_exercise_sets(
             db, user_id, exercise_data.name,
             catalog_id=catalog_row.id if catalog_row is not None else None,
@@ -538,7 +538,7 @@ async def update_workout_session(
                     if "superset_group" in fields_set:
                         group = _normalize_superset_group(exercise_data.superset_group)
                         if group and _is_cardio_type(exercise.exercise_type):
-                            raise ValueError("Комбо доступно только для силовых упражнений")
+                            raise ValueError("Супер-сет доступен только для силовых упражнений")
                         exercise.superset_group = group
                     if "rest_seconds" in fields_set and exercise_data.rest_seconds is not None:
                         if _is_cardio_type(exercise.exercise_type):
@@ -639,7 +639,7 @@ async def update_workout_session(
                 new_type = exercise_data.exercise_type or "weight_reps"
                 new_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
                 if new_group and _is_cardio_type(new_type):
-                    raise ValueError("Комбо доступно только для силовых упражнений")
+                    raise ValueError("Супер-сет доступен только для силовых упражнений")
                 new_rest = _default_exercise_rest(
                     new_type, getattr(exercise_data, "rest_seconds", None)
                 )
@@ -1167,7 +1167,7 @@ async def add_exercise_to_session(
     is_cardio = _is_cardio_type(exercise_type)
     normalization_group = _normalize_superset_group(superset_group)
     if is_cardio and normalization_group:
-        raise ValueError("Комбо доступно только для силовых упражнений")
+        raise ValueError("Супер-сет доступен только для силовых упражнений")
     sets_count = (target_sets or 1) if is_cardio else (target_sets or 3)
     reps = None if is_cardio else (default_reps or 10)
     # Cardio is one continuous effort: a rest target would make the client show
