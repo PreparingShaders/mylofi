@@ -1,3 +1,4 @@
+import html
 import logging
 import os
 
@@ -54,6 +55,7 @@ async def send_feedback_reply_email(
         )
         return False
 
+    safe_reply = html.escape(reply_text or "", quote=False)
     subject = "Ответ по вашему обращению в MyLofi"
     body = f"""
     <html>
@@ -61,7 +63,7 @@ async def send_feedback_reply_email(
         <h2>Ответ на ваше обращение</h2>
         <p>Вы получили ответ от службы поддержки MyLofi:</p>
         <blockquote style="border-left: 3px solid #d1d5db; padding-left: 12px; color: #374151; margin: 12px 0;">
-            {reply_text}
+            {safe_reply}
         </blockquote>
         <p>Если у вас остались вопросы, отвечайте на это письмо.</p>
     </body>

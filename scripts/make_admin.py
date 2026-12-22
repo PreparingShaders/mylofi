@@ -3,7 +3,7 @@ import argparse
 import sys
 from sqlalchemy import select
 from app.db.session import async_session_maker
-from app.models import User
+from app.models import User, UserRole
 
 
 DEFAULT_ID = 1
@@ -30,6 +30,7 @@ async def make_admin(email: str | None = None, user_id: int | None = None) -> No
             sys.exit(1)
 
         user.is_admin = True
+        user.role = UserRole.ADMIN
         user.is_active = True
         await session.commit()
         print(f"[SUCCESS] User {user.email} is now an Admin!")

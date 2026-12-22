@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models import User
+from app.models import User, UserRole
 from app.schemas import (
     AiAddressStyle,
     AiPersona,
@@ -63,6 +63,7 @@ def _user_me(user: User) -> UserMe:
     """Serialize a user with the tier resolved through the expiry check."""
     payload = UserMe.model_validate(user)
     payload.is_premium = is_premium_active(user)
+    payload.role = UserRole.ADMIN if user.is_admin else UserRole.USER
     return payload
 
 # ===== User Routes =====

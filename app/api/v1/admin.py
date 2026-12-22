@@ -14,6 +14,7 @@ from app.models import (
     FeedbackStatus,
     Meal,
     User,
+    UserRole,
     WorkoutSession,
     WorkoutSessionExercise,
     WorkoutSessionStatus,
@@ -142,7 +143,7 @@ def _user_common_fields(
         id=u.id,
         email=u.email,
         full_name=u.full_name,
-        role=u.role,
+        role=(UserRole.ADMIN if u.is_admin else UserRole.USER),
         is_active=u.is_active,
         is_admin=u.is_admin,
         is_premium=is_premium_active(u),
@@ -277,6 +278,7 @@ async def update_user_status(
         user.is_active = payload.is_active
     if payload.is_admin is not None:
         user.is_admin = payload.is_admin
+        user.role = UserRole.ADMIN if payload.is_admin else UserRole.USER
 
     user.updated_at = datetime.now(timezone.utc)
     try:

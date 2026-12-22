@@ -29,6 +29,10 @@ UtcDateTime = Annotated[
 # standard EmailStr validation. These are commonly used in E2E tests.
 def _validate_test_email(v: str) -> str:
     """Validate email but allow reserved test domains."""
+    # Normalise case/whitespace once at the boundary: otherwise
+    # User@Example.com and user@example.com could become two accounts and login
+    # would depend on the exact spelling.
+    v = str(v).strip().lower()
     # Basic email format check
     if "@" not in v or v.count("@") != 1:
         raise ValueError("Invalid email format")

@@ -67,7 +67,18 @@ async def validate_and_save_feedback_images(
             image, max_size, request, check_content_length=False
         )
 
-        photo_path, _ = await save_uploaded_photo(content, image.filename or "photo.jpg")
+        photo_path, thumbnail_path = await save_uploaded_photo(
+            content, image.filename or "photo.jpg"
+        )
+        # Feedback attachments never use the meal-card thumbnail; remove it so
+        # it does not leak disk space as an orphan.
+        try:
+            import os
+
+            if thumbnail_path and os.path.isfile(thumbnail_path):
+                os.remove(thumbnail_path)
+        except OSError:
+            logger.warning("[Feedback] Could not remove unused thumbnail %s", thumbnail_path)
         saved_paths.append(photo_path)
 
     return saved_paths

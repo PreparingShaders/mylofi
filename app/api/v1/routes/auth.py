@@ -408,7 +408,8 @@ async def login(
         "Слишком много попыток входа для этого аккаунта. Подождите минуту.",
     )
 
-    result = await db.execute(select(User).where(User.email == form_data.username))
+    username = (form_data.username or "").strip().lower()
+    result = await db.execute(select(User).where(func.lower(User.email) == username))
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(form_data.password, user.hashed_password):
