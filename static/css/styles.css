@@ -16604,7 +16604,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .reorder-block {
     display: flex;
     align-items: stretch;
-    gap: 4px;
+    gap: 6px;
     border-radius: 16px;
     border: 1px solid rgba(24, 24, 27, 0.08);
     background: rgba(24, 24, 27, 0.03);
@@ -16627,46 +16627,69 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     border: 2px dashed rgba(132, 204, 22, 0.45);
     background: rgba(132, 204, 22, 0.07);
 }
+.reorder-block__rows {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
 .reorder-item {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 56px;
-    padding: 6px 4px;
+    min-height: 88px;
+    padding: 4px 2px 4px 6px;
     flex: 1 1 auto;
     min-width: 0;
 }
+.reorder-block__rows .reorder-item + .reorder-item {
+    border-top: 1px solid rgba(24, 24, 27, 0.06);
+}
+.dark .reorder-block__rows .reorder-item + .reorder-item {
+    border-top-color: rgba(255, 255, 255, 0.07);
+}
 .reorder-item.is-active .reorder-item-name { color: var(--ws-accent, #4d7c0f); }
 .reorder-drag-handle {
-    width: 34px;
-    min-height: 48px;
-    flex: 0 0 auto;
+    width: 40px;
+    min-height: 88px;
+    flex: 0 0 40px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 10px;
+    border-radius: 12px;
+    background: rgba(24, 24, 27, 0.045);
     color: inherit;
-    opacity: 0.55;
+    opacity: 0.6;
     touch-action: none;
     cursor: grab;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
 }
-.reorder-drag-handle svg { width: 18px; height: 18px; }
+.dark .reorder-drag-handle { background: rgba(255, 255, 255, 0.06); }
+.reorder-drag-handle:active {
+    opacity: 0.95;
+    background: rgba(132, 204, 22, 0.16);
+    cursor: grabbing;
+}
+.reorder-drag-handle svg { width: 20px; height: 20px; }
 .reorder-item-num {
-    min-width: 24px;
+    flex: 0 0 auto;
+    min-width: 15px;
     text-align: center;
-    font-size: 11px;
-    font-weight: 800;
-    opacity: 0.65;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.5;
 }
 .reorder-item-icon { display: inline-flex; flex-shrink: 0; }
-.reorder-item-icon .workout-card__muscle { width: 38px; height: 52px; }
-.reorder-item-icon .muscle-zone-thumb { width: 38px; height: 52px; padding: 3px; border-radius: 12px; }
+.reorder-item-icon .workout-card__muscle { width: 60px; height: 80px; }
+.reorder-item-icon .muscle-zone-thumb { width: 60px; height: 80px; padding: 4px; border-radius: 14px; }
 .reorder-item-icon .workout-card__muscle--svg {
     box-sizing: border-box;
     align-items: center;
     justify-content: center;
-    padding: 3px;
-    border-radius: 12px;
+    padding: 4px;
+    border-radius: 14px;
     overflow: hidden;
     background: rgba(63, 67, 72, 0.12);
 }
@@ -16688,19 +16711,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     font-size: 8.5px;
     font-weight: 800;
 }
-.reorder-block-actions { display: flex; flex-direction: column; gap: 4px; justify-content: center; }
-.reorder-block-actions button {
-    width: 38px;
-    height: 30px;
-    border-radius: 9px;
-    border: 1px solid rgba(24, 24, 27, 0.1);
-    background: transparent;
-    color: inherit;
-    font-size: 14px;
-    font-weight: 800;
-}
-.dark .reorder-block-actions button { border-color: rgba(255, 255, 255, 0.1); }
-.reorder-block-actions button:disabled { opacity: 0.25; }
+
 .reorder-sheet__foot {
     display: flex;
     align-items: center;
