@@ -170,7 +170,7 @@ def test_websocket_answers_ping_with_pong(monkeypatch):
     token = create_access_token({"sub": "7"})
     _use_fake_ws_db(monkeypatch)
     client = TestClient(app)
-    with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
+    with client.websocket_connect("/api/v1/ws", headers={"cookie": f"access_token={token}"}) as websocket:
         websocket.send_text(json.dumps({"type": "ping"}))
         assert websocket.receive_json() == {"type": "pong"}
 
@@ -179,7 +179,7 @@ def test_websocket_refuses_an_invalid_token(monkeypatch):
     _use_fake_ws_db(monkeypatch)
     client = TestClient(app)
     with pytest.raises(WebSocketDisconnect) as excinfo:
-        with client.websocket_connect("/api/v1/ws?token=not-a-token") as websocket:
+        with client.websocket_connect("/api/v1/ws", headers={"cookie": "access_token=not-a-token"}) as websocket:
             websocket.receive_json()
     # 4001 tells the client that reconnecting with this token is pointless.
     assert excinfo.value.code == 4001
@@ -229,7 +229,7 @@ def test_an_unknown_websocket_path_is_refused_before_the_handshake(monkeypatch):
     _use_fake_ws_db(monkeypatch)
     client = TestClient(app)
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect("/api/v1?token=whatever") as websocket:
+        with client.websocket_connect("/api/v1") as websocket:
             websocket.receive_json()
 
 
@@ -240,7 +240,7 @@ def test_the_push_reaches_a_connected_client(monkeypatch):
     token = create_access_token({"sub": "7"})
     _use_fake_ws_db(monkeypatch)
     client = TestClient(app)
-    with client.websocket_connect(f"/api/v1/ws?token={token}") as websocket:
+    with client.websocket_connect("/api/v1/ws", headers={"cookie": f"access_token={token}"}) as websocket:
         asyncio.run(
             manager.notify_meal_update(
                 db=None,

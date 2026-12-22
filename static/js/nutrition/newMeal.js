@@ -156,6 +156,12 @@ bindNewMealModalEvents(modalEl) {
             formData.append('file', uploadFile, uploadName);
             formData.append('meal_type', state.selectedMealType);
             if (notes) formData.append('notes', notes);
+            // Idempotency key: if this upload times out after the server already
+            // accepted it, the queued retry sends the same key and gets the
+            // existing meal instead of a duplicate.
+            const clientRequestId = (window.crypto?.randomUUID?.()
+                || `meal_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+            formData.append('client_request_id', clientRequestId);
             // The instant of the shot plus the device's offset: the server buckets
             // meals into the user's local days, and it can only do that if it is
             // told where local midnight is.
@@ -184,7 +190,9 @@ bindNewMealModalEvents(modalEl) {
             } catch (error) {
                 if (error?.isNetworkError || error?.offlineQueued) {
                     try {
-                        newMealId = await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
+                        newMealId = await Camera.queueOfflineMeal(
+                            state.selectedFile, notes, state.selectedMealType, clientRequestId
+                        );
                         delivered = true;
                         queuedOffline = true;
                     } catch (qerr) {

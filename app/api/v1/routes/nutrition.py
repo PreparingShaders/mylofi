@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from app.core.config import get_settings
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models import MealStatus, User
+from app.models import Meal, MealStatus, User
 from app.schemas import (
     DailySummaryResponse,
     MealCreate,
@@ -20,6 +20,7 @@ from app.services.limits import (
     lock_user_for_quota,
     reserve_meal_ai,
 )
+from app.services.job_queue import enqueue_job, schedule_job
 from app.services.nutrition import (
     MAX_RANGE_DAYS,
     create_meal,
@@ -33,7 +34,6 @@ from app.services.nutrition import (
     meal_needs_retry,
     meal_to_response,
     normalize_tz_offset,
-    process_meal_photo_task,
     retry_meal_analysis,
     resolve_eaten_at,
     save_uploaded_photo,
@@ -52,6 +52,8 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ._common import (
@@ -84,6 +86,7 @@ async def upload_meal_photo(
     tz_offset: int | None = Form(None),
     tz: str | None = Form(None),
     meal_type: str | None = Form(None),
+    client_request_id: str | None = Form(None, max_length=64),
     background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -94,6 +97,10 @@ async def upload_meal_photo(
     behind UTC of the device that took it. The instant alone says when the meal
     happened; the offset says which local day it belongs to, which is what the
     day view and the "already eaten today" balance are built from.
+
+    `client_request_id` makes a retried upload idempotent: after a client
+    timeout the same photo may be sent again, and the server returns the meal
+    it already created instead of charging the quota twice and duplicating it.
     """
     _enforce_rate_limit(
         f"upload:ip:{_client_key(request)}",
@@ -107,6 +114,21 @@ async def upload_meal_photo(
         UPLOAD_WINDOW_SECONDS,
         "Слишком много загрузок фото. Попробуйте позже.",
     )
+    client_request_id = (client_request_id or "").strip()[:64] or None
+    if client_request_id:
+        existing_result = await db.execute(
+            select(Meal).where(
+                Meal.user_id == current_user.id,
+                Meal.client_request_id == client_request_id,
+            )
+        )
+        existing = existing_result.scalar_one_or_none()
+        if existing is not None:
+            return PhotoUploadResponse(
+                meal_id=existing.id,
+                status=existing.status,
+                message="Photo uploaded. Analysis started.",
+            )
 
     # Validate file type. HEIC/HEIF (iPhone/Mac) are accepted explicitly:
     # the server decodes and re-encodes them to WebP in save_uploaded_photo.
@@ -163,22 +185,72 @@ async def upload_meal_photo(
         delete_photo_files(photo_path, thumbnail_path)
         raise_limit(locked_decision)
 
+    # Re-check idempotency under the user row lock: a concurrent retry with the
+    # same client_request_id has either committed while we waited or will see
+    # our row after we commit.
+    if client_request_id:
+        existing_result = await db.execute(
+            select(Meal).where(
+                Meal.user_id == current_user.id,
+                Meal.client_request_id == client_request_id,
+            )
+        )
+        existing = existing_result.scalar_one_or_none()
+        if existing is not None:
+            await db.rollback()
+            delete_photo_files(photo_path, thumbnail_path)
+            return PhotoUploadResponse(
+                meal_id=existing.id,
+                status=existing.status,
+                message="Photo uploaded. Analysis started.",
+            )
+
     # The counter and the meal are written by the same commit inside
     # create_meal, so a failure cannot charge a quota without a meal. The
     # reservation is refunded if the background analysis fails.
     reserve_meal_ai(locked_user or current_user)
     meal_data = MealCreate(eaten_at=parsed_eaten_at, notes=notes)
-    meal = await create_meal(
-        db,
-        current_user.id,
-        meal_data,
-        photo_path,
-        thumbnail_path,
-        ai_quota_reserved=True,
-    )
+    try:
+        meal = await create_meal(
+            db,
+            current_user.id,
+            meal_data,
+            photo_path,
+            thumbnail_path,
+            ai_quota_reserved=True,
+            client_request_id=client_request_id,
+        )
+    except IntegrityError:
+        # Lost an idempotency race despite the lock (e.g. lock timeout path).
+        await db.rollback()
+        delete_photo_files(photo_path, thumbnail_path)
+        if client_request_id:
+            existing_result = await db.execute(
+                select(Meal).where(
+                    Meal.user_id == current_user.id,
+                    Meal.client_request_id == client_request_id,
+                )
+            )
+            existing = existing_result.scalar_one_or_none()
+            if existing is not None:
+                return PhotoUploadResponse(
+                    meal_id=existing.id,
+                    status=existing.status,
+                    message="Photo uploaded. Analysis started.",
+                )
+        raise
 
-    # Trigger async vision API processing
-    background_tasks.add_task(process_meal_photo_task, meal.id, tz_offset_minutes, meal_type)
+    # Trigger durable vision analysis (job row survives a process restart).
+    job_id = await enqueue_job(
+        db,
+        "meal_photo",
+        {
+            "meal_id": meal.id,
+            "tz_offset_minutes": tz_offset_minutes,
+            "meal_type": meal_type,
+        },
+    )
+    schedule_job(background_tasks, job_id)
 
     return PhotoUploadResponse(
         meal_id=meal.id,
@@ -277,6 +349,34 @@ async def get_nutrition_daily_summary(
         db, current_user, target_date, offset, force=force
     )
     return payload
+
+
+@router.post(
+    "/nutrition/daily-summary/regenerate",
+    response_model=DailySummaryResponse,
+)
+async def regenerate_nutrition_daily_summary(
+    date: str | None = Query(None, description="Date in YYYY-MM-DD format"),
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Explicitly (re)generate a day's AI recap.
+
+    Regeneration spends AI and writes a row, so it is a POST instead of a GET
+    side effect; the legacy `GET ?force=true` form is kept for older clients.
+    """
+    offset = normalize_tz_offset(tz_offset)
+    target_date = _parse_target_date(date, offset)
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ-итога. Попробуйте позже.",
+    )
+    return await get_or_create_daily_summary(
+        db, current_user, target_date, offset, force=True
+    )
 
 
 def _parse_target_date(date: str | None, tz_offset_minutes: int = 0) -> date:
@@ -476,7 +576,11 @@ async def retry_meal_analysis_endpoint(
     # service call above, so the task picks up from the initial processing step.
     # Keep the client's timezone offset: without it a retried late-evening meal
     # would be evaluated against a UTC day balance.
-    background_tasks.add_task(
-        process_meal_photo_task, meal.id, normalize_tz_offset(tz_offset)
+    retry_tz_offset = normalize_tz_offset(tz_offset)
+    job_id = await enqueue_job(
+        db,
+        "meal_photo",
+        {"meal_id": meal.id, "tz_offset_minutes": retry_tz_offset},
     )
+    schedule_job(background_tasks, job_id)
     return meal_to_response(meal)

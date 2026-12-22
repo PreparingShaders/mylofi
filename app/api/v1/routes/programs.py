@@ -34,7 +34,7 @@ from app.schemas import (
     WorkoutProgramUpdate,
     WorkoutTemplateResponse,
 )
-from app.services.ai_workout_program_service import generate_workout_program_task
+from app.services.job_queue import enqueue_job, schedule_job
 from app.services.limits import can_generate_workout_program
 from app.services.workout_program import (
     activate_program,
@@ -172,7 +172,12 @@ async def generate_workout_program(
         )
     await db.refresh(program)
 
-    background_tasks.add_task(generate_workout_program_task, program.id, current_user.id)
+    job_id = await enqueue_job(
+        db,
+        "workout_program",
+        {"program_id": program.id, "user_id": current_user.id},
+    )
+    schedule_job(background_tasks, job_id)
     return ProgramGenerateResponse(program_id=program.id, ai_status="pending")
 
 

@@ -175,7 +175,16 @@ export class APIClient {
     }
 
     static readCacheKey(endpoint) {
-        return `${READ_CACHE_PREFIX}${endpoint}`;
+        // Include the account id so a cache entry can never leak from one user
+        // to another even if the async cleanup after an account switch loses.
+        let uid = 'anon';
+        try {
+            uid = localStorage.getItem('mylofi_user_id')
+                || (window.App?.state?.user?.id != null ? String(window.App.state.user.id) : 'anon');
+        } catch (error) {
+            uid = 'anon';
+        }
+        return `${READ_CACHE_PREFIX}${uid}:${endpoint}`;
     }
 
     readCacheGet(endpoint) {
@@ -251,7 +260,9 @@ export class APIClient {
         const resource = toResource(endpoint);
         const related = new Set([resource, ...(READ_CACHE_RELATIONSHIPS[resource] || [])]);
         this.listReadCacheKeys().forEach((key) => {
-            if (related.has(toResource(key.slice(READ_CACHE_PREFIX.length)))) {
+            // Strip the user-id prefix ("<uid>:") before comparing resources.
+            const endpointPart = key.slice(READ_CACHE_PREFIX.length).replace(/^[^:]*:/, '');
+            if (related.has(toResource(endpointPart))) {
                 localStorage.removeItem(key);
             }
         });

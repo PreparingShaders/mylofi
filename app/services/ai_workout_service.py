@@ -28,10 +28,10 @@ import logging
 import math
 import re
 import threading
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import case, func, literal, or_, select
+from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1230,6 +1230,36 @@ def _parse_stored_plan(raw: Optional[str], session_id: Optional[int] = None) -> 
     return parsed if isinstance(parsed, dict) else None
 
 
+async def fail_stale_workout_plans(
+    db: AsyncSession,
+    *,
+    older_than_minutes: int = 5,
+    now: Optional[datetime] = None,
+) -> int:
+    """Fail AI workout previews left `pending` by a crashed/lost worker.
+
+    Without this a session whose background job died stays "Готовится…"
+    forever and the preview endpoint keeps waiting on it.
+    """
+    moment = now or utcnow()
+    cutoff = moment - timedelta(minutes=older_than_minutes)
+    result = await db.execute(
+        update(WorkoutSession)
+        .where(
+            WorkoutSession.ai_plan_status == AI_PLAN_STATUS_PENDING,
+            WorkoutSession.updated_at < cutoff,
+        )
+        .values(
+            ai_plan_status=AI_PLAN_STATUS_FAILED,
+            ai_plan_json=None,
+            updated_at=moment,
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    await db.commit()
+    return int(result.rowcount or 0)
+
+
 def load_stored_ai_plan(session: WorkoutSession) -> Optional[Dict[str, Any]]:
     """Read the stored AI plan from a session, or None if not yet generated."""
     return _parse_stored_plan(
@@ -1679,6 +1709,7 @@ __all__ = [
     "build_workout_preview_and_store",
     "build_workout_preview_prompt",
     "build_workout_summary_prompt",
+    "fail_stale_workout_plans",
     "generate_workout_preview_payload",
     "generate_workout_summary_payload",
     "get_workout_analysis",

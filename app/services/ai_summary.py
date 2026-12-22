@@ -20,6 +20,7 @@ own), and the response hands the same sums back verbatim.
 import asyncio
 import json
 import logging
+import re
 import threading
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
@@ -366,6 +367,66 @@ def _sanitize_phrases(value: Any, limit: int = MAX_STRUCTURED_ITEMS) -> List[str
     return phrases
 
 
+_SUMMARY_NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ккал|г|мг)\b", re.IGNORECASE)
+
+
+def _validate_daily_summary_against_totals(
+    totals: Optional[Dict[str, Any]],
+    targets: Optional[Dict[str, Any]] = None,
+):
+    """Wrap the base validator and reject figures that contradict SQL totals.
+
+    The model is told to quote the exact day totals; this check enforces it for
+    any number with a unit (ккал/г/мг) against the day totals or the profile
+    targets (both are legitimate context figures, e.g. "2450 против нормы
+    2000"). A mismatching answer is rejected so the cascade tries another
+    model instead of showing a card whose text contradicts the ring.
+    """
+    def validate(result: Dict[str, Any]) -> Dict[str, Any]:
+        result = _validate_daily_summary(result)
+        if not totals:
+            return result
+        text = result["summary_text"]
+
+        def numeric(source: Optional[Dict[str, Any]], key: str) -> Optional[float]:
+            if not source:
+                return None
+            try:
+                return float(source.get(key)) if source.get(key) is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        kcal_values = [
+            v for v in (numeric(totals, "calories"), numeric(targets, "target_calories"))
+            if v is not None
+        ]
+        gram_values = [
+            v for key in ("protein_g", "fat_g", "carbs_g", "fiber_g", "sugar_g")
+            for v in (numeric(totals, key), numeric(targets, f"target_{key}"))
+            if v is not None
+        ]
+        mg_values = [
+            v for v in (numeric(totals, "sodium_mg"), numeric(targets, "target_sodium_mg"))
+            if v is not None
+        ]
+
+        for raw_number, unit in _SUMMARY_NUMBER_RE.findall(text):
+            value = float(raw_number.replace(",", "."))
+            unit = unit.lower()
+            if unit == "ккал":
+                if kcal_values and not any(abs(value - v) <= max(25.0, v * 0.04) for v in kcal_values):
+                    raise ValueError("summary_text calorie figure does not match day totals")
+            elif unit == "мг":
+                if mg_values and not any(abs(value - v) <= max(60.0, v * 0.06) for v in mg_values):
+                    raise ValueError("summary_text sodium figure does not match day totals")
+            else:
+                if gram_values and not any(abs(value - v) <= max(2.0, v * 0.06) for v in gram_values):
+                    raise ValueError("summary_text gram figure does not match day totals")
+        return result
+
+    return validate
+
+
 def _validate_daily_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     """Check the answer is a usable recap and normalise its ranges.
 
@@ -443,7 +504,9 @@ async def generate_daily_summary_payload(
         tone_sarcasm=tone_sarcasm,
     )
     result = await asyncio.wait_for(
-        run_text_cascade(prompt, _validate_daily_summary),
+        run_text_cascade(
+            prompt, _validate_daily_summary_against_totals(totals, targets)
+        ),
         timeout=DAILY_SUMMARY_TASK_TIMEOUT,
     )
     # In the in-memory result only: the stored row is written from named fields,
@@ -828,7 +891,21 @@ async def get_or_create_daily_summary(
             )
         lock = _get_daily_summary_lock(user.id, target_date)
         if not lock.locked():
-            _schedule_daily_summary_background(user.id, target_date, tz_offset_minutes)
+            # Persist the job first (survives a restart), then kick it in-process.
+            from app.services.job_queue import enqueue_job, run_job
+
+            job_id = await enqueue_job(
+                db,
+                "daily_summary",
+                {
+                    "user_id": user.id,
+                    "target_date": target_date.isoformat(),
+                    "tz_offset_minutes": tz_offset_minutes,
+                },
+            )
+            task = asyncio.create_task(run_job(job_id))
+            _daily_summary_tasks.add(task)
+            task.add_done_callback(_daily_summary_tasks.discard)
         return _summary_payload(
             None, target_date, available=False, reason=REASON_GENERATING, totals=totals
         )

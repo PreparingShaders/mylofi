@@ -11,10 +11,10 @@ from typing import Any, Optional, List
 from fastapi import HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import case, select, func, update
+from sqlalchemy import case, delete, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Meal, MealStatus, User
+from app.models import DailySummary, Meal, MealStatus, User
 from app.prompts.common import user_ai_style
 from app.schemas import MealCreate, MealUpdate, MealResponse, MealListResponse
 from app.core.config import get_settings
@@ -245,6 +245,7 @@ async def create_meal(
     photo_path: Optional[str] = None,
     thumbnail_path: Optional[str] = None,
     ai_quota_reserved: bool = False,
+    client_request_id: Optional[str] = None,
 ) -> Meal:
     """Create a new meal record.
 
@@ -259,8 +260,11 @@ async def create_meal(
         photo_thumbnail_path=thumbnail_path,
         status=MealStatus.PENDING if photo_path else MealStatus.COMPLETED,
         ai_quota_reserved=ai_quota_reserved,
+        client_request_id=client_request_id or None,
     )
     db.add(meal)
+    if meal.status == MealStatus.COMPLETED:
+        await _invalidate_daily_summaries(db, user_id, meal.eaten_at)
     await db.commit()
     await db.refresh(meal)
     return meal
@@ -274,6 +278,26 @@ async def get_meal(db: AsyncSession, meal_id: int, user_id: int) -> Optional[Mea
     return result.scalar_one_or_none()
 
 
+async def _invalidate_daily_summaries(db: AsyncSession, user_id: int, eaten_at: Optional[datetime]) -> None:
+    """Drop cached AI recaps around a meal's local day after meal edits.
+
+    A recap is generated from the day's totals; after a meal is added, edited
+    or deleted the stored text would contradict fresh totals. We don't know
+    the client's timezone here, so remove the UTC date and its neighbours and
+    let the next open regenerate the correct local day.
+    """
+    if eaten_at is None:
+        return
+    day = as_utc(eaten_at).date()
+    dates = [day - timedelta(days=1), day, day + timedelta(days=1)]
+    await db.execute(
+        delete(DailySummary).where(
+            DailySummary.user_id == user_id,
+            DailySummary.date.in_(dates),
+        )
+    )
+
+
 async def update_meal(
     db: AsyncSession,
     meal_id: int,
@@ -284,6 +308,7 @@ async def update_meal(
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
         return None
+    old_eaten_at = meal.eaten_at
 
     update_data = meal_data.model_dump(exclude_unset=True)
     if "tags" in update_data and update_data["tags"] is not None:
@@ -298,6 +323,9 @@ async def update_meal(
         setattr(meal, field, value)
 
     meal.updated_at = utcnow()
+    await _invalidate_daily_summaries(db, user_id, old_eaten_at)
+    if meal.eaten_at is not None and meal.eaten_at != old_eaten_at:
+        await _invalidate_daily_summaries(db, user_id, meal.eaten_at)
 
     await db.commit()
     await db.refresh(meal)
@@ -358,6 +386,8 @@ async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
     # leave a meal pointing at a photo that no longer exists.
     photo_path = meal.photo_path
     thumbnail_path = meal.photo_thumbnail_path
+    eaten_at = meal.eaten_at
+    await _invalidate_daily_summaries(db, user_id, eaten_at)
     await db.delete(meal)
     await db.commit()
     delete_photo_files(photo_path, thumbnail_path)
@@ -640,11 +670,14 @@ async def load_meals_for_range(
     )
     meals = list(result.scalars().all())
 
+    # Totals cover completed meals only, matching /nutrition/summary, period
+    # views and AI recaps; pending/failed cards are still listed.
+    completed_meals = [m for m in meals if m.status == MealStatus.COMPLETED]
     return MealListResponse(
         meals=[meal_to_response(meal) for meal in meals],
         total=len(meals),
         date=start_dt,
-        **sum_meal_macros(meals),
+        **sum_meal_macros(completed_meals),
         **await get_user_macro_targets(db, user_id),
     )
 
@@ -1429,6 +1462,7 @@ async def process_meal_photo_task(
             # The analysis succeeded, so the reserved attempt becomes a spent
             # one and the generation is counted exactly once. Lock the user row
             # so a concurrent upload or retry serialises its counter update.
+            await _invalidate_daily_summaries(db, meal.user_id, meal.eaten_at)
             quota_result = await db.execute(
                 select(User)
                 .where(User.id == meal.user_id)

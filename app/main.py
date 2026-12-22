@@ -21,6 +21,8 @@ from app.models import Feedback, Meal, User
 from app.services.ai_summary import generate_pending_daily_summaries
 from app.services.nutrition import fail_stale_meals
 from app.services.ai_workout_program_service import fail_stale_workout_programs
+from app.services.ai_workout_service import fail_stale_workout_plans
+from app.services.job_queue import background_job_worker, reset_running_jobs
 from app.services.workout import seed_exercise_catalog
 from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
@@ -64,6 +66,7 @@ for _noisy_logger in ("httpx", "httpcore", "sqlalchemy", "sqlalchemy.engine"):
 # collected mid-flight, which would kill the run halfway through its users.
 _daily_summary_task: asyncio.Task | None = None
 _stuck_meal_cleanup_task: asyncio.Task | None = None
+_job_worker_task: asyncio.Task | None = None
 
 
 async def _write_yesterday_summaries() -> None:
@@ -107,6 +110,11 @@ async def _stuck_meal_cleanup_loop() -> None:
                     logger.info(
                         f"[Cleanup] Failed {stale_programs} stuck workout program(s)"
                     )
+                stale_plans = await fail_stale_workout_plans(session, older_than_minutes=5)
+                if stale_plans:
+                    logger.info(
+                        f"[Cleanup] Failed {stale_plans} stuck AI workout plan(s)"
+                    )
         except asyncio.CancelledError:
             break
         except Exception:
@@ -117,7 +125,7 @@ async def _stuck_meal_cleanup_loop() -> None:
 async def lifespan(app: FastAPI):
     # Startup
     await init_db()
-    global _daily_summary_task, _stuck_meal_cleanup_task
+    global _daily_summary_task, _stuck_meal_cleanup_task, _job_worker_task
     async with async_session_maker() as session:
         # A restart is the usual reason a meal never left pending/processing:
         # the analysis task died with the previous process and cannot report
@@ -135,15 +143,24 @@ async def lifespan(app: FastAPI):
     # startup batch ran in UTC for every user and could file a recap under the
     # wrong local day for non-UTC users (and that stored row was then served as
     # ready), so it is no longer started automatically.
+    await reset_running_jobs()
     _stuck_meal_cleanup_task = asyncio.create_task(_stuck_meal_cleanup_loop())
+    _job_worker_task = asyncio.create_task(background_job_worker())
     yield
-    # Shutdown
-    if _daily_summary_task is not None:
-        _daily_summary_task.cancel()
-        _daily_summary_task = None
-    if _stuck_meal_cleanup_task is not None:
-        _stuck_meal_cleanup_task.cancel()
-        _stuck_meal_cleanup_task = None
+    # Shutdown: cancel background loops and await them so no task is left
+    # running after the DB pool is closed.
+    tasks = [
+        task
+        for task in (_daily_summary_task, _stuck_meal_cleanup_task, _job_worker_task)
+        if task is not None
+    ]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _daily_summary_task = None
+    _stuck_meal_cleanup_task = None
+    _job_worker_task = None
     await close_db()
 
 

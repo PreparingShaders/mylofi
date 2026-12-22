@@ -148,6 +148,9 @@ class TestOfflineWorkout:
         user_id, token = await _create_signed_in_user()
         await _accept_confirm(page)
 
+        await page.context.add_cookies(
+            [{"name": "access_token", "value": token, "url": BASE_URL}]
+        )
         await page.context.add_init_script(
             "try {"
             f"localStorage.setItem('access_token', {json.dumps(token)});"
@@ -193,8 +196,9 @@ class TestOfflineWorkout:
         await page.wait_for_selector("#exercise-picker-modal [data-ep-group]", timeout=10000)
         await page.click('#exercise-picker-modal [data-ep-group]')
         await page.wait_for_selector("#exercise-picker-modal [data-ex-id]", timeout=10000)
-        # Pick the first exercise row in the list.
+        # Pick the first exercise row in the list and confirm the multi-select.
         await page.click("#exercise-picker-modal [data-ex-id]")
+        await page.click("#exercise-picker-modal #ep-select-btn")
         await page.wait_for_selector("[data-set-id]", timeout=10000)
 
         # Log the set: a free-form exercise starts with one set - mark it done.

@@ -51,10 +51,11 @@ def _set(reps=10, completed=True, duration=None, distance=None):
     )
 
 
-def _exercise(exercise_type="weight_reps", sets=None):
+def _exercise(exercise_type="weight_reps", sets=None, equipment=None):
     return SimpleNamespace(
         name="Упражнение",
         exercise_type=exercise_type,
+        equipment=equipment,
         sets=sets if sets is not None else [_set() for _ in range(2)],
     )
 
@@ -208,9 +209,9 @@ def test_meal_day_grouping_uses_local_timezone():
 
 def test_workout_validity_strength_and_cardio_rules():
     day = date(2026, 12, 14)
-    strong = _session(day, duration=900)
+    strong = _session(day, duration=600)
     assert evaluate_workout_session(strong)
-    assert not evaluate_workout_session(_session(day, duration=899))
+    assert not evaluate_workout_session(_session(day, duration=599))
     weak_exercises = _session(day, duration=1200, exercises=[_exercise(), _exercise()])
     assert not evaluate_workout_session(weak_exercises)
     incomplete_sets = _session(day, duration=1200, exercises=[
@@ -219,20 +220,25 @@ def test_workout_validity_strength_and_cardio_rules():
     assert not evaluate_workout_session(incomplete_sets)
 
     cardio_ok = _session(day, duration=600, exercises=[
-        _exercise("duration_only", sets=[_set(reps=None, duration=600)])
+        _exercise("duration_only", equipment="treadmill", sets=[_set(reps=None, duration=600)])
     ])
     assert evaluate_workout_session(cardio_ok)
     cardio_short = _session(day, duration=599, exercises=[
-        _exercise("duration_only", sets=[_set(reps=None, duration=599)])
+        _exercise("duration_only", equipment="treadmill", sets=[_set(reps=None, duration=599)])
     ])
     assert not evaluate_workout_session(cardio_short)
-    mixed = _session(day, duration=600, exercises=[
-        _exercise("duration_only", sets=[_set(reps=None, duration=600)]),
-        _exercise("weight_reps"),
-        _exercise("weight_reps"),
+    # A plank session is not cardio: no reps => invalid strength session.
+    planks_only = _session(day, duration=600, exercises=[
+        _exercise("duration_only", equipment="bodyweight", sets=[_set(reps=None, duration=600)])
     ])
-    # Mixed is checked by the strength branch, so 600s is too short.
-    assert not evaluate_workout_session(mixed)
+    assert not evaluate_workout_session(planks_only)
+    mixed = _session(day, duration=600, exercises=[
+        _exercise("duration_only", equipment="treadmill", sets=[_set(reps=None, duration=600)]),
+        _exercise("weight_reps"),
+        _exercise("weight_reps", sets=[_set() for _ in range(3)]),
+    ])
+    # Compact 3-exercise mixed session with 6 completed sets is valid now.
+    assert evaluate_workout_session(mixed)
 
 
 def test_workout_dedupe_and_two_per_day_cap():

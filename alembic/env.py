@@ -49,6 +49,44 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(connection)
+    has_version = inspector.has_table("alembic_version")
+    has_users = inspector.has_table("users")
+
+    # Bootstrap a completely empty database (or a legacy DB created by
+    # Base.metadata.create_all before migrations existed): create the current
+    # schema from metadata and stamp the head revision. Existing databases keep
+    # following the normal incremental migration chain.
+    if not has_version:
+        if not has_users:
+            Base.metadata.create_all(connection)
+        from alembic.script import ScriptDirectory
+
+        script = ScriptDirectory.from_config(config)
+        head = script.get_current_head()
+        connection.execute(
+            text(
+                "CREATE TABLE alembic_version "
+                "(version_num VARCHAR(64) NOT NULL PRIMARY KEY)"
+            )
+        )
+        if head:
+            connection.execute(
+                text("INSERT INTO alembic_version (version_num) VALUES (:v)"),
+                {"v": head},
+            )
+        connection.commit()
+        return
+
+    # The inspection queries above autobegin a transaction on this connection.
+    # End it before Alembic configures the context; otherwise its
+    # begin_transaction() would nest inside an implicit transaction that gets
+    # rolled back when the connection closes, silently discarding the migration.
+    if connection.in_transaction():
+        connection.rollback()
+
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

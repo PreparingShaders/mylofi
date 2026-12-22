@@ -102,7 +102,7 @@ export const AI_SYNERGY_CONFIG = {
 export const DEFAULT_TARGETS = {
     CALORIES: 2000,
     PROTEIN: 150,
-    FAT: 65,
+    FAT: 45,
     CARBS: 250,
 };
 

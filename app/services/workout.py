@@ -2734,122 +2734,18 @@ async def get_filtered_tonnage(
     window is the immediately preceding span of equal length, so the UI can
     show a delta. The response also carries a per-muscle-group breakdown and
     the two most recent matching workouts for the summary comparison card.
+
+    All figures (totals, series, breakdown, recent workouts and the muscle
+    filter) are derived from the same per-exercise rows and the same resolved
+    muscle group, so a muscle-group filter can never disagree with breakdown.
     """
     start, end = resolve_tonnage_range(period, start_date, end_date, now=now)
     unbounded = (period or "week") == "all" and not start_date and not end_date
 
-    query = (
-        select(
-            WorkoutSession.id.label("session_id"),
-            WorkoutSession.name.label("name"),
-            WorkoutSession.completed_at.label("completed_at"),
-            WorkoutSession.started_at.label("started_at"),
-            WorkoutSession.duration_seconds.label("duration_seconds"),
-            func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).label("tonnage"),
-            func.count(WorkoutSet.id).label("sets_count"),
-        )
-        .select_from(WorkoutSession)
-        .join(WorkoutSessionExercise, WorkoutSessionExercise.session_id == WorkoutSession.id)
-        .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
-        .where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == WorkoutSessionStatus.COMPLETED,
-            WorkoutSet.is_completed.is_(True),
-            WorkoutSet.weight_kg.isnot(None),
-            WorkoutSet.reps.isnot(None),
-            WORKING_SET_FILTER,
-        )
-        .group_by(WorkoutSession.id, WorkoutSession.duration_seconds)
-    )
-
+    needle = ""
     if exercise_name:
-        # Substring match so the filter behaves like the catalog search box;
-        # LIKE wildcards inside the user input are escaped to stay literal.
         needle = exercise_name.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        query = query.where(WorkoutSessionExercise.name.ilike(f"%{needle}%"))
-    if template_id:
-        query = query.where(WorkoutSession.template_id == template_id)
-    if muscle_group:
-        # Session exercises are free-text names, so the muscle group is only
-        # resolvable through the catalog (global entry or the user's own).
-        query = query.join(
-            ExerciseCatalog,
-            and_(
-                func.lower(ExerciseCatalog.name) == func.lower(WorkoutSessionExercise.name),
-                or_(ExerciseCatalog.user_id.is_(None), ExerciseCatalog.user_id == user_id),
-            ),
-        ).where(ExerciseCatalog.muscle_group == muscle_group)
 
-    result = await db.execute(query)
-
-    session_rows: List[dict] = []
-    for tonnage_row in result.all():
-        stamp = as_utc(tonnage_row.completed_at) or as_utc(tonnage_row.started_at)
-        if stamp is None:
-            continue
-        session_rows.append(
-            {
-                "session_id": tonnage_row.session_id,
-                "name": tonnage_row.name,
-                "timestamp": stamp,
-                "duration_seconds": int(tonnage_row.duration_seconds or 0),
-                "tonnage": float(tonnage_row.tonnage or 0),
-                "sets_count": int(tonnage_row.sets_count or 0),
-            }
-        )
-
-    # `all` starts at the epoch so no data is missed; pull it back to the
-    # earliest session so the chart does not open with decades of empty bars.
-    if unbounded and session_rows:
-        start = month_start(min(entry["timestamp"] for entry in session_rows))
-    elif unbounded:
-        start = month_start(end)
-
-    window_seconds = max(1.0, (end - start).total_seconds())
-    previous_start = start - timedelta(seconds=window_seconds)
-
-    total_tonnage = 0.0
-    total_sets = 0
-    total_workouts = 0
-    total_duration = 0
-    previous_tonnage = 0.0
-    previous_workouts = 0
-    previous_duration = 0
-    for entry in session_rows:
-        if previous_start <= entry["timestamp"] < start:
-            previous_tonnage += entry["tonnage"]
-            previous_duration += entry["duration_seconds"]
-            previous_workouts += 1
-        elif start <= entry["timestamp"] <= end:
-            total_tonnage += entry["tonnage"]
-            total_sets += entry["sets_count"]
-            total_workouts += 1
-            total_duration += entry["duration_seconds"]
-
-    granularity = TONNAGE_BUCKET.get(period or "week", "day")
-    buckets = build_tonnage_buckets(start, end, granularity)
-    bucket_index = {bucket["key"]: bucket for bucket in buckets}
-
-    def bucket_key_for(stamp: datetime, granularity_key: str) -> Optional[str]:
-        if granularity_key == "month":
-            return stamp.strftime("%Y-%m")
-        return stamp.strftime("%Y-%m-%d")
-
-    for entry in session_rows:
-        if not (start <= entry["timestamp"] <= end):
-            continue
-        bucket = bucket_index.get(bucket_key_for(entry["timestamp"], granularity))
-        if bucket is None:
-            continue
-        bucket["tonnage_kg"] += entry["tonnage"]
-        bucket["sets_count"] += entry["sets_count"]
-        bucket["workouts"] += 1
-
-    for bucket in buckets:
-        bucket["start"] = bucket["start"].isoformat()
-        bucket["tonnage_kg"] = round(bucket["tonnage_kg"], 1)
-
-    # ---- Per-muscle-group breakdown + latest workouts --------------------
     breakdown_query = (
         select(
             WorkoutSession.id.label("session_id"),
@@ -2934,11 +2830,28 @@ async def get_filtered_tonnage(
             return "Другое"
         return MUSCLE_GROUPS.get(key, key)
 
+    breakdown_result = await db.execute(breakdown_query)
+    rows = breakdown_result.all()
+
+    # `all` starts at the epoch so no data is missed; pull it back to the
+    # earliest session so the chart does not open with decades of empty bars.
+    if unbounded:
+        stamps = []
+        for row in rows:
+            stamp = as_utc(row.completed_at) or as_utc(row.started_at)
+            if stamp is not None:
+                stamps.append(stamp)
+        start = month_start(min(stamps)) if stamps else month_start(end)
+
+    window_seconds = max(1.0, (end - start).total_seconds())
+    previous_start = start - timedelta(seconds=window_seconds)
+
+    session_totals: Dict[int, dict] = {}
     group_current: Dict[str, dict] = {}
     group_previous: Dict[str, dict] = {}
     recent_sessions: Dict[int, dict] = {}
-    breakdown_rows = await db.execute(breakdown_query)
-    for row in breakdown_rows.all():
+
+    for row in rows:
         stamp = as_utc(row.completed_at) or as_utc(row.started_at)
         if stamp is None:
             continue
@@ -2949,16 +2862,32 @@ async def get_filtered_tonnage(
         sets_count = int(row.sets_count or 0)
         in_current = start <= stamp <= end
         in_previous = previous_start <= stamp < start
-        if not in_current and not in_previous and (start_date or end_date):
-            # Explicit date bounds also scope the latest-workout comparison;
-            # the inline week/month tabs do not, so the previous-workout card
-            # keeps working when the rolling window has no sessions yet.
-            continue
+
+        bucket_session = session_totals.get(row.session_id)
+        if bucket_session is None:
+            bucket_session = {
+                "session_id": row.session_id,
+                "name": row.session_name,
+                "timestamp": stamp,
+                "duration_seconds": int(row.duration_seconds or 0),
+                "tonnage": 0.0,
+                "sets_count": 0,
+            }
+            session_totals[row.session_id] = bucket_session
+        bucket_session["tonnage"] += tonnage
+        bucket_session["sets_count"] += sets_count
+
         if in_current or in_previous:
             bucket = group_current if in_current else group_previous
             acc = bucket.setdefault(group, {"tonnage": 0.0, "sets": 0})
             acc["tonnage"] += tonnage
             acc["sets"] += sets_count
+
+        if not in_current and not in_previous and (start_date or end_date):
+            # Explicit date bounds also scope the latest-workout comparison;
+            # the inline week/month tabs do not, so the previous-workout card
+            # keeps working when the rolling window has no sessions yet.
+            continue
         session = recent_sessions.get(row.session_id)
         if session is None:
             session = {
@@ -2975,6 +2904,51 @@ async def get_filtered_tonnage(
         session["sets_count"] += sets_count
         session["groups"][group] = session["groups"].get(group, 0.0) + tonnage
 
+    session_rows = list(session_totals.values())
+
+    total_tonnage = 0.0
+    total_sets = 0
+    total_workouts = 0
+    total_duration = 0
+    previous_tonnage = 0.0
+    previous_workouts = 0
+    previous_duration = 0
+    for entry in session_rows:
+        stamp = entry["timestamp"]
+        if previous_start <= stamp < start:
+            previous_tonnage += entry["tonnage"]
+            previous_duration += entry["duration_seconds"]
+            previous_workouts += 1
+        elif start <= stamp <= end:
+            total_tonnage += entry["tonnage"]
+            total_sets += entry["sets_count"]
+            total_workouts += 1
+            total_duration += entry["duration_seconds"]
+
+    granularity = TONNAGE_BUCKET.get(period or "week", "day")
+    buckets = build_tonnage_buckets(start, end, granularity)
+    bucket_index = {bucket["key"]: bucket for bucket in buckets}
+
+    def bucket_key_for(stamp: datetime, granularity_key: str) -> Optional[str]:
+        if granularity_key == "month":
+            return stamp.strftime("%Y-%m")
+        return stamp.strftime("%Y-%m-%d")
+
+    for entry in session_rows:
+        if not (start <= entry["timestamp"] <= end):
+            continue
+        bucket = bucket_index.get(bucket_key_for(entry["timestamp"], granularity))
+        if bucket is None:
+            continue
+        bucket["tonnage_kg"] += entry["tonnage"]
+        bucket["sets_count"] += entry["sets_count"]
+        bucket["workouts"] += 1
+
+    for bucket in buckets:
+        bucket["start"] = bucket["start"].isoformat()
+        bucket["tonnage_kg"] = round(bucket["tonnage_kg"], 1)
+
+    # ---- Per-muscle-group breakdown + latest workouts --------------------
     breakdown = []
     for group in set(group_current) | set(group_previous):
         cur = group_current.get(group, {"tonnage": 0.0, "sets": 0})

@@ -80,6 +80,9 @@ async def _create_user() -> tuple[int, str]:
 
 
 async def _signed_in_page(page, token):
+    await page.context.add_cookies(
+        [{"name": "access_token", "value": token, "url": BASE_URL}]
+    )
     await page.context.add_init_script(
         "try {"
         f"localStorage.setItem('access_token', {json.dumps(token)});"

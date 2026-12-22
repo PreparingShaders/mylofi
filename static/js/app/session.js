@@ -218,7 +218,7 @@ export const sessionMethods = {
         };
     },
     
-    async refreshAccessToken() {
+    async refreshAccessToken({ clearOnFailure = true } = {}) {
         try {
             // The refresh token is HttpOnly-cookie only, so there is nothing to
             // read from localStorage or send in the body. The browser attaches
@@ -247,7 +247,13 @@ export const sessionMethods = {
             if (transient) {
                 throw error;
             }
-            this.clearTokens();
+            // The live channel asks for a renewal without owning the session:
+            // a missing/expired refresh cookie must not sign out a user whose
+            // access token is still valid. REST 401 handling keeps the default
+            // and clears the dead session.
+            if (clearOnFailure) {
+                this.clearTokens();
+            }
             return false;
         }
     },

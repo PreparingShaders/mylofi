@@ -250,7 +250,7 @@ def test_validate_normalises_a_zero_to_one_score():
 
 
 def test_validate_clamps_an_out_of_range_score():
-    assert _validate_daily_summary({"summary_text": GOOD_SUMMARY, "overall_score": 42})["overall_score"] == 10.0
+    assert _validate_daily_summary({"summary_text": GOOD_SUMMARY, "overall_score": 42})["overall_score"] == 4.2
     assert _validate_daily_summary({"summary_text": GOOD_SUMMARY, "overall_score": -3})["overall_score"] == 1.0
 
 

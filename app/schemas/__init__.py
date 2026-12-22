@@ -144,6 +144,7 @@ class TokenPayload(BaseModel):
     sub: str
     exp: int
     type: str
+    ver: int = 0
 
 
 class UserRegister(BaseModel):

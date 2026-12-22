@@ -88,6 +88,13 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if int(payload.ver or 0) != int(getattr(user, "token_version", 0) or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     await _touch_last_seen(db, user)
 
     return user
@@ -133,5 +140,7 @@ async def get_optional_current_user(
     )
     user = result.scalar_one_or_none()
     if user is not None:
+        if int(payload.ver or 0) != int(getattr(user, "token_version", 0) or 0):
+            return None
         await _touch_last_seen(db, user)
     return user

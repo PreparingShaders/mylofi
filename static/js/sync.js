@@ -493,6 +493,12 @@ export const SyncEngine = {
 
             try {
                 await this.purgeStaleItems().catch(() => {});
+                // Photos uploaded before a tab crash/close stay in
+                // UPLOADED_AWAITING_ANALYSIS; resume polling them so they are
+                // not stuck forever.
+                this._resumeAwaitingAnalysis().catch((e) =>
+                    console.warn('[SyncEngine] resume awaiting analysis failed:', e)
+                );
                 for (;;) {
                     const items = await DB.getSyncQueuePending(1);
                     if (!items.length) {
@@ -714,6 +720,29 @@ export const SyncEngine = {
         // Chain the mutex so the next call waits for this one to complete
         this._processingMutex = currentRun.catch(() => {}); // catch to avoid unhandled rejection
         return currentRun;
+    },
+
+    async _resumeAwaitingAnalysis() {
+        if (!this._awaitingInFlight) this._awaitingInFlight = new Set();
+        const items = await DB.getSyncQueueAwaitingAnalysis();
+        for (const item of items) {
+            if (this._awaitingInFlight.has(item.id)) continue;
+            if (!item.mealId) {
+                // No server meal id was recorded before the tab closed: put the
+                // upload back to PENDING so it is replayed (idempotent thanks
+                // to client_request_id).
+                await DB.updateSyncQueue(item.id, {
+                    status: DB.SYNC_STATUS.PENDING,
+                    error: null,
+                    updatedAt: Date.now(),
+                });
+                continue;
+            }
+            this._awaitingInFlight.add(item.id);
+            this._waitForPhotoAnalysisAndComplete(item, { meal_id: item.mealId })
+                .catch((e) => console.error('[SyncEngine] Resume analysis wait failed:', e))
+                .finally(() => this._awaitingInFlight.delete(item.id));
+        }
     },
 
     isMutableCreate(item) {

@@ -5,7 +5,7 @@ from app.core.config import get_settings
 from app.core import ratelimit
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models import User, VerificationCode
+from app.models import User, UserRole, VerificationCode
 from app.schemas import (
     PasswordResetConfirm,
     ResendCodeRequest,
@@ -94,10 +94,9 @@ async def register(
 
     result = await db.execute(select(User).where(User.email == user_data.email))
     if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email already registered",
-        )
+        # Neutral answer: registration must not reveal whether an email is
+        # already registered (account enumeration).
+        return VerificationResponse(status="verification_required", email=user_data.email)
 
     code = await store_verification_code(
         db,
@@ -174,6 +173,7 @@ async def verify_register(
         full_name=stored.full_name,
         is_admin=(total_users == 0),
         is_verified=True,
+        role=UserRole.ADMIN if total_users == 0 else UserRole.USER,
     )
     db.add(user)
     await db.delete(stored)

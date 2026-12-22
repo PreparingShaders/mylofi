@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.models import User, UserRole
+from app.models import User
 from app.schemas import (
     AiAddressStyle,
     AiPersona,
@@ -13,6 +13,7 @@ from app.schemas import (
     MacroTargetsResponse,
     UsageResponse,
     UserMe,
+    UserRole,
     UserUpdate,
 )
 from app.schemas.body_metrics import (

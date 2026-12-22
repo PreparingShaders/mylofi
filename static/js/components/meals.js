@@ -167,7 +167,7 @@ export const mealComponents = {
             };
         }
 
-        const near = worst(checks.filter((c) => c.ratio >= 0.85));
+        const near = worst(checks.filter((c) => c.label !== 'Калории' && c.ratio >= 0.85));
         if (near) {
             return {
                 tone: 'warn',
@@ -342,10 +342,13 @@ export const mealComponents = {
         const radius = (size - stroke) / 2;
         const circumference = 2 * Math.PI * radius;
 
+        // Arc length reflects each macro's share of energy (4/9/4 kcal per g),
+        // not raw grams: 20 g fat and 40 g carbs are nearly equal in calories,
+        // not a 1:2 ratio. The legend below still prints grams.
         const segments = [
-            { tone: 'protein', value: protein },
-            { tone: 'fat', value: fat },
-            { tone: 'carbs', value: carbs },
+            { tone: 'protein', value: protein * 4 },
+            { tone: 'fat', value: fat * 9 },
+            { tone: 'carbs', value: carbs * 4 },
         ];
 
         // Each arc starts where the previous one ended, the first at 172deg so the

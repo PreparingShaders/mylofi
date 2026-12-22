@@ -14,7 +14,7 @@ from app.models import (
     FeedbackStatus,
     Meal,
     User,
-    UserRole,
+    UserRole as ModelUserRole,
     WorkoutSession,
     WorkoutSessionExercise,
     WorkoutSessionStatus,
@@ -35,6 +35,7 @@ from app.schemas import (
     AdminPremiumUpdate,
     AdminQuotaResetResponse,
     AdminStats,
+    UserRole,
 )
 from app.api.deps import get_current_admin_user
 from app.services.email import send_feedback_reply_email
@@ -276,9 +277,11 @@ async def update_user_status(
 
     if payload.is_active is not None:
         user.is_active = payload.is_active
+        if not payload.is_active:
+            user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
     if payload.is_admin is not None:
         user.is_admin = payload.is_admin
-        user.role = UserRole.ADMIN if payload.is_admin else UserRole.USER
+        user.role = ModelUserRole.ADMIN if payload.is_admin else ModelUserRole.USER
 
     user.updated_at = datetime.now(timezone.utc)
     try:

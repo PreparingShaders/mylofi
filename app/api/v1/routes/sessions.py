@@ -23,11 +23,8 @@ from app.schemas import (
     WorkoutSetResponse,
     WorkoutSetUpdate,
 )
-from app.services.ai_workout_service import (
-    AI_PLAN_STATUS_PENDING,
-    analyze_workout_session_task,
-    build_workout_preview_and_store,
-)
+from app.services.ai_workout_service import AI_PLAN_STATUS_PENDING
+from app.services.job_queue import enqueue_job, schedule_job
 from app.services.muscle_load import build_muscle_map
 from app.services.workout import (
     MAX_TONNAGE_RANGE_DAYS,
@@ -112,7 +109,10 @@ async def quick_start_session(
     if getattr(request, "with_ai_plan", False):
         session.ai_plan_status = AI_PLAN_STATUS_PENDING
         await db.commit()
-        background_tasks.add_task(build_workout_preview_and_store, session.id)
+        job_id = await enqueue_job(
+            db, "workout_preview", {"session_id": session.id}
+        )
+        schedule_job(background_tasks, job_id)
 
 
     return QuickStartWorkoutResponse(session_id=session.id)
@@ -264,13 +264,17 @@ async def complete_workout_session_endpoint(
         )
 
     if data.with_ai_analysis:
-        background_tasks.add_task(
-            analyze_workout_session_task,
-            session.id,
-            current_user.id,
-            notes=data.notes,
-            force=False,
+        job_id = await enqueue_job(
+            db,
+            "workout_analysis",
+            {
+                "session_id": session.id,
+                "user_id": current_user.id,
+                "notes": data.notes,
+                "force": False,
+            },
         )
+        schedule_job(background_tasks, job_id)
         return WorkoutCompletionResponse(
             session_id=session.id,
             message="Workout completed; AI analysis started.",
@@ -375,7 +379,10 @@ async def start_workout_from_template(
     if data.with_ai_plan:
         session.ai_plan_status = AI_PLAN_STATUS_PENDING
         await db.commit()
-        background_tasks.add_task(build_workout_preview_and_store, session.id)
+        job_id = await enqueue_job(
+            db, "workout_preview", {"session_id": session.id}
+        )
+        schedule_job(background_tasks, job_id)
 
         session = await get_workout_session(db, session.id, current_user.id)
         if session is None:

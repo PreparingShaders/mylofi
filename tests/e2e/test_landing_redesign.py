@@ -97,7 +97,7 @@ async def test_landing_sections_and_hero_visible_without_auth(page: Page):
     text = await page.locator("#screen-landing").inner_text()
     assert "Три шага до понятной картины" in text
     assert "Три инструмента, которые работают вместе" in text
-    assert "Бесплатный старт — и PRO в разработке" in text
+    assert "Бесплатный старт — и PRO без лимитов" in text
     assert "Всё начинается с одного приёма пищи" in text
     # Neutral tone: no informal "ты"/"твой" in the landing copy.
     lowered = text.lower()
@@ -130,7 +130,7 @@ async def test_landing_ctas_open_auth_and_feedback_modals(page: Page):
         await page.wait_for_selector("#register-form", state="visible", timeout=5000)
         await close_auth_modal(page)
 
-    await js_click(page, '#landing-pricing button[data-action="open-feedback-modal"]')
+    await js_click(page, '.landing-footer button[data-action="open-feedback-modal"]')
     await page.wait_for_selector("#feedback-modal-panel", state="visible", timeout=5000)
     await close_feedback_modal(page)
 
@@ -286,7 +286,7 @@ async def test_mobile_menu_navigation_and_focus_management(page: Page):
 
 
 @pytest.mark.asyncio
-async def test_pricing_limits_and_pro_coming_soon(page: Page):
+async def test_pricing_limits_and_pro_available(page: Page):
     await wait_for_landing(page)
     text = await page.locator("#landing-pricing").inner_text()
     lowered = text.lower()
@@ -296,28 +296,25 @@ async def test_pricing_limits_and_pro_coming_soon(page: Page):
         "1 раз в 7 дней",
         "7 дней ИИ-итогов",
         "ИИ-Синергия",
-        "В РАЗРАБОТКЕ",
-        "Планируемые возможности",
-        "Скоро",
-        "Задать вопрос",
+        "доступен",
+        "оформить можно через поддержку",
     ):
         assert expected.lower() in lowered, f"Pricing is missing: {expected}"
 
-    for forbidden in ("купить", "подключить", "₽", "руб."):
+    for forbidden in ("купить", "подключить", "₽", "руб.", "в разработке"):
         assert forbidden not in lowered, f"Pricing must not promise purchases/prices: {forbidden}"
 
-    free_cta = page.locator('#landing-pricing [data-action="show-register"]')
+    free_cta = page.locator('#landing-pricing .landing-tier--free [data-action="show-register"]')
     assert await free_cta.count() == 1
     assert "Начать бесплатно" in (await free_cta.inner_text())
 
-    soon = page.locator("#landing-pricing button.landing-btn--disabled")
-    assert await soon.count() == 1
-    assert (await soon.inner_text()).strip() == "Скоро"
-    await expect(soon).to_be_disabled()
-    assert await soon.get_attribute("aria-disabled") == "true"
-    assert await soon.get_attribute("data-action") is None
+    pro_cta = page.locator('#landing-pricing .landing-tier--pro [data-action="show-register"]')
+    assert await pro_cta.count() == 1
+    assert "Выбрать PRO" in (await pro_cta.inner_text())
 
-    await js_click(page, '#landing-pricing button[data-action="open-feedback-modal"]')
+    assert await page.locator("#landing-pricing button.landing-btn--disabled").count() == 0
+
+    await js_click(page, '.landing-footer button[data-action="open-feedback-modal"]')
     await page.wait_for_selector("#feedback-modal-panel", state="visible", timeout=5000)
     await close_feedback_modal(page)
 

@@ -65,10 +65,12 @@ export const workoutMethods = {
         // восстановлена из любого локального кеша.
         const currentSessionId = this.state.currentSessionId;
         const lastClosedId = localStorage.getItem('last_closed_session_id');
-        if (lastClosedId && (String(currentSessionId) === String(lastClosedId) || !currentSessionId)) {
+        // Only block restoring the SAME locally closed session. A stale key
+        // must not hide an active session started on another device.
+        if (lastClosedId && currentSessionId && String(currentSessionId) === String(lastClosedId)) {
             localStorage.removeItem('active_session_id');
             localStorage.removeItem('active_workout');
-            if (currentSessionId) localStorage.removeItem(`session_${currentSessionId}`);
+            localStorage.removeItem(`session_${currentSessionId}`);
             console.log('[App] resolveActiveWorkout blocked: session closed locally, returning null');
             return null;
         }
@@ -137,6 +139,9 @@ export const workoutMethods = {
         }
 
         if (!active) return null;
+        if (lastClosedId && String(lastClosedId) !== String(active.isLocal ? active.key : active.id)) {
+            localStorage.removeItem('last_closed_session_id');
+        }
         return {
             sessionId: active.isLocal ? active.key : active.id,
             session: active,
