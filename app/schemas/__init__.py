@@ -179,6 +179,28 @@ class VerificationResponse(BaseModel):
     email: TestEmailStr
 
 
+# Telegram Mini App auth schemas
+class TelegramAuthRequest(BaseModel):
+    init_data: str = Field(min_length=1, max_length=8192)
+    link_code: Optional[str] = Field(None, max_length=64)
+
+
+class TelegramLinkCodeResponse(BaseModel):
+    code: str
+    deep_link: str
+    expires_at: datetime
+
+
+class TelegramEmailRequest(BaseModel):
+    email: TestEmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+
+class TelegramEmailConfirm(BaseModel):
+    email: TestEmailStr
+    code: str = Field(min_length=6, max_length=6)
+
+
 # User schemas
 class UserBase(BaseModel):
     email: TestEmailStr
@@ -364,7 +386,8 @@ class UsageResponse(BaseModel):
 
 
 class UserMe(UserResponse):
-    pass
+    telegram_linked: bool = False
+    email_is_placeholder: bool = False
 
 
 class AdminUserItem(BaseModel):

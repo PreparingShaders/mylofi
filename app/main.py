@@ -231,7 +231,7 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' 'unsafe-hashes' https://cdn.tailwindcss.com; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-hashes' https://cdn.tailwindcss.com https://telegram.org; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data: blob: https:; "

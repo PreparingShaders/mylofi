@@ -4,7 +4,9 @@ import { Auth } from './auth.js';
 import { Components } from './components.js';
 import { Landing } from './landing.js';
 import { Nutrition } from './nutrition.js';
+import { Profile } from './profile.js';
 import { SyncEngine } from './sync.js';
+import { Telegram } from './telegram.js';
 import { Theme } from './theme.js';
 import { Workouts } from './workouts.js';
 import { realtimeMethods } from './app/realtime.js';
@@ -188,6 +190,8 @@ const App = {
 
     async init() {
         console.log('[App] Initializing...');
+        const isTelegramMiniApp = Telegram.isTelegramMiniApp();
+        if (isTelegramMiniApp) Telegram.init();
         Theme.init();
         this.cacheElements();
         this.Components = Components; // Expose Components for auth modal handling
@@ -230,8 +234,11 @@ const App = {
             const hasLocalAccess = !!this.state.tokens.access;
             const isOffline = !navigator.onLine || this.state.isOnline === false;
 
-            // COLD-START AUTH DECISION
-            if (hasLocalAccess) {
+            // Inside Telegram the Mini App authenticates with initData instead
+            // of showing the landing; PWA/browser behavior is unchanged.
+            if (isTelegramMiniApp) {
+                await this.initTelegramSession();
+            } else if (hasLocalAccess) {
                 if (isOffline) {
                     // Offline: check JWT exp from localStorage
                     try {
@@ -326,6 +333,8 @@ const App = {
             if (e.target.id === 'forgot-password-form') Auth.handleForgotPassword(e, this, document.querySelector('.auth-modal'));
             if (e.target.id === 'verify-code-form') Auth.handleVerifyCode(e, this, document.querySelector('.auth-modal'));
             if (e.target.id === 'new-password-form') Auth.handleResetPassword(e, this, document.querySelector('.auth-modal'));
+            if (e.target.id === 'telegram-email-form') Profile.handleTelegramEmailRequest(e, this);
+            if (e.target.id === 'telegram-email-confirm-form') Profile.handleTelegramEmailConfirm(e, this);
         });
 
         document.addEventListener('click', (e) => {

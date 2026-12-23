@@ -7,9 +7,11 @@
  * screen helpers resolve exactly as before.
  */
 import { API } from '../api.js';
+import { escapeHtml } from '../components.js';
 import { DB } from '../db.js';
 import { READ_CACHE_PREFIX } from '../api/constants.js';
 import { Nutrition } from '../nutrition.js';
+import { Telegram } from '../telegram.js';
 import { Workouts } from '../workouts.js';
 
 // Everything that stores one account's data on the device. Kept in one place
@@ -393,7 +395,7 @@ export const sessionMethods = {
      * (token truly invalid) triggers a final cookie-refresh attempt before
      * signing out.
      */
-    showMainAndValidate() {
+    async showMainAndValidate() {
         this.showScreen('main');
         this.loadStateAndShowPage();
         this.validateToken().then(() => this.initSyncEngine()).catch((e) => {
@@ -407,6 +409,168 @@ export const sessionMethods = {
                 this.showLanding();
             }
         });
+    },
+
+    /**
+     * Sign in from verified Telegram initData (and optionally attach the
+     * current Telegram account to an email account via a link code).
+     */
+    async authenticateWithTelegram(linkCode = '') {
+        const response = await Telegram.authenticate({ linkCode });
+        if (!response?.access_token) {
+            const error = new Error('Не удалось войти через Telegram');
+            error.status = 502;
+            throw error;
+        }
+        this.state.tokens.access = response.access_token;
+        this.state.tokens.refresh = null;
+        const user = await API.getFresh('/users/me', response.access_token);
+        this.state.user = user;
+        this.saveTokens();
+        return user;
+    },
+
+    async enterTelegramMain() {
+        try {
+            await this.initSyncEngine();
+        } catch (error) {
+            console.warn('[App] SyncEngine init after Telegram auth failed:', error);
+        }
+        this.showScreen('main');
+        this.loadStateAndShowPage();
+        window.dispatchEvent(new Event('auth:logged-in'));
+    },
+
+    async initTelegramSession() {
+        Telegram.init();
+        const linkCode = Telegram.getLinkCode();
+        const hasLocalAccess = !!this.state.tokens.access;
+        const tokenUsable = hasLocalAccess && !API.isTokenExpiring(this.state.tokens.access, 0);
+        let linkError = null;
+
+        const notifyLinkError = () => {
+            if (!linkError) return;
+            this.showToast(`Не удалось привязать Telegram: ${Telegram.errorMessage(linkError)}`, 'error');
+        };
+
+        // 1. A link code from the bot deep-link always goes through the
+        //    server link flow first, even when a local session exists.
+        if (linkCode) {
+            try {
+                await this.authenticateWithTelegram(linkCode);
+                Telegram.clearLinkCodeFromUrl();
+                this.showToast('Telegram привязан к аккаунту', 'success');
+                await this.enterTelegramMain();
+                return;
+            } catch (error) {
+                if (error?.isNetworkError || !navigator.onLine) {
+                    // Keep link_code in the URL so "Повторить" can retry it.
+                    this.showTelegramAuthError(error);
+                    return;
+                }
+                Telegram.clearLinkCodeFromUrl();
+                linkError = error;
+            }
+        }
+
+        // 2. Existing access token: reuse the session without hitting the
+        //    auth endpoint, so a stale initData does not lock the user out.
+        if (tokenUsable) {
+            try {
+                const user = await API.getFresh('/users/me', this.state.tokens.access);
+                if (user) {
+                    this.state.user = user;
+                    this.saveTokens();
+                }
+                await this.enterTelegramMain();
+                notifyLinkError();
+                return;
+            } catch (error) {
+                if (error?.isNetworkError || !navigator.onLine) {
+                    // Offline inside Telegram: keep the last confirmed session.
+                    await this.enterTelegramMain();
+                    notifyLinkError();
+                    return;
+                }
+                // 401 or other error: try the refresh cookie below.
+            }
+        }
+
+        // 3. Cookie refresh covers an expired access token or evicted localStorage.
+        try {
+            const tokens = await API.refreshFromCookie();
+            if (tokens?.access_token) {
+                this.state.tokens.access = tokens.access_token;
+                this.saveTokens();
+                const user = await API.getFresh('/users/me', tokens.access_token);
+                if (user) {
+                    this.state.user = user;
+                    this.saveTokens();
+                }
+                await this.enterTelegramMain();
+                notifyLinkError();
+                return;
+            }
+        } catch (error) {
+            if (error?.isNetworkError || !navigator.onLine) {
+                if (hasLocalAccess) {
+                    await this.enterTelegramMain();
+                    notifyLinkError();
+                } else {
+                    this.showTelegramAuthError(error);
+                }
+                return;
+            }
+            // No valid cookie session: fall back to Telegram initData.
+        }
+
+        // 4. Authenticate with the signed initData payload.
+        try {
+            await this.authenticateWithTelegram('');
+            await this.enterTelegramMain();
+            notifyLinkError();
+        } catch (error) {
+            if ((error?.isNetworkError || !navigator.onLine) && hasLocalAccess) {
+                await this.enterTelegramMain();
+                notifyLinkError();
+                return;
+            }
+            this.showTelegramAuthError(error);
+        }
+    },
+
+    showTelegramAuthError(error) {
+        Telegram.init();
+        const message = Telegram.errorMessage(error, 'Не удалось войти через Telegram');
+        this.showScreen('landing');
+        const landing = this.elements.screens.landing;
+        if (!landing) return;
+        landing.innerHTML = `
+            <div class="flex-1 flex items-center justify-center p-6">
+                <div class="w-full max-w-sm glass rounded-2xl p-5 text-center">
+                    <h2 class="text-lg font-bold mb-2">Не удалось войти через Telegram</h2>
+                    <p class="text-sm text-surface-500 dark:text-surface-400 mb-4">${escapeHtml(message)}</p>
+                    <button type="button" data-action="telegram-retry"
+                            class="w-full py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 font-semibold transition-all btn-press">
+                        Повторить
+                    </button>
+                    <button type="button" data-action="show-auth"
+                            class="w-full mt-2 py-2.5 rounded-xl border border-surface-200 dark:border-white/10 text-sm font-medium text-surface-700 dark:text-zinc-200 hover:bg-surface-100 dark:hover:bg-white/5 transition-all">
+                        Войти по email
+                    </button>
+                </div>
+            </div>
+        `;
+    },
+
+    async retryTelegramAuth() {
+        const button = this.elements.screens?.landing?.querySelector('[data-action="telegram-retry"]');
+        if (button) button.disabled = true;
+        try {
+            await this.initTelegramSession();
+        } finally {
+            if (button) button.disabled = false;
+        }
     },
 
     showLanding() {

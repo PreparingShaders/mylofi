@@ -28,6 +28,24 @@ export const actionMethods = {
                 this.toggleLandingMenu(false);
                 this.openAuthModal('login');
                 break;
+            case 'telegram-retry':
+                await this.retryTelegramAuth();
+                break;
+            case 'telegram-create-link-code':
+                await Profile.createTelegramLinkCode();
+                break;
+            case 'telegram-copy-link-code':
+                await Profile.copyTelegramLinkCode();
+                break;
+            case 'telegram-unlink':
+                await Profile.unlinkTelegram();
+                break;
+            case 'telegram-email-reset':
+                Profile.resetTelegramEmailForm();
+                break;
+            case 'telegram-email-resend':
+                await Profile.resendTelegramEmailCode();
+                break;
             case 'show-register':
                 this.toggleLandingMenu(false);
                 this.openAuthModal('register');
