@@ -121,6 +121,7 @@ export const Telegram = {
                 });
                 tg.onEvent?.('safeAreaChanged', () => this._applySafeArea(getWebApp()));
                 tg.onEvent?.('contentSafeAreaChanged', () => this._applySafeArea(getWebApp()));
+                tg.onEvent?.('fullscreenChanged', () => this._applySafeArea(getWebApp()));
             } catch (error) {
                 console.warn('[Telegram] Event subscription failed:', error);
             }
@@ -135,16 +136,29 @@ export const Telegram = {
         const root = document.documentElement;
         const safe = tg.safeAreaInset || {};
         const content = tg.contentSafeAreaInset || {};
-        const top = Math.max(0, Number(safe.top) || 0) + Math.max(0, Number(content.top) || 0);
+        // In standard (non-fullscreen) mode Telegram renders its opaque header
+        // above the WebView, so the webview already starts below the notch and
+        // header. Adding the top inset there leaves an empty strip; only in
+        // fullscreen mode do the status bar and Telegram controls overlay our
+        // content.
+        const fullscreen = Boolean(tg.isFullscreen);
+        const top = fullscreen
+            ? Math.max(0, Number(safe.top) || 0) + Math.max(0, Number(content.top) || 0)
+            : 0;
         const bottom = Math.max(0, Number(safe.bottom) || 0) + Math.max(0, Number(content.bottom) || 0);
         const left = Math.max(0, Number(safe.left) || 0) + Math.max(0, Number(content.left) || 0);
         const right = Math.max(0, Number(safe.right) || 0) + Math.max(0, Number(content.right) || 0);
+
+        // Always write an explicit top value, including 0px, so the CSS does
+        // not fall back to env(safe-area-inset-top) inside Telegram (the
+        // WebView can report a device inset even when its top is already
+        // below the native header).
+        root.style.setProperty('--tg-safe-area-top', `${top}px`);
 
         const setInset = (name, value) => {
             if (value > 0) root.style.setProperty(name, `${value}px`);
             else root.style.removeProperty(name);
         };
-        setInset('--tg-safe-area-top', top);
         setInset('--tg-safe-area-bottom', bottom);
         setInset('--tg-safe-area-left', left);
         setInset('--tg-safe-area-right', right);

@@ -105,17 +105,18 @@ test('init marks the document, applies safe-area CSS vars and theme', () => {
     let ready = false;
     let expanded = false;
     let swipesDisabled = false;
-    let themeHandler = null;
+    const handlers = {};
     window.Telegram = {
         WebApp: {
             initData: 'query_id=1',
             colorScheme: 'dark',
+            isFullscreen: true,
             safeAreaInset: { top: 10, bottom: 5, left: 1, right: 2 },
             contentSafeAreaInset: { top: 2, bottom: 0, left: 0, right: 3 },
             ready() { ready = true; },
             expand() { expanded = true; },
             disableVerticalSwipes() { swipesDisabled = true; },
-            onEvent(name, handler) { if (name === 'themeChanged') themeHandler = handler; },
+            onEvent(name, handler) { handlers[name] = handler; },
         },
     };
 
@@ -131,7 +132,43 @@ test('init marks the document, applies safe-area CSS vars and theme', () => {
     assert.equal(cssVars.get('--tg-safe-area-right'), '5px');
     assert.equal(Theme.isDark(), true);
 
+    // Leaving fullscreen removes the top inset (the native header takes over),
+    // even if the client still reports device insets; entering it restores it.
+    window.Telegram.WebApp.isFullscreen = false;
+    handlers.fullscreenChanged();
+    assert.equal(cssVars.get('--tg-safe-area-top'), '0px');
+    assert.equal(cssVars.get('--tg-safe-area-bottom'), '5px');
+
+    window.Telegram.WebApp.isFullscreen = true;
+    handlers.fullscreenChanged();
+    assert.equal(cssVars.get('--tg-safe-area-top'), '12px');
+
     window.Telegram.WebApp.colorScheme = 'light';
-    themeHandler();
+    handlers.themeChanged();
     assert.equal(Theme.isDark(), false);
+});
+
+test('standard Telegram mode does not add a top safe-area strip', () => {
+    storage.clear();
+    classes.clear();
+    cssVars.clear();
+    Telegram._initialized = false;
+
+    window.Telegram = {
+        WebApp: {
+            initData: 'query_id=1',
+            colorScheme: 'light',
+            isFullscreen: false,
+            safeAreaInset: { top: 47, bottom: 34, left: 0, right: 0 },
+            contentSafeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+            ready() {},
+            expand() {},
+            onEvent() {},
+        },
+    };
+
+    Telegram.init();
+
+    assert.equal(cssVars.get('--tg-safe-area-top'), '0px');
+    assert.equal(cssVars.get('--tg-safe-area-bottom'), '34px');
 });
