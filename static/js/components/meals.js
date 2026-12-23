@@ -318,9 +318,10 @@ export const mealComponents = {
     /**
      * One compact KBZhU ring for a meal card, drawn in the main-ring visual
      * language: a background track plus up to three round-cap arcs (protein /
-     * fat / carbs) whose lengths are each macro's share of the dish's total
-     * macro grams, so the three together fill exactly one ring and no per-meal
-     * target is needed. The dish calories sit in the centre as a bare number;
+     * fat / carbs) whose lengths are each macro's share of the dish's macro
+     * calories (4/9/4 kcal per g), so the three together fill exactly one ring
+     * and no per-meal target is needed. The dish calories sit in the centre as
+     * a bare number;
      * the unit lives once in the surrounding cluster's header, not inside the
      * ring, so the figure stays legible at this small size.
      *
@@ -335,8 +336,6 @@ export const mealComponents = {
         const fat = Math.round(safeNum(meal?.fat_g ?? meal?.fat));
         const carbs = Math.round(safeNum(meal?.carbs_g ?? meal?.carbs));
         const calories = Math.round(safeNum(meal?.calories));
-        const total = protein + fat + carbs;
-        const empty = total <= 0;
 
         const center = size / 2;
         const radius = (size - stroke) / 2;
@@ -344,12 +343,16 @@ export const mealComponents = {
 
         // Arc length reflects each macro's share of energy (4/9/4 kcal per g),
         // not raw grams: 20 g fat and 40 g carbs are nearly equal in calories,
-        // not a 1:2 ratio. The legend below still prints grams.
+        // not a 1:2 ratio. The legend below still prints grams. The ratios must
+        // sum to 1 over energy, not grams, or an arc can exceed the full circle
+        // and the last segment paints over the others.
         const segments = [
             { tone: 'protein', value: protein * 4 },
             { tone: 'fat', value: fat * 9 },
             { tone: 'carbs', value: carbs * 4 },
         ];
+        const total = segments.reduce((sum, segment) => sum + segment.value, 0);
+        const empty = total <= 0;
 
         // Each arc starts where the previous one ended, the first at 172deg so the
         // protein arc sits top-left exactly like the dashboard summary ring, then
