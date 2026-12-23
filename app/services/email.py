@@ -137,6 +137,19 @@ async def send_verification_email(
         </html>
         """
         text = f"Ваш код подтверждения для сброса пароля: {code}\n\nКод действителен 10 минут."
+    elif purpose == "link_email":
+        subject = "MyLofi — подтверждение email для входа"
+        body = f"""
+        <html>
+        <body style="font-family: Inter, sans-serif; color: #18181b; line-height: 1.6;">
+            <h2>Подтверждение email</h2>
+            <p>Вы добавляете email и пароль к аккаунту MyLofi, созданному через Telegram. Ваш код подтверждения:</p>
+            <h1 style="font-size: 32px; font-weight: 700; color: #22c55e; letter-spacing: 4px;">{code}</h1>
+            <p>После подтверждения вы сможете входить на сайт по этому email и паролю. Код действителен 10 минут.</p>
+        </body>
+        </html>
+        """
+        text = f"Ваш код подтверждения для добавления email к аккаунту: {code}\n\nКод действителен 10 минут."
     else:
         subject = "MyLofi — подтверждение email"
         body = f"""

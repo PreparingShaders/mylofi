@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     VAPID_PUBLIC_KEY: str = ""
     VAPID_CLAIMS_SUB: str = "mailto:admin@mylofi.app"
 
+    # Telegram Mini App (InspectorAI bot)
+    # Bot token is server-only: it is used to verify WebApp initData and must
+    # never be exposed to the frontend.
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_BOT_USERNAME: str = ""
+    TELEGRAM_WEBAPP_URL: str = "https://mylofi.live"
+    TELEGRAM_AUTH_MAX_AGE_SECONDS: int = 600
+
     # Email (Brevo API)
     BREVO_API_KEY: str = ""
     BREVO_SENDER_EMAIL: str = "classname1984@gmail.com"

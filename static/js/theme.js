@@ -10,6 +10,16 @@ const mql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)'
 export const Theme = {
     STORAGE_KEY,
     MODES,
+    // Telegram Mini App color scheme applies only while the user has not
+    // picked an explicit theme in MyLofi settings (localStorage `theme`).
+    _telegramScheme: null,
+
+    setTelegramScheme(scheme) {
+        const next = scheme === 'dark' || scheme === 'light' ? scheme : null;
+        if (this._telegramScheme === next) return;
+        this._telegramScheme = next;
+        this.apply();
+    },
 
     getMode() {
         try {
@@ -24,6 +34,7 @@ export const Theme = {
         const mode = this.getMode();
         if (mode === 'dark') return true;
         if (mode === 'light') return false;
+        if (this._telegramScheme) return this._telegramScheme === 'dark';
         return !!(mql && mql.matches);
     },
 

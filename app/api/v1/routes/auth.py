@@ -26,6 +26,7 @@ from app.services.auth import (
     verify_verification_code,
 )
 from app.services.email import send_verification_email
+from app.services.telegram import is_placeholder_email
 from fastapi import (
     APIRouter,
     Depends,
@@ -63,6 +64,18 @@ from ._common import (
 router = APIRouter()
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+def set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
+    """Attach the HttpOnly auth cookie pair shared by every login path.
+
+    `Secure` is decided by config, not by the request URL: behind a
+    TLS-terminating proxy the request URL is plain http even in production.
+    """
+    secure = get_settings().ENVIRONMENT == "production"
+    current = get_settings()
+    response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=current.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+    response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=current.REFRESH_TOKEN_EXPIRE_DAYS * 86400)
+
 
 # ===== Auth Routes =====
 
@@ -190,15 +203,7 @@ async def verify_register(
 
     _clear_code_attempts(verify_data.email, "register")
     access_token, refresh_token = await create_user_tokens(db, user)
-    # The refresh token is cookie-only, so a freshly verified account must get
-    # the same pair of cookies as a login; otherwise its
-    # session cannot outlive the first access token.
-    # `Secure` is decided by config, not by the request URL: behind a TLS-
-    # terminating proxy `request.url.is_secure` is False and the cookies would
-    # ship without Secure in production.
-    secure = settings.ENVIRONMENT == "production"
-    response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
-    response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
+    set_auth_cookies(response, access_token, refresh_token)
     return Token(access_token=access_token)
 
 
@@ -275,7 +280,10 @@ async def forgot_password(
     result = await db.execute(select(User).where(User.email == request_data.email))
     user = result.scalar_one_or_none()
 
-    if user:
+    if user and not is_placeholder_email(user.email):
+        # Auto-created Telegram accounts carry a reserved @telegram.example
+        # address that cannot receive mail; keep the neutral answer without
+        # creating a code or calling Brevo.
         code = await store_verification_code(
             db, email=request_data.email, purpose="reset_password"
         )
@@ -433,9 +441,7 @@ async def login(
     ratelimit.reset(f"login:email:{form_data.username.strip().lower()}")
     user.last_seen_at = datetime.now(timezone.utc)
     access_token, refresh_token = await create_user_tokens(db, user)
-    secure = settings.ENVIRONMENT == "production"
-    response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
-    response.set_cookie("refresh_token", refresh_token, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
+    set_auth_cookies(response, access_token, refresh_token)
     return Token(access_token=access_token)
 
 
@@ -459,9 +465,7 @@ async def refresh_token(
         access_token, new_refresh = await rotate_refresh_token(db, refresh)
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
-    secure = settings.ENVIRONMENT == "production"
-    response.set_cookie("access_token", access_token, httponly=True, samesite="lax", secure=secure, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES*60)
-    response.set_cookie("refresh_token", new_refresh, httponly=True, samesite="lax", secure=secure, max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS*86400)
+    set_auth_cookies(response, access_token, new_refresh)
     return Token(access_token=access_token)
 
 

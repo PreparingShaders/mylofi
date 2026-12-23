@@ -9,6 +9,7 @@
 import { API } from '../api.js';
 import { Components } from '../components.js';
 import { renderAccountCard, renderAnthropometrics, renderPersonaCard, renderPlan, renderSettingsCard } from './helpers.js';
+import { renderTelegramSection } from './telegram.js';
 
 export const renderMethods = {
     async render(container, app) {
@@ -24,6 +25,20 @@ export const renderMethods = {
         }
 
         this.user = user;
+        const telegramState = this._ensureTelegramState();
+        if (user.telegram_linked) {
+            telegramState.linkCode = null;
+            this._stopTelegramLinkPolling();
+        } else if (telegramState.linkCode?.expires_at) {
+            const expiresAt = new Date(telegramState.linkCode.expires_at).getTime();
+            if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+                telegramState.linkCode = null;
+            }
+        }
+        if (!user.email_is_placeholder) {
+            telegramState.emailStage = 'idle';
+            telegramState.email = '';
+        }
 
         // Usage data is non-critical: the profile still renders without it.
         try {
@@ -57,6 +72,8 @@ export const renderMethods = {
 
                 ${renderAccountCard(user)}
 
+                ${renderTelegramSection(user, telegramState)}
+
                 ${renderPlan(usage)}
 
                 ${renderAnthropometrics(user)}
@@ -68,5 +85,8 @@ export const renderMethods = {
         `;
 
         this.bindPersonaEvents(container);
+        if (telegramState.linkCode?.code) {
+            this._startTelegramLinkPolling();
+        }
     },
 };

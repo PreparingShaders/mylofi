@@ -38,6 +38,7 @@ from app.services.nutrition import (
     normalize_tz_offset,
     utcnow,
 )
+from app.services.telegram import is_placeholder_email
 from app.services.nutrition_targets import (
     apply_formula_targets,
     calculate_macro_targets,
@@ -65,6 +66,8 @@ def _user_me(user: User) -> UserMe:
     payload = UserMe.model_validate(user)
     payload.is_premium = is_premium_active(user)
     payload.role = UserRole.ADMIN if user.is_admin else UserRole.USER
+    payload.telegram_linked = user.telegram_id is not None
+    payload.email_is_placeholder = is_placeholder_email(user.email)
     return payload
 
 # ===== User Routes =====

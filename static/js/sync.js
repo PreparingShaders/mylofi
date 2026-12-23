@@ -55,6 +55,7 @@ const INFRA_ENDPOINTS = new Set([
     '/auth/forgot-password',
     '/auth/verify-reset-code',
     '/auth/reset-password',
+    '/auth/telegram',
     '/auth/logout',
     '/auth/logout-all',
     '/health',

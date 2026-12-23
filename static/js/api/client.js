@@ -661,6 +661,7 @@ export class APIClient {
      * instead, and the UI already treats them as optional.
      */
     postImmediate(endpoint, data, accessToken = null, timeoutMs = null) { return this.request('POST', endpoint, data, accessToken, false, true, timeoutMs); }
+    deleteImmediate(endpoint, accessToken = null) { return this.request('DELETE', endpoint, null, accessToken, false, true); }
     patch(endpoint, data, accessToken = null) { return this.request('PATCH', endpoint, data, accessToken); }
     delete(endpoint, accessToken = null) { return this.request('DELETE', endpoint, null, accessToken); }
     deleteMeal(mealId, accessToken = null) { return this.request('DELETE', `/nutrition/meals/${mealId}`, null, accessToken); }

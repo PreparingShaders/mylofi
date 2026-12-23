@@ -75,6 +75,9 @@
     "/api/v1/auth/reset-password": {
       "post": "reset_password_api_v1_auth_reset_password_post"
     },
+    "/api/v1/auth/telegram": {
+      "post": "telegram_auth_api_v1_auth_telegram_post"
+    },
     "/api/v1/auth/verify-register": {
       "post": "verify_register_api_v1_auth_verify_register_post"
     },
@@ -125,6 +128,18 @@
     },
     "/api/v1/users/me/anthropometrics": {
       "patch": "update_anthropometrics_api_v1_users_me_anthropometrics_patch"
+    },
+    "/api/v1/users/me/email/confirm": {
+      "post": "confirm_email_for_telegram_account_api_v1_users_me_email_confirm_post"
+    },
+    "/api/v1/users/me/email/request-code": {
+      "post": "request_email_for_telegram_account_api_v1_users_me_email_request_code_post"
+    },
+    "/api/v1/users/me/telegram": {
+      "delete": "unlink_telegram_api_v1_users_me_telegram_delete"
+    },
+    "/api/v1/users/me/telegram/link-code": {
+      "post": "create_telegram_link_code_api_v1_users_me_telegram_link_code_post"
     },
     "/api/v1/users/me/usage": {
       "get": "get_usage_info_api_v1_users_me_usage_get"
@@ -334,6 +349,10 @@
     "SynergyChecklistItem",
     "SynergyReadinessBlock",
     "SynergyWeightTile",
+    "TelegramAuthRequest",
+    "TelegramEmailConfirm",
+    "TelegramEmailRequest",
+    "TelegramLinkCodeResponse",
     "TemplateStartRequest",
     "Token",
     "UsageLimitEntry",
