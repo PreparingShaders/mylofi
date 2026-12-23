@@ -172,3 +172,33 @@ test('standard Telegram mode does not add a top safe-area strip', () => {
     assert.equal(cssVars.get('--tg-safe-area-top'), '0px');
     assert.equal(cssVars.get('--tg-safe-area-bottom'), '34px');
 });
+
+test('requests fullscreen only on mobile Telegram 8.0+ clients', () => {
+    const runInit = ({ platform, supportsFullscreen = true }) => {
+        Telegram._initialized = false;
+        let requested = 0;
+        window.Telegram = {
+            WebApp: {
+                initData: 'query_id=1',
+                colorScheme: 'dark',
+                platform,
+                safeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+                contentSafeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+                ready() {},
+                expand() {},
+                isVersionAtLeast(version) { return supportsFullscreen && version === '8.0'; },
+                requestFullscreen() { requested += 1; },
+                onEvent() {},
+            },
+        };
+        Telegram.init();
+        return requested;
+    };
+
+    assert.equal(runInit({ platform: 'ios' }), 1);
+    assert.equal(runInit({ platform: 'android' }), 1);
+    assert.equal(runInit({ platform: 'android_x' }), 1);
+    assert.equal(runInit({ platform: 'ios', supportsFullscreen: false }), 0);
+    assert.equal(runInit({ platform: 'tdesktop' }), 0);
+    assert.equal(runInit({ platform: 'weba' }), 0);
+});

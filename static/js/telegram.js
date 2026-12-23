@@ -122,13 +122,31 @@ export const Telegram = {
                 tg.onEvent?.('safeAreaChanged', () => this._applySafeArea(getWebApp()));
                 tg.onEvent?.('contentSafeAreaChanged', () => this._applySafeArea(getWebApp()));
                 tg.onEvent?.('fullscreenChanged', () => this._applySafeArea(getWebApp()));
+                tg.onEvent?.('fullscreenFailed', (event) => {
+                    console.warn('[Telegram] requestFullscreen failed:', event?.error || event);
+                });
             } catch (error) {
                 console.warn('[Telegram] Event subscription failed:', error);
             }
+
+            this._requestFullscreen(tg);
         }
         // Existing service worker registrations can serve an outdated shell
         // inside the WebView; the Mini App uses the network instead.
         this.disableServiceWorker();
+    },
+
+    _requestFullscreen(tg) {
+        const platform = String(tg?.platform || '').toLowerCase();
+        const isMobile = platform === 'ios' || platform === 'android' || platform === 'android_x';
+        if (!isMobile || typeof tg.requestFullscreen !== 'function') return;
+        try {
+            if (typeof tg.isVersionAtLeast !== 'function' || !tg.isVersionAtLeast('8.0')) return;
+            if (tg.isFullscreen) return;
+            tg.requestFullscreen();
+        } catch (error) {
+            console.warn('[Telegram] Could not request fullscreen:', error);
+        }
     },
 
     _applySafeArea(tg) {
