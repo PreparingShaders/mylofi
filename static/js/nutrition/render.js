@@ -582,19 +582,18 @@ async loadPeriodData() {
     },
 
     /**
-     * Render the fixed meal-nav indicator bar (dots between two labels).
-     * Hidden when there are no meals.
+     * Render the meal-nav bar (two section tabs with the slide dots between
+     * them). Hidden when there are no meals. Dots are filled from the real
+     * carousel slides in `bindMealNav`, so analysis and action slides are
+     * represented too, and both section labels are clickable tabs.
      */
     renderMealNav(totalMeals) {
         if (!totalMeals || totalMeals <= 0) return '';
-        const dots = Array.from({ length: totalMeals }, (_, i) =>
-            `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Приём пищи ${i + 1}"></button>`
-        ).join('');
         return `
-            <nav class="meal-nav" id="meal-nav" aria-label="Навигация по приёмам пищи">
-                <span class="meal-nav__label">Анализ</span>
-                <span class="meal-nav__dots" id="meal-nav-dots">${dots}</span>
-                <span class="meal-nav__label">Приёмы пищи</span>
+            <nav class="meal-nav" id="meal-nav" aria-label="Навигация по разделам питания">
+                <button type="button" class="meal-nav__label meal-nav__tab" data-meal-section="analysis" aria-pressed="false">Анализ</button>
+                <span class="meal-nav__dots" id="meal-nav-dots"></span>
+                <button type="button" class="meal-nav__label meal-nav__tab" data-meal-section="meals" aria-pressed="false">Приёмы пищи</button>
             </nav>`;
     },
 
@@ -693,21 +692,12 @@ async loadPeriodData() {
             if (fresh) currentDashboard.replaceWith(fresh);
         }
 
-        // Sync the meal-nav indicator bar (it is a sibling of the carousel,
-        // so the outerHTML swap above leaves it untouched). Rebuild its dots
-        // when the meal count changed, or remove the whole nav at 0 meals.
-        let navEl = container.querySelector('#meal-nav');
+        // Sync the meal-nav bar (it is a sibling of the carousel, so the
+        // outerHTML swap above leaves it untouched). bindMealNav below rebuilds
+        // its dots from the new slides and re-binds the section tabs.
+        const navEl = container.querySelector('#meal-nav');
         if (totalMeals > 0) {
-            if (navEl) {
-                const dotsHtml = this.renderMealNav(totalMeals);
-                const holder = document.createElement('div');
-                holder.innerHTML = dotsHtml;
-                const newDots = holder.querySelector('#meal-nav-dots');
-                const existingDots = navEl.querySelector('#meal-nav-dots');
-                if (newDots && existingDots) {
-                    existingDots.outerHTML = newDots.outerHTML;
-                }
-            } else {
+            if (!navEl) {
                 const currentCarousel = container.querySelector('#meal-carousel');
                 if (currentCarousel) {
                     currentCarousel.insertAdjacentHTML('beforebegin', this.renderMealNav(totalMeals));

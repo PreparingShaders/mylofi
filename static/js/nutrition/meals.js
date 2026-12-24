@@ -13,10 +13,21 @@ import { Components } from '../components.js';
 import { isTempMealId } from '../utils.js';
 
 export const mealCardMethods = {
+    /** Direct slide elements of the carousel, in scroll order. */
+    carouselSlides(carousel) {
+        if (!carousel) return [];
+        return [...carousel.children].filter((slide) => (
+            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .meal-card-slot, .meal-empty-slot')
+        ));
+    },
+
     /**
-     * Wire the meal-nav indicator bar to the carousel:
-     * - clicking a dot scrolls to that meal slot
-     * - scrolling the carousel marks the active dot
+     * Wire the meal-nav bar to the carousel:
+     * - every slide (analysis, action stack, meal cards) gets a dot
+     * - clicking a dot scrolls to that slide
+     * - scrolling marks the active dot and highlights "Анализ" or
+     *   "Приёмы пищи" depending on which section is centred
+     * - clicking a section label scrolls to the first slide of that section
      * Call this after every render / carousel swap, since the carousel
      * element is recreated each time.
      */
@@ -24,22 +35,28 @@ export const mealCardMethods = {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
         const carousel = container.querySelector('#meal-carousel');
+        const nav = container.querySelector('#meal-nav');
         const dotsWrap = container.querySelector('#meal-nav-dots');
-        if (!carousel || !dotsWrap) return;
+        if (!carousel || !nav || !dotsWrap) return;
+        const slides = this.carouselSlides(carousel);
+        if (!slides.length) return;
+
+        dotsWrap.innerHTML = slides.map((_, i) =>
+            `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Перейти к карточке ${i + 1} из ${slides.length}"></button>`
+        ).join('');
         const dots = [...dotsWrap.querySelectorAll('.meal-nav__dot')];
-        if (!dots.length) return;
-        const slots = [...carousel.querySelectorAll('.meal-card-slot')];
-        if (!slots.length) return;
+        const tabs = [...nav.querySelectorAll('[data-meal-section]')];
+        const sectionOf = (slide) => (slide.matches('.meal-card-slot') ? 'meals' : 'analysis');
 
         let rafId = 0;
         const setActiveByScroll = () => {
             rafId = 0;
             const carouselBox = carousel.getBoundingClientRect();
             const carouselCenter = carouselBox.left + carouselBox.width / 2;
-            let nearest = -1;
+            let nearest = 0;
             let nearestDist = Infinity;
-            slots.forEach((slot, i) => {
-                const box = slot.getBoundingClientRect();
+            slides.forEach((slide, i) => {
+                const box = slide.getBoundingClientRect();
                 const center = box.left + box.width / 2;
                 const dist = Math.abs(center - carouselCenter);
                 if (dist < nearestDist) {
@@ -50,11 +67,14 @@ export const mealCardMethods = {
             dots.forEach((dot, i) => {
                 const active = i === nearest;
                 dot.classList.toggle('is-active', active);
-                if (active) {
-                    dot.setAttribute('aria-current', 'true');
-                } else {
-                    dot.removeAttribute('aria-current');
-                }
+                if (active) dot.setAttribute('aria-current', 'true');
+                else dot.removeAttribute('aria-current');
+            });
+            const activeSection = sectionOf(slides[nearest]);
+            tabs.forEach((tab) => {
+                const active = tab.dataset.mealSection === activeSection;
+                tab.classList.toggle('is-active', active);
+                tab.setAttribute('aria-pressed', String(active));
             });
         };
         const onScroll = () => {
@@ -64,8 +84,19 @@ export const mealCardMethods = {
 
         dots.forEach((dot, i) => {
             dot.onclick = () => {
-                const slot = slots[i];
-                if (slot) this.scrollCarouselToSlot(slot, 'smooth');
+                const slide = slides[i];
+                if (slide) this.scrollCarouselToSlot(slide, 'smooth');
+            };
+        });
+        tabs.forEach((tab) => {
+            tab.onclick = () => {
+                const section = tab.dataset.mealSection;
+                const target = section === 'meals'
+                    ? slides.find((slide) => slide.matches('.meal-card-slot'))
+                    : (slides.find((slide) => slide.matches('.ai-synergy-stack-slot'))
+                        || slides.find((slide) => slide.matches('.meal-action-stack-slot'))
+                        || slides[0]);
+                if (target) this.scrollCarouselToSlot(target, 'smooth');
             };
         });
 

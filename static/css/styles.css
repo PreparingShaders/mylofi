@@ -2100,12 +2100,33 @@ input[type="date"]::-webkit-datetime-edit {
 }
 .meal-nav__label {
     flex-shrink: 0;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
     font-size: 11px;
     line-height: 1;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--nut-text-faint, #a1a1aa);
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+.meal-nav__label:hover {
+    color: #3f3f46;
+}
+.dark .meal-nav__label:hover {
+    color: #e4e4e7;
+}
+.meal-nav__label.is-active {
+    color: #3f6212;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .meal-nav__label.is-active {
+    color: #d9f99d;
+    background: rgba(163, 230, 53, 0.14);
 }
 .meal-nav__dots {
     display: flex;
@@ -2130,7 +2151,7 @@ input[type="date"]::-webkit-datetime-edit {
     border: 0;
     cursor: pointer;
     background: var(--nut-border, #e4e4e7);
-    transition: background-color 0.15s ease, transform 0.15s ease;
+    transition: width 0.18s ease, background-color 0.15s ease;
 }
 .dark .meal-nav__dot {
     background: rgba(255, 255, 255, 0.18);
@@ -2139,11 +2160,12 @@ input[type="date"]::-webkit-datetime-edit {
     background: #a3e635;
 }
 .meal-nav__dot.is-active {
+    width: 18px;
     background: #84cc16;
-    transform: scale(1.15);
 }
 @media (prefers-reduced-motion: reduce) {
-    .meal-nav__dot {
+    .meal-nav__dot,
+    .meal-nav__label {
         transition: none;
     }
 }
