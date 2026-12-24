@@ -32,7 +32,7 @@ export const summaryMethods = {
     /**
      * Everything the recap card is rendered with, shared by the page render and
      * the in-place swap after a regeneration: the date it names (concise -
-     * "Итог • 7 окт" for the day standing in behind a "Сегодня" header),
+     * "· 7 окт" for the day standing in behind a "Сегодня" header),
      * whether its day is finished enough to generate, the wording of that
      * trigger, and whether the verdict prose is expanded. One place, so the
      * card can never claim a different day than the request it rode on.
@@ -41,9 +41,7 @@ export const summaryMethods = {
         const date = this.recapDate();
         const isYesterday = this.recapIsYesterday();
         return {
-            dateLabel: isYesterday
-                ? `Итог • ${this.formatDayMonthISO(date)}`
-                : this.formatDayMonthISO(date),
+            dateLabel: this.formatDayMonthISO(date),
             allowGenerate: Boolean(date) && date < this.todayISO(),
             generateLabel: isYesterday ? 'Сформировать итог за вчера' : 'Сформировать итог дня',
             // The recap's goal row must grade the day against the same targets the

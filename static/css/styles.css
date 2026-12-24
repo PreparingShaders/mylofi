@@ -2939,6 +2939,151 @@ textarea {
     color: #fb7185;
 }
 
+/* Day rings: four compact donuts in one row. The fill is the share of the
+   day's target; the centre stacks label, consumed value and target so every
+   macro reads like the reference card at a glance. */
+.daily-summary__rings {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 2px;
+}
+.daily-summary__ring {
+    position: relative;
+    width: 100%;
+    max-width: 82px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    min-width: 0;
+}
+.daily-summary__ring svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.daily-summary__ring-track {
+    fill: none;
+    stroke: rgba(24, 24, 27, 0.12);
+    stroke-width: 7;
+}
+.dark .daily-summary__ring-track {
+    stroke: rgba(255, 255, 255, 0.12);
+}
+.daily-summary__ring-arc {
+    fill: none;
+    stroke-width: 7;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.45s ease;
+}
+.daily-summary__ring--calories .daily-summary__ring-arc {
+    stroke: #f59e0b;
+}
+.daily-summary__ring--protein .daily-summary__ring-arc {
+    stroke: #84cc16;
+}
+.daily-summary__ring--fat .daily-summary__ring-arc {
+    stroke: #f97316;
+}
+.daily-summary__ring--carbs .daily-summary__ring-arc {
+    stroke: #38bdf8;
+}
+.dark .daily-summary__ring--calories .daily-summary__ring-arc {
+    stroke: #fbbf24;
+}
+.dark .daily-summary__ring--protein .daily-summary__ring-arc {
+    stroke: #a3e635;
+}
+.dark .daily-summary__ring--fat .daily-summary__ring-arc {
+    stroke: #fb923c;
+}
+.dark .daily-summary__ring--carbs .daily-summary__ring-arc {
+    stroke: #7dd3fc;
+}
+.daily-summary__ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    padding: 9px 3px;
+    text-align: center;
+    line-height: 1.12;
+    min-width: 0;
+}
+.daily-summary__ring-label {
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+    white-space: nowrap;
+}
+.daily-summary__ring-value {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--nut-summary-text);
+    white-space: nowrap;
+}
+.daily-summary__ring-unit {
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+}
+.daily-summary__ring-target {
+    font-size: 8.5px;
+    color: var(--nut-summary-muted);
+    white-space: nowrap;
+}
+
+/* Flat plus/mistake checklist for the recap: one green check for what went
+   well, an amber warning for where the miscalculation was, and a red warning
+   for what directly fights the goal. */
+.daily-summary__checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.daily-summary__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--nut-summary-text);
+}
+.daily-summary__check-icon {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+}
+.daily-summary__check--good .daily-summary__check-icon {
+    color: #65a30d;
+}
+.dark .daily-summary__check--good .daily-summary__check-icon {
+    color: #a3e635;
+}
+.daily-summary__check--warn .daily-summary__check-icon {
+    color: #b45309;
+}
+.dark .daily-summary__check--warn .daily-summary__check-icon {
+    color: #fbbf24;
+}
+.daily-summary__check--risk .daily-summary__check-icon {
+    color: #be123c;
+}
+.dark .daily-summary__check--risk .daily-summary__check-icon {
+    color: #fb7185;
+}
+.daily-summary__check-text {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
 .daily-summary__sections {
     display: flex;
     flex-direction: column;

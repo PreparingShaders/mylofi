@@ -7,6 +7,8 @@ produced it.
 
 | Surface | Version | Date | Change |
 | --- | --- | --- | --- |
+| Daily recap | `daily-2026-12-24.2` | 2026-12-24 | Narrative metrics now use the compact "fact/target" format everywhere (`6330 мг/2000 мг`, `158 г/80 г`, `25 г/46 г`); a missing target keeps only the fact. |
+| Daily recap | `daily-2026-12-24.1` | 2026-12-24 | Reworked into a 5-7 sentence narrative with the date, system-computed comparison against all targets (including fibre, sugar and sodium), dish/time references and a concrete conclusion; internal reasoning checklist and 1-10 score rubric; persona/manner affects wording only. |
 | Dish photo analysis | `dish-2026-12-15.3` | 2026-12-15 | Today's dishes, server-computed remaining targets before the meal, and the 7/14/30-day trend metrics (fiber, sugar, sodium, off-target day counts) are passed in context; rule 18 requires saying when the meal breaks the day and recommending skipping/replacing it instead of calling it "almost at the limit". |
 | Daily recap | `daily-2026-12-15.3` | 2026-12-15 | Trend context gains the 14-day window and fiber/sugar/sodium averages with off-target counts. |
 | Dish photo analysis | `dish-2026-12-15.2` | 2026-12-15 | Voice and assessment in every text field: `dish_summary` and `dish_description` now require a persona-toned judgement of the dish and the user's choice instead of a neutral description; sarcastic persona wording aligned with the friendly-teasing red lines. |

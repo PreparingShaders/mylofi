@@ -25,6 +25,7 @@ from app.services.ai_summary import (  # noqa: E402
     SUMMARY_MAX_SENTENCES,
     SUMMARY_MIN_SENTENCES,
     _validate_daily_summary,
+    _validate_daily_summary_against_totals,
     build_daily_summary_prompt,
     get_or_create_daily_summary,
     load_day_totals,
@@ -42,10 +43,12 @@ TARGETS = {
 }
 
 GOOD_SUMMARY = (
-    "День вышел плотным по калориям: 2450 ккал против нормы 2000, и тяжёлым приёмом стал поздний ужин. "
-    "Белка за день набралось 120 г — это больше дневной отметки, и отличная новость для мышц и сытости. "
-    "Овощей и клетчатки было заметно меньше, чем хотелось бы, а соли набралось 2100 мг — многовато. "
-    "Как улучшение: начни завтра с овощного приёма пищы и не добавляй соль в ужин."
+    "За 3 октября 2026 ты набрал 2450 ккал против нормы 2000, и день вышел плотным по калориям. "
+    "Белка набралось 164 г — норма закрыта с запасом, и это отличная новость для мышц и сытости. "
+    "А вот клетчатки набралось 12 г из 25 — не хватает 13 г, и это заметный просчёт дня. "
+    "Жиры тоже вышли за норму: 100 из 70 г, перебор на 30 г, а сахар и натрий остались в пределах лимитов. "
+    "В обед была пицца, и, вероятно, именно она помешала уложиться в план по жирам. "
+    "На завтра начни день с овощного приёма пищи и не добавляй масло в ужин."
 )
 
 # A model that ignored the brief: emoji and an essay instead of one paragraph.
@@ -93,6 +96,11 @@ def _prompt(persona: str, meals=None) -> str:
             meals_count=len(meals),
             calories=sum(m.calories or 0 for m in meals),
             protein_g=sum(m.protein_g or 0 for m in meals),
+            fat_g=sum(m.fat_g or 0 for m in meals),
+            carbs_g=sum(m.carbs_g or 0 for m in meals),
+            fiber_g=sum(m.fiber_g or 0 for m in meals),
+            sugar_g=sum(m.sugar_g or 0 for m in meals),
+            sodium_mg=sum(m.sodium_mg or 0 for m in meals),
         ),
         meals=meals,
         tz_offset_minutes=0,
@@ -169,6 +177,17 @@ def test_prompt_carries_the_rules_for_every_persona(persona):
     assert "ТОЧНЫЕ ЦИФРЫ" in prompt
     assert "514 ккал" in prompt
     assert "35 г белка" in prompt
+    # Narrative rules: internal reasoning, story structure, score rubric and
+    # a strict style-only-persona rule.
+    assert "ВНУТРЕННИЙ РАЗБОР" in prompt
+    assert "СОДЕРЖАНИЕ ПОВЕСТВОВАНИЯ" in prompt
+    assert "ОЦЕНКА overall_score" in prompt
+    assert "не меняют факты" in prompt or "одинаковы при любой персоне" in prompt
+    # Metrics are quoted as fact/target in one compact token.
+    assert 'в формате "факт/норма"' in prompt
+    assert "6330 мг/2000 мг" in prompt
+    assert "158 г/80 г" in prompt
+    assert "3760 ккал/3286 ккал" in prompt
 
 
 def test_prompt_carries_the_day_it_is_about():
@@ -176,12 +195,132 @@ def test_prompt_carries_the_day_it_is_about():
 
     # The day, its totals and every dish are in the prompt: the model has no
     # other way to know what it is summarising.
+    assert "Дата итога: 3 окт 2026." in prompt
     assert "3 окт 2026" in prompt
     assert "Итого за 3 окт 2026 (2 приёмов пищи)" in prompt
     assert "1230 ккал" in prompt
     assert "белки 85 г" in prompt
     assert "- 08:00: Блюдо в 8:00: 420 ккал" in prompt
     assert "- 19:00: Блюдо в 19:00: 810 ккал" in prompt
+
+
+def test_prompt_carries_the_system_comparison_against_targets():
+    prompt = _prompt("kind", meals=[_meal(9, calories=500.0, protein=30.0)])
+
+    assert "Сверка с дневными нормами" in prompt
+    assert "калории 500 из 2000 ккал (осталось 1500 ккал)" in prompt
+    assert "белки 30 из 150 г (недобор 120 г)" in prompt
+    assert "жиры 20 из 70 г (осталось 50 г)" in prompt
+    assert "углеводы 60 из 220 г (осталось 160 г)" in prompt
+
+
+def test_prompt_comparison_includes_reference_nutrients():
+    full_targets = {
+        **TARGETS,
+        "target_fiber_g": 25,
+        "target_sugar_g": 50,
+        "target_sodium_mg": 2000,
+    }
+    prompt = build_daily_summary_prompt(
+        target_date=DAY,
+        totals=_totals(
+            meals_count=1,
+            calories=580.0,
+            protein_g=65.0,
+            fat_g=8.0,
+            carbs_g=62.0,
+            fiber_g=12.0,
+            sugar_g=18.0,
+            sodium_mg=1400.0,
+        ),
+        meals=[_meal(13)],
+        user_goal="lose",
+        targets=full_targets,
+    )
+
+    assert "Сверка с дневными нормами" in prompt
+    assert "клетчатка 12 из 25 г (осталось 13 г)" in prompt
+    assert "свободный сахар 18 из 50 г (осталось 32 г)" in prompt
+    assert "натрий 1400 из 2000 мг (осталось 600 мг)" in prompt
+    assert "Дата итога: 3 окт 2026." in prompt
+
+
+def test_validator_accepts_figures_derived_from_the_day_context():
+    totals = _totals(
+        meals_count=2,
+        calories=2410.0,
+        protein_g=164.0,
+        fat_g=100.0,
+        carbs_g=251.0,
+        fiber_g=12.0,
+        sugar_g=54.0,
+        sodium_mg=3120.0,
+    )
+    targets = {
+        "target_calories": 2600,
+        "target_protein_g": 150,
+        "target_fat_g": 80,
+        "target_carbs_g": 300,
+        "target_fiber_g": 25,
+        "target_sugar_g": 60,
+        "target_sodium_mg": 2000,
+    }
+    text = (
+        "За 23 декабря ты набрал 2410 ккал из 2600, то есть осталось 190 ккал. "
+        "Белка набралось 164 г — норма 150 г перекрыта. "
+        "Жиры вышли за норму: 100 из 80 г, перебор на 20 г. "
+        "Клетчатки набралось 12 из 25 г — не хватает 13 г. "
+        "В обед ты съел блюдо на 600 ккал, а натрий закрыл 3120 мг из 2000 мг. "
+        "На завтра добавь овощей и убери лишний жир."
+    )
+    validate = _validate_daily_summary_against_totals(
+        totals, targets, meals=[_meal(13, calories=600.0)], trends=None
+    )
+
+    result = validate({"summary_text": text, "overall_score": 5.0})
+    assert result["summary_text"] == text
+
+
+def test_validator_rejects_an_invented_figure():
+    totals = _totals(meals_count=1, calories=1200.0, fat_g=40.0)
+    targets = {"target_calories": 2000, "target_fat_g": 80}
+    validate = _validate_daily_summary_against_totals(
+        totals, targets, meals=[_meal(13, calories=1200.0)], trends=None
+    )
+
+    with pytest.raises(ValueError, match="calorie figure does not match the day context"):
+        validate(
+            {
+                "summary_text": "За 23 декабря ты съел 900 ккал в обед и не уложился в план.",
+                "overall_score": 5.0,
+            }
+        )
+
+
+def test_validator_accepts_trend_average_figures():
+    totals = _totals(meals_count=2, calories=2410.0)
+    targets = {"target_calories": 2600}
+    trends = {
+        "windows": {
+            7: {
+                "days_with_meals": 5,
+                "avg_calories": 2300,
+            }
+        }
+    }
+    validate = _validate_daily_summary_against_totals(
+        totals, targets, meals=[_meal(13, calories=600.0)], trends=trends
+    )
+
+    text = (
+        "За 23 декабря ты набрал 2410 ккал при норме 2600. "
+        "Жиры и углеводы остались в пределах плана. "
+        "Белок помог удержать сытость и поддержать мышцы. "
+        "Средний калораж за неделю — 2300 ккал, так что день близок к привычному. "
+        "На завтра сохрани ровный режим питания."
+    )
+    result = validate({"summary_text": text, "overall_score": 7.0})
+    assert result["summary_text"] == text
 
 
 def test_prompt_reports_which_meals_it_left_out():
@@ -216,7 +355,7 @@ def test_prompt_uses_the_persona_and_its_custom_wording():
     # An unknown persona falls back to the default voice, rules intact.
     fallback = _prompt("joke-mode-that-does-not-exist")
     assert PERSONA_PROMPTS["kind"] in fallback
-    assert "РОВНО 3-5 предложений" in fallback
+    assert "РОВНО 5-7 предложений" in fallback
 
 
 # --- the stored recap obeys the rules ------------------------------------------

@@ -7,7 +7,7 @@ exact prompt that produced a verdict.
 """
 
 DISH_PROMPT_VERSION = "dish-2026-12-15.3"
-DAILY_PROMPT_VERSION = "daily-2026-12-15.3"
+DAILY_PROMPT_VERSION = "daily-2026-12-24.2"
 SYNERGY_PROMPT_VERSION = "synergy-2026-12-15.2"
 WORKOUT_PREVIEW_PROMPT_VERSION = "workout-preview-2026-12-15.2"
 WORKOUT_SUMMARY_PROMPT_VERSION = "workout-summary-2026-12-15.2"
