@@ -12,6 +12,7 @@ import { SyncEngine } from '../sync.js';
 import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { DEFAULT_TARGETS, PERIODS } from '../constants.js';
+import { nutritionDashboardTone } from './status.js';
 
 export const renderMethods = {
     /**
@@ -554,9 +555,16 @@ async loadPeriodData() {
               })
             : targets;
 
+        const hasDashboardData = isDayPeriod
+            ? totalMeals > 0
+            : Boolean(
+                periodData?.active_days
+                || periodData?.series?.some((day) => Number(day.meals_count) > 0),
+            );
         return Components.nutritionDashboardCard({
             title: 'Питание',
             tabs: this.renderPeriodTabs(),
+            tone: nutritionDashboardTone(ringSummary, ringTargets, hasDashboardData),
             body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
         });
     },

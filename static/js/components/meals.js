@@ -1087,9 +1087,13 @@ export const mealComponents = {
         title = 'Питание',
         tabs = '',
         body = '',
+        tone = 'neutral',
     } = {}) {
+        const toneClass = typeof tone === 'string' && tone !== 'neutral'
+            ? ` nutrition-dashboard--${tone}`
+            : '';
         return `
-            <div class="nutrition-dashboard glass rounded-3xl p-3.5 shadow-xl" role="region" aria-label="Панель питания">
+            <div class="nutrition-dashboard glass rounded-3xl p-3.5 shadow-xl${toneClass}" data-nutrition-tone="${escapeHtml(tone)}" role="region" aria-label="Панель питания">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                     <h3 class="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider truncate">${escapeHtml(title)}</h3>
                     ${tabs}

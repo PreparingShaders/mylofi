@@ -35,11 +35,19 @@ export const mealCardMethods = {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
         const carousel = container.querySelector('#meal-carousel');
-        const nav = container.querySelector('#meal-nav');
-        const dotsWrap = container.querySelector('#meal-nav-dots');
-        if (!carousel || !nav || !dotsWrap) return;
+        if (!carousel) return;
         const slides = this.carouselSlides(carousel);
         if (!slides.length) return;
+        const nav = container.querySelector('#meal-nav');
+        const dotsWrap = container.querySelector('#meal-nav-dots');
+        if (!nav || !dotsWrap) {
+            // Empty state: no nav bar, but the centred slide still stays full
+            // size instead of being treated as an inactive neighbour.
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('is-active-slide', i === 0);
+            });
+            return;
+        }
 
         dotsWrap.innerHTML = slides.map((_, i) =>
             `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Перейти к карточке ${i + 1} из ${slides.length}"></button>`
@@ -63,6 +71,9 @@ export const mealCardMethods = {
                     nearestDist = dist;
                     nearest = i;
                 }
+            });
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('is-active-slide', i === nearest);
             });
             dots.forEach((dot, i) => {
                 const active = i === nearest;
@@ -101,10 +112,33 @@ export const mealCardMethods = {
         });
 
         carousel.addEventListener('scroll', onScroll, { passive: true });
+        // A user touch or wheel takes over from a programmatic slide animation.
+        const cancelOnUserScroll = () => this.cancelCarouselAnimation(carousel);
+        carousel.addEventListener('touchstart', cancelOnUserScroll, { passive: true });
+        carousel.addEventListener('wheel', cancelOnUserScroll, { passive: true });
         setActiveByScroll();
     },
 
-    /** Centre a carousel slot without disturbing the rest of the layout. */
+    /** Stop an in-flight eased carousel scroll and restore native snapping. */
+    cancelCarouselAnimation(carousel) {
+        if (!carousel) return;
+        const animation = carousel._slideAnimation;
+        if (animation) {
+            cancelAnimationFrame(animation.raf);
+            carousel._slideAnimation = null;
+        }
+        carousel.style.scrollSnapType = '';
+    },
+
+    /**
+     * Centre a carousel slot without disturbing the rest of the layout.
+     *
+     * Programmatic moves use a slow eased animation (easeInOutCubic, ~0.5-0.95s)
+     * instead of the browser's quick scroll-behavior so the cards glide into
+     * place; snapping is paused for its duration and restored afterwards. A
+     * swipe or wheel gesture cancels it immediately. Reduced-motion users get
+     * the plain jump.
+     */
     scrollCarouselToSlot(slot, behavior = 'smooth') {
         const carousel = slot?.closest('.meal-carousel');
         if (!slot || !carousel) return;
@@ -119,11 +153,42 @@ export const mealCardMethods = {
         const max = Math.max(0, carousel.scrollWidth - carousel.clientWidth);
         const target = Math.max(0, Math.min(centered, max));
 
-        if (typeof carousel.scrollTo === 'function') {
-            carousel.scrollTo({ left: target, behavior });
-        } else {
+        this.cancelCarouselAnimation(carousel);
+        const reduceMotion = typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (
+            behavior !== 'smooth'
+            || reduceMotion
+            || typeof requestAnimationFrame !== 'function'
+            || typeof performance === 'undefined'
+        ) {
             carousel.scrollLeft = target;
+            return;
         }
+
+        const start = carousel.scrollLeft;
+        const delta = target - start;
+        if (Math.abs(delta) < 1) return;
+        const duration = Math.min(950, Math.max(520, Math.abs(delta) * 0.55));
+        const startedAt = performance.now();
+        const ease = (t) => (t < 0.5
+            ? 4 * t * t * t
+            : 1 - Math.pow(-2 * t + 2, 3) / 2);
+        carousel.style.scrollSnapType = 'none';
+        const step = (now) => {
+            const progress = Math.min(1, (now - startedAt) / duration);
+            carousel.scrollLeft = start + delta * ease(progress);
+            if (progress < 1) {
+                const raf = requestAnimationFrame(step);
+                carousel._slideAnimation = { raf };
+            } else {
+                carousel._slideAnimation = null;
+                carousel.style.scrollSnapType = '';
+            }
+        };
+        const raf = requestAnimationFrame(step);
+        carousel._slideAnimation = { raf };
     },
 
     /**

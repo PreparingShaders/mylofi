@@ -19143,3 +19143,200 @@ html.is-telegram-miniapp #bottom-nav {
     opacity: 0.6;
     pointer-events: none;
 }
+
+/* ============ Depth, ambient background and nutrition status aura ============ */
+/* Theme tokens: light values are soft and airy, dark values stay graphite with
+   slightly stronger coloured glows. Every surface below reads these, so the
+   two themes stay in step. */
+:root {
+    --page-grid-line: rgba(24, 24, 27, 0.032);
+    --page-ambient-a: rgba(132, 204, 22, 0.09);
+    --page-ambient-b: rgba(56, 189, 248, 0.08);
+    --page-ambient-c: rgba(139, 92, 246, 0.06);
+    --tile-light-a: rgba(255, 255, 255, 0.96);
+    --tile-light-b: rgba(246, 246, 248, 0.90);
+    --tile-highlight: rgba(255, 255, 255, 0.95);
+    --tile-lowlight: rgba(24, 24, 27, 0.05);
+    --tile-shadow: 0 22px 46px -24px rgba(24, 24, 27, 0.22), 0 8px 18px -12px rgba(24, 24, 27, 0.11);
+    --aura-neutral: rgba(113, 113, 122, 0.16);
+    --aura-neutral-soft: rgba(113, 113, 122, 0.09);
+    --aura-neutral-border: rgba(24, 24, 27, 0.09);
+    --aura-good: rgba(34, 197, 94, 0.24);
+    --aura-good-soft: rgba(132, 204, 22, 0.13);
+    --aura-good-border: rgba(132, 204, 22, 0.34);
+    --aura-warn: rgba(245, 158, 11, 0.24);
+    --aura-warn-soft: rgba(251, 191, 36, 0.13);
+    --aura-warn-border: rgba(245, 158, 11, 0.34);
+    --aura-over: rgba(244, 63, 94, 0.24);
+    --aura-over-soft: rgba(251, 113, 133, 0.13);
+    --aura-over-border: rgba(244, 63, 94, 0.36);
+}
+.dark {
+    --page-grid-line: rgba(255, 255, 255, 0.025);
+    --page-ambient-a: rgba(52, 211, 153, 0.10);
+    --page-ambient-b: rgba(56, 189, 248, 0.08);
+    --page-ambient-c: rgba(132, 204, 22, 0.06);
+    --tile-light-a: rgba(34, 34, 38, 0.94);
+    --tile-light-b: rgba(20, 20, 23, 0.94);
+    --tile-highlight: rgba(255, 255, 255, 0.08);
+    --tile-lowlight: rgba(0, 0, 0, 0.45);
+    --tile-shadow: 0 24px 48px -22px rgba(0, 0, 0, 0.78), 0 8px 20px -12px rgba(0, 0, 0, 0.5);
+    --aura-neutral: rgba(161, 161, 170, 0.15);
+    --aura-neutral-soft: rgba(161, 161, 170, 0.08);
+    --aura-neutral-border: rgba(255, 255, 255, 0.10);
+    --aura-good: rgba(52, 211, 153, 0.27);
+    --aura-good-soft: rgba(132, 204, 22, 0.15);
+    --aura-good-border: rgba(163, 230, 53, 0.30);
+    --aura-warn: rgba(251, 191, 36, 0.27);
+    --aura-warn-soft: rgba(251, 191, 36, 0.14);
+    --aura-warn-border: rgba(251, 191, 36, 0.32);
+    --aura-over: rgba(244, 63, 94, 0.29);
+    --aura-over-soft: rgba(251, 113, 133, 0.15);
+    --aura-over-border: rgba(251, 113, 133, 0.34);
+}
+
+/* Ambient page: soft coloured glows plus a faint 36px grid, like the landing
+   hero. The grid is subtle enough to sit behind cards in both themes. */
+#page-content,
+.dark #page-content {
+    background-image:
+        radial-gradient(42rem 30rem at 8% -8%, var(--page-ambient-a), transparent 62%),
+        radial-gradient(34rem 26rem at 96% 2%, var(--page-ambient-b), transparent 64%),
+        radial-gradient(38rem 28rem at 50% 108%, var(--page-ambient-c), transparent 62%),
+        linear-gradient(var(--page-grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--page-grid-line) 1px, transparent 1px);
+    background-size: auto, auto, auto, 36px 36px, 36px 36px;
+    background-position: 0 0, 0 0, 0 0, -1px -1px, -1px -1px;
+}
+
+/* Nutrition dashboard: tinted aura behind the card, derived from how the day
+   or period is doing against the user's targets. */
+.nutrition-dashboard {
+    --nut-aura: var(--aura-neutral);
+    --nut-aura-soft: var(--aura-neutral-soft);
+    --nut-aura-border: var(--aura-neutral-border);
+    position: relative;
+    isolation: isolate;
+    transition: border-color 0.45s ease, box-shadow 0.45s ease;
+}
+.nutrition-dashboard--good {
+    --nut-aura: var(--aura-good);
+    --nut-aura-soft: var(--aura-good-soft);
+    --nut-aura-border: var(--aura-good-border);
+}
+.nutrition-dashboard--warn {
+    --nut-aura: var(--aura-warn);
+    --nut-aura-soft: var(--aura-warn-soft);
+    --nut-aura-border: var(--aura-warn-border);
+}
+.nutrition-dashboard--over {
+    --nut-aura: var(--aura-over);
+    --nut-aura-soft: var(--aura-over-soft);
+    --nut-aura-border: var(--aura-over-border);
+}
+.nutrition-dashboard::before {
+    content: '';
+    position: absolute;
+    inset: -26px -16px -22px;
+    z-index: -1;
+    border-radius: 46px;
+    background:
+        radial-gradient(56% 62% at 50% 0%, var(--nut-aura), transparent 74%),
+        radial-gradient(48% 52% at 12% 100%, var(--nut-aura-soft), transparent 74%),
+        radial-gradient(46% 52% at 88% 100%, var(--nut-aura-soft), transparent 74%);
+    filter: blur(12px);
+    opacity: 0.95;
+    pointer-events: none;
+    transition: background 0.5s ease, opacity 0.5s ease;
+}
+
+/* 3D tile treatment: gradient surface plus a top highlight and deeper lift. */
+.meal-card {
+    background: linear-gradient(165deg, var(--tile-light-a), var(--tile-light-b));
+    border-color: var(--aura-neutral-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, box-shadow 0.4s ease;
+}
+.nutrition-dashboard.glass,
+.daily-summary.glass,
+.ai-synergy-widget.glass,
+.ai-workout.glass {
+    background: linear-gradient(160deg, var(--tile-light-a), var(--tile-light-b));
+    border-color: var(--aura-neutral-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+}
+.nutrition-dashboard.glass {
+    border-color: var(--nut-aura-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        0 24px 52px -26px var(--nut-aura),
+        var(--tile-shadow);
+}
+.dark .nutrition-dashboard.glass {
+    background: linear-gradient(155deg, rgba(34, 34, 38, 0.86), rgba(19, 19, 22, 0.82));
+    border-color: var(--nut-aura-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        0 24px 52px -26px var(--nut-aura),
+        var(--tile-shadow);
+}
+.dark .daily-summary.glass,
+.dark .ai-synergy-widget.glass,
+.dark .ai-workout.glass {
+    background: linear-gradient(155deg, rgba(34, 34, 38, 0.86), rgba(20, 20, 23, 0.84));
+    border-color: var(--aura-neutral-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+}
+.ai-synergy-widget,
+.daily-summary {
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+}
+
+/* Carousel: unhurried custom-eased programmatic motion (see meals.js) and a
+   gentle depth step when a slide settles in the centre. */
+.meal-carousel {
+    scroll-behavior: auto;
+    perspective: 1200px;
+}
+.meal-carousel > * {
+    scroll-snap-stop: always;
+    transform-origin: center center;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
+}
+.meal-carousel > *:not(.is-active-slide) {
+    transform: scale(0.955);
+    opacity: 0.78;
+}
+.meal-carousel > *.is-active-slide {
+    transform: scale(1);
+    opacity: 1;
+}
+@media (max-width: 720px) {
+    .nutrition-dashboard::before {
+        inset: -20px -12px -16px;
+        filter: blur(10px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-carousel > *,
+    .meal-card,
+    .ai-synergy-widget,
+    .daily-summary,
+    .nutrition-dashboard {
+        transition: none;
+    }
+    .meal-carousel > *:not(.is-active-slide) {
+        transform: none;
+    }
+}
