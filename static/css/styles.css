@@ -3262,9 +3262,13 @@ textarea {
     color: #be123c;
 }
 /* Targets and neutral figures keep the lavender AI accent instead of fading
-   into the grey prose: they read as reference values, not as low-contrast ink. */
+   into the grey prose: they read as reference values, not as low-contrast ink.
+   Targets are slightly lighter in weight so consumed values still lead the eye. */
 .daily-summary__num--target {
-    font-weight: 700;
+    font-weight: 600;
+    color: var(--nut-score-text);
+}
+.daily-summary__num--neutral {
     color: var(--nut-score-text);
 }
 .dark .daily-summary__num--good {

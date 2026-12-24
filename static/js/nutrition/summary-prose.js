@@ -49,34 +49,41 @@ function resolveTarget(kind, targets) {
     return target;
 }
 
+/**
+ * Only two semantic accents exist so the narrative stays readable:
+ * green marks an achieved goal (protein/fibre), red marks a real problem
+ * (an exceeded limit or a deep deficit); everything else stays lavender.
+ */
 export function metricTone(kind, value, target) {
     if (!Number.isFinite(value) || !Number.isFinite(target) || target <= 0) return 'neutral';
     const ratio = value / target;
     switch (kind) {
         case 'protein':
             if (ratio >= 0.95) return 'good';
-            if (ratio >= 0.7) return 'warn';
-            return 'bad';
+            return ratio < 0.7 ? 'bad' : 'neutral';
         case 'fiber':
             if (ratio >= 0.85) return 'good';
-            if (ratio >= 0.5) return 'warn';
-            return 'bad';
+            return ratio < 0.5 ? 'bad' : 'neutral';
         case 'calories':
-            if (ratio > 1.001) return 'bad';
-            if (ratio >= 0.8) return 'good';
-            if (ratio >= 0.5) return 'warn';
-            return 'bad';
+            if (ratio > 1.001 || ratio < 0.7) return 'bad';
+            return 'neutral';
         case 'fat':
+        case 'carbs':
         case 'sugar':
         case 'sodium':
-            return ratio > 1.001 ? 'bad' : 'good';
-        case 'carbs':
-            if (ratio > 1.001) return 'bad';
-            if (ratio < 0.5) return 'warn';
-            return 'good';
+            return ratio > 1.001 ? 'bad' : 'neutral';
         default:
             return 'neutral';
     }
+}
+
+function isDeltaContext(before) {
+    const tail = before
+        .split(/[.!?]/)
+        .pop()
+        .replace(/\s+/g, ' ')
+        .trimEnd();
+    return /(?:^|\s)на$|(?:^|\s)(?:на|около|примерно)$/i.test(tail);
 }
 
 function isTargetContext(before) {
@@ -171,7 +178,7 @@ export function buildSummaryProseSegments(text, { totals: _totals, targets } = {
         const target = resolveTarget(metric, targets);
         const tone = targetContext
             ? 'target'
-            : metricTone(metric, value, target);
+            : (isDeltaContext(before) ? 'neutral' : metricTone(metric, value, target));
         segments.push({
             type: 'number',
             text: match[0],
