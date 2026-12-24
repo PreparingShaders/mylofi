@@ -169,7 +169,20 @@ export const chartComponents = {
      * follows the pill it sits on, or it would vanish into the near-white protein
      * arc on the dark theme.
      */
-    mercedesComboRing(summary = {}, targets = {}, qualityScore = null, size = 140, strokeWidth = 20, sectorGapDeg = 14) {
+    mercedesComboRing(summary = {}, targets = {}, qualityScore = null, size = null, strokeWidth = null, sectorGapDeg = 14) {
+        // Scale the dial to the phone width instead of pinning it at 140px:
+        // small phones get a compact ring with room for the side labels, large
+        // phones a fuller one. Explicit size/strokeWidth callers still win.
+        const viewportWidth = (typeof window !== 'undefined' && Number.isFinite(window.innerWidth))
+            ? window.innerWidth
+            : 390;
+        const resolvedSize = Number.isFinite(Number(size)) && Number(size) > 0
+            ? Number(size)
+            : Math.round(Math.max(112, Math.min(160, viewportWidth * 0.36)));
+        size = resolvedSize;
+        strokeWidth = Number.isFinite(Number(strokeWidth)) && Number(strokeWidth) > 0
+            ? Number(strokeWidth)
+            : Math.round(Math.max(14, Math.min(22, resolvedSize * 0.143)));
         const safeNum = (val) => (Number.isFinite(Number(val)) ? Number(val) : 0);
         const formatNum = (val) => Math.round(val).toLocaleString('ru-RU');
         const clamp01 = (val) => Math.max(0, Math.min(1, val));

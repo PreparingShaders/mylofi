@@ -443,7 +443,7 @@ async loadPeriodData() {
             : '';
 
         return `
-            <div class="single-viewport px-2 pt-4 pb-20">
+            <div class="single-viewport nutrition-page pt-4 pb-20">
                 <!-- HEADER -->
                 <div class="viewport-header p-1 pt-0 pb-2">
                     ${this.renderDateNav(fromCache)}
