@@ -181,7 +181,7 @@ export const mealComponents = {
             return {
                 tone: 'warn',
                 label: 'Почти лимит',
-                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit}`,
+                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit} · осталось ${fmt(Math.max(0, near.limit - near.value))} ${near.unit}`,
             };
         }
 
@@ -278,8 +278,9 @@ export const mealComponents = {
             if (limits.sugar > 0) {
                 const ratio = sugar / limits.sugar;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
-                else if (ratio >= 0.5) { status = 'много'; tone = 'warn'; }
-                else { status = 'в норме'; tone = 'good'; }
+                else if (ratio >= 0.7) { status = 'очень много'; tone = 'warn'; }
+                else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
+                else { status = 'немного'; tone = 'good'; }
             }
             entries.push({
                 label: 'Сахар',
@@ -299,8 +300,9 @@ export const mealComponents = {
             if (limits.sodium > 0) {
                 const ratio = sodium / limits.sodium;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
+                else if (ratio >= 0.7) { status = 'очень много'; tone = 'warn'; }
                 else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
-                else { status = 'в норме'; tone = 'good'; }
+                else { status = 'немного'; tone = 'good'; }
             }
             entries.push({
                 label: 'Натрий',
@@ -820,7 +822,7 @@ export const mealComponents = {
             return {
                 tone: 'warn',
                 label: 'Почти лимит',
-                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit}`,
+                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit} · осталось ${fmt(Math.max(0, near.limit - near.value))} ${near.unit}`,
             };
         }
 

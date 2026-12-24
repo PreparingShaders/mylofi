@@ -66,8 +66,26 @@ test('meal card separates the day impact, advice and nutrient value into distinc
     assert.match(html, /Пищевая ценность/);
     assert.equal((html.match(/class="meal-card-nutrient /g) || []).length, 3);
     assert.match(html, /Клетчатка[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 25 г<\/span>[\s\S]*очень мало/);
-    assert.match(html, /Сахар[\s\S]*3 г<span class="meal-card-nutrient__target"> \/ 50 г<\/span>[\s\S]*в норме/);
+    assert.match(html, /Сахар[\s\S]*3 г<span class="meal-card-nutrient__target"> \/ 50 г<\/span>[\s\S]*немного/);
     assert.match(html, /Натрий[\s\S]*850 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>[\s\S]*много/);
+});
+
+test('sugar close to half the daily limit is flagged as a lot, and near-limit shows remainder', () => {
+    const card = new MealCard({});
+    const targets = { ...TARGETS, target_sugar_g: 75 };
+    const goalContexts = new Map([['1', {
+        targets,
+        after: { calories: 900, protein: 20, fat: 40, carbs: 100, sugar: 40, sodium: 1880 },
+    }]]);
+    const html = card.render(
+        { ...MEAL, sugar_g: 35, sodium_mg: 300 },
+        { targets, goalContexts },
+    );
+
+    assert.match(html, /Сахар[\s\S]*35 г<span class="meal-card-nutrient__target"> \/ 75 г<\/span>[\s\S]*много/);
+    assert.match(html, /Натрий[\s\S]*300 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>[\s\S]*немного/);
+    assert.match(html, /Почти лимит/);
+    assert.match(html, /натрий 1\s?880 из 2\s?000 мг · осталось 120 мг/);
 });
 
 test('meal card blocks read answer -> action -> day context -> nutrients -> details', () => {
