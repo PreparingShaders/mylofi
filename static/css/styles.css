@@ -19675,6 +19675,10 @@ html.is-telegram-miniapp #bottom-nav {
    the same viewport width. */
 .nutrition-page {
     --nutrition-gutter: clamp(6px, 2vw, 12px);
+    /* One shared column width: the header, dashboard, nav and every carousel
+       tile line up on the same left/right edges; 90vw leaves a neighbouring
+       card peeking at the screen edge. */
+    --nutrition-tile-width: clamp(268px, 90vw, 392px);
     padding-left: var(--nutrition-gutter);
     padding-right: var(--nutrition-gutter);
 }
@@ -19684,20 +19688,28 @@ html.is-telegram-miniapp #bottom-nav {
     padding-left: var(--nutrition-gutter);
     padding-right: var(--nutrition-gutter);
 }
+.nutrition-page .date-nav-wrap,
+.nutrition-page .nutrition-dashboard.glass,
+.nutrition-page .meal-nav {
+    box-sizing: border-box;
+    width: var(--nutrition-tile-width);
+    margin-left: auto;
+    margin-right: auto;
+}
+.nutrition-page .meal-nav {
+    padding-left: 0;
+    padding-right: 0;
+}
 .meal-card-slot,
 .meal-action-stack-slot,
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
-    width: clamp(260px, 90vw, 392px);
+    width: var(--nutrition-tile-width);
 }
 @media (min-width: 640px) {
-    .meal-card-slot,
-    .meal-action-stack-slot,
-    .meal-empty-slot,
-    .daily-summary-slot,
-    .ai-synergy-stack-slot {
-        width: clamp(380px, 34vw, 420px);
+    .nutrition-page {
+        --nutrition-tile-width: clamp(380px, 34vw, 420px);
     }
 }
 .date-nav__label-text {
