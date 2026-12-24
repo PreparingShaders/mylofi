@@ -3249,7 +3249,7 @@ textarea {
 .daily-summary__num {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--nut-summary-text);
+    color: var(--nut-score-text);
     white-space: nowrap;
 }
 .daily-summary__num--good {
@@ -3261,9 +3261,11 @@ textarea {
 .daily-summary__num--bad {
     color: #be123c;
 }
+/* Targets and neutral figures keep the lavender AI accent instead of fading
+   into the grey prose: they read as reference values, not as low-contrast ink. */
 .daily-summary__num--target {
-    font-weight: 600;
-    color: var(--nut-summary-muted);
+    font-weight: 700;
+    color: var(--nut-score-text);
 }
 .dark .daily-summary__num--good {
     color: #86efac;
@@ -3275,7 +3277,7 @@ textarea {
     color: #fb7185;
 }
 .dark .daily-summary__num--target {
-    color: var(--nut-summary-muted);
+    color: var(--nut-score-text);
 }
 /* The prose wrapper. The clamp and its animation are gone - the verdict
    is always shown in full. */
