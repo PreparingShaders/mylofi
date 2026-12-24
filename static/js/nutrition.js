@@ -12,6 +12,7 @@ import { API } from './api.js';
 import { dateMethods } from './nutrition/dates.js';
 import { calendarMethods } from './nutrition/calendar.js';
 import { summaryMethods } from './nutrition/summary.js';
+import { nutrientTooltipMethods } from './nutrition/nutrient-tooltip.js';
 import { synergyMethods } from './nutrition/synergy.js';
 import { renderMethods } from './nutrition/render.js';
 import { newMealMethods } from './nutrition/newMeal.js';
@@ -228,6 +229,7 @@ init(app) {
         }
         // Clean up any open modals
         this.stopPendingAnalysisWatch();
+        this.closeNutrientInfo();
         this.closeNewMealModal();
         this.closeCalendar();
         this.closeEditMealModal();
@@ -238,4 +240,4 @@ init(app) {
 
 };
 
-Object.assign(Nutrition, dateMethods, calendarMethods, summaryMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods);
+Object.assign(Nutrition, dateMethods, calendarMethods, summaryMethods, nutrientTooltipMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods);

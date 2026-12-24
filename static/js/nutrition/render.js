@@ -247,6 +247,7 @@ async loadPeriodData() {
         }
 
         // Close any open modal before re-rendering
+        this.closeNutrientInfo();
         this.closeNewMealModal();
         this.closeCalendar();
         this.closeEditMealModal();
@@ -373,6 +374,7 @@ async loadPeriodData() {
             this.bindFailedItems();
             this.bindDailySummary();
             this.bindAiSynergyWidget();
+            this.bindNutrientInfo();
 
             // Every poll tick rebuilds the carousel too, so the position is put
             // back here instead of snapping to the add tile every 3 seconds.
@@ -612,6 +614,7 @@ async loadPeriodData() {
     async updateCarouselInPlace() {
         const container = this.app.elements.pageContent;
         if (!container) return;
+        this.closeNutrientInfo();
         // A meal changed or finished analysing: the calendar's cached month
         // rings are stale now and will be re-fetched next time it opens.
         this.clearCalendarCache();
@@ -779,6 +782,7 @@ async loadPeriodData() {
         this.bindAddMealModal();
         this.bindDailySummary();
         this.bindAiSynergyWidget();
+        this.bindNutrientInfo();
         this.bindPeriodTabs();
 
         // Restore scroll position

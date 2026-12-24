@@ -19824,3 +19824,218 @@ html.is-telegram-miniapp #bottom-nav {
 .daily-summary__ring-target {
     font-size: clamp(7.5px, 2.1vw, 8.5px);
 }
+
+/* ============ Nutrient info buttons and tooltip ============ */
+.nutrient-info-btn {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    margin-left: 3px;
+    padding: 0;
+    border: 1px solid rgba(113, 113, 122, 0.55);
+    border-radius: 9999px;
+    background: transparent;
+    color: #71717a;
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 800;
+    font-style: normal;
+    line-height: 1;
+    text-transform: none;
+    letter-spacing: 0;
+    vertical-align: middle;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+/* Enlarge the touch target without changing the drawn 14px circle. */
+.nutrient-info-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+}
+.dark .nutrient-info-btn {
+    color: #a1a1aa;
+    border-color: rgba(255, 255, 255, 0.28);
+}
+.nutrient-info-btn:hover,
+.nutrient-info-btn.is-active {
+    color: #3f6212;
+    border-color: #84cc16;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .nutrient-info-btn:hover,
+.dark .nutrient-info-btn.is-active {
+    color: #d9f99d;
+    border-color: #a3e635;
+    background: rgba(163, 230, 53, 0.14);
+}
+.nutrient-info-btn:focus-visible {
+    outline: 2px solid rgba(132, 204, 22, 0.65);
+    outline-offset: 2px;
+}
+/* The label boxes must not clip the little circle or its focus ring. */
+.nutrition-ring-container .macro-label {
+    overflow: visible;
+}
+.macro-label__name {
+    align-items: center;
+    gap: 3px;
+}
+.macro-label__name .nutrient-info-btn {
+    margin-left: 1px;
+}
+.nutrition-extras__label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+}
+.nutrition-extras__label-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nutrition-extras__label .nutrient-info-btn {
+    width: 12px;
+    height: 12px;
+    margin-left: 1px;
+    font-size: 8px;
+}
+
+.nutrient-tip {
+    position: fixed;
+    z-index: 90;
+    width: min(286px, calc(100vw - 20px));
+    max-height: min(70dvh, 420px);
+    overflow-y: auto;
+    padding: 12px 13px;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    box-shadow: 0 18px 50px rgba(9, 9, 11, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    font-size: 11px;
+    line-height: 1.4;
+    touch-action: manipulation;
+    animation: nutrient-tip-in 0.16s ease-out;
+}
+.dark .nutrient-tip {
+    background: #1c1c20;
+    color: #f4f4f5;
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+@keyframes nutrient-tip-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+.nutrient-tip__title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+.nutrient-tip__role {
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    color: #52525b;
+}
+.dark .nutrient-tip__role {
+    color: #a1a1aa;
+}
+.nutrient-tip__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0 0 9px;
+}
+.nutrient-tip__row {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 6px;
+}
+.nutrient-tip__row dt {
+    margin: 0;
+    padding-top: 1px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .nutrient-tip__row dt {
+    color: #a1a1aa;
+}
+.nutrient-tip__row dd {
+    margin: 0;
+    color: #27272a;
+    font-weight: 500;
+}
+.dark .nutrient-tip__row dd {
+    color: #e4e4e7;
+}
+.nutrient-tip__sources-label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .nutrient-tip__sources-label {
+    color: #a1a1aa;
+}
+.nutrient-tip__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 9px;
+}
+.nutrient-tip__chip {
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: rgba(113, 113, 122, 0.10);
+    border: 1px solid rgba(113, 113, 122, 0.14);
+    font-size: 10px;
+    font-weight: 600;
+    color: #3f3f46;
+}
+.dark .nutrient-tip__chip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #d4d4d8;
+}
+.nutrient-tip__advice {
+    margin: 0;
+    padding: 7px 8px;
+    border-radius: 10px;
+    border-left: 2px solid #84cc16;
+    background: rgba(132, 204, 22, 0.10);
+    color: #3f3f46;
+    font-size: 10.5px;
+}
+.dark .nutrient-tip__advice {
+    background: rgba(163, 230, 53, 0.08);
+    color: #d4d4d8;
+}
+.nutrient-tip__advice strong {
+    color: #4d7c0f;
+    font-weight: 700;
+}
+.dark .nutrient-tip__advice strong {
+    color: #d9f99d;
+}
+@media (prefers-reduced-motion: reduce) {
+    .nutrient-tip {
+        animation: none;
+    }
+}

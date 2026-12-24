@@ -7,6 +7,7 @@
  * calls (e.g. the dashboard asking for a donut) resolve exactly as before.
  */
 import { escapeHtml } from '../html.js';
+import { NUTRIENT_INFO } from '../nutrition/nutrient-info.js';
 
 let sparklineSeq = 0;
 let tonnageChartSeq = 0;
@@ -66,6 +67,14 @@ function macroTone(key, current, target) {
 }
 
 export const chartComponents = {
+    /** Small "i" button that opens a nutrient reference tooltip. */
+    nutrientInfoButton(key) {
+        const info = NUTRIENT_INFO[key];
+        if (!info) return '';
+        return `<button type="button" class="nutrient-info-btn" data-nutrient-info="${escapeHtml(key)}"
+                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true">i</span></button>`;
+    },
+
     progressRing(value, max, size = 120, strokeWidth = 10, color = 'primary-600 dark:text-zinc-200', bgColor = 'surface-300 dark:text-zinc-800', label = null) {
         const radius = (size - strokeWidth) / 2;
         const circumference = 2 * Math.PI * radius;
@@ -309,7 +318,9 @@ export const chartComponents = {
                      aria-label="${escapeHtml(macro.label)} ${share(macro)} от цели">
                     <span class="macro-label__value macro-label__value--${tone}">${formatNum(macro.current)}<span class="macro-label__target">${macro.target > 0 ? `/ ${formatNum(macro.target)} г` : ' г'}</span></span>
                     <span class="macro-label__name">
-                        <span class="macro-label__dot macro-label__dot--${tone}"></span>${escapeHtml(macro.label)}
+                        <span class="macro-label__dot macro-label__dot--${tone}"></span>
+                        <span class="macro-label__name-text">${escapeHtml(macro.label)}</span>
+                        ${this.nutrientInfoButton(macro.key)}
                     </span>
                 </div>
             `;
@@ -363,15 +374,18 @@ export const chartComponents = {
             if (ratio > 1) return 'low';
             return ratio <= 0.5 ? 'good' : 'warn';
         };
-        const item = (label, value, limit, unit, tone = '', title = '') => {
+        const item = (key, label, value, limit, unit, tone = '') => {
             // Current and target share one token, like the ring labels ("52/149 г"),
             // so the line stays on one row on a 340px card.
             const target = limit > 0
                 ? `<span class="nutrition-extras__target">/${fmt(limit)} ${escapeHtml(unit)}</span>`
                 : `<span class="nutrition-extras__target">${escapeHtml(unit)}</span>`;
             return `
-                <span class="nutrition-extras__item"${title ? ` title="${escapeHtml(title)}"` : ''}>
-                    <span class="nutrition-extras__label">${escapeHtml(label)}</span>
+                <span class="nutrition-extras__item">
+                    <span class="nutrition-extras__label">
+                        <span class="nutrition-extras__label-text">${escapeHtml(label)}</span>
+                        ${this.nutrientInfoButton(key)}
+                    </span>
                     <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
                 </span>
             `;
@@ -380,19 +394,19 @@ export const chartComponents = {
         const parts = [];
         if (fiber > 0) {
             const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
-            parts.push(item('Клетчатка', fiber, limits.fiber, 'г', fiberTone));
+            parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
         }
         if (sugar > 0) {
             parts.push(item(
+                'sugar',
                 'Сахар',
                 sugar,
                 limits.sugar,
                 'г',
                 sugarToneFor(sugar, limits.sugar),
-                'Свободный (добавленный) сахар',
             ));
         }
-        if (sodium > 0) parts.push(item('Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
+        if (sodium > 0) parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
         if (!parts.length) return '';
 
         return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, добавленный сахар и натрий">${parts.join('')}</div>`;
