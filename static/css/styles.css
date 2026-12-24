@@ -2111,8 +2111,11 @@ input[type="date"]::-webkit-datetime-edit {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--nut-text-faint, #a1a1aa);
+    color: #71717a;
     transition: color 0.15s ease, background-color 0.15s ease;
+}
+.dark .meal-nav__label {
+    color: #a1a1aa;
 }
 .meal-nav__label:hover {
     color: #3f3f46;
@@ -2150,7 +2153,7 @@ input[type="date"]::-webkit-datetime-edit {
     padding: 0;
     border: 0;
     cursor: pointer;
-    background: var(--nut-border, #e4e4e7);
+    background: rgba(24, 24, 27, 0.18);
     transition: width 0.18s ease, background-color 0.15s ease;
 }
 .dark .meal-nav__dot {
@@ -2185,15 +2188,13 @@ input[type="date"]::-webkit-datetime-edit {
     scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x pan-y;
-    /* The strip is laid out inside the page's px-4 gutter (the same one the
-       summary card above is aligned to), so it cancels that gutter and puts the
-       padding back inside: the first card then starts exactly on the summary
-       card's left edge instead of a further 16px in, and the strip still runs to
-       the screen edge so there is room to scroll the last card to centre. */
-    margin-left: -1rem;
-    margin-right: -1rem;
-    padding-left: 1rem;
-    padding-right: 1rem;
+    /* The strip cancels the page's px-2 gutter so cards start on the same
+       left edge as the wider summary card above and still run to the screen
+       edge for scroll peeking. */
+    margin-left: -0.5rem;
+    margin-right: -0.5rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
     padding-bottom: 0.5rem;
     flex: 0 0 auto;
 }
@@ -19149,64 +19150,66 @@ html.is-telegram-miniapp #bottom-nav {
    slightly stronger coloured glows. Every surface below reads these, so the
    two themes stay in step. */
 :root {
-    --page-grid-line: rgba(24, 24, 27, 0.032);
-    --page-ambient-a: rgba(132, 204, 22, 0.09);
-    --page-ambient-b: rgba(56, 189, 248, 0.08);
+    --page-ambient-a: rgba(132, 204, 22, 0.10);
+    --page-ambient-b: rgba(56, 189, 248, 0.09);
     --page-ambient-c: rgba(139, 92, 246, 0.06);
-    --tile-light-a: rgba(255, 255, 255, 0.96);
-    --tile-light-b: rgba(246, 246, 248, 0.90);
+    --page-light-bg: #f4f4f7;
+    --tile-light-a: #ffffff;
+    --tile-light-b: #fafafc;
     --tile-highlight: rgba(255, 255, 255, 0.95);
-    --tile-lowlight: rgba(24, 24, 27, 0.05);
-    --tile-shadow: 0 22px 46px -24px rgba(24, 24, 27, 0.22), 0 8px 18px -12px rgba(24, 24, 27, 0.11);
-    --aura-neutral: rgba(113, 113, 122, 0.16);
-    --aura-neutral-soft: rgba(113, 113, 122, 0.09);
-    --aura-neutral-border: rgba(24, 24, 27, 0.09);
-    --aura-good: rgba(34, 197, 94, 0.24);
-    --aura-good-soft: rgba(132, 204, 22, 0.13);
-    --aura-good-border: rgba(132, 204, 22, 0.34);
-    --aura-warn: rgba(245, 158, 11, 0.24);
-    --aura-warn-soft: rgba(251, 191, 36, 0.13);
-    --aura-warn-border: rgba(245, 158, 11, 0.34);
-    --aura-over: rgba(244, 63, 94, 0.24);
-    --aura-over-soft: rgba(251, 113, 133, 0.13);
-    --aura-over-border: rgba(244, 63, 94, 0.36);
+    --tile-lowlight: rgba(24, 24, 27, 0.06);
+    --tile-border: rgba(24, 24, 27, 0.12);
+    --tile-shadow: 0 20px 44px -24px rgba(24, 24, 27, 0.28), 0 7px 16px -10px rgba(24, 24, 27, 0.13);
+    --aura-neutral: rgba(113, 113, 122, 0.08);
+    --aura-neutral-soft: rgba(113, 113, 122, 0.04);
+    --aura-neutral-border: rgba(24, 24, 27, 0.11);
+    --aura-good: rgba(34, 197, 94, 0.13);
+    --aura-good-soft: rgba(132, 204, 22, 0.07);
+    --aura-good-border: rgba(132, 204, 22, 0.26);
+    --aura-warn: rgba(245, 158, 11, 0.13);
+    --aura-warn-soft: rgba(251, 191, 36, 0.07);
+    --aura-warn-border: rgba(245, 158, 11, 0.26);
+    --aura-over: rgba(244, 63, 94, 0.14);
+    --aura-over-soft: rgba(251, 113, 133, 0.07);
+    --aura-over-border: rgba(244, 63, 94, 0.28);
 }
 .dark {
-    --page-grid-line: rgba(255, 255, 255, 0.025);
-    --page-ambient-a: rgba(52, 211, 153, 0.10);
-    --page-ambient-b: rgba(56, 189, 248, 0.08);
-    --page-ambient-c: rgba(132, 204, 22, 0.06);
+    --page-ambient-a: rgba(52, 211, 153, 0.075);
+    --page-ambient-b: rgba(56, 189, 248, 0.06);
+    --page-ambient-c: rgba(132, 204, 22, 0.045);
+    --page-light-bg: #09090b;
     --tile-light-a: rgba(34, 34, 38, 0.94);
     --tile-light-b: rgba(20, 20, 23, 0.94);
     --tile-highlight: rgba(255, 255, 255, 0.08);
     --tile-lowlight: rgba(0, 0, 0, 0.45);
+    --tile-border: rgba(255, 255, 255, 0.10);
     --tile-shadow: 0 24px 48px -22px rgba(0, 0, 0, 0.78), 0 8px 20px -12px rgba(0, 0, 0, 0.5);
-    --aura-neutral: rgba(161, 161, 170, 0.15);
-    --aura-neutral-soft: rgba(161, 161, 170, 0.08);
+    --aura-neutral: rgba(161, 161, 170, 0.08);
+    --aura-neutral-soft: rgba(161, 161, 170, 0.04);
     --aura-neutral-border: rgba(255, 255, 255, 0.10);
-    --aura-good: rgba(52, 211, 153, 0.27);
-    --aura-good-soft: rgba(132, 204, 22, 0.15);
-    --aura-good-border: rgba(163, 230, 53, 0.30);
-    --aura-warn: rgba(251, 191, 36, 0.27);
-    --aura-warn-soft: rgba(251, 191, 36, 0.14);
-    --aura-warn-border: rgba(251, 191, 36, 0.32);
-    --aura-over: rgba(244, 63, 94, 0.29);
-    --aura-over-soft: rgba(251, 113, 133, 0.15);
-    --aura-over-border: rgba(251, 113, 133, 0.34);
+    --aura-good: rgba(52, 211, 153, 0.14);
+    --aura-good-soft: rgba(132, 204, 22, 0.07);
+    --aura-good-border: rgba(163, 230, 53, 0.24);
+    --aura-warn: rgba(251, 191, 36, 0.14);
+    --aura-warn-soft: rgba(251, 191, 36, 0.07);
+    --aura-warn-border: rgba(251, 191, 36, 0.25);
+    --aura-over: rgba(244, 63, 94, 0.15);
+    --aura-over-soft: rgba(251, 113, 133, 0.07);
+    --aura-over-border: rgba(251, 113, 133, 0.27);
 }
 
-/* Ambient page: soft coloured glows plus a faint 36px grid, like the landing
-   hero. The grid is subtle enough to sit behind cards in both themes. */
+/* Ambient page: large soft gradient washes without a grid — light gives the
+   page a faint cool tint so white tiles stand out, dark stays graphite with
+   gentle colored glows. */
 #page-content,
 .dark #page-content {
+    background-color: var(--page-light-bg);
     background-image:
-        radial-gradient(42rem 30rem at 8% -8%, var(--page-ambient-a), transparent 62%),
-        radial-gradient(34rem 26rem at 96% 2%, var(--page-ambient-b), transparent 64%),
-        radial-gradient(38rem 28rem at 50% 108%, var(--page-ambient-c), transparent 62%),
-        linear-gradient(var(--page-grid-line) 1px, transparent 1px),
-        linear-gradient(90deg, var(--page-grid-line) 1px, transparent 1px);
-    background-size: auto, auto, auto, 36px 36px, 36px 36px;
-    background-position: 0 0, 0 0, 0 0, -1px -1px, -1px -1px;
+        radial-gradient(58% 44% at 6% -10%, var(--page-ambient-a), transparent 72%),
+        radial-gradient(52% 40% at 100% 2%, var(--page-ambient-b), transparent 74%),
+        radial-gradient(60% 46% at 50% 108%, var(--page-ambient-c), transparent 72%);
+    background-size: auto;
+    background-position: 0 0;
 }
 
 /* Nutrition dashboard: tinted aura behind the card, derived from how the day
@@ -19237,15 +19240,15 @@ html.is-telegram-miniapp #bottom-nav {
 .nutrition-dashboard::before {
     content: '';
     position: absolute;
-    inset: -26px -16px -22px;
+    inset: -18px -10px -16px;
     z-index: -1;
-    border-radius: 46px;
+    border-radius: 42px;
     background:
-        radial-gradient(56% 62% at 50% 0%, var(--nut-aura), transparent 74%),
-        radial-gradient(48% 52% at 12% 100%, var(--nut-aura-soft), transparent 74%),
-        radial-gradient(46% 52% at 88% 100%, var(--nut-aura-soft), transparent 74%);
-    filter: blur(12px);
-    opacity: 0.95;
+        radial-gradient(52% 58% at 50% 0%, var(--nut-aura), transparent 68%),
+        radial-gradient(44% 46% at 12% 100%, var(--nut-aura-soft), transparent 70%),
+        radial-gradient(42% 46% at 88% 100%, var(--nut-aura-soft), transparent 70%);
+    filter: blur(16px);
+    opacity: 0.72;
     pointer-events: none;
     transition: background 0.5s ease, opacity 0.5s ease;
 }
@@ -19253,7 +19256,7 @@ html.is-telegram-miniapp #bottom-nav {
 /* 3D tile treatment: gradient surface plus a top highlight and deeper lift. */
 .meal-card {
     background: linear-gradient(165deg, var(--tile-light-a), var(--tile-light-b));
-    border-color: var(--aura-neutral-border);
+    border-color: var(--tile-border);
     box-shadow:
         inset 0 1px 0 var(--tile-highlight),
         inset 0 -1px 0 var(--tile-lowlight),
@@ -19265,7 +19268,7 @@ html.is-telegram-miniapp #bottom-nav {
 .ai-synergy-widget.glass,
 .ai-workout.glass {
     background: linear-gradient(160deg, var(--tile-light-a), var(--tile-light-b));
-    border-color: var(--aura-neutral-border);
+    border-color: var(--tile-border);
     box-shadow:
         inset 0 1px 0 var(--tile-highlight),
         inset 0 -1px 0 var(--tile-lowlight),
@@ -19292,7 +19295,7 @@ html.is-telegram-miniapp #bottom-nav {
 .dark .ai-synergy-widget.glass,
 .dark .ai-workout.glass {
     background: linear-gradient(155deg, rgba(34, 34, 38, 0.86), rgba(20, 20, 23, 0.84));
-    border-color: var(--aura-neutral-border);
+    border-color: var(--tile-border);
     box-shadow:
         inset 0 1px 0 var(--tile-highlight),
         inset 0 -1px 0 var(--tile-lowlight),
@@ -19321,6 +19324,17 @@ html.is-telegram-miniapp #bottom-nav {
 .meal-carousel > *.is-active-slide {
     transform: scale(1);
     opacity: 1;
+}
+/* Date arrows: give the glass buttons a readable edge in the light theme. */
+#date-prev,
+#date-next {
+    border: 1px solid var(--tile-border);
+    color: #3f3f46;
+    box-shadow: 0 4px 12px -6px rgba(24, 24, 27, 0.18);
+}
+.dark #date-prev,
+.dark #date-next {
+    color: #d4d4d8;
 }
 @media (max-width: 720px) {
     .nutrition-dashboard::before {
