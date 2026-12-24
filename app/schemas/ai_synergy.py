@@ -73,6 +73,9 @@ class AISynergyResponse(BaseModel):
     verdict: AISynergyVerdict
     data_quality: Dict[str, Any] = {}
     weight: Optional[Dict[str, Any]] = None
+    daily_summaries: List[Dict[str, Any]] = Field(default_factory=list)
+    workout_summaries: List[Dict[str, Any]] = Field(default_factory=list)
+    summaries_used: Dict[str, Any] = Field(default_factory=dict)
     limit: Optional[UsageLimitEntry] = None
     reason: Optional[str] = None
 
@@ -97,6 +100,9 @@ class AISynergySavedResponse(BaseModel):
     report_level: Optional[Literal["full", "preliminary"]] = None
     data_quality: Optional[Dict[str, Any]] = None
     weight: Optional[Dict[str, Any]] = None
+    daily_summaries: List[Dict[str, Any]] = Field(default_factory=list)
+    workout_summaries: List[Dict[str, Any]] = Field(default_factory=list)
+    summaries_used: Dict[str, Any] = Field(default_factory=dict)
     reason: Optional[str] = None
 
 

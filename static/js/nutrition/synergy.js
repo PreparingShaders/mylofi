@@ -408,6 +408,9 @@ export const synergyMethods = {
             metrics_snapshot: data.metrics_snapshot || {},
             data_quality: data.data_quality || {},
             weight: data.weight || null,
+            daily_summaries: data.daily_summaries || [],
+            workout_summaries: data.workout_summaries || [],
+            summaries_used: data.summaries_used || {},
             verdict: data.verdict,
         };
     },

@@ -4,7 +4,7 @@ import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone, date
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import (
     BodyMeasurement,
+    DailySummary,
     ExerciseCatalog,
     Meal,
     MealStatus,
@@ -178,6 +179,87 @@ def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def _parse_json_dict(raw: Any) -> Dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _clip_text(value: Any, limit: int) -> str:
+    text = strip_emojis(str(value or "")).strip()
+    if len(text) <= limit:
+        return text
+    return text[: max(1, limit - 1)].rstrip() + "…"
+
+
+def _clip_list(values: Any, limit: int, item_limit: int = 240) -> List[str]:
+    if not isinstance(values, list):
+        return []
+    result: List[str] = []
+    for value in values[:limit]:
+        text = _clip_text(value, item_limit)
+        if text:
+            result.append(text)
+    return result
+
+
+def _daily_summary_item(summary: Any) -> Optional[Dict[str, Any]]:
+    text = _clip_text(getattr(summary, "summary_text", None), 700)
+    if not text:
+        return None
+    details = _parse_json_dict(getattr(summary, "details_json", None))
+    day = getattr(summary, "date", None)
+    return {
+        "date": day.isoformat() if isinstance(day, date) else str(day or ""),
+        "overall_score": getattr(summary, "overall_score", None),
+        "summary": text,
+        "strengths": _clip_list(details.get("strengths"), 3),
+        "attention": _clip_list(details.get("attention"), 3),
+        "risks": _clip_list(details.get("risks"), 2),
+        "next_step": _clip_text(details.get("next_step"), 180) or None,
+    }
+
+
+def _workout_summary_item(session: Any, tz_offset_minutes: int) -> Optional[Dict[str, Any]]:
+    summary_text = _clip_text(getattr(session, "ai_summary", None), 600)
+    breakdown = _parse_json_dict(getattr(session, "ai_recommendations_json", None))
+    if not summary_text and not breakdown:
+        return None
+    started = getattr(session, "started_at", None)
+    day = local_day_of(_as_utc(started), tz_offset_minutes) if started is not None else None
+    recommendations = []
+    raw_recommendations = breakdown.get("recommendations")
+    if isinstance(raw_recommendations, list):
+        for item in raw_recommendations[:3]:
+            if isinstance(item, dict):
+                title = _clip_text(item.get("title"), 100)
+                text = _clip_text(item.get("text"), 240)
+                if title or text:
+                    recommendations.append({"title": title, "text": text})
+            else:
+                text = _clip_text(item, 240)
+                if text:
+                    recommendations.append({"title": "", "text": text})
+    return {
+        "workout_id": getattr(session, "id", None),
+        "date": day.isoformat() if day else None,
+        "name": _clip_text(getattr(session, "name", None), 120) or "Тренировка",
+        "duration_min": round(float(getattr(session, "duration_seconds", 0) or 0) / 60.0, 1),
+        "overall_score": breakdown.get("overall_score"),
+        "summary": summary_text,
+        "highlights": _clip_list(breakdown.get("highlights"), 4),
+        "recovery_advice": _clip_text(breakdown.get("recovery_advice"), 260) or None,
+        "intensity_conclusions": _clip_text(breakdown.get("intensity_conclusions"), 260) or None,
+        "balance_analysis": _clip_text(breakdown.get("balance_analysis"), 260) or None,
+        "next_workout_focus": _clip_list(breakdown.get("next_workout_focus"), 3, 160),
+        "recommendations": recommendations,
+    }
 
 
 async def _aggregate_period_data(
@@ -442,6 +524,36 @@ async def _aggregate_period_data(
         }
     data_quality["weight_intake_mismatch"] = weight_series.weight_intake_mismatch
 
+    # Stored daily recaps and workout verdicts are the report's narrative
+    # foundation: the synergy model synthesises them instead of re-reading raw
+    # meals and sets alone. Missing summaries are simply absent (the raw
+    # aggregates above still cover the period).
+    daily_result = await db.execute(
+        select(DailySummary)
+        .where(
+            DailySummary.user_id == user.id,
+            DailySummary.date >= window.start_date,
+            DailySummary.date <= window.end_date,
+        )
+        .order_by(DailySummary.date.asc())
+    )
+    daily_rows = list(daily_result.scalars().all())
+    daily_items: List[Dict[str, Any]] = []
+    for row in daily_rows:
+        row_day = getattr(row, "date", None)
+        if not isinstance(row_day, date) or row_day not in active_date_set:
+            continue
+        item = _daily_summary_item(row)
+        if item is not None:
+            daily_items.append(item)
+
+    workout_items: List[Dict[str, Any]] = []
+    for session in valid_sessions:
+        item = _workout_summary_item(session, window.tz_offset_minutes)
+        if item is not None:
+            workout_items.append(item)
+    workout_items.sort(key=lambda item: item.get("date") or "")
+
     aggregated = {
         "user_profile": {
             "goal": user.goal,
@@ -487,6 +599,14 @@ async def _aggregate_period_data(
                 "avg_rpe": round(avg_rpe, 2),
             },
             "weight": weight_series.to_dict(),
+        },
+        "daily_summaries": daily_items,
+        "workout_summaries": workout_items,
+        "summaries_used": {
+            "daily": len(daily_items),
+            "workouts": len(workout_items),
+            "days_with_meals": days_with_meals,
+            "valid_workouts": valid_workouts,
         },
     }
     return aggregated
@@ -865,6 +985,9 @@ async def run_ai_synergy(
         "metrics_snapshot": metrics_snapshot,
         "data_quality": period_summary.get("data_quality", {}),
         "weight": period_summary.get("weight"),
+        "daily_summaries": aggregated.get("daily_summaries") or [],
+        "workout_summaries": aggregated.get("workout_summaries") or [],
+        "summaries_used": aggregated.get("summaries_used") or {},
         "verdict": {
             "headline": strip_emojis(str(verdict.get("verdict_headline", "")))[:120],
             "overall_score": overall_score,

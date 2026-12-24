@@ -463,6 +463,9 @@ async def get_ai_synergy(
             report_level=saved_report_level,
             data_quality=payload_dict.get("data_quality"),
             weight=payload_dict.get("weight"),
+            daily_summaries=payload_dict.get("daily_summaries") or [],
+            workout_summaries=payload_dict.get("workout_summaries") or [],
+            summaries_used=payload_dict.get("summaries_used") or {},
         )
     except HTTPException:
         raise

@@ -571,7 +571,10 @@ export const synergyComponents = {
     ) {
         const v = result?.verdict || {};
         const isEmpty = !result || !result.verdict;
-        const score = v.overall_score != null ? `${v.overall_score}` : '';
+        const scoreValue = v.overall_score != null && Number.isFinite(Number(v.overall_score))
+            ? Number(v.overall_score)
+            : null;
+        const score = scoreValue != null ? scoreValue.toFixed(1) : '';
         const headline = v.headline || '';
         const analyzedAt = result?.analyzed_at || '';
         const periodDays = result?.period_days || '';
@@ -579,6 +582,8 @@ export const synergyComponents = {
         const endDate = result?.end_date || '';
         const resultReportLevel = result?.report_level || 'full';
         const isPreliminaryResult = resultReportLevel === 'preliminary';
+        const dailySummaries = Array.isArray(result?.daily_summaries) ? result.daily_summaries : [];
+        const workoutSummaries = Array.isArray(result?.workout_summaries) ? result.workout_summaries : [];
 
         let isReanalyzeDisabled = false;
         let reanalyzeCooldownDateStr = '';
@@ -626,82 +631,68 @@ export const synergyComponents = {
         const metaLabel = metaParts.join(' · ');
 
         const metrics = result?.metrics_snapshot || {};
-        const hasMetrics = metrics.avg_calories != null || metrics.avg_protein != null
-            || metrics.total_workouts != null || metrics.tonnage_trend != null;
-
-        const renderFindings = (list) => {
-            if (!list || list.length === 0) return '';
-            return `<ul>${list.map((x) => renderFindingItem(x)).join('')}</ul>`;
+        const roundNum = (n) => Math.round(Number(n));
+        const signed = (n, unit = '') => `${n > 0 ? '+' : ''}${n}${unit ? ' ' + unit : ''}`;
+        const formatScore = (value) => {
+            const n = Number(value);
+            return Number.isFinite(n) && n > 0 ? n.toFixed(1) : '';
         };
+        const formatDayLabel = (value) => formatDayMonthISO(value) || String(value || '');
 
         const targetCalories = Number(targets?.calories);
         const targetProtein = Number(targets?.protein);
         const hasCalTarget = Number.isFinite(targetCalories) && targetCalories > 0;
         const hasProteinTarget = Number.isFinite(targetProtein) && targetProtein > 0;
 
-        const roundNum = (n) => Math.round(Number(n));
-        const signed = (n, unit = '') => `${n > 0 ? '+' : ''}${n}${unit ? ' ' + unit : ''}`;
+        const metricCard = ({ label, value, unit = '', hint = '', deviation = '' }) => `
+            <div class="ai-synergy-report__metric-card">
+                <span class="ai-synergy-report__metric-label">${escapeHtml(label)}</span>
+                <span class="ai-synergy-report__metric-value">
+                    ${escapeHtml(String(value))}${unit ? `<span class="ai-synergy-report__metric-unit">${escapeHtml(unit)}</span>` : ''}
+                    ${deviation ? `<span class="ai-synergy-report__metric-delta">${escapeHtml(deviation)}</span>` : ''}
+                </span>
+                ${hint ? `<span class="ai-synergy-report__metric-hint">${escapeHtml(hint)}</span>` : ''}
+            </div>`;
 
-        const renderMetric = (label, value, hint, deviation) => {
-            const displayValue = value != null && value !== '' ? escapeHtml(String(value)) : '—';
-            const deviationHtml = deviation
-                ? `<span class="ai-synergy-modal__metric-deviation">${escapeHtml(deviation)}</span>`
-                : '';
-            const hintHtml = hint
-                ? `<span class="ai-synergy-modal__metric-hint">${escapeHtml(hint)}</span>`
-                : '';
-            return `
-                <div class="ai-synergy-modal__metric">
-                    <span class="ai-synergy-modal__metric-label">${escapeHtml(label)}</span>
-                    <span class="ai-synergy-modal__metric-value">${displayValue}${deviationHtml}</span>
-                    ${hintHtml}
-                </div>
-            `;
-        };
-
+        const metricCards = [];
         const calValue = Number(metrics.avg_calories);
-        let calCell;
         if (Number.isFinite(calValue)) {
             const pct = hasCalTarget ? Math.round((calValue / targetCalories) * 100) : null;
             const diff = hasCalTarget ? roundNum(calValue - targetCalories) : null;
-            const hint = hasCalTarget
-                ? `${pct}% от цели · цель ${roundNum(targetCalories)}`
-                : 'среднее за день с записями';
-            calCell = renderMetric('Ккал', roundNum(calValue), hint, diff != null ? signed(diff) : '');
-        } else {
-            calCell = renderMetric('Ккал', null, 'нет данных');
+            metricCards.push(metricCard({
+                label: 'Калории',
+                value: roundNum(calValue),
+                unit: 'ккал/день',
+                hint: hasCalTarget ? `${pct}% от цели ${roundNum(targetCalories)}` : 'среднее за день с записями',
+                deviation: diff != null ? signed(diff) : '',
+            }));
         }
-
         const proteinValue = Number(metrics.avg_protein);
-        let proteinCell;
         if (Number.isFinite(proteinValue)) {
             const pct = hasProteinTarget ? Math.round((proteinValue / targetProtein) * 100) : null;
             const diff = hasProteinTarget ? roundNum(proteinValue - targetProtein) : null;
-            const hint = hasProteinTarget
-                ? `${pct}% от цели · цель ${roundNum(targetProtein)} г`
-                : 'среднее за день с записями';
-            proteinCell = renderMetric('Белок', `${roundNum(proteinValue)} г`, hint, diff != null ? signed(diff, 'г') : '');
-        } else {
-            proteinCell = renderMetric('Белок', null, 'нет данных');
+            metricCards.push(metricCard({
+                label: 'Белок',
+                value: roundNum(proteinValue),
+                unit: 'г/день',
+                hint: hasProteinTarget ? `${pct}% от цели ${roundNum(targetProtein)} г` : 'среднее за день с записями',
+                deviation: diff != null ? signed(diff, 'г') : '',
+            }));
         }
-
         const workoutsValue = Number(metrics.total_workouts);
         const hasWorkouts = Number.isFinite(workoutsValue) && workoutsValue > 0;
-        const workoutsCell = hasWorkouts
-            ? renderMetric('Тренировки', roundNum(workoutsValue), 'за период')
-            : renderMetric('Тренировки', null, 'нет данных');
-
         const tonnage = metrics.tonnage_trend;
         const hasTonnage = tonnage != null && String(tonnage).trim() !== '' && String(tonnage).trim() !== '—';
-        const tonnageCell = renderMetric(
-            'Тоннаж',
-            hasTonnage ? String(tonnage) : '—',
-            hasTonnage ? 'динамика' : 'недостаточно данных',
-        );
+        metricCards.push(metricCard({
+            label: 'Тренировки',
+            value: hasWorkouts ? roundNum(workoutsValue) : '—',
+            unit: hasWorkouts ? 'за период' : '',
+            hint: hasWorkouts
+                ? (hasTonnage ? `тоннаж ${tonnage}` : 'динамика тоннажа не рассчитана')
+                : 'нет данных',
+        }));
 
-        // Weight row from result.weight, never from the LLM verdict.
         const weight = result?.weight || null;
-        let weightRowHtml = '';
         if (weight) {
             const startKg = Number(weight.start_kg);
             const endKg = Number(weight.end_kg);
@@ -722,35 +713,129 @@ export const synergyComponents = {
             } else if ((weight.points || 0) < 2) {
                 trendLabel = 'по записям';
             }
-            const deltaLabel = hasStart && hasEnd ? `${signed(roundNum((endKg - startKg) * 10) / 10, 'кг')}` : '';
-            weightRowHtml = `
-                <div class="ai-synergy-modal__summary-row ai-synergy-modal__summary-row--weight">
-                    <span class="ai-synergy-modal__summary-caption">Вес</span>
-                    <div class="ai-synergy-modal__summary-metrics">
-                        ${renderMetric('Вес', rangeLabel, trendLabel, deltaLabel)}
-                    </div>
-                </div>`;
+            const deltaLabel = hasStart && hasEnd ? signed(roundNum((endKg - startKg) * 10) / 10, 'кг') : '';
+            metricCards.push(metricCard({
+                label: 'Вес',
+                value: rangeLabel,
+                unit: 'кг',
+                hint: trendLabel,
+                deviation: deltaLabel,
+            }));
         }
+        const metricsHtml = metricCards.length
+            ? `<section class="ai-synergy-report__metrics">${metricCards.join('')}</section>`
+            : '';
 
-        const summaryHtml = hasMetrics || weightRowHtml ? `
-            <div class="ai-synergy-modal__summary">
-                <div class="ai-synergy-modal__summary-row ai-synergy-modal__summary-row--nutrition">
-                    <span class="ai-synergy-modal__summary-caption">Питание</span>
-                    <div class="ai-synergy-modal__summary-metrics">
-                        ${calCell}
-                        ${proteinCell}
-                    </div>
+        const sourceCounts = [];
+        if (dailySummaries.length) sourceCounts.push(`${dailySummaries.length} дн. итогов`);
+        if (workoutSummaries.length) sourceCounts.push(`${workoutSummaries.length} разборов тренировок`);
+        const heroChips = [];
+        if (periodRangeLabel) heroChips.push(`<span class="ai-synergy-report__chip">${escapeHtml(periodRangeLabel)}</span>`);
+        if (isPreliminaryResult) heroChips.push('<span class="ai-synergy-report__chip ai-synergy-report__chip--warn">Мало данных</span>');
+        if (sourceCounts.length) heroChips.push(`<span class="ai-synergy-report__chip">${escapeHtml(sourceCounts.join(' · '))}</span>`);
+
+        const heroHtml = `
+            <section class="ai-synergy-report__hero">
+                ${score ? `<div class="ai-synergy-report__score" aria-label="Оценка синергии ${escapeHtml(score)} из 10">
+                    <span class="ai-synergy-report__score-value">${escapeHtml(score)}</span>
+                    <span class="ai-synergy-report__score-max">/10</span>
+                    <span class="ai-synergy-report__score-label">синергия</span>
+                </div>` : ''}
+                <div class="ai-synergy-report__hero-body">
+                    <span class="ai-synergy-report__eyebrow">${isPreliminaryResult ? 'Предварительный отчёт' : 'Отчёт за период'}</span>
+                    <p class="ai-synergy-report__headline">${escapeHtml(headline || '—')}</p>
+                    ${heroChips.length ? `<div class="ai-synergy-report__chips">${heroChips.join('')}</div>` : ''}
                 </div>
-                <div class="ai-synergy-modal__summary-row ai-synergy-modal__summary-row--training">
-                    <span class="ai-synergy-modal__summary-caption">Тренировки</span>
-                    <div class="ai-synergy-modal__summary-metrics">
-                        ${workoutsCell}
-                        ${tonnageCell}
+            </section>`;
+
+        const renderSourceCard = (item, kind) => {
+            const isWorkout = kind === 'workout';
+            const itemScore = formatScore(item.overall_score);
+            const dateLabel = formatDayLabel(item.date);
+            const headLabel = isWorkout
+                ? [dateLabel, item.name].filter(Boolean).join(' · ')
+                : dateLabel;
+            const tags = [];
+            if (!isWorkout) {
+                if (Array.isArray(item.strengths) && item.strengths.length) {
+                    tags.push(`<span class="ai-synergy-source-card__tag ai-synergy-source-card__tag--good">${escapeHtml(item.strengths[0])}</span>`);
+                }
+                if (Array.isArray(item.attention) && item.attention.length) {
+                    tags.push(`<span class="ai-synergy-source-card__tag ai-synergy-source-card__tag--warn">${escapeHtml(item.attention[0])}</span>`);
+                }
+            } else {
+                if (Array.isArray(item.highlights) && item.highlights.length) {
+                    tags.push(`<span class="ai-synergy-source-card__tag ai-synergy-source-card__tag--good">${escapeHtml(item.highlights[0])}</span>`);
+                }
+                if (Array.isArray(item.next_workout_focus) && item.next_workout_focus.length) {
+                    tags.push(`<span class="ai-synergy-source-card__tag ai-synergy-source-card__tag--warn">${escapeHtml(item.next_workout_focus[0])}</span>`);
+                }
+            }
+            const meta = isWorkout && item.duration_min
+                ? `<span class="ai-synergy-source-card__meta">${escapeHtml(String(Math.round(Number(item.duration_min))))} мин</span>`
+                : '';
+            return `
+                <article class="ai-synergy-source-card${isWorkout ? ' ai-synergy-source-card--workout' : ''}">
+                    <div class="ai-synergy-source-card__head">
+                        <span class="ai-synergy-source-card__date">${escapeHtml(headLabel)}</span>
+                        ${itemScore ? `<span class="ai-synergy-source-card__score">${escapeHtml(itemScore)}</span>` : ''}
                     </div>
+                    ${item.summary ? `<p class="ai-synergy-source-card__text">${escapeHtml(item.summary)}</p>` : ''}
+                    ${(meta || tags.length) ? `<div class="ai-synergy-source-card__tags">${meta}${tags.join('')}</div>` : ''}
+                </article>`;
+        };
+
+        const sourceGroupHtml = (title, items, kind) => {
+            if (!items.length) return '';
+            return `
+                <div class="ai-synergy-report__source-group">
+                    <div class="ai-synergy-report__source-title">${escapeHtml(title)} <span>${items.length}</span></div>
+                    <div class="ai-synergy-report__source-scroll">${items.map((item) => renderSourceCard(item, kind)).join('')}</div>
+                </div>`;
+        };
+
+        const sourcesHtml = (dailySummaries.length || workoutSummaries.length) ? `
+            <section class="ai-synergy-report__section ai-synergy-report__sources">
+                <div class="ai-synergy-report__section-title">Основа отчёта</div>
+                ${sourceGroupHtml('Дневные итоги', dailySummaries, 'daily')}
+                ${sourceGroupHtml('Разборы тренировок', workoutSummaries, 'workout')}
+            </section>` : '';
+
+        const renderFindingCards = (list) => {
+            if (!list || list.length === 0) return '';
+            return `<div class="ai-synergy-report__findings">${list.map((item) => {
+                const isObject = typeof item === 'object' && item !== null;
+                const text = isObject ? item.text : item;
+                const tone = isObject ? (item.tone || 'warning') : 'warning';
+                const safeTone = ['success', 'warning', 'risk'].includes(tone) ? tone : 'warning';
+                return `<div class="ai-synergy-report__finding ai-synergy-report__finding--${safeTone}">
+                    <span class="ai-synergy-report__finding-dot" aria-hidden="true"></span>
+                    <p>${escapeHtml(String(text ?? ''))}</p>
+                </div>`;
+            }).join('')}</div>`;
+        };
+
+        const keyFindingsHtml = renderFindingCards(v.key_findings);
+        const growthHtml = renderFindingCards(v.growth_points);
+        const riskHtml = renderFindingCards(v.risk_factors);
+        const recommendationsHtml = (v.nutrition_adjustment || v.workout_adjustment) ? `
+            <section class="ai-synergy-report__section">
+                <div class="ai-synergy-report__section-title">Рекомендации</div>
+                <div class="ai-synergy-report__recommendations">
+                    ${v.nutrition_adjustment ? `<div class="ai-synergy-report__rec"><span class="ai-synergy-report__rec-label">Питание</span><p>${escapeHtml(String(v.nutrition_adjustment))}</p></div>` : ''}
+                    ${v.workout_adjustment ? `<div class="ai-synergy-report__rec"><span class="ai-synergy-report__rec-label">Тренировки</span><p>${escapeHtml(String(v.workout_adjustment))}</p></div>` : ''}
                 </div>
-                ${weightRowHtml}
-            </div>
-        ` : '';
+            </section>` : '';
+
+        const analysisHtml = `
+            <div class="ai-synergy-report__analysis">
+                ${keyFindingsHtml ? `<section class="ai-synergy-report__section"><div class="ai-synergy-report__section-title">Ключевые выводы</div>${keyFindingsHtml}</section>` : ''}
+                ${(growthHtml || riskHtml) ? `<div class="ai-synergy-report__two-col">
+                    ${growthHtml ? `<section class="ai-synergy-report__section"><div class="ai-synergy-report__section-title">Точки роста</div>${growthHtml}</section>` : ''}
+                    ${riskHtml ? `<section class="ai-synergy-report__section"><div class="ai-synergy-report__section-title">Факторы риска</div>${riskHtml}</section>` : ''}
+                </div>` : ''}
+                ${recommendationsHtml}
+            </div>`;
 
         const dq = result?.data_quality || {};
         const qualityFlags = [];
@@ -760,46 +845,11 @@ export const synergyComponents = {
         if (dq.nutrition_coverage != null && Number(dq.nutrition_coverage) < 0.7) qualityFlags.push('Покрытие питания ниже 70% — выводы по записям');
         if (dq.weight_intake_mismatch) qualityFlags.push('Расчётный баланс калорий расходится с динамикой веса');
         const qualityHtml = qualityFlags.length
-            ? `<div class="ai-synergy-modal__block">
-                   <div class="ai-synergy-modal__analysis-section">
-                       <div class="ai-synergy-modal__section-title"><span>Качество данных</span></div>
-                       <ul class="ai-synergy__quality-list">${qualityFlags.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
-                   </div>
-               </div>`
+            ? `<details class="ai-synergy-report__quality">
+                   <summary>Качество данных <span>${qualityFlags.length}</span></summary>
+                   <ul class="ai-synergy__quality-list">${qualityFlags.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
+               </details>`
             : '';
-
-        const renderAdjustment = (subhead, text) => `
-            <div class="ai-synergy-modal__adjustment-block">
-                <span class="ai-synergy-modal__adjustment-subhead">${escapeHtml(subhead)}</span>
-                <p class="ai-synergy-modal__adjustment-text">${escapeHtml(String(text || '—'))}</p>
-            </div>
-        `;
-
-        const adjustmentsHtml = v.nutrition_adjustment || v.workout_adjustment
-            ? `<div class="ai-synergy-modal__adjustment">
-                   ${v.nutrition_adjustment ? renderAdjustment('Питание', v.nutrition_adjustment) : ''}
-                   ${v.workout_adjustment ? renderAdjustment('Тренировки', v.workout_adjustment) : ''}
-               </div>`
-            : '';
-
-        const analysisSection = (title, inner) => inner
-            ? `<div class="ai-synergy-modal__analysis-section">
-                   <div class="ai-synergy-modal__section-title">
-                       <span>${escapeHtml(title)}</span>
-                   </div>
-                   ${inner}
-               </div>`
-            : '';
-
-        const analysisHtml = `
-            <div class="ai-synergy-modal__analysis">
-                <p class="ai-synergy-modal__verdict-headline leading-relaxed text-surface-600 dark:text-surface-300">${escapeHtml(headline || '—')}</p>
-                ${analysisSection('Ключевые выводы', renderFindings(v.key_findings))}
-                ${analysisSection('Точки роста', renderFindings(v.growth_points))}
-                ${analysisSection('Факторы риска', renderFindings(v.risk_factors))}
-                ${analysisSection('Рекомендации', adjustmentsHtml)}
-            </div>
-        `;
 
         const readinessStatus = readiness?.status;
         const confidenceHtml = confidenceBadgeHtml(result?.confidence ?? result?.readiness);
@@ -842,7 +892,7 @@ export const synergyComponents = {
                         <div class="flex items-center gap-1.5 flex-wrap justify-end">
                             ${isPreliminaryResult ? '<span class="ai-synergy__confidence ai-synergy__confidence--medium">Предварительный</span>' : ''}
                             ${score
-                                 ? `<span class="ai-synergy-modal__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${score}<span class="opacity-60">/10</span></span>`
+                                 ? `<span class="ai-synergy-modal__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${escapeHtml(score)}<span class="opacity-60">/10</span></span>`
                                 : ''}
                             ${confidenceHtml}
                         </div>
@@ -872,10 +922,14 @@ export const synergyComponents = {
                                        <p class="text-xs text-surface-500 dark:text-zinc-400 max-w-[280px]">Запустите анализ, чтобы увидеть разбор питания и тренировок за этот период.</p>
                                    </div>
                                </div>`
-                            : `${isPreliminaryResult ? `<div class="ai-synergy-modal__block"><div class="ai-synergy-modal__preliminary-note">Предварительный отчёт: за неделю набралось мало дней с питанием, поэтому выводы осторожные и оценка ограничена.</div></div>` : ''}
-                               ${summaryHtml ? `<div class="ai-synergy-modal__block">${summaryHtml}</div>` : ''}
-                               ${qualityHtml}
-                               <div class="ai-synergy-modal__block">${analysisHtml}</div>`}
+                            : `<div class="ai-synergy-report">
+                                   ${heroHtml}
+                                   ${isPreliminaryResult ? '<div class="ai-synergy-modal__preliminary-note">Предварительный отчёт: за неделю набралось мало дней с питанием, поэтому выводы осторожные и оценка ограничена.</div>' : ''}
+                                   ${metricsHtml}
+                                   ${sourcesHtml}
+                                   ${analysisHtml}
+                                   ${qualityHtml}
+                               </div>`}
                     </div>
 
                     <div class="ai-synergy-modal__footer">

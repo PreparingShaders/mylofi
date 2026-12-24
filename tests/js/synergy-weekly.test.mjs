@@ -172,3 +172,71 @@ test('new meal sheet keeps photo mandatory and adds a past-date field', () => {
     assert.match(html, /только с фото/);
     assert.match(html, /id="new-meal-submit"[^>]*disabled/);
 });
+
+test('report page is built from daily and workout summaries', () => {
+    const html = Components.aiSynergyModal({
+        report_level: 'full',
+        confidence: 88,
+        analyzed_at: '2026-12-21T10:00:00Z',
+        period_days: 7,
+        start_date: '2026-12-14',
+        end_date: '2026-12-20',
+        metrics_snapshot: {
+            avg_calories: 2100,
+            avg_protein: 150,
+            total_workouts: 2,
+            tonnage_trend: '+4.2%',
+        },
+        weight: { start_kg: 80, end_kg: 79.4, trend_kg_week: -0.6, points: 2 },
+        daily_summaries: [
+            {
+                date: '2026-12-15',
+                overall_score: 8.2,
+                summary: 'Белок в цели, жиров чуть больше.',
+                strengths: ['Белок в цели'],
+                attention: ['Жиры выше нормы'],
+            },
+        ],
+        workout_summaries: [
+            {
+                workout_id: 1,
+                date: '2026-12-16',
+                name: 'Верх тела',
+                duration_min: 55,
+                overall_score: 7.8,
+                summary: 'Хорошая силовая, стоит добавить тягу.',
+                highlights: ['Жим вырос'],
+                next_workout_focus: ['Тяга'],
+            },
+        ],
+        data_quality: { nutrition_coverage: 0.6 },
+        verdict: {
+            headline: 'Стабильная неделя с профицитом белка',
+            overall_score: 8.4,
+            key_findings: [{ text: 'Белок держится в цели', tone: 'success' }],
+            growth_points: [{ text: 'Добавить тягу', tone: 'warning' }],
+            risk_factors: [{ text: 'Мало клетчатки', tone: 'risk' }],
+            nutrition_adjustment: 'Добавить овощи.',
+            workout_adjustment: 'Добавить тягу в верх тела.',
+        },
+    }, {
+        targets: { calories: 2400, protein: 160 },
+        period: '7',
+        readiness: baseReadiness({ status: 'ready', report_state: 'fresh', report_level: 'full' }),
+    });
+
+    assert.match(html, /ai-synergy-report__hero/);
+    assert.match(html, /ai-synergy-report__score-value">8\.4</);
+    assert.match(html, /Основа отчёта/);
+    assert.match(html, /Дневные итоги <span>1<\/span>/);
+    assert.match(html, /Разборы тренировок <span>1<\/span>/);
+    assert.match(html, /Белок в цели, жиров чуть больше\./);
+    assert.match(html, /Верх тела/);
+    assert.match(html, /Хорошая силовая, стоит добавить тягу\./);
+    assert.match(html, /ai-synergy-report__metrics/);
+    assert.match(html, /Ключевые выводы/);
+    assert.match(html, /Точки роста/);
+    assert.match(html, /Факторы риска/);
+    assert.match(html, /Рекомендации/);
+    assert.match(html, /Качество данных <span>1<\/span>/);
+});
