@@ -70,6 +70,20 @@ test('meal card separates the day impact, advice and nutrient value into distinc
     assert.match(html, /Натрий[\s\S]*850 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>[\s\S]*много/);
 });
 
+test('meal card blocks read answer -> action -> day context -> nutrients -> details', () => {
+    const html = renderMeal();
+    const order = [
+        'meal-card-verdict__summary',
+        'meal-card-verdict__advice',
+        'Твой день',
+        'Пищевая ценность',
+        'Подробнее о блюде',
+    ].map((marker) => html.indexOf(marker));
+
+    assert.ok(order.every((index) => index >= 0), 'every block must be present');
+    assert.deepEqual(order, order.slice().sort((a, b) => a - b));
+});
+
 test('composition and criterion scores live in one collapsed details block without +1 chip', () => {
     const html = renderMeal();
 

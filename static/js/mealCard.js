@@ -183,7 +183,7 @@ export class MealCard {
         const legacyBlock = !hasStructuredText && legacyInsight
             ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
             : '';
-        const structuredContent = [summaryBlock, goalBlock, adviceBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+        const structuredContent = [summaryBlock, adviceBlock, goalBlock, nutrientsBlock, descriptionBlock, legacyBlock]
             .filter(Boolean)
             .join('');
 
