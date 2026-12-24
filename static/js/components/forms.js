@@ -158,7 +158,7 @@ export const formComponents = {
      * New Meal Modal with photo preview, meal type selection, notes, and explicit submit.
      * Returns HTML string for the modal content.
      */
-    newMealModal() {
+    newMealModal({ selectedDate = '', todayISO = '' } = {}) {
         const mealTypes = [
             { value: 'breakfast', label: 'Завтрак' },
             { value: 'lunch', label: 'Обед' },
@@ -215,6 +215,13 @@ export const formComponents = {
                                     </button>
                                 `).join('')}
                             </div>
+                        </div>
+
+                        <div>
+                            <label for="new-meal-date" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Дата приёма пищи</label>
+                            <input type="date" id="new-meal-date" value="${escapeHtml(selectedDate || todayISO)}" max="${escapeHtml(todayISO)}"
+                                   class="ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-violet-500 focus:outline-none"/>
+                            <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Добавить можно только с фото — так ИИ посчитает КБЖУ.</p>
                         </div>
 
                         <div>

@@ -532,6 +532,11 @@ def _synergy_score_ceiling(aggregated: Dict[str, Any]) -> int:
     if not isinstance(period, dict):
         return 10
 
+    # A preliminary report is built on a partial week; it must not claim the
+    # certainty of a full week even if the logged days look excellent.
+    if period.get("report_level") == "preliminary":
+        return 7
+
     nut = period.get("nutrition") or {}
     work = period.get("workouts") or {}
     lifestyle = period.get("lifestyle") or {}
@@ -664,8 +669,38 @@ async def _get_latest_synergy(
     return rows[0] if rows else None
 
 
-def _check_synergy_rate_limit(latest: Optional[PeriodSummary]) -> Optional[PeriodSummary]:
+def _report_matches_window(latest: Optional[PeriodSummary], window: Any) -> bool:
+    if latest is None or window is None:
+        return True
+    row_start = getattr(latest, "start_date", None)
+    row_end = getattr(latest, "end_date", None)
+    if row_start is None or row_end is None:
+        # Legacy rows did not always carry dates; keep the old cooldown
+        # behaviour rather than ignoring a recent legacy report.
+        return True
+    return row_start == window.start_date and row_end == window.end_date
+
+
+def _report_level_of(latest: Optional[PeriodSummary]) -> str:
     if latest is None:
+        return "full"
+    try:
+        payload = json.loads(getattr(latest, "payload_json", None) or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    level = payload.get("report_level") if isinstance(payload, dict) else None
+    return level if level in ("full", "preliminary") else "full"
+
+
+def _check_synergy_rate_limit(
+    latest: Optional[PeriodSummary],
+    window: Any = None,
+) -> Optional[PeriodSummary]:
+    if latest is None:
+        return None
+    if window is not None and not _report_matches_window(latest, window):
+        # A report for an older calendar week must not block the new week's
+        # report just because it was created less than 7 days ago.
         return None
     now = utcnow()
     created = _as_utc(latest.created_at)
@@ -761,9 +796,19 @@ async def run_ai_synergy(
         end_date=window.end_date if is_custom else None,
     )
 
+    readiness_level = getattr(readiness, "report_level", "full") or "full"
     if force and _force_too_soon(latest):
         force = False
-    cached_report = None if force else _check_synergy_rate_limit(latest)
+    # A preliminary report for this exact week can be upgraded to a full one
+    # once the user fills the missing days; that is the only in-week refresh.
+    if (
+        not force
+        and readiness_level == "full"
+        and _report_level_of(latest) == "preliminary"
+        and _report_matches_window(latest, window)
+    ):
+        force = True
+    cached_report = None if force else _check_synergy_rate_limit(latest, window=window)
     if cached_report is not None:
         payload = json.loads(cached_report.payload_json or "{}")
         return payload
@@ -771,6 +816,7 @@ async def run_ai_synergy(
     aggregated = await _aggregate_period_data(
         db, user, window, readiness=readiness,
     )
+    aggregated["period_summary"]["report_level"] = readiness_level
 
     if avg_sleep_hours is not None:
         aggregated["period_summary"]["lifestyle"] = {"avg_sleep_hours": float(avg_sleep_hours)}
@@ -809,6 +855,7 @@ async def run_ai_synergy(
         "status": "ready",
         "readiness": readiness.readiness,
         "confidence": readiness.confidence,
+        "report_level": readiness_level,
         "prompt_version": SYNERGY_PROMPT_VERSION,
         "analyzed_at": utcnow(),
         "period_days": window.days,

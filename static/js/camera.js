@@ -36,9 +36,21 @@ export const Camera = {
      * which local day the meal belongs to, which is the part an instant alone
      * cannot say.
      */
-    mealTimeFields() {
+    mealTimeFields(dateISO = null) {
         const { offsetMinutes, timeZone } = clientTimezone();
-        const fields = { eaten_at: new Date().toISOString() };
+        let eatenAt = new Date().toISOString();
+        // A past calendar day (YYYY-MM-DD) keeps the current local clock time
+        // on that date, so the server buckets the photo into the chosen day.
+        if (typeof dateISO === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateISO)) {
+            const [year, month, day] = dateISO.split('-').map(Number);
+            const now = new Date();
+            const localDate = new Date(
+                year, month - 1, day,
+                now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()
+            );
+            if (!Number.isNaN(localDate.getTime())) eatenAt = localDate.toISOString();
+        }
+        const fields = { eaten_at: eatenAt };
         if (offsetMinutes !== null) fields.tz_offset = String(offsetMinutes);
         if (timeZone) fields.tz = timeZone;
         return fields;
@@ -573,7 +585,7 @@ export const Camera = {
      * Park a photo in the local queue until the network comes back. Returns the
      * temporary id so the caller can scroll the queued meal into view.
      */
-    async queueOfflineMeal(blob, notes, mealType = null, clientRequestId = null) {
+    async queueOfflineMeal(blob, notes, mealType = null, clientRequestId = null, dateISO = null) {
         await DB.init();
 
         if (!(blob instanceof Blob) || blob.size === 0) {
@@ -583,7 +595,7 @@ export const Camera = {
 
         console.log('[Camera] Queueing offline meal:', { blobSize: blob.size, blobType: blob.type, notes: !!notes, mealType });
         const tempId = DB.generateTempId();
-        const timeFields = this.mealTimeFields();
+        const timeFields = this.mealTimeFields(dateISO);
         const meal = {
             id: tempId,
             blob: blob,

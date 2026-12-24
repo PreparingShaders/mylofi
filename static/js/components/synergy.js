@@ -10,6 +10,39 @@ import { escapeHtml } from '../html.js';
 
 const SYNERGY_COOLDOWN_DAYS = 7;
 
+function formatDayMonthISO(value) {
+    if (!value) return '';
+    const raw = String(value).slice(0, 10);
+    const date = new Date(`${raw}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return raw;
+    return Utils.formatDayMonth(date);
+}
+
+function periodRangeText(readiness, { period = '7', customStart = '', customEnd = '' } = {}) {
+    const start = readiness?.period?.start || customStart;
+    const end = readiness?.period?.end || customEnd;
+    if (start && end) {
+        const startLabel = formatDayMonthISO(start);
+        const endLabel = formatDayMonthISO(end);
+        return startLabel === endLabel ? startLabel : `${startLabel} — ${endLabel}`;
+    }
+    return period === 'custom' ? 'выбранный период' : `${period} дн.`;
+}
+
+function currentWeekNoteHtml(readiness) {
+    const cw = readiness?.current_week;
+    if (!cw) return '';
+    const hasAny = (cw.nutrition_days || 0) > 0 || (cw.workouts || 0) > 0 || (cw.weight_points || 0) > 0;
+    if (!hasAny) return '';
+    const next = readiness?.next_report_at ? formatDayMonthISO(readiness.next_report_at) : '';
+    const parts = [
+        `питание ${cw.nutrition_days || 0}/${cw.required_nutrition_days || 5}`,
+        `тренировки ${cw.workouts || 0}/${cw.required_workouts || 2}`,
+        `вес ${cw.weight_points || 0}/${cw.required_weight_points || 2}`,
+    ];
+    return `<p class="ai-synergy__current-week text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">Эта неделя: ${parts.join(' · ')}.${next ? ` Отчёт за неё откроется ${escapeHtml(next)}.` : ''}</p>`;
+}
+
 function renderFindingItem(item) {
     const isObject = typeof item === 'object' && item !== null;
     const text = isObject ? item.text : item;
@@ -30,13 +63,15 @@ function progressRowsHtml(blocks = [], { hideExcluded = true } = {}) {
         const required = Number(block.required) || 0;
         const current = Number(block.current) || 0;
         const pct = required > 0 ? Math.max(0, Math.min(100, Math.round((current / required) * 100))) : (block.valid ? 100 : 0);
+        // Extra weighings are a bonus, not an overachievement to show as 4/3.
+        const displayCurrent = required > 0 ? Math.min(current, required) : current;
         return `
             <div class="ai-synergy__readiness-row">
                 <span class="ai-synergy__readiness-label">${escapeHtml(block.label || '')}</span>
                 <div class="ai-synergy__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${escapeHtml(block.label || '')}">
                     <div class="ai-synergy__bar-fill" style="width:${pct}%"></div>
                 </div>
-                <span class="ai-synergy__readiness-count tabular-nums">${current}/${required}${block.unit ? ` ${escapeHtml(block.unit)}` : ''}</span>
+                <span class="ai-synergy__readiness-count tabular-nums">${displayCurrent}/${required}${block.unit ? ` ${escapeHtml(block.unit)}` : ''}</span>
             </div>`;
     }).join('');
 }
@@ -63,13 +98,21 @@ function checklistActionAttr(action) {
 }
 
 export const synergyComponents = {
+    /** Human note under the period chips explaining the report cadence. */
+    aiSynergyPeriodNote(period = '7') {
+        if (String(period) === '7') {
+            return 'Отчёт за календарную неделю (пн–вс). Новый отчёт открывается по понедельникам.';
+        }
+        return 'Отчёт за выбранный период обновляется раз в 7 дней';
+    },
+
     /**
      * Shared time-range filter block: 7/14/30/custom period chips plus custom
      * dates and cooldown note.
      */
     aiSynergyFilters({ period = '7', customStart = '', customEnd = '', todayISO = '', note = '' } = {}) {
         const periodOptions = [
-            { value: '7', label: '7 дней' },
+            { value: '7', label: 'Неделя' },
             { value: '14', label: '14 дней' },
             { value: '30', label: '30 дней' },
             { value: 'custom', label: 'Кастомный' },
@@ -132,9 +175,22 @@ export const synergyComponents = {
         readiness = null,
         readinessLoading = false,
         period = '7',
+        customStart = '',
+        customEnd = '',
     } = {}) {
         const status = readiness?.status;
         const reportState = readiness?.report_state || 'none';
+        const reportLevel = readiness?.report_level || 'none';
+        const isPreliminary = reportLevel === 'preliminary';
+        const upgradeAvailable = !!readiness?.upgrade_available;
+        const nextReportAt = readiness?.next_report_at || '';
+        const periodRange = readiness
+            ? periodRangeText(readiness, { period, customStart, customEnd })
+            : '';
+        const periodMeta = periodRange
+            ? `<p class="ai-synergy__period text-[10px] text-surface-400 dark:text-surface-500">${escapeHtml(periodRange)}</p>`
+            : '';
+        const currentWeekNote = currentWeekNoteHtml(readiness);
 
         let headerBadge = '';
         const scoreNum = hasResult && result ? result.verdict?.overall_score : null;
@@ -145,7 +201,7 @@ export const synergyComponents = {
             const label = status === 'locked'
                 ? `${readiness.readiness}% готово`
                 : status === 'ready'
-                ? `${readiness.confidence ?? 0}% уверенность`
+                ? (isPreliminary ? 'Предварительный' : `${readiness.confidence ?? 0}% уверенность`)
                 : status === 'paused' ? 'Пауза' : 'Нет данных';
             headerBadge = `<span class="ai-synergy__badge ai-synergy__badge--purple">${escapeHtml(label)}</span>`;
         }
@@ -170,7 +226,9 @@ export const synergyComponents = {
         } else if (readiness) {
             if (status === 'paused') {
                 body = `<div class="ai-synergy__readiness">
+                    ${periodMeta}
                     <p class="text-sm font-medium text-surface-700 dark:text-zinc-200 leading-snug">${escapeHtml(readiness.hint || 'Пауза активна')}</p>
+                    ${currentWeekNote}
                 </div>`;
                 footer = `
                     <div class="flex flex-col gap-2">
@@ -179,8 +237,10 @@ export const synergyComponents = {
                     </div>`;
             } else if (status === 'insufficient_activity') {
                 body = `<div class="ai-synergy__readiness">
-                    <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Нет данных за период</p>
-                    <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Начни с одного приёма пищи и одного взвешивания.</p>
+                    ${periodMeta}
+                    <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Нет данных за неделю</p>
+                    <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Начни с одного приёма пищи с фото и одного взвешивания.</p>
+                    ${currentWeekNote}
                 </div>`;
                 footer = `
                     <div class="flex flex-col gap-2">
@@ -190,25 +250,51 @@ export const synergyComponents = {
             } else if (status === 'ready') {
                 if (reportState === 'stale') {
                     body = `<div class="ai-synergy__readiness">
-                        <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Отчёт за прошлый период</p>
-                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Данных достаточно — можно обновить анализ.</p>
+                        ${periodMeta}
+                        <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">${isPreliminary ? 'Предварительный отчёт за прошлую неделю' : 'Отчёт за прошлую неделю'}</p>
+                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">${isPreliminary ? 'Данных немного, но отчёт уже можно запустить.' : 'Данных достаточно — можно обновить анализ.'}</p>
+                        ${currentWeekNote}
                     </div>`;
-                    footer = `<button type="button" data-action="launch-ai-synergy" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">Обновить отчёт</button>`;
+                    const label = isPreliminary ? 'Запустить предварительный анализ' : (hasResult ? 'Обновить отчёт' : 'Запустить анализ');
+                    footer = `
+                        <div class="flex flex-col gap-2">
+                            <button type="button" data-action="launch-ai-synergy" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">${label}</button>
+                            ${hasResult ? '<button type="button" data-action="open-ai-synergy-modal" class="text-xs text-surface-500 dark:text-surface-400 underline">Посмотреть прошлый отчёт</button>' : ''}
+                        </div>`;
                 } else if (hasResult && result) {
                     const headline = result.verdict?.headline || '';
                     const analyzedAt = result.analyzed_at || '';
                     const dateLabel = analyzedAt ? Utils.formatDate(analyzedAt) : '';
+                    const resultPreliminary = (result.report_level || reportLevel) === 'preliminary';
+                    const nextLabel = nextReportAt ? formatDayMonthISO(nextReportAt) : '';
                     body = `<div class="ai-synergy__readiness">
                         <p class="text-sm font-medium text-surface-700 dark:text-zinc-200 leading-snug">${escapeHtml(headline || 'Данных достаточно')}</p>
-                        ${dateLabel ? `<p class="text-[10px] text-surface-400 dark:text-surface-500 mt-1">Анализ: ${escapeHtml(dateLabel)}</p>` : ''}
+                        <p class="text-[10px] text-surface-400 dark:text-surface-500 mt-1">
+                            ${resultPreliminary ? 'Предварительный отчёт' : 'Полный отчёт'}${dateLabel ? ` · анализ: ${escapeHtml(dateLabel)}` : ''}
+                        </p>
+                        ${upgradeAvailable ? '<p class="text-[11px] text-surface-500 dark:text-surface-400">Данных стало больше — можно пересчитать до полного.</p>' : ''}
+                        ${!upgradeAvailable && nextLabel && !readiness.report_available ? `<p class="text-[11px] text-surface-500 dark:text-surface-400">Следующий отчёт — ${escapeHtml(nextLabel)}</p>` : ''}
+                    </div>`;
+                    footer = `
+                        <div class="flex flex-col gap-2">
+                            <button type="button" data-action="open-ai-synergy-modal" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">Посмотреть отчёт</button>
+                            ${upgradeAvailable ? '<button type="button" data-action="reanalyze-ai-synergy" class="text-xs text-surface-500 dark:text-surface-400 underline">Обновить до полного отчёта</button>' : ''}
+                        </div>`;
+                } else if (reportState === 'fresh') {
+                    body = `<div class="ai-synergy__readiness">
+                        ${periodMeta}
+                        <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Отчёт готов</p>
+                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">${isPreliminary ? 'Предварительный разбор за неделю уже сохранён.' : 'Полный разбор за неделю уже сохранён.'}</p>
                     </div>`;
                     footer = `<button type="button" data-action="open-ai-synergy-modal" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">Посмотреть отчёт</button>`;
                 } else {
                     body = `<div class="ai-synergy__readiness">
-                        <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Данных достаточно</p>
-                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Можно запускать полный анализ.</p>
+                        ${periodMeta}
+                        <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">${isPreliminary ? 'Можно сделать предварительный отчёт' : 'Данных достаточно'}</p>
+                        <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">${isPreliminary ? 'Дней с питанием немного — выводы будут осторожнее.' : 'Можно запускать полный анализ за неделю.'}</p>
                     </div>`;
-                    footer = `<button type="button" data-action="launch-ai-synergy" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">Запустить анализ</button>`;
+                    const label = isPreliminary ? 'Запустить предварительный анализ' : 'Запустить анализ';
+                    footer = `<button type="button" data-action="launch-ai-synergy" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press">${label}</button>`;
                 }
             } else {
                 const progress = progressRowsHtml(readiness.blocks || []);
@@ -216,13 +302,19 @@ export const synergyComponents = {
                 const ctaLabel = firstInvalid ? `Дозаполнить: ${String(firstInvalid.label || '').toLowerCase()}` : 'Дозаполнить';
                 const hint = readiness.hint || '';
                 body = `<div class="ai-synergy__readiness">
+                    ${periodMeta}
                     ${progress || `<p class="text-sm text-surface-600 dark:text-zinc-300">${escapeHtml(hint)}</p>`}
                     ${progress && hint ? `<p class="ai-synergy__hint text-[11px] text-surface-500 dark:text-surface-400 mt-2">${escapeHtml(hint)}</p>` : ''}
+                    ${currentWeekNote}
                 </div>`;
-                footer = `<button type="button" data-action="synergy-open-checklist" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press flex items-center justify-center gap-2">
-                    <span>${escapeHtml(ctaLabel)}</span>
-                    <span class="ai-synergy__period-tag opacity-70">${escapeHtml(period === 'custom' ? 'кастом' : `${period} дн.`)}</span>
-                </button>`;
+                footer = `
+                    <div class="flex flex-col gap-2">
+                        <button type="button" data-action="synergy-open-checklist" class="ai-synergy__action w-full py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm btn-press flex items-center justify-center gap-2">
+                            <span>${escapeHtml(ctaLabel)}</span>
+                            <span class="ai-synergy__period-tag opacity-70">${escapeHtml(period === 'custom' ? 'кастом' : `${period} дн.`)}</span>
+                        </button>
+                        ${reportState !== 'none' ? '<button type="button" data-action="synergy-past-report" class="text-xs text-surface-500 dark:text-surface-400 underline">Посмотреть прошлый отчёт</button>' : ''}
+                    </div>`;
             }
         } else if (hasResult && result) {
             const headline = result.verdict?.headline || '';
@@ -262,6 +354,19 @@ export const synergyComponents = {
             return `<button type="button" data-action="${action}" class="ai-synergy__checklist-item">${escapeHtml(item.label || '')}</button>`;
         }).join('');
         const paused = readiness.status === 'paused';
+        const periodLabel = periodRangeText(readiness, { period, customStart, customEnd });
+        const missingDays = Array.isArray(readiness.missing_nutrition_days)
+            ? readiness.missing_nutrition_days
+            : [];
+        const missingHtml = missingDays.length
+            ? `<div class="ai-synergy__missing">
+                   <span class="ai-synergy__missing-label">Не хватает дней с питанием</span>
+                   <div class="ai-synergy__missing-list">
+                       ${missingDays.map((day) => `<button type="button" data-action="synergy-add-meal" data-date="${escapeHtml(String(day).slice(0, 10))}" class="ai-synergy__missing-day">${escapeHtml(formatDayMonthISO(day))}</button>`).join('')}
+                   </div>
+                   <p class="ai-synergy__missing-note">Приём пищи добавляется только с фото: выбери пропущенный день и прикрепи фото.</p>
+               </div>`
+            : '';
         const fieldClass = 'ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-lime-500 focus:outline-none';
         const labelClass = 'block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5';
         const filters = this.aiSynergyFilters({
@@ -269,7 +374,7 @@ export const synergyComponents = {
             customStart,
             customEnd,
             todayISO,
-            note: 'Отчёт за выбранный период обновляется раз в 7 дней',
+            note: this.aiSynergyPeriodNote(period),
         });
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto ai-synergy__checklist-overlay" role="dialog" aria-modal="true" aria-labelledby="ai-synergy-checklist-title">
@@ -287,7 +392,9 @@ export const synergyComponents = {
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
+                        ${periodLabel ? `<p class="ai-synergy__period text-[10px] text-zinc-500 dark:text-zinc-400">${escapeHtml(periodLabel)}</p>` : ''}
                         ${progress ? `<div class="ai-synergy__readiness">${progress}</div>` : ''}
+                        ${missingHtml}
                         ${hint ? `<p class="ai-synergy__hint text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">${escapeHtml(hint)}</p>` : ''}
                         ${itemsHtml ? `<div class="ai-synergy__checklist">${itemsHtml}</div>` : ''}
                         <div class="ai-synergy__pause-form hidden" data-synergy-pause-form>
@@ -407,7 +514,7 @@ export const synergyComponents = {
             customStart,
             customEnd,
             todayISO,
-            note: 'Отчёт за выбранный период обновляется раз в 7 дней',
+            note: this.aiSynergyPeriodNote(period),
         });
 
         return `
@@ -470,6 +577,8 @@ export const synergyComponents = {
         const periodDays = result?.period_days || '';
         const startDate = result?.start_date || '';
         const endDate = result?.end_date || '';
+        const resultReportLevel = result?.report_level || 'full';
+        const isPreliminaryResult = resultReportLevel === 'preliminary';
 
         let isReanalyzeDisabled = false;
         let reanalyzeCooldownDateStr = '';
@@ -482,7 +591,16 @@ export const synergyComponents = {
             : (result?.period_days != null
                 ? Number(result.period_days) === Number(period)
                 : result?.period_type === selectedPeriodType);
-        if (analyzedAt && samePeriod) {
+        if (readiness) {
+            // Calendar-week cadence is owned by the server: report_available
+            // is true for a first report, a stale report, or a preliminary ->
+            // full upgrade; otherwise the next window opens next Monday.
+            if (readiness.status === 'ready' && readiness.report_available === false) {
+                isReanalyzeDisabled = true;
+                const nextDate = readiness.next_report_at || '';
+                reanalyzeCooldownDateStr = nextDate ? formatDayMonthISO(nextDate) : '';
+            }
+        } else if (analyzedAt && samePeriod) {
             const analyzedDate = new Date(analyzedAt);
             if (!isNaN(analyzedDate.getTime())) {
                 const cooldownEnd = new Date(analyzedDate.getTime() + SYNERGY_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
@@ -696,11 +814,17 @@ export const synergyComponents = {
         } else if (readinessStatus !== 'ready') {
             footerPrimary = `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary" data-action="synergy-open-checklist">Дозаполнить данные</button>`;
         } else if (isReanalyzeDisabled) {
+            const cooldownLabel = reanalyzeCooldownDateStr
+                ? `Следующий отчёт — ${reanalyzeCooldownDateStr}`
+                : 'Следующий отчёт — понедельник';
             footerPrimary = `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary ai-synergy-modal__footer-btn--disabled" disabled>
-                                 <span>Доступно после ${reanalyzeCooldownDateStr}</span>
+                                 <span>${escapeHtml(cooldownLabel)}</span>
                               </button>`;
         } else {
-            footerPrimary = `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary" data-action="reanalyze-ai-synergy">Пересчитать</button>`;
+            const reanalyzeLabel = readiness?.upgrade_available
+                ? 'Обновить до полного'
+                : 'Пересчитать';
+            footerPrimary = `<button type="button" class="ai-synergy-modal__footer-btn ai-synergy-modal__footer-btn--primary" data-action="reanalyze-ai-synergy">${reanalyzeLabel}</button>`;
         }
 
         return `
@@ -715,7 +839,8 @@ export const synergyComponents = {
                                 ${metaLabel ? `<span class="ai-synergy-modal__meta">${escapeHtml(metaLabel)}</span>` : ''}
                             </div>
                         </div>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                            ${isPreliminaryResult ? '<span class="ai-synergy__confidence ai-synergy__confidence--medium">Предварительный</span>' : ''}
                             ${score
                                  ? `<span class="ai-synergy-modal__score inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${score}<span class="opacity-60">/10</span></span>`
                                 : ''}
@@ -732,7 +857,7 @@ export const synergyComponents = {
                             customStart,
                             customEnd,
                             todayISO,
-                            note: 'Отчёт за выбранный период обновляется раз в 7 дней',
+                            note: this.aiSynergyPeriodNote(period),
                         })}
                     </div>
 
@@ -747,7 +872,8 @@ export const synergyComponents = {
                                        <p class="text-xs text-surface-500 dark:text-zinc-400 max-w-[280px]">Запустите анализ, чтобы увидеть разбор питания и тренировок за этот период.</p>
                                    </div>
                                </div>`
-                            : `${summaryHtml ? `<div class="ai-synergy-modal__block">${summaryHtml}</div>` : ''}
+                            : `${isPreliminaryResult ? `<div class="ai-synergy-modal__block"><div class="ai-synergy-modal__preliminary-note">Предварительный отчёт: за неделю набралось мало дней с питанием, поэтому выводы осторожные и оценка ограничена.</div></div>` : ''}
+                               ${summaryHtml ? `<div class="ai-synergy-modal__block">${summaryHtml}</div>` : ''}
                                ${qualityHtml}
                                <div class="ai-synergy-modal__block">${analysisHtml}</div>`}
                     </div>

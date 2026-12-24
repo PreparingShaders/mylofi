@@ -123,6 +123,8 @@ export const synergyMethods = {
             readiness: this._state.aiSynergy.readiness,
             readinessLoading: this._state.aiSynergy.readinessLoading,
             period: this._state.aiSynergy.period,
+            customStart: this._state.aiSynergy.customRange.start,
+            customEnd: this._state.aiSynergy.customRange.end,
         });
 
         const host = document.createElement('div');
@@ -397,6 +399,7 @@ export const synergyMethods = {
             status: data.status || 'ready',
             readiness: data.readiness,
             confidence: data.confidence,
+            report_level: data.report_level || 'full',
             analyzed_at: data.analyzed_at,
             period_days: data.period_days,
             period_type: data.period_type,
@@ -573,7 +576,7 @@ export const synergyMethods = {
             customStart: this._state.aiSynergy.customRange.start,
             customEnd: this._state.aiSynergy.customRange.end,
             todayISO: this.todayISO(),
-            note: 'Отчёт за выбранный период обновляется раз в 7 дней',
+            note: Components.aiSynergyPeriodNote(this._state.aiSynergy.period),
         }).trim();
         const fresh = host.firstElementChild;
         if (!fresh) return;

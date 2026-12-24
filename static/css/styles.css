@@ -20049,3 +20049,83 @@ html.is-telegram-miniapp #bottom-nav {
         animation: none;
     }
 }
+
+/* ============ Weekly AI Synergy: period note, missing days, preliminary ============ */
+.ai-synergy__period {
+    margin: 0;
+    line-height: 1.3;
+}
+.ai-synergy__current-week {
+    margin: 0;
+}
+.ai-synergy__missing {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(113, 113, 122, 0.2);
+    background: rgba(244, 244, 245, 0.65);
+}
+.dark .ai-synergy__missing {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+}
+.ai-synergy__missing-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .ai-synergy__missing-label {
+    color: #a1a1aa;
+}
+.ai-synergy__missing-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.ai-synergy__missing-day {
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(124, 58, 237, 0.25);
+    background: rgba(124, 58, 237, 0.08);
+    color: #5b21b6;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.dark .ai-synergy__missing-day {
+    border-color: rgba(167, 139, 250, 0.3);
+    background: rgba(139, 92, 246, 0.16);
+    color: #ddd6fe;
+}
+.ai-synergy__missing-day:active {
+    transform: scale(0.97);
+}
+.ai-synergy__missing-note {
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: #71717a;
+}
+.dark .ai-synergy__missing-note {
+    color: #a1a1aa;
+}
+.ai-synergy-modal__preliminary-note {
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    background: rgba(245, 158, 11, 0.12);
+    color: #92400e;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.dark .ai-synergy-modal__preliminary-note {
+    border-color: rgba(251, 191, 36, 0.25);
+    background: rgba(245, 158, 11, 0.12);
+    color: #fcd34d;
+}

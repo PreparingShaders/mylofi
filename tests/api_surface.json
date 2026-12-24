@@ -347,6 +347,7 @@
     "SynergyCheckinRequest",
     "SynergyCheckinResponse",
     "SynergyChecklistItem",
+    "SynergyCurrentWeek",
     "SynergyReadinessBlock",
     "SynergyWeightTile",
     "TelegramAuthRequest",

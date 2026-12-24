@@ -438,6 +438,9 @@ async def get_ai_synergy(
                 if isinstance(raw, list):
                     verdict[findings_field] = [_normalise_finding(f) for f in raw]
         payload_dict = payload if isinstance(payload, dict) else {}
+        saved_report_level = payload_dict.get("report_level")
+        if saved_report_level not in ("full", "preliminary"):
+            saved_report_level = "full"
         return AISynergySavedResponse(
             available=True,
             analyzed_at=latest.created_at,
@@ -457,6 +460,7 @@ async def get_ai_synergy(
                 if latest.confidence is not None
                 else payload_dict.get("confidence")
             ),
+            report_level=saved_report_level,
             data_quality=payload_dict.get("data_quality"),
             weight=payload_dict.get("weight"),
         )

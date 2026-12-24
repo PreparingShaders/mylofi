@@ -720,3 +720,81 @@ async def test_run_ai_synergy_force_throttled_when_recent(monkeypatch):
     result = await svc.run_ai_synergy(db, user, force=True)
     assert result == {"cached": True}
     assert cascade_calls["n"] == 0
+
+
+def test_preliminary_prompt_and_score_ceiling_are_conservative():
+    aggregated = _aggregated()
+    aggregated["period_summary"]["report_level"] = "preliminary"
+    prompt = build_synergy_prompt(user=_user(), aggregated=aggregated, avg_sleep_hours=7.5)
+    assert 'report_level = "preliminary"' in prompt
+    assert "предварительный отчёт" in prompt
+    assert _calibrate_synergy_score(9.4, aggregated) == 7.0
+
+
+def test_rate_limit_ignores_report_from_another_calendar_week():
+    current = PeriodWindow(date(2026, 12, 14), date(2026, 12, 20), 7, 0)
+    old_row = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=date(2026, 12, 7),
+        end_date=date(2026, 12, 13),
+        payload_json='{"report_level": "full"}',
+    )
+    same_row = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=date(2026, 12, 14),
+        end_date=date(2026, 12, 20),
+        payload_json='{"report_level": "full"}',
+    )
+    assert _check_synergy_rate_limit(old_row, window=current) is None
+    assert _check_synergy_rate_limit(same_row, window=current) is same_row
+
+
+@pytest.mark.asyncio
+async def test_run_ai_synergy_upgrades_preliminary_report_to_full(monkeypatch):
+    from app.services import ai_synergy_service as svc
+
+    current = PeriodWindow(date(2026, 12, 14), date(2026, 12, 20), 7, 0)
+    preliminary = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=current.start_date,
+        end_date=current.end_date,
+        payload_json=json.dumps({"report_level": "preliminary", "cached": True}),
+    )
+    ready = SimpleNamespace(
+        status="ready",
+        readiness=100,
+        confidence=92,
+        report_level="full",
+        data_quality={},
+    )
+
+    async def fake_get_latest(
+        db, user_id, period_type, period_days=None, start_date=None, end_date=None
+    ):
+        return preliminary
+
+    async def fake_readiness(*args, **kwargs):
+        return ready
+
+    async def fake_aggregate(*args, **kwargs):
+        return _aggregated()
+
+    cascade_calls = {"n": 0}
+
+    async def fake_cascade(*args, **kwargs):
+        cascade_calls["n"] += 1
+        return _valid_synergy_payload()
+
+    async def fake_persist(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "compute_synergy_readiness", fake_readiness)
+    monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
+    monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
+    monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
+
+    result = await svc.run_ai_synergy(_Session(), _user(), window=current, force=False)
+    assert result["success"] is True
+    assert result["report_level"] == "full"
+    assert cascade_calls["n"] == 1

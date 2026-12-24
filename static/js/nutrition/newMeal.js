@@ -22,10 +22,10 @@ export const newMealMethods = {
         });
     },
 
-openNewMealModal() {
+openNewMealModal(dateISO = null) {
         if (this._state.modals.newMeal || this._state.modals.newMealClosing) return;
 
-        this._state.modals.newMeal = new NewMealSheet(this);
+        this._state.modals.newMeal = new NewMealSheet(this, { selectedDate: dateISO });
         this._state.modals.newMeal.open();
         this._state.modals.newMealClosing = this._state.modals.newMeal.modalEl;
     },
@@ -105,6 +105,11 @@ bindNewMealModalEvents(modalEl) {
 
         try {
             if (!state.selectedFile || !state.selectedMealType) return;
+            const today = this.todayISO();
+            let selectedDate = modalEl.querySelector('#new-meal-date')?.value
+                || state.selectedDate
+                || today;
+            if (selectedDate > today) selectedDate = today;
 
             // Disable submit button immediately - before any async work
             const submitBtn = modalEl.querySelector('#new-meal-submit');
@@ -118,10 +123,13 @@ bindNewMealModalEvents(modalEl) {
             if (isOffline) {
                 const notesInput = modalEl.querySelector('#new-meal-notes');
                 const notes = notesInput ? notesInput.value.trim() || null : null;
-                await Camera.queueOfflineMeal(state.selectedFile, notes, state.selectedMealType);
+                await Camera.queueOfflineMeal(
+                    state.selectedFile, notes, state.selectedMealType, null, selectedDate
+                );
                 this.closeNewMealModal();
                 this._state.flags.scrollTargetMealId = null;
                 const sent = Camera.showSentOverlay({ title: 'Сохранено', hint: 'Отправим, когда появится связь' });
+                if (selectedDate !== today) this._state.ui.selectedDate = selectedDate;
                 await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
                 await sent;
                 return;
@@ -165,7 +173,7 @@ bindNewMealModalEvents(modalEl) {
             // The instant of the shot plus the device's offset: the server buckets
             // meals into the user's local days, and it can only do that if it is
             // told where local midnight is.
-            for (const [key, value] of Object.entries(Camera.mealTimeFields())) {
+            for (const [key, value] of Object.entries(Camera.mealTimeFields(selectedDate))) {
                 formData.append(key, value);
             }
 
@@ -191,7 +199,7 @@ bindNewMealModalEvents(modalEl) {
                 if (error?.isNetworkError || error?.offlineQueued) {
                     try {
                         newMealId = await Camera.queueOfflineMeal(
-                            state.selectedFile, notes, state.selectedMealType, clientRequestId
+                            state.selectedFile, notes, state.selectedMealType, clientRequestId, selectedDate
                         );
                         delivered = true;
                         queuedOffline = true;
@@ -231,6 +239,7 @@ bindNewMealModalEvents(modalEl) {
             this.closeNewMealModal();
             this._state.flags.scrollTargetMealId = newMealId;
             this.clearCalendarCache();
+            if (selectedDate !== today) this._state.ui.selectedDate = selectedDate;
             await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
             await sent;
         } catch (err) {

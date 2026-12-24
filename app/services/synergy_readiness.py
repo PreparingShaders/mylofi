@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -54,6 +55,20 @@ REPORT_FRESH_DAYS = 7
 MIN_ACTIVE_DAYS = 3
 NUTRITION_DISTRIBUTION_THRESHOLD_DAYS = 7
 MAX_CONSECUTIVE_MISSED_DAYS = 2
+# Weekly report thresholds: a full report needs 5 of 7 active days with 3+
+# valid meals, 2 workouts and 2 weighings. A closed week with 3-4 nutrition
+# days still earns a preliminary report with lower confidence instead of
+# staying locked forever.
+CALENDAR_WEEK_DAYS = 7
+FULL_NUTRITION_DAYS = 5
+PRELIMINARY_NUTRITION_DAYS = 3
+FULL_WORKOUTS_WEEK = 2
+PRELIMINARY_WORKOUTS = 1
+FULL_WEIGHT_POINTS_WEEK = 2
+PRELIMINARY_WEIGHT_POINTS = 1
+REPORT_LEVEL_NONE = "none"
+REPORT_LEVEL_FULL = "full"
+REPORT_LEVEL_PRELIMINARY = "preliminary"
 
 CARDIO_EXERCISE_TYPES = ("duration_only", "duration_distance")
 CARDIO_EQUIPMENT = {
@@ -129,7 +144,10 @@ def build_period_window(
     preset = 7 if period_days is None else int(period_days)
     if preset not in PRESET_PERIOD_DAYS:
         raise ValueError("period_days должен быть 7, 14 или 30")
-    resolved_end = local_today
+    # Presets cover completed calendar weeks (Mon-Sun): the report window is
+    # fixed for the whole week, so adding today's data never drops yesterday
+    # out of the window. The current week starts collecting for next Monday.
+    resolved_end = last_completed_week_end(local_today)
     resolved_start = resolved_end - timedelta(days=preset - 1)
     return PeriodWindow(
         start_date=resolved_start,
@@ -137,6 +155,18 @@ def build_period_window(
         days=preset,
         tz_offset_minutes=tz,
     )
+
+
+def last_completed_week_end(local_today: date) -> date:
+    """Sunday that closed the previous calendar week (Mon-Sun)."""
+    # weekday(): Mon=0 .. Sun=6. On Monday this is yesterday; on Sunday it is
+    # the Sunday a week ago, because the current week is still in progress.
+    return local_today - timedelta(days=local_today.weekday() + 1)
+
+
+def next_report_date(local_today: date) -> date:
+    """Monday when the next calendar-week report window opens."""
+    return local_today + timedelta(days=CALENDAR_WEEK_DAYS - local_today.weekday())
 
 
 def _as_utc(value: Optional[datetime]) -> datetime:
@@ -365,7 +395,9 @@ def nutrition_distribution_ok(
 ) -> bool:
     effective_days = len(active_days)
     if effective_days <= NUTRITION_DISTRIBUTION_THRESHOLD_DAYS:
-        return all(day in valid_days for day in active_days)
+        # The 5/7 count already allows two missed days in a week; no extra
+        # distribution gate is needed inside a single week.
+        return True
     run = 0
     max_run = 0
     for day in active_days:
@@ -488,6 +520,12 @@ class ReadinessResult:
     weight_series_obj: Optional[WeightSeries] = None
     avg_period_calories: float = 0.0
     paused_dates: set[date] = field(default_factory=set)
+    report_level: str = REPORT_LEVEL_NONE
+    report_available: bool = False
+    upgrade_available: bool = False
+    next_report_at: Optional[date] = None
+    missing_nutrition_days: list[date] = field(default_factory=list)
+    current_week: Optional[dict[str, Any]] = None
 
     def to_response_dict(self) -> dict[str, Any]:
         window = self.window
@@ -496,6 +534,12 @@ class ReadinessResult:
             "readiness": self.readiness,
             "confidence": self.confidence,
             "report_state": self.report_state,
+            "report_level": self.report_level,
+            "report_available": self.report_available,
+            "upgrade_available": self.upgrade_available,
+            "next_report_at": self.next_report_at,
+            "missing_nutrition_days": self.missing_nutrition_days,
+            "current_week": self.current_week,
             "period": {
                 "days": window.days if window is not None else 0,
                 "start": window.start_date if window else None,
@@ -631,11 +675,31 @@ def build_checklist(
     return items
 
 
-async def _get_report_state(
+def _report_matches_window(row: Any, window: PeriodWindow) -> bool:
+    row_start = getattr(row, "start_date", None)
+    row_end = getattr(row, "end_date", None)
+    if row_start is None or row_end is None:
+        return False
+    return row_start == window.start_date and row_end == window.end_date
+
+
+def _report_level_from_row(row: Any) -> str:
+    try:
+        payload = json.loads(getattr(row, "payload_json", None) or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    level = payload.get("report_level") if isinstance(payload, dict) else None
+    if level in (REPORT_LEVEL_FULL, REPORT_LEVEL_PRELIMINARY):
+        return level
+    # Legacy reports were always full reports.
+    return REPORT_LEVEL_FULL
+
+
+async def _get_report_info(
     db: AsyncSession,
     user_id: int,
     window: PeriodWindow,
-) -> str:
+) -> tuple[str, Optional[PeriodSummary], str]:
     conditions = [PeriodSummary.user_id == user_id]
     if not window.is_custom:
         # A preset request is identified by its bucket and period_days; custom
@@ -657,11 +721,22 @@ async def _get_report_state(
     rows = result.scalars().all()
     row = rows[0] if rows else None
     if row is None:
-        return "none"
+        return "none", None, REPORT_LEVEL_NONE
     created = _as_utc(getattr(row, "created_at", None))
-    if created + timedelta(days=REPORT_FRESH_DAYS) > utcnow():
-        return "fresh"
-    return "stale"
+    same_window = _report_matches_window(row, window)
+    level = _report_level_from_row(row)
+    if same_window and created + timedelta(days=REPORT_FRESH_DAYS) > utcnow():
+        return "fresh", row, level
+    return "stale", row, level
+
+
+async def _get_report_state(
+    db: AsyncSession,
+    user_id: int,
+    window: PeriodWindow,
+) -> str:
+    state, _, _ = await _get_report_info(db, user_id, window)
+    return state
 
 
 def compute_confidence(
@@ -674,8 +749,16 @@ def compute_confidence(
     excluded_blocks: set[str],
     duplicate_workouts: bool,
     weight_series: WeightSeries,
+    required_nutrition_days: int = 0,
 ) -> int:
-    n = min(1.0, valid_nutrition_days / effective_days) if effective_days > 0 else 0.0
+    nutrition_denominator = (
+        required_nutrition_days if required_nutrition_days > 0 else effective_days
+    )
+    n = (
+        min(1.0, valid_nutrition_days / nutrition_denominator)
+        if nutrition_denominator > 0
+        else 0.0
+    )
     w = min(1.0, weight_points / max(1, required_weight_points))
     if "training" in excluded_blocks:
         base = (0.50 * n + 0.20 * w) / 0.70
@@ -711,7 +794,15 @@ async def compute_synergy_readiness(
         )
     now = utcnow()
     local_today = local_day_of(now, window.tz_offset_minutes)
-    start_dt, end_dt = day_bounds_utc(window.start_date, window.end_date, window.tz_offset_minutes)
+    # The report window is a completed calendar week, but the widget also
+    # shows how the current week is filling up. One broad query covers both
+    # windows, so the current-week hint costs no extra round trips.
+    current_week_start = local_today - timedelta(days=local_today.weekday())
+    query_start_date = min(window.start_date, current_week_start)
+    query_end_date = max(window.end_date, local_today)
+    start_dt, end_dt = day_bounds_utc(
+        query_start_date, query_end_date, window.tz_offset_minutes
+    )
 
     events_result = await db.execute(
         select(SynergyEvent).where(SynergyEvent.user_id == user.id)
@@ -741,15 +832,25 @@ async def compute_synergy_readiness(
     valid_meal_days = valid_nutrition_days(grouped_meals)
     valid_meals_count = sum(len(v) for v in grouped_meals.values())
 
-    required_nutrition_days = (
-        effective_days if effective_days <= NUTRITION_DISTRIBUTION_THRESHOLD_DAYS
-        else math.ceil(0.85 * effective_days)
-    )
-    required_nutrition_days = max(0, required_nutrition_days)
+    if effective_days <= NUTRITION_DISTRIBUTION_THRESHOLD_DAYS:
+        required_nutrition_days = (
+            max(1, math.ceil(FULL_NUTRITION_DAYS * effective_days / CALENDAR_WEEK_DAYS))
+            if effective_days > 0
+            else 0
+        )
+        preliminary_nutrition_days = (
+            max(1, math.ceil(PRELIMINARY_NUTRITION_DAYS * effective_days / CALENDAR_WEEK_DAYS))
+            if effective_days > 0
+            else 0
+        )
+    else:
+        required_nutrition_days = max(0, math.ceil(0.85 * effective_days))
+        preliminary_nutrition_days = max(0, math.ceil(0.6 * effective_days))
     nutrition_dist_ok = nutrition_distribution_ok(active_days, valid_meal_days)
     nutrition_valid = (
         len(valid_meal_days) >= required_nutrition_days and nutrition_dist_ok
     )
+    preliminary_nutrition_valid = len(valid_meal_days) >= preliminary_nutrition_days
 
     workouts_result = await db.execute(
         select(WorkoutSession)
@@ -777,15 +878,22 @@ async def compute_synergy_readiness(
     if len(training_days) < MIN_ACTIVE_DAYS:
         excluded_blocks.add("training")
         required_workouts = 0
+        preliminary_workouts = 0
         training_dist_ok = True
         training_valid = True
+        preliminary_training_valid = True
         training_current = 0
         training_required = 0
         training_reason = ""
     else:
-        required_workouts = max(2, math.ceil(0.4 * len(training_days)))
+        if window.days <= CALENDAR_WEEK_DAYS:
+            required_workouts = min(FULL_WORKOUTS_WEEK, len(training_days))
+        else:
+            required_workouts = max(2, math.ceil(0.4 * len(training_days)))
+        preliminary_workouts = min(PRELIMINARY_WORKOUTS, required_workouts)
         training_dist_ok = training_distribution_ok(valid_sessions, window)
         training_valid = valid_workouts >= required_workouts and training_dist_ok
+        preliminary_training_valid = valid_workouts >= preliminary_workouts
         training_current = valid_workouts
         training_required = required_workouts
         training_reason = "" if training_valid else _reason_training(
@@ -796,8 +904,18 @@ async def compute_synergy_readiness(
     avg_period_calories = (total_kcal / effective_days) if effective_days > 0 else 0.0
     coverage = (len(valid_meal_days) / effective_days) if effective_days > 0 else 0.0
 
-    required_weight_points = required_weight_points_for_window(
-        window.days, effective_days
+    if window.days <= CALENDAR_WEEK_DAYS:
+        required_weight_points = (
+            min(FULL_WEIGHT_POINTS_WEEK, effective_days) if effective_days > 0 else 0
+        )
+    else:
+        required_weight_points = required_weight_points_for_window(
+            window.days, effective_days
+        )
+    preliminary_weight_points = (
+        min(PRELIMINARY_WEIGHT_POINTS, required_weight_points)
+        if required_weight_points > 0
+        else 0
     )
     measurements_result = await db.execute(
         select(BodyMeasurement)
@@ -824,6 +942,7 @@ async def compute_synergy_readiness(
     )
     weight_dist_ok = weight_distribution_ok(weight_series, active_days)
     weight_valid = weight_points >= required_weight_points and weight_dist_ok
+    preliminary_weight_valid = weight_points >= preliminary_weight_points
     weight_reason = "" if weight_valid else _reason_weight(
         weight_points, required_weight_points, weight_dist_ok, has_weight_distribution
     )
@@ -875,7 +994,10 @@ async def compute_synergy_readiness(
     if last_seen is not None:
         try:
             last_seen_day = local_day_of(_as_utc(last_seen), window.tz_offset_minutes)
-            app_active = window.start_date <= last_seen_day <= window.end_date
+            # A user who opened the app today is active even though the report
+            # window is last completed week; that keeps the widget in the
+            # "collecting" state instead of calling them inactive.
+            app_active = window.start_date <= last_seen_day <= local_today
         except Exception:
             app_active = False
     period_weight_points = len(weight_series.points)
@@ -885,10 +1007,21 @@ async def compute_synergy_readiness(
         and period_weight_points == 0
     )
 
+    preliminary_ready = (
+        preliminary_nutrition_valid
+        and preliminary_training_valid
+        and preliminary_weight_valid
+        and effective_days >= MIN_ACTIVE_DAYS
+    )
+    report_level = REPORT_LEVEL_NONE
     if paused_sick_count * 2 >= window.days or effective_days < MIN_ACTIVE_DAYS:
         status = "paused"
     elif all_blocks_valid and readiness_value >= 100:
         status = "ready"
+        report_level = REPORT_LEVEL_FULL
+    elif preliminary_ready:
+        status = "ready"
+        report_level = REPORT_LEVEL_PRELIMINARY
     elif no_data and not app_active:
         status = "insufficient_activity"
     else:
@@ -906,7 +1039,10 @@ async def compute_synergy_readiness(
         excluded_blocks,
         workout_validation.duplicate_workouts,
         weight_series,
+        required_nutrition_days=required_nutrition_days,
     )
+    if report_level == REPORT_LEVEL_PRELIMINARY:
+        confidence = min(confidence, 70)
 
     unlogged_workouts = has_unlogged(
         window_events, "unlogged_workouts", window.start_date, window.end_date
@@ -941,7 +1077,76 @@ async def compute_synergy_readiness(
         "suggested_checkin": suggested_checkin,
     }
 
-    report_state = await _get_report_state(db, user.id, window)
+    report_state, latest_report, latest_report_level = await _get_report_info(
+        db, user.id, window
+    )
+    upgrade_available = (
+        status == "ready"
+        and report_level == REPORT_LEVEL_FULL
+        and report_state == "fresh"
+        and latest_report_level == REPORT_LEVEL_PRELIMINARY
+        and latest_report is not None
+        and _report_matches_window(latest_report, window)
+    )
+    report_available = status == "ready" and (
+        report_state != "fresh" or upgrade_available
+    )
+    next_report_at = (
+        None if window.is_custom else next_report_date(local_today)
+    )
+    missing_nutrition_days = sorted(
+        day for day in active_days if day not in valid_meal_days
+    )
+
+    # Current calendar week (Mon..today): shown as a compact note while the
+    # report itself covers the last completed week.
+    current_week = None
+    try:
+        current_paused = paused_sick_dates(all_events, current_week_start, local_today)
+        current_injured = injury_dates(all_events, current_week_start, local_today)
+        current_days = [
+            current_week_start + timedelta(days=offset)
+            for offset in range((local_today - current_week_start).days + 1)
+        ]
+        current_active = [day for day in current_days if day not in current_paused]
+        current_active_set = set(current_active)
+        current_window = PeriodWindow(
+            start_date=current_week_start,
+            end_date=local_today,
+            days=len(current_days),
+            tz_offset_minutes=window.tz_offset_minutes,
+        )
+        current_grouped = group_valid_meals_by_day(
+            meals, current_window, current_active_set
+        )
+        current_valid_days = valid_nutrition_days(current_grouped)
+        current_workout_validation = validate_workouts(
+            workout_sessions,
+            current_window,
+            excluded_dates=current_paused | current_injured,
+        )
+        current_weight_dates = {
+            _date_of(getattr(point, "measured_on", None))
+            for point in all_measurements
+            if _date_of(getattr(point, "measured_on", None)) in current_active_set
+            and (
+                getattr(point, "weight_kg", None) is not None
+                or getattr(point, "direction", None)
+            )
+        }
+        current_week = {
+            "start": current_week_start,
+            "end": local_today,
+            "days_elapsed": len(current_days),
+            "nutrition_days": len(current_valid_days),
+            "workouts": len(current_workout_validation.valid_sessions),
+            "weight_points": len(current_weight_dates),
+            "required_nutrition_days": FULL_NUTRITION_DAYS,
+            "required_workouts": FULL_WORKOUTS_WEEK,
+            "required_weight_points": FULL_WEIGHT_POINTS_WEEK,
+        }
+    except Exception:
+        current_week = None
 
     # Weight tile: latest exact weight, latest measured date, snooze and due.
     latest_exact_weight = None
@@ -1021,6 +1226,12 @@ async def compute_synergy_readiness(
         weight_series_obj=weight_series,
         avg_period_calories=avg_period_calories,
         paused_dates=paused_dates,
+        report_level=report_level,
+        report_available=report_available,
+        upgrade_available=upgrade_available,
+        next_report_at=next_report_at,
+        missing_nutrition_days=missing_nutrition_days,
+        current_week=current_week,
     )
 
 
@@ -1029,6 +1240,16 @@ def readiness_conflict_detail(readiness: ReadinessResult) -> dict[str, Any]:
         "code": "synergy_not_ready",
         "status": readiness.status,
         "readiness": readiness.readiness,
+        "report_level": readiness.report_level,
+        "report_available": readiness.report_available,
+        "next_report_at": (
+            readiness.next_report_at.isoformat()
+            if readiness.next_report_at is not None
+            else None
+        ),
+        "missing_nutrition_days": [
+            day.isoformat() for day in readiness.missing_nutrition_days
+        ],
         "blocks": [block.to_dict() for block in readiness.blocks],
         "checklist": readiness.checklist,
     }

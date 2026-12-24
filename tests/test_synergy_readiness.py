@@ -15,10 +15,12 @@ from app.services.synergy_readiness import (
     evaluate_workout_session,
     group_valid_meals_by_day,
     is_valid_meal,
+    last_completed_week_end,
+    next_report_date,
     nutrition_distribution_ok,
     training_distribution_ok,
-    validate_workouts,
     valid_nutrition_days,
+    validate_workouts,
 )
 
 
@@ -153,11 +155,22 @@ def _ready_fixture(on_date: date):
 
 
 def test_period_window_defaults_and_custom_validation():
+    # Monday 14 Dec 2026: the last completed calendar week is Mon 7 - Sun 13.
     window = build_period_window(now=datetime(2026, 12, 14, 12, tzinfo=timezone.utc))
     assert window.days == 7
-    assert window.end_date == date(2026, 12, 14)
-    assert window.start_date == date(2026, 12, 8)
+    assert window.end_date == date(2026, 12, 13)
+    assert window.start_date == date(2026, 12, 7)
     assert window.dates()[-1] == window.end_date
+    assert last_completed_week_end(date(2026, 12, 14)) == date(2026, 12, 13)
+    assert last_completed_week_end(date(2026, 12, 20)) == date(2026, 12, 13)
+    assert last_completed_week_end(date(2026, 12, 24)) == date(2026, 12, 20)
+    assert next_report_date(date(2026, 12, 24)) == date(2026, 12, 28)
+
+    # Mid-week: the report window stays the previous Mon-Sun, not a rolling 7.
+    midweek = build_period_window(now=datetime(2026, 12, 24, 12, tzinfo=timezone.utc))
+    assert midweek.start_date == date(2026, 12, 14)
+    assert midweek.end_date == date(2026, 12, 20)
+    assert midweek.days == 7
 
     custom = build_period_window(
         start_date=date(2026, 12, 1),
@@ -284,34 +297,68 @@ def test_nutrition_distribution_limits_missed_days():
 
 
 @pytest.mark.asyncio
-async def test_readiness_ready_fixture_and_locked_six_of_seven():
+async def test_readiness_full_preliminary_and_locked_thresholds():
     today = local_day_of(utcnow(), 0)
+    window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
     session, days = _ready_fixture(today)
-    readiness = await compute_synergy_readiness(
-        session, _user(today),
-        window=PeriodWindow(today - timedelta(days=6), today, 7, 0),
-    )
+    readiness = await compute_synergy_readiness(session, _user(today), window=window)
     assert readiness.status == "ready"
+    assert readiness.report_level == "full"
     assert readiness.readiness == 100
     assert all(block.valid for block in readiness.blocks)
     assert readiness.report_state == "none"
+    assert readiness.report_available is True
+    assert readiness.required_nutrition_days == 5
+    assert readiness.required_workouts == 2
+    assert readiness.required_weight_points == 2
+    assert readiness.missing_nutrition_days == []
+    assert readiness.next_report_at == next_report_date(today)
 
-    # Remove the meals of one day: 6/7 valid days -> locked, capped at 99.
-    meals = []
-    for day in days:
-        if day == days[2]:
-            continue
-        for _ in range(3):
-            meals.append(_meal(day))
+    def _meals_except(missing: int):
+        meals = []
+        for index, day in enumerate(days):
+            if index < missing:
+                continue
+            for _ in range(3):
+                meals.append(_meal(day))
+        return meals
+
+    # 6/7 and 5/7 are both full reports now (5 of 7 is the threshold).
+    for missing in (1, 2):
+        fixture_session, _ = _ready_fixture(today)
+        fixture_session._results[1] = _Result(_meals_except(missing))
+        full = await compute_synergy_readiness(
+            fixture_session, _user(today), window=window
+        )
+        assert full.status == "ready"
+        assert full.report_level == "full"
+        assert full.readiness == 100
+        assert len(full.missing_nutrition_days) == missing
+
+    # 4/7 and 3/7 earn a preliminary report with capped confidence.
+    for missing in (3, 4):
+        fixture_session, _ = _ready_fixture(today)
+        fixture_session._results[1] = _Result(_meals_except(missing))
+        preliminary = await compute_synergy_readiness(
+            fixture_session, _user(today), window=window
+        )
+        assert preliminary.status == "ready"
+        assert preliminary.report_level == "preliminary"
+        assert preliminary.confidence <= 70
+        assert preliminary.report_available is True
+        assert len(preliminary.missing_nutrition_days) == missing
+
+    # 2/7 is below the preliminary floor -> locked.
     fixture_session, _ = _ready_fixture(today)
-    fixture_session._results[1] = _Result(meals)
+    fixture_session._results[1] = _Result(_meals_except(5))
     locked = await compute_synergy_readiness(
-        fixture_session, _user(today),
-        window=PeriodWindow(today - timedelta(days=6), today, 7, 0),
+        fixture_session, _user(today), window=window
     )
     assert locked.status == "locked"
+    assert locked.report_level == "none"
     assert locked.readiness <= 99
-    assert "Питание: 6 из 7 дней" in locked.hint
+    assert "Питание: 2 из 5 дней" in locked.hint
+    assert len(locked.missing_nutrition_days) == 5
     nutrition_block = next(b for b in locked.blocks if b.key == "nutrition")
     assert nutrition_block.valid is False
 
@@ -417,7 +464,7 @@ async def test_consecutive_and_daily_weighings_do_not_block_ready():
     weight_block = next(b for b in readiness.blocks if b.key == "weight")
     assert weight_block.valid is True
     assert weight_block.current == 4
-    assert weight_block.required == 3
+    assert weight_block.required == 2
 
     # Daily tracking plus the pre-period anchor on the previous calendar day
     # must also stay valid: extra points are a bonus, not a blocker.
@@ -447,7 +494,87 @@ async def test_weighings_still_need_start_and_end_of_period():
         _weight(days[2], 79.8, mid=3),
     ])
     readiness = await compute_synergy_readiness(session, _user(today), window=window)
-    assert readiness.status == "locked"
+    # Nutrition and training are full; the missing end weighing keeps the
+    # report preliminary instead of blocking it completely.
+    assert readiness.status == "ready"
+    assert readiness.report_level == "preliminary"
     weight_block = next(b for b in readiness.blocks if b.key == "weight")
     assert weight_block.valid is False
     assert weight_block.reason == "Нужно взвешивание в начале и в конце периода"
+
+
+@pytest.mark.asyncio
+async def test_preliminary_thresholds_need_one_workout_and_one_weighing():
+    today = local_day_of(utcnow(), 0)
+    window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
+    days = _day_set(window.start_date, window.end_date)
+    meals = [_meal(day) for day in days[:3] for _ in range(3)]
+    fixture = _Session(
+        [],
+        meals,
+        [_session(days[0], hour=9, name="A", sid=1)],
+        [_weight(days[0], 80.0, mid=1)],
+    )
+    readiness = await compute_synergy_readiness(fixture, _user(today), window=window)
+    assert readiness.status == "ready"
+    assert readiness.report_level == "preliminary"
+    assert readiness.valid_nutrition_days == 3
+    assert readiness.valid_workouts == 1
+    assert readiness.weight_points == 1
+
+    no_workout = _Session(
+        [],
+        meals,
+        [],
+        [_weight(days[0], 80.0, mid=1)],
+    )
+    locked = await compute_synergy_readiness(no_workout, _user(today), window=window)
+    assert locked.status == "locked"
+    assert locked.report_level == "none"
+
+
+@pytest.mark.asyncio
+async def test_report_state_is_bound_to_the_current_calendar_week_and_allows_upgrade():
+    today = local_day_of(utcnow(), 0)
+    window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
+    now = datetime.now(timezone.utc)
+
+    matching_prelim = SimpleNamespace(
+        start_date=window.start_date,
+        end_date=window.end_date,
+        created_at=now,
+        payload_json='{"report_level": "preliminary"}',
+    )
+    session, _ = _ready_fixture(today)
+    session._results[4] = _Result([matching_prelim])
+    upgrade = await compute_synergy_readiness(session, _user(today), window=window)
+    assert upgrade.report_state == "fresh"
+    assert upgrade.report_level == "full"
+    assert upgrade.upgrade_available is True
+    assert upgrade.report_available is True
+
+    matching_full = SimpleNamespace(
+        start_date=window.start_date,
+        end_date=window.end_date,
+        created_at=now,
+        payload_json='{"report_level": "full"}',
+    )
+    session2, _ = _ready_fixture(today)
+    session2._results[4] = _Result([matching_full])
+    fresh = await compute_synergy_readiness(session2, _user(today), window=window)
+    assert fresh.report_state == "fresh"
+    assert fresh.upgrade_available is False
+    assert fresh.report_available is False
+    assert fresh.next_report_at == next_report_date(today)
+
+    old_window = SimpleNamespace(
+        start_date=window.start_date - timedelta(days=7),
+        end_date=window.end_date - timedelta(days=7),
+        created_at=now,
+        payload_json='{"report_level": "full"}',
+    )
+    session3, _ = _ready_fixture(today)
+    session3._results[4] = _Result([old_window])
+    stale = await compute_synergy_readiness(session3, _user(today), window=window)
+    assert stale.report_state == "stale"
+    assert stale.report_available is True

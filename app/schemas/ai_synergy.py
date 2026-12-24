@@ -63,6 +63,7 @@ class AISynergyResponse(BaseModel):
     status: str = "ready"
     readiness: int = 100
     confidence: int = 0
+    report_level: Literal["full", "preliminary"] = "full"
     analyzed_at: UtcDateTime
     period_days: int = 7
     period_type: str = "week"
@@ -93,6 +94,7 @@ class AISynergySavedResponse(BaseModel):
     verdict: Optional[AISynergyVerdict] = None
     readiness: Optional[int] = None
     confidence: Optional[int] = None
+    report_level: Optional[Literal["full", "preliminary"]] = None
     data_quality: Optional[Dict[str, Any]] = None
     weight: Optional[Dict[str, Any]] = None
     reason: Optional[str] = None
@@ -130,11 +132,29 @@ class SynergyWeightTile(BaseModel):
     snoozed_until: Optional[date] = None
 
 
+class SynergyCurrentWeek(BaseModel):
+    start: date
+    end: date
+    days_elapsed: int
+    nutrition_days: int
+    workouts: int
+    weight_points: int
+    required_nutrition_days: int = 5
+    required_workouts: int = 2
+    required_weight_points: int = 2
+
+
 class AISynergyReadinessResponse(BaseModel):
     status: Literal["locked", "ready", "paused", "insufficient_activity"]
     readiness: int = 0
     confidence: int = 0
     report_state: Literal["none", "fresh", "stale"] = "none"
+    report_level: Literal["none", "full", "preliminary"] = "none"
+    report_available: bool = False
+    upgrade_available: bool = False
+    next_report_at: Optional[date] = None
+    missing_nutrition_days: list[date] = Field(default_factory=list)
+    current_week: Optional[SynergyCurrentWeek] = None
     period: dict
     blocks: list[SynergyReadinessBlock]
     checklist: list[SynergyChecklistItem]
