@@ -175,7 +175,7 @@ def test_all_five_surfaces_carry_tones_and_keep_their_mandatory_rules():
     assert "Доброта 55/100" in daily
     assert "СТРОГО валидный JSON" in daily
     assert "НОЛЬ ЭМОДЗИ" in daily
-    assert "РОВНО 3-5 предложений" in daily
+    assert "РОВНО 5-7 предложений" in daily
     assert "ЧЕСТНОСТЬ" in daily
 
     synergy = build_synergy_prompt(

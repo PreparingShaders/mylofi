@@ -399,6 +399,260 @@ html.dark,
     text-overflow: ellipsis;
     max-width: 100%;
 }
+.date-nav-wrap {
+    position: relative;
+}
+.date-nav__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+}
+.date-nav__label-text {
+    min-width: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #18181b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dark .date-nav__label-text {
+    color: #fafafa;
+}
+.date-nav__chevron {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    opacity: 0.55;
+    transition: transform 0.15s ease;
+}
+#date-picker-trigger[aria-expanded="true"] .date-nav__chevron {
+    transform: rotate(180deg);
+}
+
+/* Dropdown period calendar under the date header. Day cells carry a miniature
+   three-sector KBJU ring (protein / fat / carbs) instead of numbers; the active
+   day and a selected range are highlighted with the lime accent. */
+.date-calendar__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(9, 9, 11, 0.28);
+}
+.dark .date-calendar__backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+.date-calendar {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 71;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-height: min(72dvh, 560px);
+    overflow-y: auto;
+    padding: 12px;
+    border-radius: 1.25rem;
+    background: #ffffff;
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    box-shadow: 0 18px 48px rgba(9, 9, 11, 0.18);
+    touch-action: manipulation;
+}
+.dark .date-calendar {
+    background: #18181b;
+    color: #fafafa;
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.date-calendar__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.date-calendar__nav {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    color: inherit;
+    background: rgba(113, 113, 122, 0.10);
+    opacity: 0.8;
+}
+.date-calendar__nav svg {
+    width: 16px;
+    height: 16px;
+}
+.date-calendar__nav:disabled {
+    opacity: 0.25;
+}
+.date-calendar__month {
+    font-size: 14px;
+    font-weight: 700;
+}
+.date-calendar__hint {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+    color: #71717a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dark .date-calendar__hint {
+    color: #a1a1aa;
+}
+.date-calendar__weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    font-size: 10px;
+    font-weight: 600;
+    text-align: center;
+    color: #a1a1aa;
+}
+.date-calendar__grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    transition: opacity 0.15s ease;
+}
+.date-calendar__grid.is-loading {
+    opacity: 0.55;
+}
+.date-calendar__blank {
+    min-height: 48px;
+}
+.date-calendar__day {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 3px 0 2px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.date-calendar__day:disabled {
+    opacity: 0.28;
+    cursor: default;
+}
+.date-calendar__day-num {
+    display: grid;
+    place-items: center;
+    width: 21px;
+    height: 18px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.date-calendar__day.is-today .date-calendar__day-num {
+    box-shadow: inset 0 0 0 1.5px #84cc16;
+}
+.date-calendar__day.is-selected .date-calendar__day-num,
+.date-calendar__day.is-range-edge .date-calendar__day-num {
+    background: #84cc16;
+    color: #09090b;
+    box-shadow: none;
+}
+.date-calendar__day.is-in-range {
+    background: rgba(132, 204, 22, 0.13);
+}
+.dark .date-calendar__day.is-in-range {
+    background: rgba(163, 230, 53, 0.13);
+}
+.date-calendar__day.is-range-start:not(.is-range-end) {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+.date-calendar__day.is-range-end:not(.is-range-start) {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+}
+.date-calendar__ring {
+    display: block;
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+}
+.date-calendar__ring-track {
+    stroke: rgba(24, 24, 27, 0.12);
+}
+.dark .date-calendar__ring-track {
+    stroke: rgba(255, 255, 255, 0.15);
+}
+.date-calendar__ring-pill--protein { stroke: var(--macro-protein); }
+.date-calendar__ring-pill--protein-goal { stroke: var(--macro-protein-goal); }
+.date-calendar__ring-pill--fat { stroke: var(--macro-fat); }
+.date-calendar__ring-pill--danger { stroke: var(--macro-danger); }
+.date-calendar__ring-pill--carbs { stroke: var(--macro-carbs); }
+.date-calendar__error {
+    margin: 0;
+    font-size: 10px;
+    text-align: center;
+    color: #be123c;
+}
+.dark .date-calendar__error {
+    color: #fb7185;
+}
+.date-calendar__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 2px;
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+}
+.dark .date-calendar__footer {
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+.date-calendar__legend {
+    min-width: 0;
+    font-size: 9.5px;
+    line-height: 1.2;
+    color: #a1a1aa;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.date-calendar__presets {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.date-calendar__presets button {
+    padding: 4px 8px;
+    border-radius: 9999px;
+    border: 1px solid rgba(132, 204, 22, 0.28);
+    background: rgba(132, 204, 22, 0.14);
+    color: #4d7c0f;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.dark .date-calendar__presets button {
+    border-color: rgba(163, 230, 53, 0.28);
+    background: rgba(163, 230, 53, 0.14);
+    color: #d9f99d;
+}
 
 /* Date inputs carry an intrinsic minimum width in iOS Safari that can exceed a
    narrow grid column and push the second field past the right edge of the
@@ -1357,6 +1611,11 @@ input[type="date"]::-webkit-datetime-edit {
     background: rgba(163, 230, 53, 0.18);
     border-color: rgba(132, 204, 22, 0.35);
 }
+.meal-card-quality--ok {
+    color: #3f6212;
+    background: rgba(163, 230, 53, 0.10);
+    border-color: rgba(132, 204, 22, 0.24);
+}
 .meal-card-quality--warn {
     color: #b45309;
     background: rgba(251, 191, 36, 0.16);
@@ -1371,6 +1630,11 @@ input[type="date"]::-webkit-datetime-edit {
     color: #a3e635;
     background: rgba(163, 230, 53, 0.12);
     border-color: rgba(163, 230, 53, 0.3);
+}
+.dark .meal-card-quality--ok {
+    color: #bef264;
+    background: rgba(163, 230, 53, 0.08);
+    border-color: rgba(163, 230, 53, 0.2);
 }
 .dark .meal-card-quality--warn {
     color: #fbbf24;
@@ -1403,12 +1667,65 @@ input[type="date"]::-webkit-datetime-edit {
    user actually acts on), and the long composition note is reference material
    folded behind a single row. Hierarchy, not labels and hairlines, does the
    separating now, which is what makes the panel shorter and calmer. */
+.meal-card-verdict__summary {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+/* Plain-spoken answer to "нормальная это еда или нет", derived from the score
+   so a non-expert does not have to interpret the number alone. */
+.meal-card-verdict__verdict {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--meal-text);
+}
+.meal-card-verdict__verdict--good {
+    color: #4d7c0f;
+}
+.meal-card-verdict__verdict--ok {
+    color: #3f6212;
+}
+.meal-card-verdict__verdict--warn {
+    color: #b45309;
+}
+.meal-card-verdict__verdict--low {
+    color: #be123c;
+}
+.dark .meal-card-verdict__verdict--good,
+.dark .meal-card-verdict__verdict--ok {
+    color: #a3e635;
+}
+.dark .meal-card-verdict__verdict--warn {
+    color: #fbbf24;
+}
+.dark .meal-card-verdict__verdict--low {
+    color: #fb7185;
+}
 .meal-card-verdict__lead {
     font-size: 13px;
     font-weight: 600;
     line-height: 1.4;
     color: var(--meal-text);
     overflow-wrap: break-word;
+}
+/* Small section captions ("Твой день", "Пищевая ценность") that separate the
+   verdict's jobs without adding a box. */
+.meal-card-block__label {
+    margin: 0;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--meal-text-muted);
+}
+.meal-card-goal-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
 }
 .meal-card-verdict__advice {
     display: flex;
@@ -1518,46 +1835,119 @@ input[type="date"]::-webkit-datetime-edit {
     color: var(--meal-text-soft);
     overflow-wrap: break-word;
 }
-/* Extra nutrients beyond KBZhU: one wrapped line of reference figures, not
-   chips. The value alone takes the tone when this dish uses a large share of
-   the sugar or sodium ceiling; fibre has no ceiling and stays neutral. */
+/* Nutrient strip: own labelled block instead of a loose line mixed into the
+   advice. Each cell carries the fact, the daily norm and a plain status word so
+   the figures mean something to a non-expert. */
 .meal-card-nutrients {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.meal-card-nutrients__title {
+    margin: 0;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--meal-text-muted);
+}
+.meal-card-nutrients__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    min-width: 0;
+}
+.meal-card-nutrient {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: 0.45rem;
+    background: var(--meal-surface-soft);
+    border: 1px solid var(--meal-border);
+}
+.meal-card-nutrient--good {
+    background: rgba(163, 230, 53, 0.06);
+    border-color: rgba(132, 204, 22, 0.24);
+}
+.meal-card-nutrient--warn {
+    background: rgba(251, 191, 36, 0.07);
+    border-color: rgba(245, 158, 11, 0.28);
+}
+.meal-card-nutrient--low {
+    background: rgba(244, 63, 94, 0.06);
+    border-color: rgba(244, 63, 94, 0.28);
+}
+.dark .meal-card-nutrient--good {
+    background: rgba(163, 230, 53, 0.06);
+}
+.dark .meal-card-nutrient--warn {
+    background: rgba(251, 191, 36, 0.06);
+}
+.dark .meal-card-nutrient--low {
+    background: rgba(251, 113, 133, 0.06);
+}
+.meal-card-nutrient__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+    min-width: 0;
+}
+.meal-card-nutrient__label {
+    min-width: 0;
+    font-size: 8.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--meal-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.meal-card-nutrient__value {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px 6px;
-    min-width: 0;
-    font-size: 10.5px;
-    line-height: 1.4;
+    row-gap: 0;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--meal-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
-.meal-card-nutrient {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 3px;
+.meal-card-nutrient__target {
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--meal-text-muted);
     white-space: nowrap;
 }
-.meal-card-nutrients__sep {
-    color: var(--meal-text-faint);
-}
-.meal-card-nutrient__label {
-    color: var(--meal-text-muted);
-    font-weight: 600;
-}
-.meal-card-nutrient__value {
-    color: var(--meal-text);
+.meal-card-nutrient__status {
+    flex-shrink: 0;
+    font-size: 8.5px;
     font-weight: 700;
-    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--meal-text-muted);
 }
-.meal-card-nutrient--warn .meal-card-nutrient__value {
+.meal-card-nutrient--good .meal-card-nutrient__status {
+    color: #4d7c0f;
+}
+.meal-card-nutrient--warn .meal-card-nutrient__status {
     color: #b45309;
 }
-.meal-card-nutrient--low .meal-card-nutrient__value {
+.meal-card-nutrient--low .meal-card-nutrient__status {
     color: #be123c;
 }
-.dark .meal-card-nutrient--warn .meal-card-nutrient__value {
+.dark .meal-card-nutrient--good .meal-card-nutrient__status {
+    color: #a3e635;
+}
+.dark .meal-card-nutrient--warn .meal-card-nutrient__status {
     color: #fbbf24;
 }
-.dark .meal-card-nutrient--low .meal-card-nutrient__value {
+.dark .meal-card-nutrient--low .meal-card-nutrient__status {
     color: #fb7185;
 }
 /* Composition disclosure: folded by default because it is the longest and
@@ -1604,10 +1994,15 @@ input[type="date"]::-webkit-datetime-edit {
     display: none;
 }
 .meal-card-description[data-expanded="true"] {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
     margin-top: 5px;
     font-size: 12px;
     line-height: 1.45;
+}
+.meal-card-description__text {
+    margin: 0;
 }
 /* Criterion scores inside the disclosure. The heading names the scale, because
    "Обработка 4" alone reads like a quantity while it is a 0–10 quality grade. */
@@ -1674,7 +2069,7 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
-    width: min(85vw, 340px);
+    width: min(90vw, 360px);
     align-self: start;
 }
 .meal-empty-slot,
@@ -1688,7 +2083,7 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-empty-slot,
 .daily-summary-slot,
 .ai-synergy-stack-slot {
-    width: 380px;
+    width: 400px;
 }
 }
 
@@ -1705,12 +2100,36 @@ input[type="date"]::-webkit-datetime-edit {
 }
 .meal-nav__label {
     flex-shrink: 0;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
     font-size: 11px;
     line-height: 1;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--nut-text-faint, #a1a1aa);
+    color: #71717a;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+.dark .meal-nav__label {
+    color: #a1a1aa;
+}
+.meal-nav__label:hover {
+    color: #3f3f46;
+}
+.dark .meal-nav__label:hover {
+    color: #e4e4e7;
+}
+.meal-nav__label.is-active {
+    color: #3f6212;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .meal-nav__label.is-active {
+    color: #d9f99d;
+    background: rgba(163, 230, 53, 0.14);
 }
 .meal-nav__dots {
     display: flex;
@@ -1734,8 +2153,8 @@ input[type="date"]::-webkit-datetime-edit {
     padding: 0;
     border: 0;
     cursor: pointer;
-    background: var(--nut-border, #e4e4e7);
-    transition: background-color 0.15s ease, transform 0.15s ease;
+    background: rgba(24, 24, 27, 0.18);
+    transition: width 0.18s ease, background-color 0.15s ease;
 }
 .dark .meal-nav__dot {
     background: rgba(255, 255, 255, 0.18);
@@ -1744,11 +2163,12 @@ input[type="date"]::-webkit-datetime-edit {
     background: #a3e635;
 }
 .meal-nav__dot.is-active {
+    width: 18px;
     background: #84cc16;
-    transform: scale(1.15);
 }
 @media (prefers-reduced-motion: reduce) {
-    .meal-nav__dot {
+    .meal-nav__dot,
+    .meal-nav__label {
         transition: none;
     }
 }
@@ -1762,21 +2182,19 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-carousel {
     display: flex;
     align-items: flex-start;
-    gap: 1rem;
+    gap: 0.625rem;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x pan-y;
-    /* The strip is laid out inside the page's px-4 gutter (the same one the
-       summary card above is aligned to), so it cancels that gutter and puts the
-       padding back inside: the first card then starts exactly on the summary
-       card's left edge instead of a further 16px in, and the strip still runs to
-       the screen edge so there is room to scroll the last card to centre. */
-    margin-left: -1rem;
-    margin-right: -1rem;
-    padding-left: 1rem;
-    padding-right: 1rem;
+    /* The strip cancels the page's px-2 gutter so cards start on the same
+       left edge as the wider summary card above and still run to the screen
+       edge for scroll peeking. */
+    margin-left: -0.5rem;
+    margin-right: -0.5rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
     padding-bottom: 0.5rem;
     flex: 0 0 auto;
 }
@@ -2650,7 +3068,10 @@ textarea {
     position: relative;
     display: flex;
     justify-content: center;
-    padding-bottom: 26px;
+    padding-bottom: 40px;
+}
+.nutrition-ring-frame {
+    position: relative;
 }
 .nutrition-ring-container .macro-label {
     position: absolute;
@@ -2658,8 +3079,8 @@ textarea {
     flex-direction: column;
     gap: 2px;
     line-height: 1;
-    max-width: 46%;
-    overflow: hidden;
+    max-width: none;
+    overflow: visible;
 }
 .macro-label__value {
     font-size: 14px;
@@ -2728,23 +3149,30 @@ textarea {
 .nut-card-outline--danger {
     border: 1px solid var(--nut-border-danger);
 }
-/* Side labels get their vertical anchor from the JS pill geometry and are pulled
-   back by half their own height, so they stay centred on their pill whatever the
-   label ends up measuring. The carbs label anchors to the bottom of the box. */
+/* Labels are positioned relative to the ring frame and sit outside its bounding
+   box: side labels to the left/right with a gap, carbs strictly below. That is
+   what keeps them off the arcs whatever their height or digit count. Their
+   vertical anchor still comes from the JS pill geometry and is pulled back by
+   half their own height, so each stays centred on its own pill. */
 .macro-label-protein {
-    left: 0;
-    transform: translateY(-50%);
-    align-items: flex-start;
-    text-align: left;
-}
-.macro-label-fat {
-    right: 0;
+    right: calc(100% + var(--ring-label-gap, 6px));
+    left: auto;
     transform: translateY(-50%);
     align-items: flex-end;
     text-align: right;
+    max-width: clamp(72px, 22vw, 100px);
+}
+.macro-label-fat {
+    left: calc(100% + var(--ring-label-gap, 6px));
+    right: auto;
+    transform: translateY(-50%);
+    align-items: flex-start;
+    text-align: left;
+    max-width: clamp(72px, 22vw, 100px);
 }
 .macro-label-carbs {
-    bottom: 0;
+    top: calc(100% + var(--ring-label-gap, 6px));
+    bottom: auto;
     left: 50%;
     transform: translateX(-50%);
     max-width: 70%;
@@ -2833,6 +3261,37 @@ textarea {
     font-variant-numeric: tabular-nums;
     color: var(--nut-score-text);
     white-space: nowrap;
+}
+.daily-summary__num--good {
+    color: #15803d;
+}
+.daily-summary__num--warn {
+    color: #b45309;
+}
+.daily-summary__num--bad {
+    color: #be123c;
+}
+/* Targets and neutral figures keep the lavender AI accent instead of fading
+   into the grey prose: they read as reference values, not as low-contrast ink.
+   Targets are slightly lighter in weight so consumed values still lead the eye. */
+.daily-summary__num--target {
+    font-weight: 600;
+    color: var(--nut-score-text);
+}
+.daily-summary__num--neutral {
+    color: var(--nut-score-text);
+}
+.dark .daily-summary__num--good {
+    color: #86efac;
+}
+.dark .daily-summary__num--warn {
+    color: #fbbf24;
+}
+.dark .daily-summary__num--bad {
+    color: #fb7185;
+}
+.dark .daily-summary__num--target {
+    color: var(--nut-score-text);
 }
 /* The prose wrapper. The clamp and its animation are gone - the verdict
    is always shown in full. */
@@ -2937,6 +3396,151 @@ textarea {
 }
 .dark .daily-summary__goal--low .meal-card-verdict__advice-icon {
     color: #fb7185;
+}
+
+/* Day rings: four compact donuts in one row. The fill is the share of the
+   day's target; the centre stacks label, consumed value and target so every
+   macro reads like the reference card at a glance. */
+.daily-summary__rings {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 2px;
+}
+.daily-summary__ring {
+    position: relative;
+    width: 100%;
+    max-width: 82px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    min-width: 0;
+}
+.daily-summary__ring svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.daily-summary__ring-track {
+    fill: none;
+    stroke: rgba(24, 24, 27, 0.12);
+    stroke-width: 7;
+}
+.dark .daily-summary__ring-track {
+    stroke: rgba(255, 255, 255, 0.12);
+}
+.daily-summary__ring-arc {
+    fill: none;
+    stroke-width: 7;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.45s ease;
+}
+.daily-summary__ring--calories .daily-summary__ring-arc {
+    stroke: #f59e0b;
+}
+.daily-summary__ring--protein .daily-summary__ring-arc {
+    stroke: #84cc16;
+}
+.daily-summary__ring--fat .daily-summary__ring-arc {
+    stroke: #f97316;
+}
+.daily-summary__ring--carbs .daily-summary__ring-arc {
+    stroke: #38bdf8;
+}
+.dark .daily-summary__ring--calories .daily-summary__ring-arc {
+    stroke: #fbbf24;
+}
+.dark .daily-summary__ring--protein .daily-summary__ring-arc {
+    stroke: #a3e635;
+}
+.dark .daily-summary__ring--fat .daily-summary__ring-arc {
+    stroke: #fb923c;
+}
+.dark .daily-summary__ring--carbs .daily-summary__ring-arc {
+    stroke: #7dd3fc;
+}
+.daily-summary__ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    padding: 9px 3px;
+    text-align: center;
+    line-height: 1.12;
+    min-width: 0;
+}
+.daily-summary__ring-label {
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+    white-space: nowrap;
+}
+.daily-summary__ring-value {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--nut-summary-text);
+    white-space: nowrap;
+}
+.daily-summary__ring-unit {
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+}
+.daily-summary__ring-target {
+    font-size: 8.5px;
+    color: var(--nut-summary-muted);
+    white-space: nowrap;
+}
+
+/* Flat plus/mistake checklist for the recap: one green check for what went
+   well, an amber warning for where the miscalculation was, and a red warning
+   for what directly fights the goal. */
+.daily-summary__checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.daily-summary__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--nut-summary-text);
+}
+.daily-summary__check-icon {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+}
+.daily-summary__check--good .daily-summary__check-icon {
+    color: #65a30d;
+}
+.dark .daily-summary__check--good .daily-summary__check-icon {
+    color: #a3e635;
+}
+.daily-summary__check--warn .daily-summary__check-icon {
+    color: #b45309;
+}
+.dark .daily-summary__check--warn .daily-summary__check-icon {
+    color: #fbbf24;
+}
+.daily-summary__check--risk .daily-summary__check-icon {
+    color: #be123c;
+}
+.dark .daily-summary__check--risk .daily-summary__check-icon {
+    color: #fb7185;
+}
+.daily-summary__check-text {
+    min-width: 0;
+    overflow-wrap: break-word;
 }
 
 .daily-summary__sections {
@@ -18580,4 +19184,868 @@ html.is-telegram-miniapp #bottom-nav {
 .profile-telegram-btn:disabled {
     opacity: 0.6;
     pointer-events: none;
+}
+
+/* ============ Depth, ambient background and nutrition status aura ============ */
+/* Theme tokens: light values are soft and airy, dark values stay graphite with
+   slightly stronger coloured glows. Every surface below reads these, so the
+   two themes stay in step. */
+:root {
+    --page-ambient-a: rgba(132, 204, 22, 0.10);
+    --page-ambient-b: rgba(56, 189, 248, 0.09);
+    --page-ambient-c: rgba(139, 92, 246, 0.06);
+    --page-light-bg: #f4f4f7;
+    --tile-light-a: #ffffff;
+    --tile-light-b: #fafafc;
+    --tile-highlight: rgba(255, 255, 255, 0.95);
+    --tile-lowlight: rgba(24, 24, 27, 0.06);
+    --tile-border: rgba(24, 24, 27, 0.12);
+    --tile-shadow: 0 20px 44px -24px rgba(24, 24, 27, 0.28), 0 7px 16px -10px rgba(24, 24, 27, 0.13);
+    --aura-neutral: rgba(113, 113, 122, 0.08);
+    --aura-neutral-soft: rgba(113, 113, 122, 0.04);
+    --aura-neutral-border: rgba(24, 24, 27, 0.11);
+    --aura-good: rgba(34, 197, 94, 0.13);
+    --aura-good-soft: rgba(132, 204, 22, 0.07);
+    --aura-good-border: rgba(132, 204, 22, 0.26);
+    --aura-warn: rgba(245, 158, 11, 0.13);
+    --aura-warn-soft: rgba(251, 191, 36, 0.07);
+    --aura-warn-border: rgba(245, 158, 11, 0.26);
+    --aura-over: rgba(244, 63, 94, 0.14);
+    --aura-over-soft: rgba(251, 113, 133, 0.07);
+    --aura-over-border: rgba(244, 63, 94, 0.28);
+}
+.dark {
+    --page-ambient-a: rgba(52, 211, 153, 0.075);
+    --page-ambient-b: rgba(56, 189, 248, 0.06);
+    --page-ambient-c: rgba(132, 204, 22, 0.045);
+    --page-light-bg: #09090b;
+    --tile-light-a: rgba(34, 34, 38, 0.94);
+    --tile-light-b: rgba(20, 20, 23, 0.94);
+    --tile-highlight: rgba(255, 255, 255, 0.08);
+    --tile-lowlight: rgba(0, 0, 0, 0.45);
+    --tile-border: rgba(255, 255, 255, 0.10);
+    --tile-shadow: 0 24px 48px -22px rgba(0, 0, 0, 0.78), 0 8px 20px -12px rgba(0, 0, 0, 0.5);
+    --aura-neutral: rgba(161, 161, 170, 0.08);
+    --aura-neutral-soft: rgba(161, 161, 170, 0.04);
+    --aura-neutral-border: rgba(255, 255, 255, 0.10);
+    --aura-good: rgba(52, 211, 153, 0.14);
+    --aura-good-soft: rgba(132, 204, 22, 0.07);
+    --aura-good-border: rgba(163, 230, 53, 0.24);
+    --aura-warn: rgba(251, 191, 36, 0.14);
+    --aura-warn-soft: rgba(251, 191, 36, 0.07);
+    --aura-warn-border: rgba(251, 191, 36, 0.25);
+    --aura-over: rgba(244, 63, 94, 0.15);
+    --aura-over-soft: rgba(251, 113, 133, 0.07);
+    --aura-over-border: rgba(251, 113, 133, 0.27);
+}
+
+/* Ambient page: large soft gradient washes without a grid — light gives the
+   page a faint cool tint so white tiles stand out, dark stays graphite with
+   gentle colored glows. */
+#page-content,
+.dark #page-content {
+    background-color: var(--page-light-bg);
+    background-image:
+        radial-gradient(58% 44% at 6% -10%, var(--page-ambient-a), transparent 72%),
+        radial-gradient(52% 40% at 100% 2%, var(--page-ambient-b), transparent 74%),
+        radial-gradient(60% 46% at 50% 108%, var(--page-ambient-c), transparent 72%);
+    background-size: auto;
+    background-position: 0 0;
+}
+
+/* Nutrition dashboard: tinted aura behind the card, derived from how the day
+   or period is doing against the user's targets. */
+.nutrition-dashboard {
+    --nut-aura: var(--aura-neutral);
+    --nut-aura-soft: var(--aura-neutral-soft);
+    --nut-aura-border: var(--aura-neutral-border);
+    position: relative;
+    isolation: isolate;
+    transition: border-color 0.45s ease, box-shadow 0.45s ease;
+}
+.nutrition-dashboard--good {
+    --nut-aura: var(--aura-good);
+    --nut-aura-soft: var(--aura-good-soft);
+    --nut-aura-border: var(--aura-good-border);
+}
+.nutrition-dashboard--warn {
+    --nut-aura: var(--aura-warn);
+    --nut-aura-soft: var(--aura-warn-soft);
+    --nut-aura-border: var(--aura-warn-border);
+}
+.nutrition-dashboard--over {
+    --nut-aura: var(--aura-over);
+    --nut-aura-soft: var(--aura-over-soft);
+    --nut-aura-border: var(--aura-over-border);
+}
+.nutrition-dashboard::before {
+    content: '';
+    position: absolute;
+    inset: -18px -10px -16px;
+    z-index: -1;
+    border-radius: 42px;
+    background:
+        radial-gradient(52% 58% at 50% 0%, var(--nut-aura), transparent 68%),
+        radial-gradient(44% 46% at 12% 100%, var(--nut-aura-soft), transparent 70%),
+        radial-gradient(42% 46% at 88% 100%, var(--nut-aura-soft), transparent 70%);
+    filter: blur(16px);
+    opacity: 0.72;
+    pointer-events: none;
+    transition: background 0.5s ease, opacity 0.5s ease;
+}
+
+/* 3D tile treatment: gradient surface plus a top highlight and deeper lift. */
+.meal-card {
+    background: linear-gradient(165deg, var(--tile-light-a), var(--tile-light-b));
+    border-color: var(--tile-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, box-shadow 0.4s ease;
+}
+.nutrition-dashboard.glass,
+.daily-summary.glass,
+.ai-synergy-widget.glass,
+.ai-workout.glass {
+    background: linear-gradient(160deg, var(--tile-light-a), var(--tile-light-b));
+    border-color: var(--tile-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+}
+.nutrition-dashboard.glass {
+    border-color: var(--nut-aura-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        0 24px 52px -26px var(--nut-aura),
+        var(--tile-shadow);
+}
+.dark .nutrition-dashboard.glass {
+    background: linear-gradient(155deg, rgba(34, 34, 38, 0.86), rgba(19, 19, 22, 0.82));
+    border-color: var(--nut-aura-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        0 24px 52px -26px var(--nut-aura),
+        var(--tile-shadow);
+}
+.dark .daily-summary.glass,
+.dark .ai-synergy-widget.glass,
+.dark .ai-workout.glass {
+    background: linear-gradient(155deg, rgba(34, 34, 38, 0.86), rgba(20, 20, 23, 0.84));
+    border-color: var(--tile-border);
+    box-shadow:
+        inset 0 1px 0 var(--tile-highlight),
+        inset 0 -1px 0 var(--tile-lowlight),
+        var(--tile-shadow);
+}
+.ai-synergy-widget,
+.daily-summary {
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+}
+
+/* Carousel: unhurried custom-eased programmatic motion (see meals.js) and a
+   gentle depth step when a slide settles in the centre. */
+.meal-carousel {
+    scroll-behavior: auto;
+    perspective: 1200px;
+}
+.meal-carousel > * {
+    scroll-snap-stop: always;
+    transform-origin: center center;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
+}
+.meal-carousel > *:not(.is-active-slide) {
+    transform: scale(0.955);
+    opacity: 0.78;
+}
+.meal-carousel > *.is-active-slide {
+    transform: scale(1);
+    opacity: 1;
+}
+/* Date arrows: give the glass buttons a readable edge in the light theme. */
+#date-prev,
+#date-next {
+    border: 1px solid var(--tile-border);
+    color: #3f3f46;
+    box-shadow: 0 4px 12px -6px rgba(24, 24, 27, 0.18);
+}
+.dark #date-prev,
+.dark #date-next {
+    color: #d4d4d8;
+}
+@media (max-width: 720px) {
+    .nutrition-dashboard::before {
+        inset: -20px -12px -16px;
+        filter: blur(10px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .meal-carousel > *,
+    .meal-card,
+    .ai-synergy-widget,
+    .daily-summary,
+    .nutrition-dashboard {
+        transition: none;
+    }
+    .meal-carousel > *:not(.is-active-slide) {
+        transform: none;
+    }
+}
+
+/* ============ Edit meal sheet ============ */
+.edit-meal__backdrop {
+    background: rgba(9, 9, 11, 0.48);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+.dark .edit-meal__backdrop {
+    background: rgba(0, 0, 0, 0.62);
+}
+.edit-meal-panel {
+    width: 100%;
+    max-height: 92dvh;
+    overflow: hidden;
+    border-radius: 28px 28px 0 0;
+    background: linear-gradient(170deg, #ffffff, #f7f7fa);
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    border-bottom: 0;
+    box-shadow: 0 -24px 60px -24px rgba(24, 24, 27, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.dark .edit-meal-panel {
+    background: linear-gradient(175deg, rgba(32, 32, 36, 0.98), rgba(17, 17, 20, 0.99));
+    color: #fafafa;
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: 0 -24px 70px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.edit-meal__body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.edit-meal__handle {
+    width: 40px;
+    height: 4px;
+    margin: 10px auto 0;
+    border-radius: 999px;
+    background: rgba(113, 113, 122, 0.35);
+    flex-shrink: 0;
+}
+.dark .edit-meal__handle {
+    background: rgba(255, 255, 255, 0.22);
+}
+.edit-meal__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.edit-meal__eyebrow {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .edit-meal__eyebrow {
+    color: #a1a1aa;
+}
+.edit-meal__title {
+    margin: 2px 0 0;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+.edit-meal__close {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    background: rgba(24, 24, 27, 0.05);
+    color: #52525b;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.dark .edit-meal__close {
+    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.05);
+    color: #d4d4d8;
+}
+.edit-meal__close:hover {
+    background: rgba(24, 24, 27, 0.09);
+    color: #18181b;
+}
+.dark .edit-meal__close:hover {
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+.edit-meal__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.edit-meal__label {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .edit-meal__label {
+    color: #a1a1aa;
+}
+.edit-meal__optional {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 0.7;
+}
+.edit-meal__input {
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    padding: 0 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    background: #ffffff;
+    color: #18181b;
+    font-family: inherit;
+    font-size: 15px;
+    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.04);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.dark .edit-meal__input {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #fafafa;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.edit-meal__input::placeholder {
+    color: #a1a1aa;
+}
+.edit-meal__input:focus {
+    outline: none;
+    border-color: #84cc16;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.18);
+}
+.dark .edit-meal__input:focus {
+    border-color: #a3e635;
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 0 0 3px rgba(163, 230, 53, 0.16);
+}
+.edit-meal__textarea {
+    height: auto;
+    min-height: 82px;
+    padding: 12px 14px;
+    resize: vertical;
+    line-height: 1.4;
+}
+.edit-meal__unit-field {
+    position: relative;
+}
+.edit-meal__input--unit {
+    padding-right: 54px;
+}
+.edit-meal__unit {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 11px;
+    font-weight: 700;
+    color: #71717a;
+    pointer-events: none;
+}
+.dark .edit-meal__unit {
+    color: #a1a1aa;
+}
+.edit-meal__metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.edit-meal__metric--kcal .edit-meal__input {
+    font-weight: 700;
+    border-color: rgba(132, 204, 22, 0.35);
+    background: rgba(132, 204, 22, 0.06);
+}
+.dark .edit-meal__metric--kcal .edit-meal__input {
+    border-color: rgba(163, 230, 53, 0.28);
+    background: rgba(163, 230, 53, 0.06);
+}
+.edit-meal__energy {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 13px;
+    background: rgba(132, 204, 22, 0.10);
+    border: 1px solid rgba(132, 204, 22, 0.24);
+}
+.dark .edit-meal__energy {
+    background: rgba(163, 230, 53, 0.08);
+    border-color: rgba(163, 230, 53, 0.22);
+}
+.edit-meal__energy--mismatch {
+    background: rgba(245, 158, 11, 0.10);
+    border-color: rgba(245, 158, 11, 0.28);
+}
+.edit-meal__energy-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #4d7c0f;
+}
+.dark .edit-meal__energy-label {
+    color: #d9f99d;
+}
+.edit-meal__energy--mismatch .edit-meal__energy-label {
+    color: #b45309;
+}
+.dark .edit-meal__energy--mismatch .edit-meal__energy-label {
+    color: #fbbf24;
+}
+.edit-meal__energy-value {
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #3f6212;
+}
+.dark .edit-meal__energy-value {
+    color: #ecfccb;
+}
+.edit-meal__hint {
+    margin: -6px 2px 0;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: #71717a;
+}
+.dark .edit-meal__hint {
+    color: #a1a1aa;
+}
+.edit-meal__submit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 52px;
+    margin-top: 2px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #a3e635, #84cc16 55%, #65a30d);
+    color: #052e16;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 10px 24px -12px rgba(101, 163, 13, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition: transform 0.12s ease, box-shadow 0.18s ease, opacity 0.15s ease;
+}
+.edit-meal__submit:hover {
+    box-shadow: 0 12px 28px -10px rgba(101, 163, 13, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.edit-meal__submit:active {
+    transform: scale(0.985);
+}
+.edit-meal__submit:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+@media (min-width: 640px) {
+    .edit-meal-panel {
+        left: 0;
+        right: 0;
+        max-width: 520px;
+        margin: 0 auto;
+    }
+}
+
+/* ============ Responsive nutrition tiles across phone widths ============ */
+/* PWA screens range from ~320px (iPhone SE) to ~430px (Pro Max). Every fixed
+   px size that mattered on the tile was converted to clamp()/vw so the dashboard,
+   its ring labels, the add button and meal cards scale smoothly instead of being
+   tuned for one device. The ring diameter itself is computed in charts.js from
+   the same viewport width. */
+.nutrition-page {
+    --nutrition-gutter: clamp(6px, 2vw, 12px);
+    /* One shared column width: the header, dashboard, nav and every carousel
+       tile line up on the same left/right edges; 90vw leaves a neighbouring
+       card peeking at the screen edge. */
+    --nutrition-tile-width: clamp(268px, 90vw, 392px);
+    padding-left: var(--nutrition-gutter);
+    padding-right: var(--nutrition-gutter);
+}
+.nutrition-page .meal-carousel {
+    margin-left: calc(var(--nutrition-gutter) * -1);
+    margin-right: calc(var(--nutrition-gutter) * -1);
+    padding-left: var(--nutrition-gutter);
+    padding-right: var(--nutrition-gutter);
+}
+.nutrition-page .date-nav-wrap,
+.nutrition-page .nutrition-dashboard.glass,
+.nutrition-page .meal-nav {
+    box-sizing: border-box;
+    width: var(--nutrition-tile-width);
+    margin-left: auto;
+    margin-right: auto;
+}
+.nutrition-page .meal-nav {
+    padding-left: 0;
+    padding-right: 0;
+}
+.meal-card-slot,
+.meal-action-stack-slot,
+.meal-empty-slot,
+.daily-summary-slot,
+.ai-synergy-stack-slot {
+    width: var(--nutrition-tile-width);
+}
+@media (min-width: 640px) {
+    .nutrition-page {
+        --nutrition-tile-width: clamp(380px, 34vw, 420px);
+    }
+}
+.date-nav__label-text {
+    font-size: clamp(16px, 4.8vw, 18px);
+}
+.period-tab {
+    font-size: clamp(10px, 2.9vw, 11px);
+    padding: clamp(3px, 1vw, 4px) clamp(6px, 1.8vw, 8px);
+}
+.nutrition-dashboard.glass {
+    padding: clamp(11px, 3.4vw, 16px);
+    border-radius: clamp(20px, 6vw, 24px);
+}
+.nutrition-ring-container {
+    padding-bottom: clamp(38px, 9.6vw, 42px);
+}
+.macro-label__value {
+    font-size: clamp(11px, 3.4vw, 15px);
+}
+.macro-label__target {
+    font-size: clamp(8px, 2.3vw, 9.5px);
+}
+.macro-label__name {
+    font-size: clamp(7.5px, 2.1vw, 8.5px);
+}
+.nutrition-ring__score {
+    font-size: clamp(9px, 2.5vw, 10px);
+}
+.nutrition-ring__calories {
+    font-size: clamp(16px, 5vw, 24px);
+}
+.nutrition-ring__calories-target {
+    font-size: clamp(10px, 2.9vw, 12px);
+}
+.nutrition-ring__caption-range {
+    font-size: clamp(10px, 2.9vw, 11px);
+}
+.nutrition-ring__caption-coverage {
+    font-size: clamp(9px, 2.6vw, 10px);
+}
+.nutrition-extras {
+    gap: clamp(3px, 1vw, 6px);
+    margin-top: clamp(4px, 1.5vw, 6px);
+    padding-top: clamp(5px, 1.6vw, 7px);
+}
+.nutrition-extras__label {
+    font-size: clamp(8px, 2.2vw, 9px);
+}
+.nutrition-extras__value {
+    font-size: clamp(10px, 2.9vw, 11.5px);
+}
+.nutrition-extras__target {
+    font-size: clamp(8px, 2.3vw, 9px);
+}
+.meal-nav {
+    gap: clamp(4px, 1.5vw, 8px);
+    padding: 0.25rem clamp(4px, 2vw, 8px) 0.5rem;
+}
+.meal-nav__label {
+    font-size: clamp(10px, 2.8vw, 11px);
+    padding: 4px clamp(4px, 1.6vw, 6px);
+}
+.meal-nav__dots {
+    gap: clamp(4px, 1.5vw, 6px);
+}
+.meal-add-pill {
+    font-size: clamp(13px, 3.7vw, 15px);
+    padding: clamp(10px, 3vw, 12px) clamp(14px, 4vw, 20px);
+}
+.meal-card {
+    padding: clamp(12px, 3.5vw, 16px);
+    border-radius: clamp(14px, 4vw, 16px);
+}
+.meal-card-hero__name {
+    font-size: clamp(13.5px, 3.8vw, 15px);
+}
+.meal-card-verdict__verdict {
+    font-size: clamp(14px, 4vw, 15px);
+}
+.meal-card-verdict__lead {
+    font-size: clamp(12.5px, 3.4vw, 13px);
+}
+.meal-card-verdict__advice-text {
+    font-size: clamp(11.5px, 3.1vw, 12px);
+}
+.meal-card-nutrient__label,
+.meal-card-nutrient__status {
+    font-size: clamp(8px, 2.1vw, 9px);
+}
+.meal-card-nutrient__value {
+    font-size: clamp(10.5px, 2.9vw, 11.5px);
+}
+.daily-summary.glass {
+    padding: clamp(10px, 3vw, 12px);
+    border-radius: clamp(18px, 5vw, 24px);
+}
+.daily-summary__text {
+    font-size: clamp(12px, 3.2vw, 13px);
+}
+.daily-summary__check {
+    font-size: clamp(11.5px, 3.1vw, 12.5px);
+}
+.daily-summary__next-text {
+    font-size: clamp(11.5px, 3.1vw, 12.5px);
+}
+.daily-summary__ring-label {
+    font-size: clamp(7.5px, 2vw, 8.5px);
+}
+.daily-summary__ring-value {
+    font-size: clamp(11px, 3vw, 13px);
+}
+.daily-summary__ring-target {
+    font-size: clamp(7.5px, 2.1vw, 8.5px);
+}
+
+/* ============ Nutrient info buttons and tooltip ============ */
+.nutrient-info-btn {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    margin-left: 3px;
+    padding: 0;
+    border: 1px solid rgba(113, 113, 122, 0.55);
+    border-radius: 9999px;
+    background: transparent;
+    color: #71717a;
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 800;
+    font-style: normal;
+    line-height: 1;
+    text-transform: none;
+    letter-spacing: 0;
+    vertical-align: middle;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+/* Enlarge the touch target without changing the drawn 14px circle. */
+.nutrient-info-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+}
+.dark .nutrient-info-btn {
+    color: #a1a1aa;
+    border-color: rgba(255, 255, 255, 0.28);
+}
+.nutrient-info-btn:hover,
+.nutrient-info-btn.is-active {
+    color: #3f6212;
+    border-color: #84cc16;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .nutrient-info-btn:hover,
+.dark .nutrient-info-btn.is-active {
+    color: #d9f99d;
+    border-color: #a3e635;
+    background: rgba(163, 230, 53, 0.14);
+}
+.nutrient-info-btn:focus-visible {
+    outline: 2px solid rgba(132, 204, 22, 0.65);
+    outline-offset: 2px;
+}
+/* The label boxes must not clip the little circle or its focus ring. */
+.nutrition-ring-container .macro-label {
+    overflow: visible;
+}
+.macro-label__name {
+    align-items: center;
+    gap: 3px;
+}
+.macro-label__name .nutrient-info-btn {
+    margin-left: 1px;
+}
+.nutrition-extras__label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+}
+.nutrition-extras__label-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nutrition-extras__label .nutrient-info-btn {
+    width: 12px;
+    height: 12px;
+    margin-left: 1px;
+    font-size: 8px;
+}
+
+.nutrient-tip {
+    position: fixed;
+    z-index: 90;
+    width: min(286px, calc(100vw - 20px));
+    max-height: min(70dvh, 420px);
+    overflow-y: auto;
+    padding: 12px 13px;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    box-shadow: 0 18px 50px rgba(9, 9, 11, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    font-size: 11px;
+    line-height: 1.4;
+    touch-action: manipulation;
+    animation: nutrient-tip-in 0.16s ease-out;
+}
+.dark .nutrient-tip {
+    background: #1c1c20;
+    color: #f4f4f5;
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+@keyframes nutrient-tip-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+.nutrient-tip__title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+.nutrient-tip__role {
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    color: #52525b;
+}
+.dark .nutrient-tip__role {
+    color: #a1a1aa;
+}
+.nutrient-tip__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0 0 9px;
+}
+.nutrient-tip__row {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 6px;
+}
+.nutrient-tip__row dt {
+    margin: 0;
+    padding-top: 1px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .nutrient-tip__row dt {
+    color: #a1a1aa;
+}
+.nutrient-tip__row dd {
+    margin: 0;
+    color: #27272a;
+    font-weight: 500;
+}
+.dark .nutrient-tip__row dd {
+    color: #e4e4e7;
+}
+.nutrient-tip__sources-label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .nutrient-tip__sources-label {
+    color: #a1a1aa;
+}
+.nutrient-tip__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 9px;
+}
+.nutrient-tip__chip {
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: rgba(113, 113, 122, 0.10);
+    border: 1px solid rgba(113, 113, 122, 0.14);
+    font-size: 10px;
+    font-weight: 600;
+    color: #3f3f46;
+}
+.dark .nutrient-tip__chip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #d4d4d8;
+}
+.nutrient-tip__advice {
+    margin: 0;
+    padding: 7px 8px;
+    border-radius: 10px;
+    border-left: 2px solid #84cc16;
+    background: rgba(132, 204, 22, 0.10);
+    color: #3f3f46;
+    font-size: 10.5px;
+}
+.dark .nutrient-tip__advice {
+    background: rgba(163, 230, 53, 0.08);
+    color: #d4d4d8;
+}
+.nutrient-tip__advice strong {
+    color: #4d7c0f;
+    font-weight: 700;
+}
+.dark .nutrient-tip__advice strong {
+    color: #d9f99d;
+}
+@media (prefers-reduced-motion: reduce) {
+    .nutrient-tip {
+        animation: none;
+    }
 }

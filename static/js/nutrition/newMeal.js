@@ -230,6 +230,7 @@ bindNewMealModalEvents(modalEl) {
                 : Camera.showSentOverlay();
             this.closeNewMealModal();
             this._state.flags.scrollTargetMealId = newMealId;
+            this.clearCalendarCache();
             await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);
             await sent;
         } catch (err) {

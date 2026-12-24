@@ -111,15 +111,25 @@ def test_prompt_carries_all_five_rules(persona):
 
     # 5. exact length: the compatibility verdict is built from the two fields
     assert f"РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложения" in prompt
-    assert f'"{VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES}' not in prompt
+    assert '"ai_verdict"' not in prompt
     assert '"dish_summary"' in prompt
     assert '"dish_description"' in prompt
     assert '"recommendation"' in prompt
-    assert "dish_summary — ровно одно предложение" in prompt
-    assert "recommendation — 1-2 предложения с ровно одним советом" in prompt
+    assert "dish_summary — ровно одно короткое предложение" in prompt
+    assert "recommendation — ровно одно короткое предложение" in prompt
+    # New contract: distinct roles, plain language, fixed criteria, score scale.
+    assert "РОЛИ ПОЛЕЙ" in prompt
+    assert "ПРОСТОЙ ЯЗЫК ДЛЯ НОВИЧКА" in prompt
+    assert 'ровно 3 объекта с полями label' in prompt
+    assert '"Белок"' in prompt and '"Клетчатка"' in prompt and '"Обработка"' in prompt
+    assert "ШКАЛА ОЦЕНКИ" in prompt
+    assert "Не повторяй одну мысль в разных полях" in prompt
+    assert "Любые числа в тексте пиши цифрами, а не словами" in prompt
+    assert '"300 мл"' in prompt
+    assert '"триста миллилитров"' in prompt
 
     # the persona never overrides any of the above
-    assert "Персона влияет только на тон формулировок ai_verdict" in prompt
+    assert "Персона и манера влияют только на тон формулировок dish_summary и recommendation" in prompt
     assert "все правила оценки выше действуют в полном объёме" in prompt
 
 
@@ -148,14 +158,19 @@ def test_sarcastic_persona_teases_the_dish_with_friendly_user_jabs():
     assert "Джарвиса" not in sarcastic
 
 
-def test_dish_prompt_requires_voice_and_assessment_in_every_text_field():
+def test_dish_prompt_keeps_fields_distinct_and_plain_spoken():
     prompt = _prompt("sarcastic")
-    assert "17. ГОЛОС И ОЦЕНКА В КАЖДОМ ПОЛЕ" in prompt
-    assert "4. ОЦЕНКА И КОММЕНТАРИЙ" in prompt
-    assert "а не сухим описанием состава" in prompt
-    assert "не как перечисление увиденного на фото" in prompt
-    assert "Голос персоны и выбранные уровни тона обязательны во всех трёх текстовых полях" in prompt
-    assert "Нейтральное перечисление ингредиентов без оценки запрещено" in prompt
+    assert "1. РОЛИ ПОЛЕЙ" in prompt
+    assert "5. СУТЬ ВЕРДИКТА И ОБЪЯСНЕНИЕ" in prompt
+    assert "dish_summary — только вердикт" in prompt
+    assert "dish_description — состав и порция плюс понятное объяснение" in prompt
+    assert "recommendation — один совет" in prompt
+    assert "описание объясняет причины, но не пересказывает вердикт и не советует" in prompt
+    assert "Нейтральный тон не отменяет оценки" in prompt
+    assert "dish_description - простое понятное объяснение состава и его свойств без голоса персоны" in prompt
+    assert "высокая степень переработки и лишние жиры" in prompt
+    assert "жарка во фритюре и много соли" in prompt
+    assert "пользователь должен понять, что именно в блюде хорошо, а что плохо" in prompt
 
 
 def test_jarvis_persona_is_the_formal_assistant():

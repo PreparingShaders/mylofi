@@ -772,6 +772,9 @@ class DailySummaryResponse(BaseModel):
     available: bool = False
     generated: bool = False
     regenerated: bool = False
+    # True while the background recap is still being generated; explicit so the
+    # client never has to match the localized reason string.
+    generating: bool = False
     reason: Optional[str] = None
 
 

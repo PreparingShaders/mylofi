@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import threading
+import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -64,13 +65,20 @@ logger = logging.getLogger(__name__)
 # upper bound is enforced by a clamp (a model that drifts into an essay is cut on
 # a sentence end); the lower one is a prompt rule only, because padding a recap
 # the model already wrote well is worse than a slightly short one.
-SUMMARY_MIN_SENTENCES = 3
-SUMMARY_MAX_SENTENCES = 5
+SUMMARY_MIN_SENTENCES = 5
+SUMMARY_MAX_SENTENCES = 7
 
 # Wall-clock budget for one recap. `run_text_cascade` bounds every individual
-# model call; this bounds the cascade as a whole so the request that triggered an
-# on-demand generation always gets an answer.
-DAILY_SUMMARY_TASK_TIMEOUT = 60.0
+# model call (40s per attempt) and this bounds the cascade as a whole: a single
+# slow model must not consume the whole budget, and 150s leaves room for several
+# fallbacks in the background task. The foreground GET never waits for this -
+# it answers with the loading state and gets the result over WebSocket/polling.
+DAILY_SUMMARY_TASK_TIMEOUT = 150.0
+
+# After a background generation fails, a plain GET for the same day returns the
+# "failed" reason for this long instead of immediately enqueueing another try.
+# The user can still press the generate button (a forced run) to retry at once.
+DAILY_SUMMARY_FAILURE_COOLDOWN_SECONDS = 300.0
 
 # A day with a huge number of logged meals must not push the per-meal lines out
 # of the prompt: the totals are passed separately and carry the picture, so the
@@ -189,6 +197,71 @@ async def load_day_totals(
     }
 
 
+# (label, totals key, targets key, unit, protein_is_always_plus)
+NUTRIENT_PAIRS = (
+    ("калории", "calories", "target_calories", "ккал", False),
+    ("белки", "protein_g", "target_protein_g", "г", True),
+    ("жиры", "fat_g", "target_fat_g", "г", False),
+    ("углеводы", "carbs_g", "target_carbs_g", "г", False),
+    ("клетчатка", "fiber_g", "target_fiber_g", "г", False),
+    ("свободный сахар", "sugar_g", "target_sugar_g", "г", False),
+    ("натрий", "sodium_mg", "target_sodium_mg", "мг", False),
+)
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _comparison_context(
+    targets: Optional[Dict[str, Any]],
+    totals: Optional[Dict[str, Any]],
+) -> str:
+    """Compute consumed vs target for every tracked nutrient, in plain words.
+
+    The model is asked to reason about the day against the profile's targets;
+    handing it the already-subtracted remainder or overage removes the mental
+    arithmetic from the answer and lets the validator accept those derived
+    figures (see `_allowed_figure_sets`). Missing targets are omitted rather
+    than guessed, so a half-filled profile is graded only on what it declares.
+    """
+    if not isinstance(targets, dict) or not isinstance(totals, dict):
+        return ""
+    parts: List[str] = []
+    for label, total_key, target_key, unit, protein_plus in NUTRIENT_PAIRS:
+        target = _number(targets.get(target_key))
+        if target is None:
+            continue
+        consumed = _number(totals.get(total_key))
+        if consumed is None:
+            consumed = 0.0
+        diff = consumed - target
+        if protein_plus:
+            if diff >= 0:
+                verdict = f"цель закрыта, сверх нормы {format_amount(diff)} {unit}"
+            else:
+                verdict = f"недобор {format_amount(-diff)} {unit}"
+        elif diff > 0:
+            verdict = f"перебор +{format_amount(diff)} {unit}"
+        elif diff < 0:
+            verdict = f"осталось {format_amount(-diff)} {unit}"
+        else:
+            verdict = "ровно в норме"
+        parts.append(
+            f"{label} {format_amount(consumed)} из {format_amount(target)} {unit} ({verdict})"
+        )
+    if not parts:
+        return ""
+    return (
+        "Сверка с дневными нормами (посчитано системой, используй как данность): "
+        + "; ".join(parts)
+        + ". "
+    )
+
+
 def _meal_line(meal: Meal, tz_offset_minutes: int) -> str:
     """One prompt line per dish.
 
@@ -299,6 +372,8 @@ def build_daily_summary_prompt(
         targets_line=targets_line,
         totals_line=totals_line,
         meals_line=meals_line,
+        comparison_line=_comparison_context(targets, totals),
+        date_label=day_label(target_date),
         persona=persona,
         persona_custom_text=persona_custom_text,
         address_style=address_style,
@@ -370,58 +445,143 @@ def _sanitize_phrases(value: Any, limit: int = MAX_STRUCTURED_ITEMS) -> List[str
 _SUMMARY_NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ккал|г|мг)\b", re.IGNORECASE)
 
 
+def _allowed_figure_sets(
+    totals: Dict[str, Any],
+    targets: Optional[Dict[str, Any]] = None,
+    meals: Optional[List[Meal]] = None,
+    trends: Optional[Dict[str, Any]] = None,
+):
+    """Every figure with a unit that the narrative may legitimately quote.
+
+    The recap is a reasoning text, not just a restatement of the totals: it may
+    cite the day's totals, the profile targets, the remainder or overage those
+    produce ("осталось 2423 ккал", "перебор на 20 г"), the dishes' own macros,
+    and the historical averages it compares against. All of those are known to
+    the system; a figure outside these sets is a model invention and is rejected
+    so a cascade model gets another try.
+    """
+    kcal: set[float] = set()
+    grams: set[float] = set()
+    mg: set[float] = set()
+
+    def add(bucket: set[float], value: Any) -> None:
+        number = _number(value)
+        if number is not None:
+            bucket.add(number)
+
+    # Day totals and profile targets.
+    add(kcal, totals.get("calories"))
+    add(grams, totals.get("protein_g"))
+    add(grams, totals.get("fat_g"))
+    add(grams, totals.get("carbs_g"))
+    add(grams, totals.get("fiber_g"))
+    add(grams, totals.get("sugar_g"))
+    add(mg, totals.get("sodium_mg"))
+    if isinstance(targets, dict):
+        add(kcal, targets.get("target_calories"))
+        add(grams, targets.get("target_protein_g"))
+        add(grams, targets.get("target_fat_g"))
+        add(grams, targets.get("target_carbs_g"))
+        add(grams, targets.get("target_fiber_g"))
+        add(grams, targets.get("target_sugar_g"))
+        add(mg, targets.get("target_sodium_mg"))
+
+    # System-computed remainder / overage between today's totals and targets.
+    bucket_by_total_key = {
+        "calories": kcal,
+        "protein_g": grams,
+        "fat_g": grams,
+        "carbs_g": grams,
+        "fiber_g": grams,
+        "sugar_g": grams,
+        "sodium_mg": mg,
+    }
+    if isinstance(targets, dict):
+        for _, total_key, target_key, _, _ in NUTRIENT_PAIRS:
+            total_value = _number(totals.get(total_key))
+            target_value = _number(targets.get(target_key))
+            if total_value is None or target_value is None:
+                continue
+            add(bucket_by_total_key[total_key], abs(total_value - target_value))
+
+    # Individual dishes the narrative may cite by name and figures.
+    for meal in meals or []:
+        add(kcal, getattr(meal, "calories", None))
+        add(grams, getattr(meal, "protein_g", None))
+        add(grams, getattr(meal, "fat_g", None))
+        add(grams, getattr(meal, "carbs_g", None))
+        add(grams, getattr(meal, "fiber_g", None))
+        add(grams, getattr(meal, "sugar_g", None))
+        add(mg, getattr(meal, "sodium_mg", None))
+
+    # Historical averages from the trend context, and today's gap to them.
+    windows = trends.get("windows") if isinstance(trends, dict) else None
+    if isinstance(windows, dict):
+        avg_map = (
+            ("avg_calories", "calories", kcal),
+            ("avg_protein_g", "protein_g", grams),
+            ("avg_fat_g", "fat_g", grams),
+            ("avg_carbs_g", "carbs_g", grams),
+            ("avg_fiber_g", "fiber_g", grams),
+            ("avg_sugar_g", "sugar_g", grams),
+            ("avg_sodium_mg", "sodium_mg", mg),
+        )
+        for window in windows.values():
+            if not isinstance(window, dict):
+                continue
+            for avg_key, total_key, bucket in avg_map:
+                avg_value = _number(window.get(avg_key))
+                if avg_value is None:
+                    continue
+                add(bucket, avg_value)
+                today_value = _number(totals.get(total_key))
+                if today_value is not None:
+                    add(bucket, abs(today_value - avg_value))
+
+    return kcal, grams, mg
+
+
 def _validate_daily_summary_against_totals(
     totals: Optional[Dict[str, Any]],
     targets: Optional[Dict[str, Any]] = None,
+    meals: Optional[List[Meal]] = None,
+    trends: Optional[Dict[str, Any]] = None,
 ):
-    """Wrap the base validator and reject figures that contradict SQL totals.
+    """Wrap the base validator and reject figures that contradict the context.
 
-    The model is told to quote the exact day totals; this check enforces it for
-    any number with a unit (ккал/г/мг) against the day totals or the profile
-    targets (both are legitimate context figures, e.g. "2450 против нормы
-    2000"). A mismatching answer is rejected so the cascade tries another
-    model instead of showing a card whose text contradicts the ring.
+    Every number with a unit (ккал/г/мг) must belong to the known context: day
+    totals, profile targets, a dish's macros, the historical averages, or a
+    simple remainder/overage the system itself computed from those. A figure
+    outside that whitelist is rejected so the cascade tries another model
+    instead of showing a card that contradicts the ring.
     """
     def validate(result: Dict[str, Any]) -> Dict[str, Any]:
         result = _validate_daily_summary(result)
         if not totals:
             return result
         text = result["summary_text"]
+        kcal_values, gram_values, mg_values = _allowed_figure_sets(
+            totals, targets, meals, trends
+        )
 
-        def numeric(source: Optional[Dict[str, Any]], key: str) -> Optional[float]:
-            if not source:
-                return None
-            try:
-                return float(source.get(key)) if source.get(key) is not None else None
-            except (TypeError, ValueError):
-                return None
-
-        kcal_values = [
-            v for v in (numeric(totals, "calories"), numeric(targets, "target_calories"))
-            if v is not None
-        ]
-        gram_values = [
-            v for key in ("protein_g", "fat_g", "carbs_g", "fiber_g", "sugar_g")
-            for v in (numeric(totals, key), numeric(targets, f"target_{key}"))
-            if v is not None
-        ]
-        mg_values = [
-            v for v in (numeric(totals, "sodium_mg"), numeric(targets, "target_sodium_mg"))
-            if v is not None
-        ]
+        def matches(value: float, allowed: set[float], floor: float, fraction: float) -> bool:
+            return any(
+                abs(value - candidate) <= max(floor, candidate * fraction)
+                for candidate in allowed
+            )
 
         for raw_number, unit in _SUMMARY_NUMBER_RE.findall(text):
             value = float(raw_number.replace(",", "."))
             unit = unit.lower()
             if unit == "ккал":
-                if kcal_values and not any(abs(value - v) <= max(25.0, v * 0.04) for v in kcal_values):
-                    raise ValueError("summary_text calorie figure does not match day totals")
+                if kcal_values and not matches(value, kcal_values, 25.0, 0.04):
+                    raise ValueError("summary_text calorie figure does not match the day context")
             elif unit == "мг":
-                if mg_values and not any(abs(value - v) <= max(60.0, v * 0.06) for v in mg_values):
-                    raise ValueError("summary_text sodium figure does not match day totals")
+                if mg_values and not matches(value, mg_values, 60.0, 0.06):
+                    raise ValueError("summary_text sodium figure does not match the day context")
             else:
-                if gram_values and not any(abs(value - v) <= max(2.0, v * 0.06) for v in gram_values):
-                    raise ValueError("summary_text gram figure does not match day totals")
+                if gram_values and not matches(value, gram_values, 2.0, 0.06):
+                    raise ValueError("summary_text gram figure does not match the day context")
         return result
 
     return validate
@@ -505,7 +665,7 @@ async def generate_daily_summary_payload(
     )
     result = await run_text_cascade(
         prompt,
-        _validate_daily_summary_against_totals(totals, targets),
+        _validate_daily_summary_against_totals(totals, targets, meals, trends),
         timeout=DAILY_SUMMARY_TASK_TIMEOUT,
     )
     # In the in-memory result only: the stored row is written from named fields,
@@ -557,6 +717,7 @@ async def store_daily_summary(
     # Resolved once here, so the recap keeps the voice it was actually written in
     # even if the profile changes later - the same reason meals carry their persona.
     summary.ai_persona = normalize_persona(user.ai_persona)
+    summary.prompt_version = payload.get("prompt_version") or DAILY_PROMPT_VERSION
     summary.updated_at = utcnow()
 
     try:
@@ -632,7 +793,9 @@ async def write_daily_summary(
         f"[AI Summary] Day {target_date} summarised for user {user.id} "
         f"from {len(meals)} meal(s), score {payload['overall_score']}"
     )
-    return await store_daily_summary(db, user, target_date, payload)
+    summary = await store_daily_summary(db, user, target_date, payload)
+    _clear_daily_summary_failed(user.id, target_date)
+    return summary
 
 
 def _details_json(payload: Dict[str, Any]) -> Optional[str]:
@@ -694,6 +857,7 @@ def _summary_payload(
         "available": available,
         "generated": generated,
         "regenerated": regenerated,
+        "generating": reason == REASON_GENERATING,
         "reason": reason,
     }
 
@@ -705,6 +869,34 @@ def _summary_payload(
 # lock, and the caller is answered immediately with `reason: "generating"`.
 _daily_summary_locks: Dict[tuple[int, date], "asyncio.Lock"] = {}
 _daily_summary_locks_guard = threading.Lock()
+
+# Recent background failures, keyed like the locks. Purely in-memory: it is a
+# short cooldown so a failed day does not get auto-retried on every GET, while
+# an explicit regenerate still bypasses it.
+_daily_summary_failures: Dict[tuple[int, date], float] = {}
+_daily_summary_failures_guard = threading.Lock()
+
+
+def _mark_daily_summary_failed(user_id: int, target_date: date) -> None:
+    with _daily_summary_failures_guard:
+        _daily_summary_failures[(user_id, target_date)] = time.monotonic()
+
+
+def _clear_daily_summary_failed(user_id: int, target_date: date) -> None:
+    with _daily_summary_failures_guard:
+        _daily_summary_failures.pop((user_id, target_date), None)
+
+
+def _recent_daily_summary_failure(user_id: int, target_date: date) -> bool:
+    key = (user_id, target_date)
+    with _daily_summary_failures_guard:
+        marked_at = _daily_summary_failures.get(key)
+        if marked_at is None:
+            return False
+        if time.monotonic() - marked_at > DAILY_SUMMARY_FAILURE_COOLDOWN_SECONDS:
+            _daily_summary_failures.pop(key, None)
+            return False
+        return True
 
 # Holds the in-flight background tasks so they are not garbage-collected mid-run.
 _daily_summary_tasks: set["asyncio.Task"] = set()
@@ -757,25 +949,30 @@ async def _generate_daily_summary_background(
     generations of the same day.
     """
     lock = _get_daily_summary_lock(user_id, target_date)
+    has_user = False
     try:
         async with lock:
             async with async_session_maker() as db:
                 user = await db.get(User, user_id)
                 if user is None:
                     return
+                has_user = True
                 # Another writer (batch pass, a forced run) may have landed while
                 # we waited for the lock: keep the stored recap if so.
                 if await get_daily_summary(db, user_id, target_date) is None:
                     await write_daily_summary(db, user, target_date, tz_offset_minutes)
-            # Notify regardless of outcome: the client re-reads and renders
-            # whatever is now stored (a recap, or the not-finished/no-meals line).
-            await _notify_daily_summary_ready(user_id, target_date)
     except Exception as e:
+        _mark_daily_summary_failed(user_id, target_date)
         logger.exception(
             f"[AI Summary] Background day {target_date} for user {user_id} failed: {e}"
         )
     finally:
         _release_daily_summary_lock(user_id, target_date)
+        # Notify regardless of outcome: the client re-reads and renders whatever
+        # is now stored (a recap, a no-meals line, or the failed state), so it
+        # never stays on the loading state because a background run failed.
+        if has_user:
+            await _notify_daily_summary_ready(user_id, target_date)
 
 
 def _schedule_daily_summary_background(
@@ -880,6 +1077,12 @@ async def get_or_create_daily_summary(
     # trigger) stays synchronous below. A generation already running for this day
     # is not duplicated.
     if not force:
+        # A recent failure must not be auto-retried on every GET: show the failed
+        # state instead, while the regenerate button still triggers a fresh run.
+        if _recent_daily_summary_failure(user.id, target_date):
+            return _summary_payload(
+                None, target_date, available=False, reason=REASON_FAILED, totals=totals
+            )
         # A day with nothing analysed has nothing to recap: answer that straight
         # away instead of scheduling a background task that would produce no row
         # and leave the card "generating" forever.
@@ -889,10 +1092,16 @@ async def get_or_create_daily_summary(
                 None, target_date, available=False, reason=REASON_NO_MEALS, totals=totals
             )
         lock = _get_daily_summary_lock(user.id, target_date)
-        if not lock.locked():
-            # Persist the job first (survives a restart), then kick it in-process.
-            from app.services.job_queue import enqueue_job, run_job
+        from app.services.job_queue import (
+            enqueue_job,
+            has_active_daily_summary_job,
+            run_job,
+        )
 
+        if not lock.locked() and not await has_active_daily_summary_job(
+            db, user.id, target_date
+        ):
+            # Persist the job first (survives a restart), then kick it in-process.
             job_id = await enqueue_job(
                 db,
                 "daily_summary",
@@ -914,6 +1123,7 @@ async def get_or_create_daily_summary(
     except Exception as e:
         # The failing statement may have left the session mid-transaction; the
         # rollback keeps this session usable for the rest of the request.
+        _mark_daily_summary_failed(user.id, target_date)
         logger.exception(f"[AI Summary] Day {target_date} failed for user {user.id}: {e}")
         await db.rollback()
         if existing is not None:

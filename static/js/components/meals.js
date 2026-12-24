@@ -8,6 +8,7 @@
 import { Utils } from '../utils.js';
 import { DB } from '../db.js';
 import { escapeHtml } from '../html.js';
+import { buildSummaryProseSegments } from '../nutrition/summary-prose.js';
 
 /**
  * Unified meal type configuration - single source of truth for labels and icons.
@@ -75,15 +76,24 @@ export const mealComponents = {
      * the score sits in the verdict header, on the card background, and a black
      * pill there read as a system badge floating over a white card.
      */
+    /**
+     * Plain-spoken verdict for a meal score, so a non-expert does not have to
+     * translate "5/10" into "нормальная это еда или нет". The four bands match
+     * the prompt's scoring scale and share one tone with the score chip.
+     */
+    mealQualityMeta(score) {
+        const value = Number(score);
+        if (!Number.isFinite(value) || value <= 0) return { tone: 'none', label: '' };
+        if (value >= 8) return { tone: 'good', label: 'Хороший выбор' };
+        if (value >= 6) return { tone: 'ok', label: 'Нормальный выбор' };
+        if (value >= 4) return { tone: 'warn', label: 'Спорный выбор' };
+        return { tone: 'low', label: 'Не лучший выбор' };
+    },
+
     qualityBadge(score) {
         const value = Utils.qualityScoreFromAI(score);
-        // The grade carries the same three-state language as the advice strip:
-        // green reads as a good choice, amber as a warning, red as a violation.
-        // The thresholds are deliberately coarse - a score is a signal, not a
-        // measurement - and an unscored meal stays neutral instead of borrowing
-        // a colour it has not earned.
-        const tone = value === null ? 'none' : (value >= 8 ? 'good' : (value >= 6 ? 'warn' : 'low'));
-        const baseClasses = `meal-card-quality meal-card-quality--${tone} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums font-medium`;
+        const meta = this.mealQualityMeta(value);
+        const baseClasses = `meal-card-quality meal-card-quality--${meta.tone} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums font-medium`;
         if (value === null) {
             return `<span class="${baseClasses}" aria-label="ИИ-качество не рассчитано">✦ ИИ —<span class="opacity-60">/10</span></span>`;
         }
@@ -172,7 +182,7 @@ export const mealComponents = {
             return {
                 tone: 'warn',
                 label: 'Почти лимит',
-                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit}`,
+                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit} · осталось ${fmt(Math.max(0, near.limit - near.value))} ${near.unit}`,
             };
         }
 
@@ -217,58 +227,115 @@ export const mealComponents = {
     },
 
     /**
-     * Compact row of the nutrients beyond KBZhU that the analysis actually
-     * stores: fibre, free sugars and sodium. Values are omitted when the
-     * analysis has none, so an older meal does not print a row of zeroes. Sugar
-     * and sodium take their tone from this dish's own share of the daily
-     * ceiling, not from the day total: a 9 g sugar pill must not turn red
-     * because a dessert earlier in the day used up the budget, while a single
-     * very sweet or very salty dish is still worth flagging on its own.
+     * Structured "Пищевая ценность" strip for the meal card: fibre, free sugars
+     * and sodium, each shown as "fact / daily norm" plus a plain status word
+     * ("мало", "в норме", "много", "перебор"). Giving every number a target
+     * and a verdict turns a cryptic line of figures into something a non-expert
+     * can read; a nutrient the analysis did not return is omitted rather than
+     * printed as a zero. Sugar and sodium are judged against the dish's own
+     * share of the daily ceiling, not the running day total.
      */
     mealExtraNutrients(meal, context) {
         if (!meal) return '';
         const limits = this.extraNutrientTargets(context?.targets || {});
-        const sugarLimit = limits.sugar;
-        const sodiumLimit = limits.sodium;
-        const toneFor = (value, limit) => {
-            if (!limit || !Number.isFinite(value)) return '';
-            const ratio = value / limit;
-            return ratio >= 0.5 ? 'low' : (ratio >= 0.35 ? 'warn' : '');
+        const num = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? parsed : null;
         };
-        const item = (label, value, unit, tone, title = '') => `
-            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}"${title ? ` title="${escapeHtml(title)}"` : ''}>
-                <span class="meal-card-nutrient__label">${escapeHtml(label)}</span>
-                <span class="meal-card-nutrient__value">${Math.round(value)} ${escapeHtml(unit)}</span>
-            </span>
-        `;
+        const fmt = (value, unit) => {
+            const rounded = unit === 'мг' ? Math.round(value) : Math.round(value * 10) / 10;
+            const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+            return `${text} ${unit}`;
+        };
 
-        const items = [];
-        const fiber = Number(meal.fiber_g);
-        if (Number.isFinite(fiber) && fiber > 0) items.push(item('Клетчатка', fiber, 'г', ''));
-        const sugar = Number(meal.sugar_g);
-        if (Number.isFinite(sugar) && sugar > 0) {
-            items.push(item(
-                'Сахар',
-                sugar,
-                'г',
-                toneFor(sugar, sugarLimit),
-                'Свободный (добавленный) сахар',
-            ));
+        const entries = [];
+        const fiber = num(meal.fiber_g);
+        if (fiber !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.fiber > 0) {
+                const ratio = fiber / limits.fiber;
+                if (ratio < 0.2) { status = 'мало'; tone = 'low'; }
+                else if (ratio < 0.85) { status = 'мало'; tone = 'warn'; }
+                else { status = 'норма'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Клетчатка',
+                value: fiber,
+                unit: 'г',
+                target: limits.fiber > 0 ? limits.fiber : null,
+                status,
+                tone,
+                title: 'Клетчатка за день: норма из расчёта 14 г на 1000 ккал',
+            });
         }
-        const sodium = Number(meal.sodium_mg);
-        if (Number.isFinite(sodium) && sodium > 0) {
-            items.push(item('Натрий', sodium, 'мг', toneFor(sodium, sodiumLimit)));
+
+        const sugar = num(meal.sugar_g);
+        if (sugar !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.sugar > 0) {
+                const ratio = sugar / limits.sugar;
+                if (ratio > 1) { status = 'перебор'; tone = 'low'; }
+                else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
+                else { status = 'немного'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Сахар',
+                value: sugar,
+                unit: 'г',
+                target: limits.sugar > 0 ? limits.sugar : null,
+                status,
+                tone,
+                title: 'Свободный (добавленный) сахар за день',
+            });
         }
-        if (!items.length) return '';
-        // A plain separated line, not pills: these are reference numbers, and
-        // pill chrome made them compete with the advice and the score badges.
-        const separator = '<span class="meal-card-nutrients__sep" aria-hidden="true">·</span>';
-        return `<div class="meal-card-nutrients">${items.join(separator)}</div>`;
+
+        const sodium = num(meal.sodium_mg);
+        if (sodium !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.sodium > 0) {
+                const ratio = sodium / limits.sodium;
+                if (ratio > 1) { status = 'перебор'; tone = 'low'; }
+                else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
+                else { status = 'немного'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Натрий',
+                value: sodium,
+                unit: 'мг',
+                target: limits.sodium > 0 ? limits.sodium : null,
+                status,
+                tone,
+                title: 'Натрий за день (верхняя граница)',
+            });
+        }
+
+        if (!entries.length) return '';
+        return `
+            <div class="meal-card-nutrients">
+                <p class="meal-card-nutrients__title">Пищевая ценность</p>
+                <div class="meal-card-nutrients__grid">
+                    ${entries.map((entry) => `
+                        <div class="meal-card-nutrient ${entry.tone ? `meal-card-nutrient--${entry.tone}` : ''}"${entry.title ? ` title="${escapeHtml(entry.title)}"` : ''}>
+                            <div class="meal-card-nutrient__head">
+                                <span class="meal-card-nutrient__label">${escapeHtml(entry.label)}</span>
+                                ${entry.status ? `<span class="meal-card-nutrient__status">${escapeHtml(entry.status)}</span>` : ''}
+                            </div>
+                            <span class="meal-card-nutrient__value">${escapeHtml(fmt(entry.value, entry.unit))}${entry.target ? `<span class="meal-card-nutrient__target"> / ${escapeHtml(fmt(entry.target, entry.unit))}</span>` : ''}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
     },
 
     /**
-     * Parse quality_reason JSON and render the metrics as a single dense row of
-     * score pills, so a whole AI verdict fits in one line of the meal card.
+     * Parse quality_reason JSON and render the three criteria as compact score
+     * chips. The card only ever shows the first three (the validator caps the
+     * stored list too), so no "+1" chip competes with the actual grades.
      * Falls back to plain text if JSON parsing fails.
      */
     qualityMetrics(qualityReason, { limit = 3 } = {}) {
@@ -282,7 +349,6 @@ export const mealComponents = {
         if (!Array.isArray(metrics) || metrics.length === 0) return '';
         const maxScore = 10;
         const shown = metrics.slice(0, limit);
-        const overflow = metrics.length > shown.length ? metrics.length - shown.length : 0;
 
         return `
             <div class="meal-card-metrics">
@@ -297,7 +363,6 @@ export const mealComponents = {
                         </span>
                     `;
                 }).join('')}
-                ${overflow > 0 ? `<span class="meal-card-metric meal-card-metric--more">+${overflow}</span>` : ''}
             </div>
         `;
     },
@@ -435,26 +500,111 @@ export const mealComponents = {
      * Escaping happens per fragment, around the highlighted spans, so a quote
      * or an apostrophe can never be turned into an entity mid-highlight.
      */
-    dailySummaryProse(text) {
-        const raw = String(text ?? '');
-        if (!raw) return '';
+    dailySummaryProse(text, context = {}) {
+        const segments = buildSummaryProseSegments(text, context);
+        if (!segments.length) return '';
+        return segments.map((segment) => {
+            if (segment.type === 'number') {
+                return `<span class="daily-summary__num daily-summary__num--${segment.tone}">${escapeHtml(segment.text)}</span>`;
+            }
+            return escapeHtml(segment.text);
+        }).join('');
+    },
 
-        // A figure plus its optional unit: thousands may be grouped with a
-        // space, decimals may use a comma or a dot, and a single-letter unit
-        // must not swallow the first letter of the next word.
-        const pattern = /(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(\s?(?:ккал|мг|кг|мл|г)(?![а-яё])|\s?%)?/gi;
-        const parts = [];
-        let cursor = 0;
+    /**
+     * One metric tile of the daily recap: a compact donut whose fill is the
+     * share of the day's target, with label, consumed value and target stacked
+     * in the middle. Four of them fit one row on a phone, matching the reference
+     * card layout without borrowing the dashboard's larger ring.
+     */
+    dailySummaryRing({ label, value, target, unit = '', tone = 'calories', format = (v) => Math.round(v).toLocaleString('ru-RU') }) {
+        const safeNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+        const consumed = safeNum(value);
+        const goal = safeNum(target);
+        const ratio = goal > 0 ? Math.max(0, Math.min(1, consumed / goal)) : 0;
+        const radius = 30;
+        const circumference = 2 * Math.PI * radius;
+        const offset = circumference * (1 - ratio);
+        const valueText = format(consumed);
+        const targetText = goal > 0 ? format(goal) : null;
+        const unitMarkup = unit ? `<span class="daily-summary__ring-unit"> ${escapeHtml(unit)}</span>` : '';
+        const targetMarkup = unit ? ` ${unit}` : '';
+        const aria = `${label}: ${valueText}${unit ? ` ${unit}` : ''}${targetText ? ` из ${targetText}${unit ? ` ${unit}` : ''}` : ''}`;
+        return `
+            <div class="daily-summary__ring daily-summary__ring--${tone}" role="img" aria-label="${escapeHtml(aria)}">
+                <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <circle class="daily-summary__ring-track" cx="36" cy="36" r="${radius}" />
+                    <circle class="daily-summary__ring-arc" cx="36" cy="36" r="${radius}"
+                            stroke-dasharray="${circumference.toFixed(2)}"
+                            stroke-dashoffset="${offset.toFixed(2)}"
+                            transform="rotate(-90 36 36)" />
+                </svg>
+                <span class="daily-summary__ring-center">
+                    <span class="daily-summary__ring-label">${escapeHtml(label)}</span>
+                    <span class="daily-summary__ring-value">${escapeHtml(valueText)}${unitMarkup}</span>
+                    ${targetText ? `<span class="daily-summary__ring-target">из ${escapeHtml(targetText)}${escapeHtml(targetMarkup)}</span>` : ''}
+                </span>
+            </div>
+        `;
+    },
 
-        for (const match of raw.matchAll(pattern)) {
-            const index = match.index ?? 0;
-            if (index > cursor) parts.push(escapeHtml(raw.slice(cursor, index)));
-            parts.push(`<span class="daily-summary__num">${escapeHtml(match[0])}</span>`);
-            cursor = index + match[0].length;
-        }
+    dailySummaryRings(totals, targets) {
+        if (!totals || !targets) return '';
+        const safeNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+        const num = (v) => Math.round(safeNum(v)).toLocaleString('ru-RU');
+        const ring = (label, value, target, unit, tone) =>
+            this.dailySummaryRing({ label, value, target, unit, tone, format: num });
+        const targetProtein = targets.target_protein ?? targets.target_protein_g;
+        const targetFat = targets.target_fat ?? targets.target_fat_g;
+        const targetCarbs = targets.target_carbs ?? targets.target_carbs_g;
+        return `
+            <div class="daily-summary__rings">
+                ${ring('Ккал', totals.calories, targets.target_calories, '', 'calories')}
+                ${ring('Белки', totals.protein_g, targetProtein, 'г', 'protein')}
+                ${ring('Жиры', totals.fat_g, targetFat, 'г', 'fat')}
+                ${ring('Углеводы', totals.carbs_g, targetCarbs, 'г', 'carbs')}
+            </div>
+        `;
+    },
 
-        parts.push(escapeHtml(raw.slice(cursor)));
-        return parts.join('');
+    dailySummaryCheckIcon(tone) {
+        const paths = {
+            good: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+            warn: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+            risk: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+        };
+        return `<svg class="daily-summary__check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[tone] || paths.warn}</svg>`;
+    },
+
+    /**
+     * One flat checklist of what went well and where the miscalculation was:
+     * green check for strengths, orange warning for attention items, red
+     * warning for what directly fights the goal. Duplicates across lists are
+     * collapsed so the same flaw is not printed twice.
+     */
+    dailySummaryChecklist(strengths, attention, risks) {
+        const items = [
+            ...strengths.map((text) => ({ text, tone: 'good' })),
+            ...attention.map((text) => ({ text, tone: 'warn' })),
+            ...risks.map((text) => ({ text, tone: 'risk' })),
+        ];
+        const seen = new Set();
+        const unique = items.filter((item) => {
+            const key = item.text.toLocaleLowerCase('ru-RU');
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+        if (!unique.length) return '';
+        return `
+            <ul class="daily-summary__checklist">
+                ${unique.map((item) => `
+                    <li class="daily-summary__check daily-summary__check--${item.tone}">
+                        ${this.dailySummaryCheckIcon(item.tone)}
+                        <span class="daily-summary__check-text">${escapeHtml(item.text)}</span>
+                    </li>`).join('')}
+            </ul>
+        `;
     },
 
     /**
@@ -471,24 +621,18 @@ export const mealComponents = {
      * refresh glyph that re-reads the day (`force=true`). A day still being
      * eaten never offers either.
      *
-     * `payload` is the /nutrition/daily-summary response. The options are
-     * the controller's own words for the day the card is about, so the card can
-     * never name a different date than the one it was asked for: `dateLabel`
-     * (which is "Итог • 3 окт" while the header says "Сегодня"),
-     * `allowGenerate` - the controller's verdict that the day is finished -
-     * `generateLabel` for the trigger, so the button reads "Сформировать итог за
-     * вчера" when that is the day it writes.
+     * A recap written with the structured sections renders the reference layout:
+     * goal status, four day rings, a flat plus/mistake checklist, tomorrow's
+     * plan, and the full narrative breakdown (with fibre, sugar and sodium
+     * figures) folded behind one disclosure row. Older prose-only rows keep the
+     * previous layout: goal status and the paragraph in the open.
      *
-     * A recap written with the structured sections leads with the day's goal
-     * status and three tone-coded lists, and keeps the prose (the only place
-     * with exact figures) one tap away instead of printing it as a wall of
-     * text. A recap written before the sections existed has nothing else to
-     * show, so it keeps the prose layout.
+     * `payload` is the /nutrition/daily-summary response. `dateLabel` names the
+     * day ("3 окт"), `allowGenerate` is the controller's verdict that the day
+     * is finished, `generateLabel` drives the empty-state button.
      *
      * `retry` turns the empty state into "could not load" with a reload
-     * trigger. It is used when the payload never arrived at all, which is a
-     * different situation from a day that has no recap to show: the card must
-     * stay on screen either way.
+     * trigger, for a payload that never arrived at all.
      */
     dailySummaryCard(payload = {}, { dateLabel = '', allowGenerate = false, generateLabel = 'Сформировать итог дня', targets = null, retry = false } = {}) {
         const available = payload?.available === true;
@@ -500,9 +644,6 @@ export const mealComponents = {
         // second precision.
         const scoreText = hasScore ? score.toFixed(1) : null;
 
-        // Tone-coded sections the model writes next to the prose. Every one is
-        // optional: a recap stored before the sections existed keeps the prose
-        // layout instead of rendering empty headings.
         const phrases = (value) => (Array.isArray(value) ? value : [])
             .filter((item) => typeof item === 'string' && item.trim())
             .map((item) => item.trim());
@@ -510,16 +651,16 @@ export const mealComponents = {
         const attention = phrases(payload.attention);
         const risks = phrases(payload.risks);
         const nextStep = typeof payload.next_step === 'string' ? payload.next_step.trim() : '';
+        const hasStructure = available && Boolean(
+            strengths.length || attention.length || risks.length || nextStep
+        );
 
         const goalStatus = available ? this.dailySummaryGoal(payload.totals, targets) : null;
-        const sections = available
-            ? [
-                  this.dailySummarySection('Что получилось', strengths, 'success'),
-                  this.dailySummarySection('На что обратить внимание', attention, 'warning'),
-                  this.dailySummarySection('Что мешает цели', risks, 'risk'),
-              ].filter(Boolean).join('')
+        const ringsHtml = hasStructure ? this.dailySummaryRings(payload.totals, targets) : '';
+        const checklistHtml = hasStructure
+            ? this.dailySummaryChecklist(strengths, attention, risks)
             : '';
-        const nextStepBlock = available && nextStep
+        const nextStepBlock = hasStructure && nextStep
             ? `
                 <div class="daily-summary__next daily-summary__next--${goalStatus?.tone || 'neutral'}">
                     ${this.mealAdviceIcon('neutral')}
@@ -536,7 +677,7 @@ export const mealComponents = {
                 <span class="daily-summary__title min-w-0 truncate">
                     Итог дня
                 </span>
-                ${dateLabel ? `<span class="daily-summary__date min-w-0 truncate">${escapeHtml(dateLabel)}</span>` : ''}
+                ${dateLabel ? `<span class="daily-summary__date min-w-0 truncate">· ${escapeHtml(dateLabel)}</span>` : ''}
                 ${available && scoreText
                     ? `<span class="daily-summary__score ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
                     : ''}
@@ -553,19 +694,25 @@ export const mealComponents = {
             const reason = typeof payload.reason === 'string' && payload.reason.trim()
                 ? payload.reason.trim()
                 : 'Нет данных за день';
-            // The empty state carries at most one trigger: generate the recap of
-            // a finished day, or (when the payload never arrived) reload it.
-            const action = allowGenerate
-                ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
+            const isGenerating = payload?.generating === true
+                || payload?.reason === 'generating'
+                || payload?.reason === 'Формируем итог дня...';
+            // While the recap is being generated there is nothing to press;
+            // otherwise the empty state carries at most one trigger: generate
+            // the recap of a finished day, or reload when it never arrived.
+            const action = isGenerating
+                ? ''
+                : allowGenerate
+                    ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
                               <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                               <span>${escapeHtml(generateLabel)}</span>
                           </button>`
-                : retry
-                    ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
+                    : retry
+                        ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
                               <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-2.64-6.36M21 3v6h-6"/></svg>
                               <span>Повторить</span>
                           </button>`
-                    : '';
+                        : '';
             return `
                 <section class="daily-summary daily-summary--empty glass rounded-3xl" aria-label="Итог дня">
                     ${head}
@@ -575,30 +722,29 @@ export const mealComponents = {
             `;
         }
 
-        // The prose still carries every figure, but it no longer greets the user:
-        // when there are structured sections to read, the paragraph folds behind
-        // one disclosure row - the same move the meal card makes with its
-        // composition note. A recap written before the sections existed has
+        // The narrative carries every figure (including fibre, sugar and sodium)
+        // and sits behind one quiet disclosure row once the card has a
+        // structured verdict. A recap written before the sections existed has
         // nothing else to show, so its prose stays open.
-        const hasStructure = Boolean(sections);
         const proseBlock = hasStructure
             ? `
                 <details class="daily-summary__details">
                     <summary class="daily-summary__details-toggle">
-                        <span>Подробный разбор с цифрами</span>
+                        <span>Подробный разбор от ИИ</span>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </summary>
-                    <p class="daily-summary__text">${this.dailySummaryProse(text)}</p>
+                    <p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>
                 </details>
             `
-            : `<p class="daily-summary__text">${this.dailySummaryProse(text)}</p>`;
+            : `<p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>`;
 
         return `
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">
                 ${head}
                 <div class="daily-summary__content">
                     ${goalStatus ? this.dailySummaryGoalRow(goalStatus) : ''}
-                    ${sections ? `<div class="daily-summary__sections">${sections}</div>` : ''}
+                    ${ringsHtml}
+                    ${checklistHtml}
                     ${nextStepBlock}
                     ${proseBlock}
                 </div>
@@ -607,25 +753,82 @@ export const mealComponents = {
     },
 
     /**
-     * Day-level goal status for the recap: the same check the meal cards use,
-     * fed with the day's totals instead of the running sum through one dish.
-     * `mealGoalStatus` already treats protein as a plus rather than a limit and
-     * derives the fibre/sugar/sodium ceilings, so the recap and the meals can
-     * never grade the same day differently. Returns null when the profile has no
-     * targets, in which case the card simply omits the row.
+     * Day-level goal status for the recap: a day-specific reading of the same
+     * targets the meal cards use. Limits are checked first (calories, fat,
+     * carbs, sugar, sodium; protein is a plus and never an overage), then a
+     * calorie deficit deep enough to matter, then near-limit macros, and only
+     * then the in-target state. Returns null when the profile has no targets.
      */
     dailySummaryGoal(totals, targets) {
         if (!totals || !targets) return null;
         const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
-        const after = {
-            calories: num(totals.calories),
-            protein: num(totals.protein_g),
-            fat: num(totals.fat_g),
-            carbs: num(totals.carbs_g),
-            sugar: num(totals.sugar_g),
-            sodium: num(totals.sodium_mg),
+        const fmt = (value) => Math.round(num(value)).toLocaleString('ru-RU');
+        const targetCalories = num(targets.target_calories);
+        const targetProtein = num(targets.target_protein ?? targets.target_protein_g);
+        const targetFat = num(targets.target_fat ?? targets.target_fat_g);
+        const targetCarbs = num(targets.target_carbs ?? targets.target_carbs_g);
+        if (!targetCalories && !targetProtein && !targetFat && !targetCarbs) return null;
+
+        const calories = num(totals.calories);
+        const extraLimits = this.extraNutrientTargets(targets);
+        const checks = [];
+        const addCheck = (label, limit, unit, value) => {
+            if (!limit || !Number.isFinite(value)) return;
+            checks.push({ label, limit, unit, value, ratio: value / limit });
         };
-        return this.mealGoalStatus(after, { targets, after });
+        addCheck('Калории', targetCalories, 'ккал', calories);
+        addCheck('Жиры', targetFat, 'г', num(totals.fat_g));
+        addCheck('Углеводы', targetCarbs, 'г', num(totals.carbs_g));
+        if (extraLimits.sugar) addCheck('Сахар', extraLimits.sugar, 'г', num(totals.sugar_g));
+        addCheck('Натрий', extraLimits.sodium, 'мг', num(totals.sodium_mg));
+
+        const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
+        const over = worst(checks.filter((c) => c.ratio > 1));
+        if (over) {
+            const surplus = fmt(over.value - over.limit);
+            return {
+                tone: 'low',
+                label: 'Выше нормы',
+                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${surplus} ${over.unit})`,
+            };
+        }
+
+        if (targetCalories > 0) {
+            const remaining = targetCalories - calories;
+            const ratio = calories / targetCalories;
+            if (ratio < 0.7) {
+                return {
+                    tone: 'warn',
+                    label: 'Глубокий дефицит',
+                    detail: `осталось ${fmt(Math.max(0, remaining))} ккал`,
+                };
+            }
+            if (ratio < 0.85) {
+                return {
+                    tone: 'warn',
+                    label: 'Умеренный дефицит',
+                    detail: `осталось ${fmt(Math.max(0, remaining))} ккал`,
+                };
+            }
+        }
+
+        const near = worst(checks.filter((c) => c.label !== 'Калории' && c.ratio >= 0.85));
+        if (near) {
+            return {
+                tone: 'warn',
+                label: 'Почти лимит',
+                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit} · осталось ${fmt(Math.max(0, near.limit - near.value))} ${near.unit}`,
+            };
+        }
+
+        const remaining = [];
+        if (targetCalories) remaining.push(`${fmt(Math.max(0, targetCalories - calories))} ккал`);
+        if (targetProtein) remaining.push(`${fmt(Math.max(0, targetProtein - num(totals.protein_g)))} г белка`);
+        return {
+            tone: 'good',
+            label: 'В рамках цели',
+            detail: remaining.length ? `осталось ${remaining.join(' · ')}` : 'дневные лимиты не превышены',
+        };
     },
 
     /** One-line goal status on the recap, visually identical to the meal card's. */
@@ -637,27 +840,6 @@ export const mealComponents = {
                 <span class="daily-summary__goal-label">${escapeHtml(status.label)}</span>
                 <span class="daily-summary__goal-detail">${escapeHtml(status.detail)}</span>
             </div>
-        `;
-    },
-
-    /**
-     * One tone-coded section of the recap: a quiet uppercase heading and short
-     * one-line findings. The dot, not the heading colour alone, carries the tone
-     * so the list stays scannable at a glance.
-     */
-    dailySummarySection(title, items, tone) {
-        if (!Array.isArray(items) || items.length === 0) return '';
-        return `
-            <section class="daily-summary__section daily-summary__section--${tone}">
-                <p class="daily-summary__section-title">${escapeHtml(title)}</p>
-                <ul class="daily-summary__list">
-                    ${items.map((item) => `
-                        <li class="daily-summary__item">
-                            <span class="daily-summary__dot" aria-hidden="true"></span>
-                            <span class="daily-summary__item-text">${escapeHtml(item)}</span>
-                        </li>`).join('')}
-                </ul>
-            </section>
         `;
     },
 
@@ -895,9 +1077,13 @@ export const mealComponents = {
         title = 'Питание',
         tabs = '',
         body = '',
+        tone = 'neutral',
     } = {}) {
+        const toneClass = typeof tone === 'string' && tone !== 'neutral'
+            ? ` nutrition-dashboard--${tone}`
+            : '';
         return `
-            <div class="nutrition-dashboard glass rounded-3xl p-3.5 shadow-xl" role="region" aria-label="Панель питания">
+            <div class="nutrition-dashboard glass rounded-3xl p-3.5 shadow-xl${toneClass}" data-nutrition-tone="${escapeHtml(tone)}" role="region" aria-label="Панель питания">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                     <h3 class="text-[11px] font-semibold text-surface-500 dark:text-surface-400 uppercase tracking-wider truncate">${escapeHtml(title)}</h3>
                     ${tabs}

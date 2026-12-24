@@ -246,6 +246,7 @@ async def create_meal(
     thumbnail_path: Optional[str] = None,
     ai_quota_reserved: bool = False,
     client_request_id: Optional[str] = None,
+    tz_offset_minutes: Optional[int] = None,
 ) -> Meal:
     """Create a new meal record.
 
@@ -264,7 +265,9 @@ async def create_meal(
     )
     db.add(meal)
     if meal.status == MealStatus.COMPLETED:
-        await _invalidate_daily_summaries(db, user_id, meal.eaten_at)
+        await _invalidate_daily_summaries(
+            db, user_id, meal.eaten_at, tz_offset_minutes=tz_offset_minutes
+        )
     await db.commit()
     await db.refresh(meal)
     return meal
@@ -278,18 +281,28 @@ async def get_meal(db: AsyncSession, meal_id: int, user_id: int) -> Optional[Mea
     return result.scalar_one_or_none()
 
 
-async def _invalidate_daily_summaries(db: AsyncSession, user_id: int, eaten_at: Optional[datetime]) -> None:
-    """Drop cached AI recaps around a meal's local day after meal edits.
+async def _invalidate_daily_summaries(
+    db: AsyncSession,
+    user_id: int,
+    eaten_at: Optional[datetime],
+    tz_offset_minutes: Optional[int] = None,
+) -> None:
+    """Drop the cached AI recap of the local day a meal change touched.
 
     A recap is generated from the day's totals; after a meal is added, edited
-    or deleted the stored text would contradict fresh totals. We don't know
-    the client's timezone here, so remove the UTC date and its neighbours and
-    let the next open regenerate the correct local day.
+    or deleted the stored text would contradict fresh totals. When the client's
+    timezone offset is known, only that local day is invalidated - a meal logged
+    today must never wipe yesterday's finished recap. Callers that do not know
+    the offset fall back to the UTC date and its neighbours so no stale local
+    day can survive.
     """
     if eaten_at is None:
         return
-    day = as_utc(eaten_at).date()
-    dates = [day - timedelta(days=1), day, day + timedelta(days=1)]
+    if tz_offset_minutes is None:
+        day = as_utc(eaten_at).date()
+        dates = [day - timedelta(days=1), day, day + timedelta(days=1)]
+    else:
+        dates = [local_day_of(eaten_at, tz_offset_minutes)]
     await db.execute(
         delete(DailySummary).where(
             DailySummary.user_id == user_id,
@@ -303,6 +316,7 @@ async def update_meal(
     meal_id: int,
     user_id: int,
     meal_data: MealUpdate,
+    tz_offset_minutes: Optional[int] = None,
 ) -> Optional[Meal]:
     """Update a meal record"""
     meal = await get_meal(db, meal_id, user_id)
@@ -323,9 +337,13 @@ async def update_meal(
         setattr(meal, field, value)
 
     meal.updated_at = utcnow()
-    await _invalidate_daily_summaries(db, user_id, old_eaten_at)
+    await _invalidate_daily_summaries(
+        db, user_id, old_eaten_at, tz_offset_minutes=tz_offset_minutes
+    )
     if meal.eaten_at is not None and meal.eaten_at != old_eaten_at:
-        await _invalidate_daily_summaries(db, user_id, meal.eaten_at)
+        await _invalidate_daily_summaries(
+            db, user_id, meal.eaten_at, tz_offset_minutes=tz_offset_minutes
+        )
 
     await db.commit()
     await db.refresh(meal)
@@ -372,7 +390,12 @@ async def _release_meal_quota(db: AsyncSession, meal: Meal) -> bool:
     return True
 
 
-async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
+async def delete_meal(
+    db: AsyncSession,
+    meal_id: int,
+    user_id: int,
+    tz_offset_minutes: Optional[int] = None,
+) -> bool:
     """Delete a meal record, returning a still-reserved analysis to the quota."""
     meal = await get_meal(db, meal_id, user_id)
     if not meal:
@@ -387,7 +410,9 @@ async def delete_meal(db: AsyncSession, meal_id: int, user_id: int) -> bool:
     photo_path = meal.photo_path
     thumbnail_path = meal.photo_thumbnail_path
     eaten_at = meal.eaten_at
-    await _invalidate_daily_summaries(db, user_id, eaten_at)
+    await _invalidate_daily_summaries(
+        db, user_id, eaten_at, tz_offset_minutes=tz_offset_minutes
+    )
     await db.delete(meal)
     await db.commit()
     delete_photo_files(photo_path, thumbnail_path)
@@ -1460,7 +1485,9 @@ async def process_meal_photo_task(
             # The analysis succeeded, so the reserved attempt becomes a spent
             # one and the generation is counted exactly once. Lock the user row
             # so a concurrent upload or retry serialises its counter update.
-            await _invalidate_daily_summaries(db, meal.user_id, meal.eaten_at)
+            await _invalidate_daily_summaries(
+                db, meal.user_id, meal.eaten_at, tz_offset_minutes=tz_offset_minutes
+            )
             quota_result = await db.execute(
                 select(User)
                 .where(User.id == meal.user_id)

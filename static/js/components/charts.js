@@ -7,6 +7,7 @@
  * calls (e.g. the dashboard asking for a donut) resolve exactly as before.
  */
 import { escapeHtml } from '../html.js';
+import { NUTRIENT_INFO } from '../nutrition/nutrient-info.js';
 
 let sparklineSeq = 0;
 let tonnageChartSeq = 0;
@@ -66,6 +67,14 @@ function macroTone(key, current, target) {
 }
 
 export const chartComponents = {
+    /** Small "i" button that opens a nutrient reference tooltip. */
+    nutrientInfoButton(key) {
+        const info = NUTRIENT_INFO[key];
+        if (!info) return '';
+        return `<button type="button" class="nutrient-info-btn" data-nutrient-info="${escapeHtml(key)}"
+                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true">i</span></button>`;
+    },
+
     progressRing(value, max, size = 120, strokeWidth = 10, color = 'primary-600 dark:text-zinc-200', bgColor = 'surface-300 dark:text-zinc-800', label = null) {
         const radius = (size - strokeWidth) / 2;
         const circumference = 2 * Math.PI * radius;
@@ -169,7 +178,20 @@ export const chartComponents = {
      * follows the pill it sits on, or it would vanish into the near-white protein
      * arc on the dark theme.
      */
-    mercedesComboRing(summary = {}, targets = {}, qualityScore = null, size = 140, strokeWidth = 20, sectorGapDeg = 14) {
+    mercedesComboRing(summary = {}, targets = {}, qualityScore = null, size = null, strokeWidth = null, sectorGapDeg = 14) {
+        // Scale the dial to the phone width instead of pinning it at 140px:
+        // small phones get a compact ring with room for the side labels, large
+        // phones a fuller one. Explicit size/strokeWidth callers still win.
+        const viewportWidth = (typeof window !== 'undefined' && Number.isFinite(window.innerWidth))
+            ? window.innerWidth
+            : 390;
+        const resolvedSize = Number.isFinite(Number(size)) && Number(size) > 0
+            ? Number(size)
+            : Math.round(Math.max(112, Math.min(160, viewportWidth * 0.36)));
+        size = resolvedSize;
+        strokeWidth = Number.isFinite(Number(strokeWidth)) && Number(strokeWidth) > 0
+            ? Number(strokeWidth)
+            : Math.round(Math.max(14, Math.min(22, resolvedSize * 0.143)));
         const safeNum = (val) => (Number.isFinite(Number(val)) ? Number(val) : 0);
         const formatNum = (val) => Math.round(val).toLocaleString('ru-RU');
         const clamp01 = (val) => Math.max(0, Math.min(1, val));
@@ -271,11 +293,12 @@ export const chartComponents = {
             </linearGradient>
         `).join('');
 
-        // Label anchors are derived from the same geometry so each label sits on
-        // its own pill: the side labels are centred vertically on their pill
-        // (translateY(-50%) does the centring, so a font-size change cannot break
-        // it) and the carbs label is nudged onto the bottom pill, which the 165
-        // degree rotation leaves left of the ring's centre.
+        // Labels live inside the ring frame and are anchored outside its bounding
+        // box (side labels to the left/right of the frame, carbs below it), so
+        // they can never sit on top of an arc regardless of their height or the
+        // number of digits. Vertical / horizontal anchors still track the pill
+        // middles so each label points at its own sector.
+        const labelGap = Math.max(5, Math.round(size * 0.05));
         const pillMiddle = (index) => point(rotation + index * sectorDeg + sectorGapDeg / 2 + arcSpanDeg / 2);
         const labelAnchors = {
             protein: `top: ${pillMiddle(0)[1].toFixed(2)}px;`,
@@ -296,7 +319,9 @@ export const chartComponents = {
                      aria-label="${escapeHtml(macro.label)} ${share(macro)} от цели">
                     <span class="macro-label__value macro-label__value--${tone}">${formatNum(macro.current)}<span class="macro-label__target">${macro.target > 0 ? `/ ${formatNum(macro.target)} г` : ' г'}</span></span>
                     <span class="macro-label__name">
-                        <span class="macro-label__dot macro-label__dot--${tone}"></span>${escapeHtml(macro.label)}
+                        <span class="macro-label__dot macro-label__dot--${tone}"></span>
+                        <span class="macro-label__name-text">${escapeHtml(macro.label)}</span>
+                        ${this.nutrientInfoButton(macro.key)}
                     </span>
                 </div>
             `;
@@ -304,7 +329,8 @@ export const chartComponents = {
 
         return `
             <div class="nutrition-ring-container">
-                <div class="relative flex items-center justify-center shrink-0" style="width: ${size}px; height: ${size}px;">
+                <div class="relative flex items-center justify-center shrink-0 nutrition-ring-frame"
+                     style="width: ${size}px; height: ${size}px; --ring-label-gap: ${labelGap}px;">
                     <div class="nutrition-ring__aura" aria-hidden="true"></div>
                     <svg class="absolute inset-0" width="${size}" height="${size}" role="img"
                          aria-label="Белки ${share(macros[0])}, жиры ${share(macros[1])}, углеводы ${share(macros[2])}">
@@ -315,8 +341,8 @@ export const chartComponents = {
                         <span class="nutrition-ring__score ai-shimmer ai-shimmer--text"><svg class="nutrition-ring__spark" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>✦ ИИ ${scoreText}<span class="opacity-60">/10</span></span>
                         <span class="nutrition-ring__calories tabular-nums ${calOver ? 'text-red-500 dark:text-red-400' : 'text-surface-900 dark:text-zinc-100'}">${formatNum(calories)}<span class="nutrition-ring__calories-target">/ ${formatNum(targetCalories)} ккал</span></span>
                     </div>
+                    ${macroLabels}
                 </div>
-                ${macroLabels}
             </div>
         `;
     },
@@ -350,15 +376,18 @@ export const chartComponents = {
             if (ratio > 1) return 'low';
             return ratio <= 0.5 ? 'good' : 'warn';
         };
-        const item = (label, value, limit, unit, tone = '', title = '') => {
+        const item = (key, label, value, limit, unit, tone = '') => {
             // Current and target share one token, like the ring labels ("52/149 г"),
             // so the line stays on one row on a 340px card.
             const target = limit > 0
                 ? `<span class="nutrition-extras__target">/${fmt(limit)} ${escapeHtml(unit)}</span>`
                 : `<span class="nutrition-extras__target">${escapeHtml(unit)}</span>`;
             return `
-                <span class="nutrition-extras__item"${title ? ` title="${escapeHtml(title)}"` : ''}>
-                    <span class="nutrition-extras__label">${escapeHtml(label)}</span>
+                <span class="nutrition-extras__item">
+                    <span class="nutrition-extras__label">
+                        <span class="nutrition-extras__label-text">${escapeHtml(label)}</span>
+                        ${this.nutrientInfoButton(key)}
+                    </span>
                     <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
                 </span>
             `;
@@ -367,19 +396,19 @@ export const chartComponents = {
         const parts = [];
         if (fiber > 0) {
             const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
-            parts.push(item('Клетчатка', fiber, limits.fiber, 'г', fiberTone));
+            parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
         }
         if (sugar > 0) {
             parts.push(item(
+                'sugar',
                 'Сахар',
                 sugar,
                 limits.sugar,
                 'г',
                 sugarToneFor(sugar, limits.sugar),
-                'Свободный (добавленный) сахар',
             ));
         }
-        if (sodium > 0) parts.push(item('Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
+        if (sodium > 0) parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
         if (!parts.length) return '';
 
         return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, добавленный сахар и натрий">${parts.join('')}</div>`;

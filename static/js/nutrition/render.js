@@ -12,6 +12,7 @@ import { SyncEngine } from '../sync.js';
 import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { DEFAULT_TARGETS, PERIODS } from '../constants.js';
+import { nutritionDashboardTone } from './status.js';
 
 export const renderMethods = {
     /**
@@ -194,14 +195,9 @@ async loadPeriodData() {
         const token = this.app.state.tokens.access;
         const { start, end } = this.periodRange();
 
-        let endpoint = null;
-        if (this._state.ui.selectedPeriod === 'week') {
-            endpoint = `/nutrition/week?date=${this._state.ui.selectedDate}`;
-        } else if (this._state.ui.selectedPeriod === 'month') {
-            endpoint = `/nutrition/month?date=${this._state.ui.selectedDate}`;
-        } else {
-            endpoint = `/nutrition/range?start_date=${start}&end_date=${end}`;
-        }
+        // "7 дней", "Месяц" and the custom period are all flexible ranges now,
+        // so every multi-day view reads the same range endpoint.
+        const endpoint = `/nutrition/range?start_date=${start}&end_date=${end}`;
 
         try {
             const data = await API.dedupeGet(this.withTimezone(endpoint), token);
@@ -251,8 +247,9 @@ async loadPeriodData() {
         }
 
         // Close any open modal before re-rendering
+        this.closeNutrientInfo();
         this.closeNewMealModal();
-        this.closePeriodSheet();
+        this.closeCalendar();
         this.closeEditMealModal();
 
         // The carousel is rebuilt from scratch below, so the place the user
@@ -328,6 +325,7 @@ async loadPeriodData() {
             // daily target would be wrong.
             const cardOptions = {
                 showDate,
+                targets,
                 goalContexts: isDayPeriod
                     ? this.buildMealGoalContexts(sortedMeals, targets)
                     : null,
@@ -376,6 +374,7 @@ async loadPeriodData() {
             this.bindFailedItems();
             this.bindDailySummary();
             this.bindAiSynergyWidget();
+            this.bindNutrientInfo();
 
             // Every poll tick rebuilds the carousel too, so the position is put
             // back here instead of snapping to the add tile every 3 seconds.
@@ -446,7 +445,7 @@ async loadPeriodData() {
             : '';
 
         return `
-            <div class="single-viewport px-4 pt-4 pb-20">
+            <div class="single-viewport nutrition-page pt-4 pb-20">
                 <!-- HEADER -->
                 <div class="viewport-header p-1 pt-0 pb-2">
                     ${this.renderDateNav(fromCache)}
@@ -558,9 +557,16 @@ async loadPeriodData() {
               })
             : targets;
 
+        const hasDashboardData = isDayPeriod
+            ? totalMeals > 0
+            : Boolean(
+                periodData?.active_days
+                || periodData?.series?.some((day) => Number(day.meals_count) > 0),
+            );
         return Components.nutritionDashboardCard({
             title: 'Питание',
             tabs: this.renderPeriodTabs(),
+            tone: nutritionDashboardTone(ringSummary, ringTargets, hasDashboardData),
             body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
         });
     },
@@ -586,19 +592,18 @@ async loadPeriodData() {
     },
 
     /**
-     * Render the fixed meal-nav indicator bar (dots between two labels).
-     * Hidden when there are no meals.
+     * Render the meal-nav bar (two section tabs with the slide dots between
+     * them). Hidden when there are no meals. Dots are filled from the real
+     * carousel slides in `bindMealNav`, so analysis and action slides are
+     * represented too, and both section labels are clickable tabs.
      */
     renderMealNav(totalMeals) {
         if (!totalMeals || totalMeals <= 0) return '';
-        const dots = Array.from({ length: totalMeals }, (_, i) =>
-            `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Приём пищи ${i + 1}"></button>`
-        ).join('');
         return `
-            <nav class="meal-nav" id="meal-nav" aria-label="Навигация по приёмам пищи">
-                <span class="meal-nav__label">Анализ</span>
-                <span class="meal-nav__dots" id="meal-nav-dots">${dots}</span>
-                <span class="meal-nav__label">Приёмы пищи</span>
+            <nav class="meal-nav" id="meal-nav" aria-label="Навигация по разделам питания">
+                <button type="button" class="meal-nav__label meal-nav__tab" data-meal-section="analysis" aria-pressed="false">Анализ</button>
+                <span class="meal-nav__dots" id="meal-nav-dots"></span>
+                <button type="button" class="meal-nav__label meal-nav__tab" data-meal-section="meals" aria-pressed="false">Приёмы пищи</button>
             </nav>`;
     },
 
@@ -609,6 +614,10 @@ async loadPeriodData() {
     async updateCarouselInPlace() {
         const container = this.app.elements.pageContent;
         if (!container) return;
+        this.closeNutrientInfo();
+        // A meal changed or finished analysing: the calendar's cached month
+        // rings are stale now and will be re-fetched next time it opens.
+        this.clearCalendarCache();
 
         // Save current scroll position
         const carousel = container.querySelector('#meal-carousel');
@@ -653,6 +662,7 @@ async loadPeriodData() {
         const targets = this.resolveMealTargets(loaded.targets);
         const cardOptions = {
             showDate,
+            targets,
             goalContexts: isDayPeriod
                 ? this.buildMealGoalContexts(sortedMeals, targets)
                 : null,
@@ -693,21 +703,12 @@ async loadPeriodData() {
             if (fresh) currentDashboard.replaceWith(fresh);
         }
 
-        // Sync the meal-nav indicator bar (it is a sibling of the carousel,
-        // so the outerHTML swap above leaves it untouched). Rebuild its dots
-        // when the meal count changed, or remove the whole nav at 0 meals.
-        let navEl = container.querySelector('#meal-nav');
+        // Sync the meal-nav bar (it is a sibling of the carousel, so the
+        // outerHTML swap above leaves it untouched). bindMealNav below rebuilds
+        // its dots from the new slides and re-binds the section tabs.
+        const navEl = container.querySelector('#meal-nav');
         if (totalMeals > 0) {
-            if (navEl) {
-                const dotsHtml = this.renderMealNav(totalMeals);
-                const holder = document.createElement('div');
-                holder.innerHTML = dotsHtml;
-                const newDots = holder.querySelector('#meal-nav-dots');
-                const existingDots = navEl.querySelector('#meal-nav-dots');
-                if (newDots && existingDots) {
-                    existingDots.outerHTML = newDots.outerHTML;
-                }
-            } else {
+            if (!navEl) {
                 const currentCarousel = container.querySelector('#meal-carousel');
                 if (currentCarousel) {
                     currentCarousel.insertAdjacentHTML('beforebegin', this.renderMealNav(totalMeals));
@@ -781,6 +782,7 @@ async loadPeriodData() {
         this.bindAddMealModal();
         this.bindDailySummary();
         this.bindAiSynergyWidget();
+        this.bindNutrientInfo();
         this.bindPeriodTabs();
 
         // Restore scroll position

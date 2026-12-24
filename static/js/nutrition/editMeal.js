@@ -8,6 +8,7 @@ import { API } from '../api.js';
 import { DB } from '../db.js';
 import { isTempMealId } from '../utils.js';
 import { EditMealSheet } from '../baseSheet.js';
+import { macroCalories, scaleMacrosToCalories } from './macros.js';
 
 export const editMealMethods = {
 /**
@@ -26,6 +27,163 @@ export const editMealMethods = {
         this._state.modals.editMeal = new EditMealSheet(this, mealId);
         this._state.modals.editMeal.open();
         this._state.modals.editMealClosing = this._state.modals.editMeal.modalEl;
+        this.bindEditMealFields(this._state.modals.editMeal.modalEl);
+    },
+
+    /**
+     * Keep calories and macros linked while the user edits:
+     * - changing protein/fat/carbs recalculates calories from 4/9/4;
+     * - changing calories scales the macros proportionally (captured from the
+     *   values at focus time, so typing digit by digit does not lose the ratio);
+     * - on blur the calories field is normalised to the macro sum.
+     */
+    bindEditMealFields(modalEl) {
+        if (!modalEl) return;
+        const caloriesInput = modalEl.querySelector('#edit-meal-calories');
+        const proteinInput = modalEl.querySelector('#edit-meal-protein');
+        const fatInput = modalEl.querySelector('#edit-meal-fat');
+        const carbsInput = modalEl.querySelector('#edit-meal-carbs');
+        const energyEl = modalEl.querySelector('[data-edit-meal-energy]');
+        const energyRow = modalEl.querySelector('[data-edit-meal-energy-row]');
+        const macroInputs = [proteinInput, fatInput, carbsInput].filter(Boolean);
+        if (!caloriesInput || macroInputs.length === 0) return;
+
+        const readNum = (input) => {
+            const raw = input?.value?.trim() ?? '';
+            if (raw === '') return 0;
+            const value = Number(raw);
+            return Number.isFinite(value) && value > 0 ? value : 0;
+        };
+        const hasMacroValue = () => macroInputs.some((input) => input.value.trim() !== '');
+        const formatMacro = (value) => {
+            const rounded = Math.round(value * 10) / 10;
+            return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+        };
+        const updateEnergy = () => {
+            const kcal = Math.round(macroCalories(
+                readNum(proteinInput),
+                readNum(fatInput),
+                readNum(carbsInput),
+            ));
+            const entered = caloriesInput.value.trim() === ''
+                ? null
+                : Number(caloriesInput.value);
+            if (energyEl) energyEl.textContent = `${kcal.toLocaleString('ru-RU')} ккал`;
+            const matches = entered === null
+                || !Number.isFinite(entered)
+                || Math.abs(entered - kcal) <= 1;
+            energyRow?.classList.toggle('edit-meal__energy--mismatch', !matches);
+        };
+        const syncCaloriesFromMacros = () => {
+            if (!hasMacroValue()) {
+                updateEnergy();
+                return;
+            }
+            const kcal = Math.round(macroCalories(
+                readNum(proteinInput),
+                readNum(fatInput),
+                readNum(carbsInput),
+            ));
+            caloriesInput.value = String(kcal);
+            updateEnergy();
+        };
+
+        macroInputs.forEach((input) => {
+            input.addEventListener('input', syncCaloriesFromMacros);
+        });
+
+        let calorieBase = null;
+        caloriesInput.addEventListener('focus', () => {
+            calorieBase = {
+                protein: readNum(proteinInput),
+                fat: readNum(fatInput),
+                carbs: readNum(carbsInput),
+                raw: {
+                    protein: proteinInput?.value?.trim() ?? '',
+                    fat: fatInput?.value?.trim() ?? '',
+                    carbs: carbsInput?.value?.trim() ?? '',
+                },
+            };
+        });
+        caloriesInput.addEventListener('input', () => {
+            if (!calorieBase) return;
+            const target = Number(caloriesInput.value);
+            if (caloriesInput.value.trim() === '' || !Number.isFinite(target) || target < 0) {
+                updateEnergy();
+                return;
+            }
+            const scaled = scaleMacrosToCalories(
+                calorieBase.protein,
+                calorieBase.fat,
+                calorieBase.carbs,
+                target,
+            );
+            if (!scaled) {
+                updateEnergy();
+                return;
+            }
+            if (proteinInput && calorieBase.raw.protein !== '') {
+                proteinInput.value = formatMacro(scaled.protein);
+            }
+            if (fatInput && calorieBase.raw.fat !== '') {
+                fatInput.value = formatMacro(scaled.fat);
+            }
+            if (carbsInput && calorieBase.raw.carbs !== '') {
+                carbsInput.value = formatMacro(scaled.carbs);
+            }
+            updateEnergy();
+        });
+        caloriesInput.addEventListener('blur', () => {
+            calorieBase = null;
+            syncCaloriesFromMacros();
+        });
+
+        // Normalise an inherited inconsistent row (e.g. old edits) to the
+        // linked 4/9/4 view as soon as the sheet opens.
+        syncCaloriesFromMacros();
+    },
+
+    /** Read all edit-sheet fields, keeping calories consistent with the macros. */
+    readEditMealFields(modalEl) {
+        const toNumOrNull = (input) => {
+            const raw = input?.value?.trim();
+            if (raw === '' || raw === undefined) return null;
+            const value = Number(raw);
+            return Number.isFinite(value) ? value : null;
+        };
+        const toTextOrNull = (input) => {
+            const val = input?.value?.trim();
+            return val !== '' && val !== undefined ? val : null;
+        };
+
+        const dishNameInput = modalEl.querySelector('#edit-meal-dish-name');
+        const caloriesInput = modalEl.querySelector('#edit-meal-calories');
+        const proteinInput = modalEl.querySelector('#edit-meal-protein');
+        const fatInput = modalEl.querySelector('#edit-meal-fat');
+        const carbsInput = modalEl.querySelector('#edit-meal-carbs');
+        const tagsInput = modalEl.querySelector('#edit-meal-tags');
+        const notesInput = modalEl.querySelector('#edit-meal-notes');
+
+        const protein = toNumOrNull(proteinInput);
+        const fat = toNumOrNull(fatInput);
+        const carbs = toNumOrNull(carbsInput);
+        const hasMacros = protein !== null || fat !== null || carbs !== null;
+        const calories = hasMacros
+            ? Math.round(macroCalories(protein ?? 0, fat ?? 0, carbs ?? 0))
+            : toNumOrNull(caloriesInput);
+
+        const tagsRaw = tagsInput?.value?.trim() ?? '';
+        const tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
+
+        return {
+            dish_name: toTextOrNull(dishNameInput),
+            calories,
+            protein_g: protein,
+            fat_g: fat,
+            carbs_g: carbs,
+            tags: tags.length > 0 ? tags : null,
+            notes: toTextOrNull(notesInput),
+        };
     },
 
     closeEditMealModal() {
@@ -52,6 +210,8 @@ export const editMealMethods = {
         const mealId = state.mealId;
         const token = this.app.state.tokens.access;
 
+        const updateData = this.readEditMealFields(modalEl);
+
         // NEW: Handle temp IDs - update locally only
         if (isTempMealId(mealId)) {
             console.log('[Nutrition] Updating local temp meal:', mealId);
@@ -61,35 +221,9 @@ export const editMealMethods = {
                 return;
             }
 
-            const dishNameInput = modalEl.querySelector('#edit-meal-dish-name');
-            const caloriesInput = modalEl.querySelector('#edit-meal-calories');
-            const proteinInput = modalEl.querySelector('#edit-meal-protein');
-            const fatInput = modalEl.querySelector('#edit-meal-fat');
-            const carbsInput = modalEl.querySelector('#edit-meal-carbs');
-            const tagsInput = modalEl.querySelector('#edit-meal-tags');
-            const notesInput = modalEl.querySelector('#edit-meal-notes');
-
-            const toNumOrNull = (input) => {
-                const val = input?.value?.trim();
-                return val !== '' ? Number(val) : null;
-            };
-            const toTextOrNull = (input) => {
-                const val = input?.value?.trim();
-                return val !== '' ? val : null;
-            };
-
-            const tagsRaw = tagsInput?.value?.trim() ?? '';
-            const tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
-
             const updatedMeal = {
                 ...meal,
-                dish_name: toTextOrNull(dishNameInput),
-                calories: toNumOrNull(caloriesInput),
-                protein_g: toNumOrNull(proteinInput),
-                fat_g: toNumOrNull(fatInput),
-                carbs_g: toNumOrNull(carbsInput),
-                tags: tags.length > 0 ? tags : null,
-                notes: toTextOrNull(notesInput),
+                ...updateData,
                 updated_at: Date.now(),
             };
 
@@ -101,37 +235,6 @@ export const editMealMethods = {
             return;
         }
 
-        // Real ID - send to backend (existing code)
-        const dishNameInput = modalEl.querySelector('#edit-meal-dish-name');
-        const caloriesInput = modalEl.querySelector('#edit-meal-calories');
-        const proteinInput = modalEl.querySelector('#edit-meal-protein');
-        const fatInput = modalEl.querySelector('#edit-meal-fat');
-        const carbsInput = modalEl.querySelector('#edit-meal-carbs');
-        const tagsInput = modalEl.querySelector('#edit-meal-tags');
-        const notesInput = modalEl.querySelector('#edit-meal-notes');
-
-        const toNumOrNull = (input) => {
-            const val = input?.value?.trim();
-            return val !== '' ? Number(val) : null;
-        };
-        const toTextOrNull = (input) => {
-            const val = input?.value?.trim();
-            return val !== '' ? val : null;
-        };
-
-        const tagsRaw = tagsInput?.value?.trim() ?? '';
-        const tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
-
-        const updateData = {
-            dish_name: toTextOrNull(dishNameInput),
-            calories: toNumOrNull(caloriesInput),
-            protein_g: toNumOrNull(proteinInput),
-            fat_g: toNumOrNull(fatInput),
-            carbs_g: toNumOrNull(carbsInput),
-            tags: tags.length > 0 ? tags : null,
-            notes: toTextOrNull(notesInput),
-        };
-
         const submitBtn = modalEl.querySelector('#edit-meal-submit');
         const originalHTML = submitBtn.innerHTML;
         submitBtn.disabled = true;
@@ -141,8 +244,9 @@ export const editMealMethods = {
         `;
 
         try {
-            const updated = await API.patch(`/nutrition/meals/${mealId}`, updateData, token);
+            const updated = await API.patch(this.withTimezone(`/nutrition/meals/${mealId}`), updateData, token);
             this._state.cache.meals.set(String(mealId), updated);
+            this.clearCalendarCache();
             this.closeEditMealModal();
             this.app.showToast('Блюдо обновлено', 'success');
             await this.render(this.app.elements.pageContent, this.app, this._state.ui.selectedDate);

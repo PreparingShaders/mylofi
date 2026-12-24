@@ -219,6 +219,7 @@ async def upload_meal_photo(
             thumbnail_path,
             ai_quota_reserved=True,
             client_request_id=client_request_id,
+            tz_offset_minutes=tz_offset_minutes,
         )
     except IntegrityError:
         # Lost an idempotency race despite the lock (e.g. lock timeout path).
@@ -488,11 +489,15 @@ async def get_meal_endpoint(
 async def update_meal_endpoint(
     meal_id: int,
     meal_data: MealUpdate,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Update meal details (manual edit after analysis)"""
-    meal = await update_meal(db, meal_id, current_user.id, meal_data)
+    offset = normalize_tz_offset(tz_offset)
+    meal = await update_meal(
+        db, meal_id, current_user.id, meal_data, tz_offset_minutes=offset
+    )
     if not meal:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Meal not found"
@@ -505,11 +510,15 @@ async def update_meal_endpoint(
 @router.delete("/nutrition/meals/{meal_id}")
 async def delete_meal_endpoint(
     meal_id: int,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Delete a meal"""
-    success = await delete_meal(db, meal_id, current_user.id)
+    offset = normalize_tz_offset(tz_offset)
+    success = await delete_meal(
+        db, meal_id, current_user.id, tz_offset_minutes=offset
+    )
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Meal not found"

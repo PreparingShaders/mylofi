@@ -10,7 +10,9 @@ import { Components } from './components.js';
 import { MealCard } from './mealCard.js';
 import { API } from './api.js';
 import { dateMethods } from './nutrition/dates.js';
+import { calendarMethods } from './nutrition/calendar.js';
 import { summaryMethods } from './nutrition/summary.js';
+import { nutrientTooltipMethods } from './nutrition/nutrient-tooltip.js';
 import { synergyMethods } from './nutrition/synergy.js';
 import { renderMethods } from './nutrition/render.js';
 import { newMealMethods } from './nutrition/newMeal.js';
@@ -31,6 +33,8 @@ export const Nutrition = {
             selectedDate: null,
             selectedPeriod: 'day',
             customRange: { start: null, end: null },
+            ranges: { week: null, month: null },
+            calendar: null,
         },
         // Modal/sheet state
         modals: {
@@ -46,6 +50,8 @@ export const Nutrition = {
         cache: {
             meals: new Map(),
             dailySummary: null,
+            calendarMonths: new Map(),
+            calendarLoading: new Set(),
         },
         // AI Synergy state
         aiSynergy: {
@@ -223,8 +229,9 @@ init(app) {
         }
         // Clean up any open modals
         this.stopPendingAnalysisWatch();
+        this.closeNutrientInfo();
         this.closeNewMealModal();
-        this.closePeriodSheet();
+        this.closeCalendar();
         this.closeEditMealModal();
         this.closeAiSynergyModal();
         this.closeAiSynergyChecklistSheet();
@@ -233,4 +240,4 @@ init(app) {
 
 };
 
-Object.assign(Nutrition, dateMethods, summaryMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods);
+Object.assign(Nutrition, dateMethods, calendarMethods, summaryMethods, nutrientTooltipMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods);

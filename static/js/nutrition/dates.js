@@ -8,7 +8,6 @@
  */
 import { Components } from '../components.js';
 import { Utils, clientTimezone } from '../utils.js';
-import { PeriodSheet } from '../baseSheet.js';
 import { PERIODS, PERIOD_TABS } from '../constants.js';
 
 export const dateMethods = {
@@ -79,57 +78,104 @@ export const dateMethods = {
         return `${month.charAt(0).toUpperCase()}${month.slice(1)} ${date.getFullYear()}`;
     },
 
+    /** Number of calendar days covered by an inclusive [start, end] range. */
+    rangeDays(start, end) {
+        if (!start || !end) return 0;
+        return (
+            Math.round(
+                (new Date(`${end}T00:00:00Z`) - new Date(`${start}T00:00:00Z`)) / 86400000
+            ) + 1
+        );
+    },
+
+    /** Store a chosen range for the active multi-day period. */
+    setRangeForPeriod(period, range) {
+        const ui = this._state.ui;
+        if (period === 'custom') {
+            ui.customRange = { start: range.start, end: range.end };
+            return;
+        }
+        if (!ui.ranges) ui.ranges = { week: null, month: null };
+        ui.ranges[period] = { start: range.start, end: range.end };
+    },
+
+    /**
+     * Current range for a multi-day period, or the sensible default when none
+     * was chosen yet: last 7 days for "7 дней", last 30 days for "Месяц" and
+     * last 7 days for a custom range. The end is capped at today and the span
+     * at the backend's 366-day limit.
+     */
+    ensureRangeForPeriod(period) {
+        const ui = this._state.ui;
+        if (!ui.ranges) ui.ranges = { week: null, month: null };
+        const today = this.todayISO();
+        const anchor = ui.selectedDate && ui.selectedDate <= today ? ui.selectedDate : today;
+        const span = period === 'month' ? 30 : 7;
+        let range = period === 'custom' ? ui.customRange : ui.ranges[period];
+        if (!range || !range.start || !range.end || range.start > range.end) {
+            range = { start: this.shiftDate(anchor, -(span - 1)), end: anchor };
+            this.setRangeForPeriod(period, range);
+        }
+        let start = range.start;
+        let end = range.end;
+        if (end > today) end = today;
+        if (start > end) start = end;
+        if (this.rangeDays(start, end) > 366) start = this.shiftDate(end, -365);
+        if (start !== range.start || end !== range.end) {
+            this.setRangeForPeriod(period, { start, end });
+        }
+        return { start, end };
+    },
+
+    formatRangeLabel(start, end) {
+        if (!start || !end) return '';
+        if (start === end) return this.formatDayMonthISO(start);
+        return `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
+    },
+
     /**
      * Effective window of the selected period, always ending no later than
-     * today. The week and month follow the preset bounds, the custom period
-     * follows the sheet, and the day is the anchor itself.
+     * today. "7 дней" and "Месяц" are flexible ranges chosen in the calendar;
+     * for them the default window ends on the anchor day.
      */
     periodRange() {
         const today = this.todayISO();
-        const anchor = this._state.ui.selectedDate && this._state.ui.selectedDate <= today ? this._state.ui.selectedDate : today;
-
-        if (this._state.ui.selectedPeriod === 'week') {
-            const start = this.startOfWeek(anchor);
-            const weekEnd = this.shiftDate(start, 6);
-            return { start, end: weekEnd > today ? today : weekEnd };
+        const period = this._state.ui.selectedPeriod;
+        if (period === 'day') {
+            const anchor = this._state.ui.selectedDate && this._state.ui.selectedDate <= today
+                ? this._state.ui.selectedDate
+                : today;
+            return { start: anchor, end: anchor };
         }
-
-        if (this._state.ui.selectedPeriod === 'month') {
-            const { start, end } = this.monthBounds(anchor);
-            return { start, end: end > today ? today : end };
-        }
-
-        if (this._state.ui.selectedPeriod === 'custom') {
-            let start = this._state.ui.customRange?.start;
-            let end = this._state.ui.customRange?.end;
-            if (!start || !end) {
-                end = anchor;
-                start = this.shiftDate(end, -6);
-            }
-            if (start > end) [start, end] = [end, start];
-            return { start, end: end > today ? today : end };
-        }
-
-        return { start: anchor, end: anchor };
+        return this.ensureRangeForPeriod(period);
     },
 
-    /** Anchor the arrows would move to, or null when the step is not possible. */
-    stepAnchor(delta) {
+    /** Move a multi-day range by its own length in days, never past today. */
+    shiftRange(range, delta) {
+        const length = this.rangeDays(range.start, range.end);
+        if (!length) return null;
         const today = this.todayISO();
-        let next = null;
-        if (this._state.ui.selectedPeriod === 'day') {
-            next = this.shiftDate(this._state.ui.selectedDate, delta);
-        } else if (this._state.ui.selectedPeriod === 'week') {
-            next = this.shiftDate(this._state.ui.selectedDate, delta * 7);
-        } else if (this._state.ui.selectedPeriod === 'month') {
-            next = this.shiftMonth(this._state.ui.selectedDate, delta);
+        let start = this.shiftDate(range.start, delta * length);
+        let end = this.shiftDate(range.end, delta * length);
+        if (end > today) {
+            if (range.end >= today) return null;
+            end = today;
+            start = this.shiftDate(today, -(length - 1));
+            if (start <= range.start) return null;
         }
-        if (!next || next > today) return null;
-        return next;
+        if (this.rangeDays(start, end) > 366) start = this.shiftDate(end, -365);
+        return { start, end };
     },
 
     canStepForward() {
-        return this.stepAnchor(1) !== null;
+        const today = this.todayISO();
+        if (this._state.ui.selectedPeriod === 'day') {
+            const anchor = this._state.ui.selectedDate && this._state.ui.selectedDate <= today
+                ? this._state.ui.selectedDate
+                : today;
+            return this.shiftDate(anchor, 1) <= today;
+        }
+        return this.shiftRange(this.periodRange(), 1) !== null;
     },
 
     /**
@@ -154,31 +200,8 @@ export const dateMethods = {
         if (this._state.ui.selectedPeriod === 'day') {
             return this.formatDateLabel(this._state.ui.selectedDate);
         }
-        if (this._state.ui.selectedPeriod === 'month') {
-            return this.formatMonthYear(this._state.ui.selectedDate);
-        }
-        // Week names the full Monday–Sunday calendar week, exactly like the
-        // backend caption (including future days); custom uses its saved range.
-        if (this._state.ui.selectedPeriod === 'week') {
-            const today = this.todayISO();
-            const anchor = this._state.ui.selectedDate && this._state.ui.selectedDate <= today
-                ? this._state.ui.selectedDate
-                : today;
-            const start = this.startOfWeek(anchor);
-            const end = this.shiftDate(start, 6);
-            return `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
-        }
-        const start = this._state.ui.customRange?.start;
-        const end = this._state.ui.customRange?.end;
-        if (start && end) {
-            return start === end
-                ? this.formatDayMonthISO(start)
-                : `${this.formatDayMonthISO(start)} — ${this.formatDayMonthISO(end)}`;
-        }
-        const { start: fallbackStart, end: fallbackEnd } = this.periodRange();
-        return fallbackStart === fallbackEnd
-            ? this.formatDayMonthISO(fallbackStart)
-            : `${this.formatDayMonthISO(fallbackStart)} — ${this.formatDayMonthISO(fallbackEnd)}`;
+        const { start, end } = this.periodRange();
+        return this.formatRangeLabel(start, end);
     },
 
     /** One caption line under the ring: the covered range and how full it is. */
@@ -245,71 +268,42 @@ export const dateMethods = {
     },
 
     /**
-     * Period switcher. The custom tab opens the range sheet instead of
-     * switching straight away, since it still needs a range to be useful -
-     * tapping it again reopens the sheet so the range stays editable.
+     * Period switcher. "7 дней", "Месяц" and the custom tab switch to a flexible
+     * range and immediately open the calendar in range mode, so the user can
+     * pick the start and end points instead of being locked to a fixed window.
      */
     async setPeriod(period) {
         if (!PERIODS.includes(period)) return;
-        if (period === 'custom') {
-            this.openPeriodSheet();
+        const ui = this._state.ui;
+        if (period === ui.selectedPeriod) {
+            if (period !== 'day') this.openCalendar('range');
             return;
         }
-        if (period === this._state.ui.selectedPeriod) return;
-        this._state.ui.selectedPeriod = period;
+        ui.selectedPeriod = period;
+        if (period !== 'day') this.ensureRangeForPeriod(period);
         await this.render(this.app.elements.pageContent, this.app);
+        if (period !== 'day') this.openCalendar('range');
     },
 
-    /** Arrow navigation: one day, one week or one month depending on period. */
+    /** Arrow navigation: one day, or one range-length step for week/month/custom. */
     async stepPeriod(delta) {
-        const next = this.stepAnchor(delta);
-        if (!next) return;
-        this._state.ui.selectedDate = next;
+        const ui = this._state.ui;
+        if (ui.selectedPeriod === 'day') {
+            const today = this.todayISO();
+            const anchor = ui.selectedDate && ui.selectedDate <= today ? ui.selectedDate : today;
+            const next = this.shiftDate(anchor, delta);
+            if (next > today) return;
+            ui.selectedDate = next;
+        } else {
+            const shifted = this.shiftRange(this.periodRange(), delta);
+            if (!shifted) return;
+            this.setRangeForPeriod(ui.selectedPeriod, shifted);
+            ui.selectedDate = shifted.end;
+        }
         await this.render(this.app.elements.pageContent, this.app);
-    },
-
-/**
-     * Period picker sheet. Only the single day needs one date input; every wider
-     * period edits a range, so the sheet always exposes the start and the end.
-     */
-    openPeriodSheet() {
-        if (this._state.modals.period || this._state.modals.periodClosing) return;
-
-        const today = this.todayISO();
-        const { start, end } = this.periodRange();
-        const isRange = this._state.ui.selectedPeriod !== 'day';
-
-        this._state.modals.period = new PeriodSheet(this, { today, start, end, isRange });
-        this._state.modals.period.open();
-        this._state.modals.periodClosing = this._state.modals.period.modalEl;
-    },
-
-closePeriodSheet() {
-        if (this._state.modals.period) {
-            this._state.modals.period.close();
-            this._state.modals.period = null;
-        }
-        if (this._state.modals.periodClosing) {
-            this._state.modals.periodClosing = null;
-        }
-    },
-
-    bindPeriodSheetEvents(state) {
-        // Now handled by PeriodSheet class
-    },
-
-/** Quick ranges offered by the custom period sheet. */
-    presetRange(preset, today) {
-        if (preset === 'today') return { start: today, end: today };
-        if (preset === 'week') return { start: this.startOfWeek(today), end: today };
-        if (preset === '30') return { start: this.shiftDate(today, -29), end: today };
-        return null;
     },
 
     renderDateNav(fromCache = false) {
-        // The custom period is defined by its own range, so there is no
-        // neighbouring window to step into.
-        const showArrows = this._state.ui.selectedPeriod !== 'custom';
         const canGoNext = this.canStepForward();
 
         const arrow = (direction) => {
@@ -327,17 +321,22 @@ closePeriodSheet() {
             `;
         };
 
-        const spacer = '<span class="w-9 shrink-0"></span>';
-
         return `
-            <div class="flex items-center justify-between gap-2" id="date-nav">
-                ${showArrows ? arrow('prev') : spacer}
-                <button type="button" id="date-picker-trigger" data-action="open-period-sheet"
-                        class="btn-press flex flex-col items-center min-w-0 px-1" aria-label="Выбрать дату или диапазон">
-                    <span class="text-lg font-bold text-surface-900 dark:text-zinc-100 truncate max-w-[62vw]">${this.periodLabel()}</span>
-                    <span class="text-[11px] text-amber-500" id="date-offline-hint" ${fromCache ? '' : 'hidden'}>Оффлайн</span>
-                </button>
-                ${showArrows ? arrow('next') : spacer}
+            <div class="date-nav-wrap">
+                <div class="flex items-center justify-between gap-2" id="date-nav">
+                    ${arrow('prev')}
+                    <button type="button" id="date-picker-trigger" data-action="open-period-sheet"
+                            aria-expanded="false" aria-haspopup="dialog"
+                            class="btn-press flex flex-col items-center min-w-0 px-1" aria-label="Выбрать дату или диапазон">
+                        <span class="date-nav__label">
+                            <span class="date-nav__label-text">${this.periodLabel()}</span>
+                            <svg class="date-nav__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        </span>
+                        <span class="text-[11px] text-amber-500" id="date-offline-hint" ${fromCache ? '' : 'hidden'}>Оффлайн</span>
+                    </button>
+                    ${arrow('next')}
+                </div>
+                <div id="date-calendar-host"></div>
             </div>
         `;
     },
@@ -349,7 +348,7 @@ closePeriodSheet() {
         })));
     },
 
-bindDateNav() {
+    bindDateNav() {
         const container = this.app.elements.pageContent;
         const prev = container.querySelector('#date-prev');
         const next = container.querySelector('#date-next');
@@ -362,7 +361,10 @@ bindDateNav() {
             next.onclick = () => this.stepPeriod(1);
         }
         if (trigger) {
-            trigger.onclick = () => this.openPeriodSheet();
+            trigger.onclick = () => {
+                if (this.isCalendarOpen()) this.closeCalendar();
+                else this.openCalendar();
+            };
         }
     },
 

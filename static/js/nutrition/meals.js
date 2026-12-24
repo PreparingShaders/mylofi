@@ -13,10 +13,21 @@ import { Components } from '../components.js';
 import { isTempMealId } from '../utils.js';
 
 export const mealCardMethods = {
+    /** Direct slide elements of the carousel, in scroll order. */
+    carouselSlides(carousel) {
+        if (!carousel) return [];
+        return [...carousel.children].filter((slide) => (
+            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .meal-card-slot, .meal-empty-slot')
+        ));
+    },
+
     /**
-     * Wire the meal-nav indicator bar to the carousel:
-     * - clicking a dot scrolls to that meal slot
-     * - scrolling the carousel marks the active dot
+     * Wire the meal-nav bar to the carousel:
+     * - every slide (analysis, action stack, meal cards) gets a dot
+     * - clicking a dot scrolls to that slide
+     * - scrolling marks the active dot and highlights "Анализ" or
+     *   "Приёмы пищи" depending on which section is centred
+     * - clicking a section label scrolls to the first slide of that section
      * Call this after every render / carousel swap, since the carousel
      * element is recreated each time.
      */
@@ -24,22 +35,36 @@ export const mealCardMethods = {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
         const carousel = container.querySelector('#meal-carousel');
+        if (!carousel) return;
+        const slides = this.carouselSlides(carousel);
+        if (!slides.length) return;
+        const nav = container.querySelector('#meal-nav');
         const dotsWrap = container.querySelector('#meal-nav-dots');
-        if (!carousel || !dotsWrap) return;
+        if (!nav || !dotsWrap) {
+            // Empty state: no nav bar, but the centred slide still stays full
+            // size instead of being treated as an inactive neighbour.
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('is-active-slide', i === 0);
+            });
+            return;
+        }
+
+        dotsWrap.innerHTML = slides.map((_, i) =>
+            `<button type="button" class="meal-nav__dot" data-meal-index="${i}" aria-label="Перейти к карточке ${i + 1} из ${slides.length}"></button>`
+        ).join('');
         const dots = [...dotsWrap.querySelectorAll('.meal-nav__dot')];
-        if (!dots.length) return;
-        const slots = [...carousel.querySelectorAll('.meal-card-slot')];
-        if (!slots.length) return;
+        const tabs = [...nav.querySelectorAll('[data-meal-section]')];
+        const sectionOf = (slide) => (slide.matches('.meal-card-slot') ? 'meals' : 'analysis');
 
         let rafId = 0;
         const setActiveByScroll = () => {
             rafId = 0;
             const carouselBox = carousel.getBoundingClientRect();
             const carouselCenter = carouselBox.left + carouselBox.width / 2;
-            let nearest = -1;
+            let nearest = 0;
             let nearestDist = Infinity;
-            slots.forEach((slot, i) => {
-                const box = slot.getBoundingClientRect();
+            slides.forEach((slide, i) => {
+                const box = slide.getBoundingClientRect();
                 const center = box.left + box.width / 2;
                 const dist = Math.abs(center - carouselCenter);
                 if (dist < nearestDist) {
@@ -47,14 +72,20 @@ export const mealCardMethods = {
                     nearest = i;
                 }
             });
+            slides.forEach((slide, i) => {
+                slide.classList.toggle('is-active-slide', i === nearest);
+            });
             dots.forEach((dot, i) => {
                 const active = i === nearest;
                 dot.classList.toggle('is-active', active);
-                if (active) {
-                    dot.setAttribute('aria-current', 'true');
-                } else {
-                    dot.removeAttribute('aria-current');
-                }
+                if (active) dot.setAttribute('aria-current', 'true');
+                else dot.removeAttribute('aria-current');
+            });
+            const activeSection = sectionOf(slides[nearest]);
+            tabs.forEach((tab) => {
+                const active = tab.dataset.mealSection === activeSection;
+                tab.classList.toggle('is-active', active);
+                tab.setAttribute('aria-pressed', String(active));
             });
         };
         const onScroll = () => {
@@ -64,16 +95,50 @@ export const mealCardMethods = {
 
         dots.forEach((dot, i) => {
             dot.onclick = () => {
-                const slot = slots[i];
-                if (slot) this.scrollCarouselToSlot(slot, 'smooth');
+                const slide = slides[i];
+                if (slide) this.scrollCarouselToSlot(slide, 'smooth');
+            };
+        });
+        tabs.forEach((tab) => {
+            tab.onclick = () => {
+                const section = tab.dataset.mealSection;
+                const target = section === 'meals'
+                    ? slides.find((slide) => slide.matches('.meal-card-slot'))
+                    : (slides.find((slide) => slide.matches('.ai-synergy-stack-slot'))
+                        || slides.find((slide) => slide.matches('.meal-action-stack-slot'))
+                        || slides[0]);
+                if (target) this.scrollCarouselToSlot(target, 'smooth');
             };
         });
 
         carousel.addEventListener('scroll', onScroll, { passive: true });
+        // A user touch or wheel takes over from a programmatic slide animation.
+        const cancelOnUserScroll = () => this.cancelCarouselAnimation(carousel);
+        carousel.addEventListener('touchstart', cancelOnUserScroll, { passive: true });
+        carousel.addEventListener('wheel', cancelOnUserScroll, { passive: true });
         setActiveByScroll();
     },
 
-    /** Centre a carousel slot without disturbing the rest of the layout. */
+    /** Stop an in-flight eased carousel scroll and restore native snapping. */
+    cancelCarouselAnimation(carousel) {
+        if (!carousel) return;
+        const animation = carousel._slideAnimation;
+        if (animation) {
+            cancelAnimationFrame(animation.raf);
+            carousel._slideAnimation = null;
+        }
+        carousel.style.scrollSnapType = '';
+    },
+
+    /**
+     * Centre a carousel slot without disturbing the rest of the layout.
+     *
+     * Programmatic moves use a slow eased animation (easeInOutCubic, ~0.5-0.95s)
+     * instead of the browser's quick scroll-behavior so the cards glide into
+     * place; snapping is paused for its duration and restored afterwards. A
+     * swipe or wheel gesture cancels it immediately. Reduced-motion users get
+     * the plain jump.
+     */
     scrollCarouselToSlot(slot, behavior = 'smooth') {
         const carousel = slot?.closest('.meal-carousel');
         if (!slot || !carousel) return;
@@ -88,11 +153,42 @@ export const mealCardMethods = {
         const max = Math.max(0, carousel.scrollWidth - carousel.clientWidth);
         const target = Math.max(0, Math.min(centered, max));
 
-        if (typeof carousel.scrollTo === 'function') {
-            carousel.scrollTo({ left: target, behavior });
-        } else {
+        this.cancelCarouselAnimation(carousel);
+        const reduceMotion = typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (
+            behavior !== 'smooth'
+            || reduceMotion
+            || typeof requestAnimationFrame !== 'function'
+            || typeof performance === 'undefined'
+        ) {
             carousel.scrollLeft = target;
+            return;
         }
+
+        const start = carousel.scrollLeft;
+        const delta = target - start;
+        if (Math.abs(delta) < 1) return;
+        const duration = Math.min(950, Math.max(520, Math.abs(delta) * 0.55));
+        const startedAt = performance.now();
+        const ease = (t) => (t < 0.5
+            ? 4 * t * t * t
+            : 1 - Math.pow(-2 * t + 2, 3) / 2);
+        carousel.style.scrollSnapType = 'none';
+        const step = (now) => {
+            const progress = Math.min(1, (now - startedAt) / duration);
+            carousel.scrollLeft = start + delta * ease(progress);
+            if (progress < 1) {
+                const raf = requestAnimationFrame(step);
+                carousel._slideAnimation = { raf };
+            } else {
+                carousel._slideAnimation = null;
+                carousel.style.scrollSnapType = '';
+            }
+        };
+        const raf = requestAnimationFrame(step);
+        carousel._slideAnimation = { raf };
     },
 
     /**
@@ -371,8 +467,10 @@ bindFailedItems() {
                             return;
                         }
 
-                        // Real ID - send to backend
-                        await API.deleteMeal(mealId, token);
+                        // Real ID - send to backend (with timezone so only the
+                        // affected local day's AI recap is invalidated)
+                        await API.delete(this.withTimezone(`/nutrition/meals/${mealId}`), token);
+                        this.clearCalendarCache();
                         await this.loadData();
                         this.render(this.app.elements.pageContent, this.app);
                     } catch (error) {

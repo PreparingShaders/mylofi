@@ -6,6 +6,7 @@
  * calls keep resolving exactly as before.
  */
 import { escapeHtml } from '../html.js';
+import { macroCalories } from '../nutrition/macros.js';
 
 export const formComponents = {
     confirmModal({
@@ -237,68 +238,76 @@ export const formComponents = {
      * server drops it instead of leaving a stale figure behind.
      */
     editMealModal(meal = {}) {
-        const fieldClass = 'w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm focus:border-lime-500 focus:outline-none';
-        const labelClass = 'block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5';
         const safeText = (v) => escapeHtml(v ?? '');
         const safeNum = (v) => (v === null || v === undefined || v === '') ? '' : escapeHtml(String(v));
         const tags = Array.isArray(meal.tags) ? meal.tags.filter(Boolean).join(', ') : '';
+        const initialEnergy = Math.round(macroCalories(meal.protein_g, meal.fat_g, meal.carbs_g))
+            .toLocaleString('ru-RU');
+        const unitField = (id, label, value, unit, extraClass = '') => `
+            <div class="edit-meal__field ${extraClass}">
+                <label for="${id}" class="edit-meal__label">${label}</label>
+                <div class="edit-meal__unit-field">
+                    <input type="number" inputmode="decimal" min="0" step="any" id="${id}"
+                           placeholder="0" value="${safeNum(value)}"
+                           class="edit-meal__input edit-meal__input--unit">
+                    <span class="edit-meal__unit">${unit}</span>
+                </div>
+            </div>
+        `;
 
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
-                <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="close-edit-meal-modal"></div>
-                <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="edit-meal-title">
-                    <div class="flex flex-col gap-3.5 px-4 pt-0 pb-1">
-                        <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
+                <div class="drum-sheet-backdrop absolute inset-0 edit-meal__backdrop" data-action="close-edit-meal-modal"></div>
+                <div class="drum-sheet-panel edit-meal-panel absolute bottom-0 left-0 right-0 flex flex-col"
+                     role="dialog" aria-modal="true" aria-labelledby="edit-meal-title">
+                    <div class="edit-meal__body">
+                        <div class="edit-meal__handle" aria-hidden="true"></div>
 
-                        <div class="flex items-start justify-between gap-3">
+                        <div class="edit-meal__head">
                             <div class="min-w-0">
-                                <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">ПИТАНИЕ</div>
-                                <h3 id="edit-meal-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Редактировать блюдо</h3>
+                                <div class="edit-meal__eyebrow">Питание</div>
+                                <h3 id="edit-meal-title" class="edit-meal__title">Редактировать блюдо</h3>
                             </div>
-                            <button type="button" data-action="close-edit-meal-modal" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
+                            <button type="button" data-action="close-edit-meal-modal" aria-label="Закрыть"
+                                    class="edit-meal__close sheet-close-btn">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
 
-                        <div>
-                            <label for="edit-meal-dish-name" class="${labelClass}">Название блюда</label>
-                            <input type="text" id="edit-meal-dish-name" placeholder="Например: Салат с курицей" value="${safeText(meal.dish_name)}" class="${fieldClass}">
+                        <div class="edit-meal__field">
+                            <label for="edit-meal-dish-name" class="edit-meal__label">Название блюда</label>
+                            <input type="text" id="edit-meal-dish-name" placeholder="Например: Салат с курицей"
+                                   value="${safeText(meal.dish_name)}" class="edit-meal__input">
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2.5">
-                            <div>
-                                <label for="edit-meal-calories" class="${labelClass}">Ккал</label>
-                                <input type="number" inputmode="numeric" id="edit-meal-calories" placeholder="0" value="${safeNum(meal.calories)}" class="${fieldClass}">
-                            </div>
-                            <div>
-                                <label for="edit-meal-protein" class="${labelClass}">Белки, г</label>
-                                <input type="number" inputmode="numeric" id="edit-meal-protein" placeholder="0" value="${safeNum(meal.protein_g)}" class="${fieldClass}">
-                            </div>
+                        <div class="edit-meal__metrics">
+                            ${unitField('edit-meal-calories', 'Калории', meal.calories, 'ккал', 'edit-meal__metric--kcal')}
+                            ${unitField('edit-meal-protein', 'Белки', meal.protein_g, 'г')}
+                            ${unitField('edit-meal-fat', 'Жиры', meal.fat_g, 'г')}
+                            ${unitField('edit-meal-carbs', 'Углеводы', meal.carbs_g, 'г')}
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2.5">
-                            <div>
-                                <label for="edit-meal-fat" class="${labelClass}">Жиры, г</label>
-                                <input type="number" inputmode="numeric" id="edit-meal-fat" placeholder="0" value="${safeNum(meal.fat_g)}" class="${fieldClass}">
-                            </div>
-                            <div>
-                                <label for="edit-meal-carbs" class="${labelClass}">Углеводы, г</label>
-                                <input type="number" inputmode="numeric" id="edit-meal-carbs" placeholder="0" value="${safeNum(meal.carbs_g)}" class="${fieldClass}">
-                            </div>
+                        <div class="edit-meal__energy" data-edit-meal-energy-row>
+                            <span class="edit-meal__energy-label">Энергия по БЖУ</span>
+                            <span class="edit-meal__energy-value" data-edit-meal-energy>${initialEnergy} ккал</span>
+                        </div>
+                        <p class="edit-meal__hint">Калории и БЖУ связаны: 4 × белки + 9 × жиры + 4 × углеводы. Меняешь БЖУ — пересчитываются калории, меняешь калории — БЖУ масштабируются пропорционально.</p>
+
+                        <div class="edit-meal__field">
+                            <label for="edit-meal-tags" class="edit-meal__label">Теги <span class="edit-meal__optional">через запятую</span></label>
+                            <input type="text" id="edit-meal-tags" placeholder="например: завтрак, белковый"
+                                   value="${escapeHtml(tags)}" class="edit-meal__input">
                         </div>
 
-                        <div>
-                            <label for="edit-meal-tags" class="${labelClass}">Теги <span class="opacity-60 normal-case tracking-normal">(через запятую)</span></label>
-                            <input type="text" id="edit-meal-tags" placeholder="например: завтрак, белковый" value="${escapeHtml(tags)}" class="${fieldClass}">
+                        <div class="edit-meal__field">
+                            <label for="edit-meal-notes" class="edit-meal__label">Комментарий <span class="edit-meal__optional">необязательно</span></label>
+                            <textarea id="edit-meal-notes" rows="2" placeholder="Например: без сахара"
+                                      class="edit-meal__input edit-meal__textarea">${safeText(meal.notes)}</textarea>
                         </div>
 
-                        <div>
-                            <label for="edit-meal-notes" class="${labelClass}">Комментарий <span class="opacity-60 normal-case tracking-normal">(необязательно)</span></label>
-                            <textarea id="edit-meal-notes" rows="2" placeholder="Например: без сахара" class="${fieldClass}">${safeText(meal.notes)}</textarea>
-                        </div>
-
-                        <button type="button" id="edit-meal-submit" data-action="submit-edit-meal" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-base shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none">
-                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                        <button type="button" id="edit-meal-submit" data-action="submit-edit-meal"
+                                class="edit-meal__submit btn-press">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                             <span>Сохранить</span>
                         </button>
                     </div>

@@ -99,7 +99,45 @@ def test_sentence_budgets_are_enforced():
     )
 
     assert result["dish_summary"] == "Первое предложение."
-    assert result["recommendation"] == "Совет один. Совет два."
+    assert result["recommendation"] == "Совет один."
+
+
+def test_description_can_explain_the_verdict_in_three_sentences():
+    result = _validate_analysis(
+        _new_payload(
+            dish_description=(
+                "Большая порция включает два бургера, жареную курицу, картофель фри и газировку. "
+                "Высокая степень переработки и много лишних жиров. "
+                "Газировка добавляет сахар, а жарка во фритюре — соль. "
+                "Четвёртое предложение лишнее."
+            )
+        )
+    )
+
+    assert result["dish_description"] == (
+        "Большая порция включает два бургера, жареную курицу, картофель фри и газировку. "
+        "Высокая степень переработки и много лишних жиров. "
+        "Газировка добавляет сахар, а жарка во фритюре — соль."
+    )
+
+
+def test_quality_metrics_are_capped_to_three_criteria():
+    result = _validate_analysis(
+        _new_payload(
+            quality_metrics=[
+                {"label": "Белок", "score": 9.0},
+                {"label": "Клетчатка", "score": 7.0},
+                {"label": "Обработка", "score": 8.0},
+                {"label": "Лишний критерий", "score": 5.0},
+            ]
+        )
+    )
+
+    assert [item["label"] for item in result["quality_metrics"]] == [
+        "Белок",
+        "Клетчатка",
+        "Обработка",
+    ]
 
 
 def test_legacy_answer_is_split_into_summary_and_advice():

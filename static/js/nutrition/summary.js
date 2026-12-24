@@ -29,10 +29,19 @@ export const summaryMethods = {
         return Boolean(this._state.ui.selectedDate) && this._state.ui.selectedDate >= this.todayISO();
     },
 
+    /** True while the backend is still generating the recap for this day. */
+    isDailySummaryGenerating(payload) {
+        return Boolean(payload && (
+            payload.generating === true
+            || payload.reason === 'generating'
+            || payload.reason === 'Формируем итог дня...'
+        ));
+    },
+
     /**
      * Everything the recap card is rendered with, shared by the page render and
      * the in-place swap after a regeneration: the date it names (concise -
-     * "Итог • 7 окт" for the day standing in behind a "Сегодня" header),
+     * "· 7 окт" for the day standing in behind a "Сегодня" header),
      * whether its day is finished enough to generate, the wording of that
      * trigger, and whether the verdict prose is expanded. One place, so the
      * card can never claim a different day than the request it rode on.
@@ -41,9 +50,7 @@ export const summaryMethods = {
         const date = this.recapDate();
         const isYesterday = this.recapIsYesterday();
         return {
-            dateLabel: isYesterday
-                ? `Итог • ${this.formatDayMonthISO(date)}`
-                : this.formatDayMonthISO(date),
+            dateLabel: this.formatDayMonthISO(date),
             allowGenerate: Boolean(date) && date < this.todayISO(),
             generateLabel: isYesterday ? 'Сформировать итог за вчера' : 'Сформировать итог дня',
             // The recap's goal row must grade the day against the same targets the
@@ -115,6 +122,17 @@ export const summaryMethods = {
 
         const token = this.app.state.tokens.access;
         const dateISO = this.recapDate();
+        // A stored recap is immutable for the day: once loaded, a re-render or
+        // returning to the page must reuse it instead of querying the endpoint
+        // again. Only a missing/generating/failed answer goes back to the API.
+        const cached = this._state.cache.dailySummary;
+        if (
+            cached
+            && cached.available === true
+            && (typeof cached.date !== 'string' || cached.date === dateISO)
+        ) {
+            return cached;
+        }
         // A watcher belongs to the day it was started for. Once the user moves
         // to another day, its late answer must not be rendered under the new
         // date - it is kept in that day's snapshot instead.
@@ -141,7 +159,7 @@ export const summaryMethods = {
             // A finished day with no recap is generated in the background now:
             // the card shows a loading state and refreshes on the WS push (or a
             // short fallback re-fetch if the socket is down).
-            if (summary && summary.reason === 'generating') {
+            if (this.isDailySummaryGenerating(summary)) {
                 this.watchDailySummaryGenerating(dateISO);
             }
             return summary;
@@ -164,22 +182,50 @@ export const summaryMethods = {
         if (this._dailySummaryWatch?.cleanup) this._dailySummaryWatch.cleanup();
 
         let done = false;
+        let inFlight = false;
+        let attempts = 0;
         let wsCleanup = null;
         let timer = null;
+        // Background generation can spend up to ~2.5 minutes walking model
+        // fallbacks, so a single 6s check is not enough: keep listening and
+        // re-poll with a cap until the payload stops being "generating".
+        const MAX_POLL_ATTEMPTS = 40;
 
-        const refresh = async () => {
-            if (done) return;
-            done = true;
+        const cleanup = () => {
             if (wsCleanup) { wsCleanup(); wsCleanup = null; }
             if (timer) { clearTimeout(timer); timer = null; }
-            this._dailySummaryWatch = null;
+        };
+        const finish = () => {
+            if (done) return;
+            done = true;
+            cleanup();
+            if (this._dailySummaryWatch?.date === dateISO) this._dailySummaryWatch = null;
+        };
+        const schedule = (delay) => {
+            if (done) return;
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(refresh, delay);
+        };
+
+        const refresh = async () => {
+            if (done || inFlight) return;
+            inFlight = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            attempts += 1;
             try {
                 const token = this.app.state.tokens.access;
                 const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
                 API.invalidateReadCache('/nutrition/daily-summary');
                 const data = await API.get(this.withTimezone(endpoint), token);
                 const payload = (data && typeof data === 'object') ? data : null;
-                if (!payload || payload.reason === 'generating') return;
+                if (this.isDailySummaryGenerating(payload)) {
+                    inFlight = false;
+                    if (attempts >= MAX_POLL_ATTEMPTS) finish();
+                    else schedule(6000);
+                    return;
+                }
+                finish();
+                if (!payload) return;
 
                 // The user may have walked to another day while the recap was
                 // being written. The answer stays useful (it is saved for its own
@@ -190,12 +236,19 @@ export const summaryMethods = {
                     return;
                 }
 
+                // A failed background run answers with a reason and the card's
+                // generate button; only a real verdict refreshes the snapshot.
                 this._state.cache.dailySummary = payload;
                 this.saveDailySummarySnapshot(dateISO, payload);
                 this.renderDailySummaryCard(payload);
             } catch (error) {
                 console.warn('[Nutrition] Daily summary refresh failed:', error?.message);
+                inFlight = false;
+                if (attempts >= MAX_POLL_ATTEMPTS) finish();
+                else schedule(8000);
+                return;
             }
+            inFlight = false;
         };
 
         if (this.app.realtime) {
@@ -210,10 +263,7 @@ export const summaryMethods = {
         timer = setTimeout(refresh, 6000);
         this._dailySummaryWatch = {
             date: dateISO,
-            cleanup: () => {
-                if (wsCleanup) wsCleanup();
-                if (timer) clearTimeout(timer);
-            },
+            cleanup,
         };
     },
 
