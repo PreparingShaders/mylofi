@@ -293,11 +293,12 @@ export const chartComponents = {
             </linearGradient>
         `).join('');
 
-        // Label anchors are derived from the same geometry so each label sits on
-        // its own pill: the side labels are centred vertically on their pill
-        // (translateY(-50%) does the centring, so a font-size change cannot break
-        // it) and the carbs label is nudged onto the bottom pill, which the 165
-        // degree rotation leaves left of the ring's centre.
+        // Labels live inside the ring frame and are anchored outside its bounding
+        // box (side labels to the left/right of the frame, carbs below it), so
+        // they can never sit on top of an arc regardless of their height or the
+        // number of digits. Vertical / horizontal anchors still track the pill
+        // middles so each label points at its own sector.
+        const labelGap = Math.max(5, Math.round(size * 0.05));
         const pillMiddle = (index) => point(rotation + index * sectorDeg + sectorGapDeg / 2 + arcSpanDeg / 2);
         const labelAnchors = {
             protein: `top: ${pillMiddle(0)[1].toFixed(2)}px;`,
@@ -328,7 +329,8 @@ export const chartComponents = {
 
         return `
             <div class="nutrition-ring-container">
-                <div class="relative flex items-center justify-center shrink-0" style="width: ${size}px; height: ${size}px;">
+                <div class="relative flex items-center justify-center shrink-0 nutrition-ring-frame"
+                     style="width: ${size}px; height: ${size}px; --ring-label-gap: ${labelGap}px;">
                     <div class="nutrition-ring__aura" aria-hidden="true"></div>
                     <svg class="absolute inset-0" width="${size}" height="${size}" role="img"
                          aria-label="Белки ${share(macros[0])}, жиры ${share(macros[1])}, углеводы ${share(macros[2])}">
@@ -339,8 +341,8 @@ export const chartComponents = {
                         <span class="nutrition-ring__score ai-shimmer ai-shimmer--text"><svg class="nutrition-ring__spark" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>✦ ИИ ${scoreText}<span class="opacity-60">/10</span></span>
                         <span class="nutrition-ring__calories tabular-nums ${calOver ? 'text-red-500 dark:text-red-400' : 'text-surface-900 dark:text-zinc-100'}">${formatNum(calories)}<span class="nutrition-ring__calories-target">/ ${formatNum(targetCalories)} ккал</span></span>
                     </div>
+                    ${macroLabels}
                 </div>
-                ${macroLabels}
             </div>
         `;
     },

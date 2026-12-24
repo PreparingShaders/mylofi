@@ -39,3 +39,24 @@ test('dashboard ring falls back to 140px without a browser viewport', () => {
     const html = ringHtml(undefined);
     assert.match(html, /width: 140px; height: 140px;/);
 });
+
+test('macro labels are anchored inside the ring frame with a scaled gap', () => {
+    const narrow = ringHtml(320);
+    const regular = ringHtml(390);
+    const wide = ringHtml(430);
+
+    assert.match(narrow, /--ring-label-gap: 6px;/);
+    assert.match(regular, /--ring-label-gap: 7px;/);
+    assert.match(wide, /--ring-label-gap: 8px;/);
+
+    // All three labels live inside the ring frame (after it opens, before the
+    // container closes), so their CSS can anchor them outside its bounding box.
+    for (const html of [narrow, regular, wide]) {
+        const frameIndex = html.indexOf('nutrition-ring-frame');
+        assert.ok(frameIndex > 0);
+        const labelsInsideFrame = html.slice(frameIndex).match(/class="macro-label /g) || [];
+        assert.equal(labelsInsideFrame.length, 3);
+        assert.match(html, /class="macro-label macro-label-carbs" style="margin-left:/);
+        assert.match(html, /aria-label="Белки 100%, жиры 75%, углеводы 80%"/);
+    }
+});

@@ -3068,7 +3068,10 @@ textarea {
     position: relative;
     display: flex;
     justify-content: center;
-    padding-bottom: 26px;
+    padding-bottom: 40px;
+}
+.nutrition-ring-frame {
+    position: relative;
 }
 .nutrition-ring-container .macro-label {
     position: absolute;
@@ -3076,8 +3079,8 @@ textarea {
     flex-direction: column;
     gap: 2px;
     line-height: 1;
-    max-width: 46%;
-    overflow: hidden;
+    max-width: none;
+    overflow: visible;
 }
 .macro-label__value {
     font-size: 14px;
@@ -3146,23 +3149,30 @@ textarea {
 .nut-card-outline--danger {
     border: 1px solid var(--nut-border-danger);
 }
-/* Side labels get their vertical anchor from the JS pill geometry and are pulled
-   back by half their own height, so they stay centred on their pill whatever the
-   label ends up measuring. The carbs label anchors to the bottom of the box. */
+/* Labels are positioned relative to the ring frame and sit outside its bounding
+   box: side labels to the left/right with a gap, carbs strictly below. That is
+   what keeps them off the arcs whatever their height or digit count. Their
+   vertical anchor still comes from the JS pill geometry and is pulled back by
+   half their own height, so each stays centred on its own pill. */
 .macro-label-protein {
-    left: 0;
-    transform: translateY(-50%);
-    align-items: flex-start;
-    text-align: left;
-}
-.macro-label-fat {
-    right: 0;
+    right: calc(100% + var(--ring-label-gap, 6px));
+    left: auto;
     transform: translateY(-50%);
     align-items: flex-end;
     text-align: right;
+    max-width: clamp(72px, 22vw, 100px);
+}
+.macro-label-fat {
+    left: calc(100% + var(--ring-label-gap, 6px));
+    right: auto;
+    transform: translateY(-50%);
+    align-items: flex-start;
+    text-align: left;
+    max-width: clamp(72px, 22vw, 100px);
 }
 .macro-label-carbs {
-    bottom: 0;
+    top: calc(100% + var(--ring-label-gap, 6px));
+    bottom: auto;
     left: 50%;
     transform: translateX(-50%);
     max-width: 70%;
@@ -19724,10 +19734,10 @@ html.is-telegram-miniapp #bottom-nav {
     border-radius: clamp(20px, 6vw, 24px);
 }
 .nutrition-ring-container {
-    padding-bottom: clamp(20px, 6vw, 26px);
+    padding-bottom: clamp(38px, 9.6vw, 42px);
 }
 .macro-label__value {
-    font-size: clamp(12px, 3.6vw, 15px);
+    font-size: clamp(11px, 3.4vw, 15px);
 }
 .macro-label__target {
     font-size: clamp(8px, 2.3vw, 9.5px);
