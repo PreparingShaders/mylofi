@@ -613,7 +613,7 @@ async def test_writing_a_verdict_stamps_the_analysis_and_the_weekly_cooldown(mon
 def _fake_cascade(payload):
     """A cascade stand-in that returns one canned answer."""
 
-    async def _run(prompt, validate, log_prefix="[AI]"):
+    async def _run(prompt, validate, log_prefix="[AI]", timeout=None):
         return validate(payload)
 
     return _run
@@ -914,7 +914,7 @@ async def test_a_goal_only_plan_resolves_the_quick_start_exercises(monkeypatch):
 
     seen = {}
 
-    async def _fake_capture(prompt, validator, tag):
+    async def _fake_capture(prompt, validator, tag, timeout=None):
         seen["prompt"] = prompt
         answer = json.loads(json.dumps(GOOD_PREVIEW))
         # Answer in the model's own order: the plan, not the model, decides the

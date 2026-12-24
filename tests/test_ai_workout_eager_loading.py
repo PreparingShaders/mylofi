@@ -59,7 +59,7 @@ GOOD_PREVIEW = {
 def _fake_cascade(payload):
     """A cascade stand-in: the model answers, everything around it runs for real."""
 
-    async def _run(prompt, validate, log_prefix="[AI]"):
+    async def _run(prompt, validate, log_prefix="[AI]", timeout=None):
         return validate(payload)
 
     return _run

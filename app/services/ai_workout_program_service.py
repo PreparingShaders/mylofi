@@ -212,8 +212,10 @@ async def _process_program(
                     return validate_workout_program(result, _blueprint, _allowed)
 
                 try:
-                    validated = await asyncio.wait_for(
-                        run_text_cascade(prompt, _validator, "[AI Workout Program]"),
+                    validated = await run_text_cascade(
+                        prompt,
+                        _validator,
+                        "[AI Workout Program]",
                         timeout=WORKOUT_PROGRAM_TASK_TIMEOUT,
                     )
                     break

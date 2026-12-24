@@ -29,3 +29,13 @@ def test_cascade_keeps_gemini_first_and_live_free_vision_fallbacks():
 
     first_openrouter_index = UNIFIED_MODEL_CASCADE.index(openrouter[0])
     assert all(_is_gemini_model(model) for model in UNIFIED_MODEL_CASCADE[:first_openrouter_index])
+
+
+def test_cascade_priority_order_starts_with_the_agreed_fast_models():
+    assert UNIFIED_MODEL_CASCADE[:5] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+    ]

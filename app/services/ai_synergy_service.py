@@ -1,6 +1,5 @@
 """AI Synergy service - cross-analysis of nutrition and workouts."""
 
-import asyncio
 import json
 import logging
 import math
@@ -781,12 +780,10 @@ async def run_ai_synergy(
     prompt = build_synergy_prompt(user, aggregated, avg_sleep_hours)
 
     try:
-        result = await asyncio.wait_for(
-            run_text_cascade(
-                prompt=prompt,
-                validate=_validate_synergy,
-                log_prefix="[AI Synergy]",
-            ),
+        result = await run_text_cascade(
+            prompt=prompt,
+            validate=_validate_synergy,
+            log_prefix="[AI Synergy]",
             timeout=SYNERGY_TASK_TIMEOUT,
         )
     except Exception as e:

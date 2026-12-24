@@ -415,7 +415,7 @@ async def test_ai_service_success_spends_quota_and_creates_ai_days(db_session, n
 
     captured = {}
 
-    async def fake_cascade(prompt, validator, prefix):
+    async def fake_cascade(prompt, validator, prefix, timeout=None):
         # Derive the requested day count from the prompt and return a complete
         # answer that satisfies the validator.
         blueprint = build_program_blueprint(
