@@ -8,6 +8,7 @@
 import { Utils } from '../utils.js';
 import { DB } from '../db.js';
 import { escapeHtml } from '../html.js';
+import { buildSummaryProseSegments } from '../nutrition/summary-prose.js';
 
 /**
  * Unified meal type configuration - single source of truth for labels and icons.
@@ -499,26 +500,15 @@ export const mealComponents = {
      * Escaping happens per fragment, around the highlighted spans, so a quote
      * or an apostrophe can never be turned into an entity mid-highlight.
      */
-    dailySummaryProse(text) {
-        const raw = String(text ?? '');
-        if (!raw) return '';
-
-        // A figure plus its optional unit: thousands may be grouped with a
-        // space, decimals may use a comma or a dot, and a single-letter unit
-        // must not swallow the first letter of the next word.
-        const pattern = /(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(\s?(?:ккал|мг|кг|мл|г)(?![а-яё])|\s?%)?/gi;
-        const parts = [];
-        let cursor = 0;
-
-        for (const match of raw.matchAll(pattern)) {
-            const index = match.index ?? 0;
-            if (index > cursor) parts.push(escapeHtml(raw.slice(cursor, index)));
-            parts.push(`<span class="daily-summary__num">${escapeHtml(match[0])}</span>`);
-            cursor = index + match[0].length;
-        }
-
-        parts.push(escapeHtml(raw.slice(cursor)));
-        return parts.join('');
+    dailySummaryProse(text, context = {}) {
+        const segments = buildSummaryProseSegments(text, context);
+        if (!segments.length) return '';
+        return segments.map((segment) => {
+            if (segment.type === 'number') {
+                return `<span class="daily-summary__num daily-summary__num--${segment.tone}">${escapeHtml(segment.text)}</span>`;
+            }
+            return escapeHtml(segment.text);
+        }).join('');
     },
 
     /**
@@ -743,10 +733,10 @@ export const mealComponents = {
                         <span>Подробный разбор от ИИ</span>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </summary>
-                    <p class="daily-summary__text">${this.dailySummaryProse(text)}</p>
+                    <p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>
                 </details>
             `
-            : `<p class="daily-summary__text">${this.dailySummaryProse(text)}</p>`;
+            : `<p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>`;
 
         return `
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">

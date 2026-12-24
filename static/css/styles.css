@@ -3249,8 +3249,33 @@ textarea {
 .daily-summary__num {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--nut-score-text);
+    color: var(--nut-summary-text);
     white-space: nowrap;
+}
+.daily-summary__num--good {
+    color: #15803d;
+}
+.daily-summary__num--warn {
+    color: #b45309;
+}
+.daily-summary__num--bad {
+    color: #be123c;
+}
+.daily-summary__num--target {
+    font-weight: 600;
+    color: var(--nut-summary-muted);
+}
+.dark .daily-summary__num--good {
+    color: #86efac;
+}
+.dark .daily-summary__num--warn {
+    color: #fbbf24;
+}
+.dark .daily-summary__num--bad {
+    color: #fb7185;
+}
+.dark .daily-summary__num--target {
+    color: var(--nut-summary-muted);
 }
 /* The prose wrapper. The clamp and its animation are gone - the verdict
    is always shown in full. */
