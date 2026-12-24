@@ -5,8 +5,9 @@
  * same totals and targets the ring already renders.
  *
  * - `over`  — at least one limit (calories, fat, carbs, sugar, sodium) exceeded.
- * - `warn`  — no overrun, but a limit is close (>=85%) or intake is clearly
- *             low (protein/fibre below target, calories in a deep deficit).
+ * - `warn`  — no overrun, but intake is clearly low (protein/fibre or calories
+ *             in a deep deficit). Simply being close to a limit at the end of
+ *             the day is not a warning: 95% of carbs or 87% of sodium is normal.
  * - `good`  — all tracked values are within the targets.
  * - `neutral` — there is no logged data to judge.
  *
@@ -45,13 +46,10 @@ export function nutritionDashboardTone(summary = {}, targets = {}, hasData = tru
 
     if (limits.some((item) => item.value > item.target * 1.001)) return 'over';
 
-    const near = limits.some((item) => (
-        item.key !== 'calories' && item.value >= item.target * 0.85
-    ));
     const proteinLow = proteinTarget > 0 && protein < proteinTarget * 0.7;
-    const fiberLow = fiberTarget > 0 && fiber < fiberTarget * 0.6;
+    const fiberLow = fiberTarget > 0 && fiber < fiberTarget * 0.5;
     const caloriesLow = caloriesTarget > 0 && calories < caloriesTarget * 0.7;
-    if (near || proteinLow || fiberLow || caloriesLow) return 'warn';
+    if (proteinLow || fiberLow || caloriesLow) return 'warn';
 
     return 'good';
 }

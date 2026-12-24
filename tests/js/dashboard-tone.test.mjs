@@ -40,8 +40,31 @@ test('nutrition dashboard aura turns red on any overrun', () => {
     assert.equal(nutritionDashboardTone({ ...GOOD, calories: 2200 }, TARGETS, true), 'over');
 });
 
-test('nutrition dashboard aura is a warning near limits or on clear deficits', () => {
-    assert.equal(nutritionDashboardTone({ ...GOOD, sodium: 1800 }, TARGETS, true), 'warn');
+test('nutrition dashboard aura stays green when limits are nearly met but not exceeded', () => {
+    const almostFull = {
+        ...GOOD,
+        calories: 2820,
+        protein: 161,
+        fat: 70,
+        carbs: 388,
+        fiber: 28,
+        sugar: 44,
+        sodium: 1750,
+    };
+    const targets = {
+        ...TARGETS,
+        target_calories: 3003,
+        target_protein: 155,
+        target_fat: 83,
+        target_carbs: 409,
+        target_fiber_g: 42,
+        target_sugar_g: 75,
+        target_sodium_mg: 2000,
+    };
+    assert.equal(nutritionDashboardTone(almostFull, targets, true), 'good');
+});
+
+test('nutrition dashboard aura is a warning on clear deficits only', () => {
     assert.equal(nutritionDashboardTone({ ...GOOD, protein: 80 }, TARGETS, true), 'warn');
     assert.equal(nutritionDashboardTone({ ...GOOD, fiber: 10 }, TARGETS, true), 'warn');
     assert.equal(nutritionDashboardTone({ ...GOOD, calories: 1000 }, TARGETS, true), 'warn');
