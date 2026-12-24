@@ -216,6 +216,36 @@ async def test_meal_edit_and_delete_invalidate_cached_daily_summary(db_session, 
     assert remaining == []
 
 
+@pytest.mark.asyncio
+async def test_meal_change_invalidates_only_its_own_local_day(db_session, normal_user):
+    """Adding today's meal must not wipe yesterday's finished recap."""
+    for day in (date(2026, 12, 23), date(2026, 12, 24)):
+        db_session.add(
+            DailySummary(
+                user_id=normal_user.id,
+                date=day,
+                summary_text="итог",
+                overall_score=7.0,
+            )
+        )
+    await db_session.commit()
+
+    # 22:30 UTC on the 23rd is 01:30 on the 24th for UTC+3 (offset -180).
+    await create_meal(
+        db_session,
+        normal_user.id,
+        MealCreate(eaten_at=datetime(2026, 12, 23, 22, 30, tzinfo=timezone.utc), notes="ночной перекус"),
+        tz_offset_minutes=-180,
+    )
+
+    remaining = (
+        await db_session.execute(
+            select(DailySummary.date).where(DailySummary.user_id == normal_user.id)
+        )
+    ).scalars().all()
+    assert remaining == [date(2026, 12, 23)]
+
+
 def test_daily_summary_validator_rejects_figures_contradicting_totals():
     totals = {
         "calories": 2000.0,

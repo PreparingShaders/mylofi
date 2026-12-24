@@ -29,6 +29,15 @@ export const summaryMethods = {
         return Boolean(this._state.ui.selectedDate) && this._state.ui.selectedDate >= this.todayISO();
     },
 
+    /** True while the backend is still generating the recap for this day. */
+    isDailySummaryGenerating(payload) {
+        return Boolean(payload && (
+            payload.generating === true
+            || payload.reason === 'generating'
+            || payload.reason === 'Формируем итог дня...'
+        ));
+    },
+
     /**
      * Everything the recap card is rendered with, shared by the page render and
      * the in-place swap after a regeneration: the date it names (concise -
@@ -150,7 +159,7 @@ export const summaryMethods = {
             // A finished day with no recap is generated in the background now:
             // the card shows a loading state and refreshes on the WS push (or a
             // short fallback re-fetch if the socket is down).
-            if (summary && summary.reason === 'generating') {
+            if (this.isDailySummaryGenerating(summary)) {
                 this.watchDailySummaryGenerating(dateISO);
             }
             return summary;
@@ -209,7 +218,7 @@ export const summaryMethods = {
                 API.invalidateReadCache('/nutrition/daily-summary');
                 const data = await API.get(this.withTimezone(endpoint), token);
                 const payload = (data && typeof data === 'object') ? data : null;
-                if (payload && payload.reason === 'generating') {
+                if (this.isDailySummaryGenerating(payload)) {
                     inFlight = false;
                     if (attempts >= MAX_POLL_ATTEMPTS) finish();
                     else schedule(6000);

@@ -24,6 +24,8 @@ from app.services.ai_summary import (  # noqa: E402
     MAX_STRUCTURED_ITEM_CHARS,
     REASON_DAY_NOT_FINISHED,
     REASON_FAILED,
+    REASON_GENERATING,
+    _summary_payload,
     SUMMARY_MAX_SENTENCES,
     SUMMARY_MIN_SENTENCES,
     _validate_daily_summary,
@@ -724,6 +726,14 @@ def test_meal_times_are_read_in_the_clients_own_clock():
 
 def test_reason_for_a_day_that_has_not_finished_is_about_tomorrow():
     assert "завтра" in REASON_DAY_NOT_FINISHED
+
+
+def test_payload_marks_generating_explicitly_not_only_by_reason_text():
+    generating = _summary_payload(None, DAY, available=False, reason=REASON_GENERATING)
+    failed = _summary_payload(None, DAY, available=False, reason=REASON_FAILED)
+
+    assert generating["generating"] is True
+    assert failed["generating"] is False
 
 
 @pytest.mark.asyncio

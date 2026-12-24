@@ -124,6 +124,22 @@ test('daily recap renders the empty state with the reason', () => {
     assert.match(html, /Сформировать итог за вчера/);
 });
 
+test('generating state shows no generate button while the recap is being built', () => {
+    const html = mealComponents.dailySummaryCard(
+        {
+            available: false,
+            generating: true,
+            reason: 'Формируем итог дня...',
+            date: '2026-12-23',
+        },
+        { dateLabel: '23 дек.', allowGenerate: true, generateLabel: 'Сформировать итог за вчера' },
+    );
+
+    assert.match(html, /Формируем итог дня/);
+    assert.doesNotMatch(html, /Сформировать итог за вчера/);
+    assert.doesNotMatch(html, /data-action="generate-daily-summary"/);
+});
+
 test('daily summary ring handles missing targets without NaN', () => {
     const html = mealComponents.dailySummaryRings(TOTALS, {
         target_calories: 2000,

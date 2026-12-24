@@ -141,7 +141,7 @@ export const editMealMethods = {
         `;
 
         try {
-            const updated = await API.patch(`/nutrition/meals/${mealId}`, updateData, token);
+            const updated = await API.patch(this.withTimezone(`/nutrition/meals/${mealId}`), updateData, token);
             this._state.cache.meals.set(String(mealId), updated);
             this.closeEditMealModal();
             this.app.showToast('Блюдо обновлено', 'success');

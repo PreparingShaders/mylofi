@@ -857,6 +857,7 @@ def _summary_payload(
         "available": available,
         "generated": generated,
         "regenerated": regenerated,
+        "generating": reason == REASON_GENERATING,
         "reason": reason,
     }
 

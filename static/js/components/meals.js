@@ -704,19 +704,25 @@ export const mealComponents = {
             const reason = typeof payload.reason === 'string' && payload.reason.trim()
                 ? payload.reason.trim()
                 : 'Нет данных за день';
-            // The empty state carries at most one trigger: generate the recap of
-            // a finished day, or (when the payload never arrived) reload it.
-            const action = allowGenerate
-                ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
+            const isGenerating = payload?.generating === true
+                || payload?.reason === 'generating'
+                || payload?.reason === 'Формируем итог дня...';
+            // While the recap is being generated there is nothing to press;
+            // otherwise the empty state carries at most one trigger: generate
+            // the recap of a finished day, or reload when it never arrived.
+            const action = isGenerating
+                ? ''
+                : allowGenerate
+                    ? `<button type="button" data-action="generate-daily-summary" class="daily-summary__generate btn-press">
                               <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                               <span>${escapeHtml(generateLabel)}</span>
                           </button>`
-                : retry
-                    ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
+                    : retry
+                        ? `<button type="button" data-action="load-daily-summary" class="daily-summary__generate btn-press">
                               <svg class="daily-summary__generate-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-2.64-6.36M21 3v6h-6"/></svg>
                               <span>Повторить</span>
                           </button>`
-                    : '';
+                        : '';
             return `
                 <section class="daily-summary daily-summary--empty glass rounded-3xl" aria-label="Итог дня">
                     ${head}
