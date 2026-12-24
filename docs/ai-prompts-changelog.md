@@ -7,6 +7,7 @@ produced it.
 
 | Surface | Version | Date | Change |
 | --- | --- | --- | --- |
+| Dish photo analysis | `dish-2026-12-24.4` | 2026-12-24 | `dish_description` becomes a 2-3 sentence explanation of the verdict: what is in the dish and portion, then why it is good or bad (processing, frying, excess fat/salt/sugar, low fibre/protein, or whole foods/vegetables/lean protein); no repetition of `dish_summary` and no advice. |
 | Dish photo analysis | `dish-2026-12-24.3` | 2026-12-24 | Plain-language rule now bans vague/odd phrases ("хлопоты с натрием", "добавит проблем") and asks for the concrete nutrient effect ("почти доберёт дневной лимит натрия"). |
 | Dish photo analysis | `dish-2026-12-24.2` | 2026-12-24 | Numbers in `dish_description` (portion weight and volume) must be written as digits (`180 г`, `300 мл`, `40 г`), never spelled out in words. |
 | Dish photo analysis | `dish-2026-12-24.1` | 2026-12-24 | Split field jobs to remove repetition: `dish_summary` is a short plain-language verdict, `dish_description` is factual composition/portion only, `recommendation` is one sentence of advice; added non-expert language rules, 4-band `quality_score` scale and exactly three fixed `quality_metrics` (Белок, Клетчатка, Обработка); persona now affects summary and advice only. |

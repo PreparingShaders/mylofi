@@ -494,7 +494,7 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
 
     summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
     description = _sanitize_dish_text(
-        result.get("dish_description"), max_sentences=2, strip_numbers=False
+        result.get("dish_description"), max_sentences=3, strip_numbers=False
     )
     recommendation = _sanitize_dish_text(result.get("recommendation"), max_sentences=1)
 

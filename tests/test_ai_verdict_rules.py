@@ -111,7 +111,7 @@ def test_prompt_carries_all_five_rules(persona):
 
     # 5. exact length: the compatibility verdict is built from the two fields
     assert f"РОВНО {VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES} предложения" in prompt
-    assert f'"{VERDICT_MIN_SENTENCES}-{VERDICT_MAX_SENTENCES}' not in prompt
+    assert '"ai_verdict"' not in prompt
     assert '"dish_summary"' in prompt
     assert '"dish_description"' in prompt
     assert '"recommendation"' in prompt
@@ -161,13 +161,16 @@ def test_sarcastic_persona_teases_the_dish_with_friendly_user_jabs():
 def test_dish_prompt_keeps_fields_distinct_and_plain_spoken():
     prompt = _prompt("sarcastic")
     assert "1. РОЛИ ПОЛЕЙ" in prompt
-    assert "5. СУТЬ ВЕРДИКТА" in prompt
+    assert "5. СУТЬ ВЕРДИКТА И ОБЪЯСНЕНИЕ" in prompt
     assert "dish_summary — только вердикт" in prompt
-    assert "dish_description — только факты о составе и порции" in prompt
+    assert "dish_description — состав и порция плюс понятное объяснение" in prompt
     assert "recommendation — один совет" in prompt
-    assert "описание не оценивает и не советует" in prompt
+    assert "описание объясняет причины, но не пересказывает вердикт и не советует" in prompt
     assert "Нейтральный тон не отменяет оценки" in prompt
-    assert "dish_description - простые факты о составе и порции без оценки" in prompt
+    assert "dish_description - простое понятное объяснение состава и его свойств без голоса персоны" in prompt
+    assert "высокая степень переработки и лишние жиры" in prompt
+    assert "жарка во фритюре и много соли" in prompt
+    assert "пользователь должен понять, что именно в блюде хорошо, а что плохо" in prompt
 
 
 def test_jarvis_persona_is_the_formal_assistant():
