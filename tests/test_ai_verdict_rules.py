@@ -124,6 +124,9 @@ def test_prompt_carries_all_five_rules(persona):
     assert '"Белок"' in prompt and '"Клетчатка"' in prompt and '"Обработка"' in prompt
     assert "ШКАЛА ОЦЕНКИ" in prompt
     assert "Не повторяй одну мысль в разных полях" in prompt
+    assert "Любые числа в тексте пиши цифрами, а не словами" in prompt
+    assert '"300 мл"' in prompt
+    assert '"триста миллилитров"' in prompt
 
     # the persona never overrides any of the above
     assert "Персона и манера влияют только на тон формулировок dish_summary и recommendation" in prompt

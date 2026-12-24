@@ -1614,6 +1614,27 @@ input[type="date"]::-webkit-datetime-edit {
     background: var(--meal-surface-soft);
     border: 1px solid var(--meal-border);
 }
+.meal-card-nutrient--good {
+    background: rgba(163, 230, 53, 0.08);
+    border-color: rgba(132, 204, 22, 0.26);
+}
+.meal-card-nutrient--warn {
+    background: rgba(251, 191, 36, 0.09);
+    border-color: rgba(245, 158, 11, 0.30);
+}
+.meal-card-nutrient--low {
+    background: rgba(244, 63, 94, 0.08);
+    border-color: rgba(244, 63, 94, 0.30);
+}
+.dark .meal-card-nutrient--good {
+    background: rgba(163, 230, 53, 0.07);
+}
+.dark .meal-card-nutrient--warn {
+    background: rgba(251, 191, 36, 0.07);
+}
+.dark .meal-card-nutrient--low {
+    background: rgba(251, 113, 133, 0.07);
+}
 .meal-card-nutrient__label {
     font-size: 9px;
     font-weight: 600;
@@ -1624,6 +1645,10 @@ input[type="date"]::-webkit-datetime-edit {
     text-overflow: ellipsis;
 }
 .meal-card-nutrient__value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    row-gap: 0;
     font-size: 11.5px;
     font-weight: 700;
     line-height: 1.25;

@@ -7,6 +7,7 @@ produced it.
 
 | Surface | Version | Date | Change |
 | --- | --- | --- | --- |
+| Dish photo analysis | `dish-2026-12-24.2` | 2026-12-24 | Numbers in `dish_description` (portion weight and volume) must be written as digits (`180 г`, `300 мл`, `40 г`), never spelled out in words. |
 | Dish photo analysis | `dish-2026-12-24.1` | 2026-12-24 | Split field jobs to remove repetition: `dish_summary` is a short plain-language verdict, `dish_description` is factual composition/portion only, `recommendation` is one sentence of advice; added non-expert language rules, 4-band `quality_score` scale and exactly three fixed `quality_metrics` (Белок, Клетчатка, Обработка); persona now affects summary and advice only. |
 | Daily recap | `daily-2026-12-24.2` | 2026-12-24 | Narrative metrics now use the compact "fact/target" format everywhere (`6330 мг/2000 мг`, `158 г/80 г`, `25 г/46 г`); a missing target keeps only the fact. |
 | Daily recap | `daily-2026-12-24.1` | 2026-12-24 | Reworked into a 5-7 sentence narrative with the date, system-computed comparison against all targets (including fibre, sugar and sodium), dish/time references and a concrete conclusion; internal reasoning checklist and 1-10 score rubric; persona/manner affects wording only. |
