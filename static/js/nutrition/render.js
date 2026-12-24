@@ -194,14 +194,9 @@ async loadPeriodData() {
         const token = this.app.state.tokens.access;
         const { start, end } = this.periodRange();
 
-        let endpoint = null;
-        if (this._state.ui.selectedPeriod === 'week') {
-            endpoint = `/nutrition/week?date=${this._state.ui.selectedDate}`;
-        } else if (this._state.ui.selectedPeriod === 'month') {
-            endpoint = `/nutrition/month?date=${this._state.ui.selectedDate}`;
-        } else {
-            endpoint = `/nutrition/range?start_date=${start}&end_date=${end}`;
-        }
+        // "7 дней", "Месяц" and the custom period are all flexible ranges now,
+        // so every multi-day view reads the same range endpoint.
+        const endpoint = `/nutrition/range?start_date=${start}&end_date=${end}`;
 
         try {
             const data = await API.dedupeGet(this.withTimezone(endpoint), token);
@@ -252,7 +247,7 @@ async loadPeriodData() {
 
         // Close any open modal before re-rendering
         this.closeNewMealModal();
-        this.closePeriodSheet();
+        this.closeCalendar();
         this.closeEditMealModal();
 
         // The carousel is rebuilt from scratch below, so the place the user
@@ -610,6 +605,9 @@ async loadPeriodData() {
     async updateCarouselInPlace() {
         const container = this.app.elements.pageContent;
         if (!container) return;
+        // A meal changed or finished analysing: the calendar's cached month
+        // rings are stale now and will be re-fetched next time it opens.
+        this.clearCalendarCache();
 
         // Save current scroll position
         const carousel = container.querySelector('#meal-carousel');

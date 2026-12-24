@@ -399,6 +399,260 @@ html.dark,
     text-overflow: ellipsis;
     max-width: 100%;
 }
+.date-nav-wrap {
+    position: relative;
+}
+.date-nav__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+}
+.date-nav__label-text {
+    min-width: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #18181b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dark .date-nav__label-text {
+    color: #fafafa;
+}
+.date-nav__chevron {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    opacity: 0.55;
+    transition: transform 0.15s ease;
+}
+#date-picker-trigger[aria-expanded="true"] .date-nav__chevron {
+    transform: rotate(180deg);
+}
+
+/* Dropdown period calendar under the date header. Day cells carry a miniature
+   three-sector KBJU ring (protein / fat / carbs) instead of numbers; the active
+   day and a selected range are highlighted with the lime accent. */
+.date-calendar__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(9, 9, 11, 0.28);
+}
+.dark .date-calendar__backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+.date-calendar {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 71;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-height: min(72dvh, 560px);
+    overflow-y: auto;
+    padding: 12px;
+    border-radius: 1.25rem;
+    background: #ffffff;
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    box-shadow: 0 18px 48px rgba(9, 9, 11, 0.18);
+    touch-action: manipulation;
+}
+.dark .date-calendar {
+    background: #18181b;
+    color: #fafafa;
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.date-calendar__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.date-calendar__nav {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    color: inherit;
+    background: rgba(113, 113, 122, 0.10);
+    opacity: 0.8;
+}
+.date-calendar__nav svg {
+    width: 16px;
+    height: 16px;
+}
+.date-calendar__nav:disabled {
+    opacity: 0.25;
+}
+.date-calendar__month {
+    font-size: 14px;
+    font-weight: 700;
+}
+.date-calendar__hint {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+    color: #71717a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dark .date-calendar__hint {
+    color: #a1a1aa;
+}
+.date-calendar__weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    font-size: 10px;
+    font-weight: 600;
+    text-align: center;
+    color: #a1a1aa;
+}
+.date-calendar__grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    transition: opacity 0.15s ease;
+}
+.date-calendar__grid.is-loading {
+    opacity: 0.55;
+}
+.date-calendar__blank {
+    min-height: 48px;
+}
+.date-calendar__day {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 3px 0 2px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.date-calendar__day:disabled {
+    opacity: 0.28;
+    cursor: default;
+}
+.date-calendar__day-num {
+    display: grid;
+    place-items: center;
+    width: 21px;
+    height: 18px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.date-calendar__day.is-today .date-calendar__day-num {
+    box-shadow: inset 0 0 0 1.5px #84cc16;
+}
+.date-calendar__day.is-selected .date-calendar__day-num,
+.date-calendar__day.is-range-edge .date-calendar__day-num {
+    background: #84cc16;
+    color: #09090b;
+    box-shadow: none;
+}
+.date-calendar__day.is-in-range {
+    background: rgba(132, 204, 22, 0.13);
+}
+.dark .date-calendar__day.is-in-range {
+    background: rgba(163, 230, 53, 0.13);
+}
+.date-calendar__day.is-range-start:not(.is-range-end) {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+.date-calendar__day.is-range-end:not(.is-range-start) {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+}
+.date-calendar__ring {
+    display: block;
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+}
+.date-calendar__ring-track {
+    stroke: rgba(24, 24, 27, 0.12);
+}
+.dark .date-calendar__ring-track {
+    stroke: rgba(255, 255, 255, 0.15);
+}
+.date-calendar__ring-pill--protein { stroke: var(--macro-protein); }
+.date-calendar__ring-pill--protein-goal { stroke: var(--macro-protein-goal); }
+.date-calendar__ring-pill--fat { stroke: var(--macro-fat); }
+.date-calendar__ring-pill--danger { stroke: var(--macro-danger); }
+.date-calendar__ring-pill--carbs { stroke: var(--macro-carbs); }
+.date-calendar__error {
+    margin: 0;
+    font-size: 10px;
+    text-align: center;
+    color: #be123c;
+}
+.dark .date-calendar__error {
+    color: #fb7185;
+}
+.date-calendar__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 2px;
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+}
+.dark .date-calendar__footer {
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+.date-calendar__legend {
+    min-width: 0;
+    font-size: 9.5px;
+    line-height: 1.2;
+    color: #a1a1aa;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.date-calendar__presets {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.date-calendar__presets button {
+    padding: 4px 8px;
+    border-radius: 9999px;
+    border: 1px solid rgba(132, 204, 22, 0.28);
+    background: rgba(132, 204, 22, 0.14);
+    color: #4d7c0f;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.dark .date-calendar__presets button {
+    border-color: rgba(163, 230, 53, 0.28);
+    background: rgba(163, 230, 53, 0.14);
+    color: #d9f99d;
+}
 
 /* Date inputs carry an intrinsic minimum width in iOS Safari that can exceed a
    narrow grid column and push the second field past the right edge of the

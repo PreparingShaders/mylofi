@@ -374,6 +374,7 @@ bindFailedItems() {
                         // Real ID - send to backend (with timezone so only the
                         // affected local day's AI recap is invalidated)
                         await API.delete(this.withTimezone(`/nutrition/meals/${mealId}`), token);
+                        this.clearCalendarCache();
                         await this.loadData();
                         this.render(this.app.elements.pageContent, this.app);
                     } catch (error) {
