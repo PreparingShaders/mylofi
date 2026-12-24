@@ -1389,27 +1389,25 @@ async def process_meal_photo_task(
             # Analyze with AI vision cascade, bounded as a whole
             logger.info(f"[AI Task] Calling ai_vision for meal {meal_id} (budget {AI_TASK_TIMEOUT}s)")
             try:
-                analysis = await asyncio.wait_for(
-                    analyze_meal_photo(
-                        base64_img,
-                        user_goal=user_goal,
-                        targets=user_targets,
-                        current_balance=current_balance,
-                        user_notes=meal.notes,
-                        persona=persona,
-                        persona_custom_text=persona_custom_text,
-                        meal_type=meal_type,
-                        address_style=address_style,
-                        response_length=response_length,
-                        humor_enabled=humor_enabled,
-                        user_name=user_name,
-                        trends=trends,
-                        tone_kindness=tone_kindness,
-                        tone_directness=tone_directness,
-                        tone_humor=tone_humor,
-                        tone_sarcasm=tone_sarcasm,
-                        today_meals=today_meals,
-                    ),
+                analysis = await analyze_meal_photo(
+                    base64_img,
+                    user_goal=user_goal,
+                    targets=user_targets,
+                    current_balance=current_balance,
+                    user_notes=meal.notes,
+                    persona=persona,
+                    persona_custom_text=persona_custom_text,
+                    meal_type=meal_type,
+                    address_style=address_style,
+                    response_length=response_length,
+                    humor_enabled=humor_enabled,
+                    user_name=user_name,
+                    trends=trends,
+                    tone_kindness=tone_kindness,
+                    tone_directness=tone_directness,
+                    tone_humor=tone_humor,
+                    tone_sarcasm=tone_sarcasm,
+                    today_meals=today_meals,
                     timeout=AI_TASK_TIMEOUT,
                 )
             except asyncio.TimeoutError:

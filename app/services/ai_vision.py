@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import math
@@ -40,6 +41,10 @@ from app.services.ai_text import (  # noqa: E402,F401
 # indefinitely, which is exactly the failure mode this module must not have.
 MODEL_REQUEST_TIMEOUT = 90.0
 MODEL_CONNECT_TIMEOUT = 30.0
+# When the caller passes an overall cascade budget, attempts split it: a model
+# only gets what is left, and a remainder below this floor is not worth a new
+# attempt, so the cascade fails cleanly instead of being cancelled mid-request.
+MIN_MODEL_ATTEMPT_TIMEOUT = 5.0
 
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
@@ -49,22 +54,25 @@ WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
 # mid-string, which threw away an otherwise complete analysis.
 LLM_MAX_OUTPUT_TOKENS = 4096
 
-# Fast Gemini models go first; heavier ones stay as fallbacks. The OpenRouter
-# tail must only list models that are currently served (verified against
-# GET https://openrouter.ai/api/v1/models?category=free): the previous qwen /
-# dots-studio / nemotron-content-safety slugs started answering 404, wasting a
-# round-trip and pushing every fallback past the client timeout. All four
-# OpenRouter entries below accept images, so run_text_cascade can reuse them.
+# Priority order is deliberate: the first five are the fastest verified Gemini
+# models, then the remaining working Gemini models, then the live free-vision
+# OpenRouter tail. The list is verified against scripts/test_AI_model.py (which
+# probes every model through the worker): retired/unserved slugs start answering
+# 404 and burn cascade attempts past the client timeout, so only models that
+# actually answered are listed here. All OpenRouter entries accept images, so
+# run_text_cascade can reuse them.
 UNIFIED_MODEL_CASCADE = [
-    "gemini-3.1-flash-lite",
-    "gemini-3.1-flash-lite-preview",
-    "gemini-2.5-flash-lite",
     "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
     "gemini-3.6-flash",
+    "gemini-3-flash-preview",
+    "gemini-flash-lite-latest",
+    "particle-ai/particle-1:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    "google/gemma-4-31b-it:free",
-    "google/gemma-4-26b-a4b-it:free",
 ]
 
 
@@ -532,6 +540,7 @@ async def _run_cascade(
     call_model: Callable[[str, httpx.AsyncClient], Awaitable[Dict[str, Any]]],
     validate: Callable[[Dict[str, Any]], Dict[str, Any]],
     log_prefix: str = "[AI Vision]",
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Walk UNIFIED_MODEL_CASCADE until one model returns a usable payload.
 
@@ -540,6 +549,11 @@ async def _run_cascade(
     model failure: the cascade moves on to the next model, so one chatty free
     model cannot cost the user their analysis.
 
+    `timeout` bounds the cascade as a whole. Each attempt is capped at what is
+    left of that budget (never more than MODEL_REQUEST_TIMEOUT), so a slow first
+    model consumes its own attempt and the fallbacks still get a chance instead
+    of an outer `asyncio.wait_for` cancelling the whole loop mid-request.
+
     Credential checks, the hard per-call timeouts and the error classification
     live here so the vision and the text-only callers fail the same way and log
     under the same prefix.
@@ -547,14 +561,16 @@ async def _run_cascade(
     last_error: Optional[BaseException] = None
     skipped: List[str] = []
     attempted = 0
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    budget_exhausted = False
 
-    timeout = httpx.Timeout(
+    request_timeout = httpx.Timeout(
         MODEL_REQUEST_TIMEOUT,
         connect=MODEL_CONNECT_TIMEOUT,
     )
     limits = httpx.Limits(max_connections=1, max_keepalive_connections=1)
 
-    async with httpx.AsyncClient(timeout=timeout, limits=limits) as client:
+    async with httpx.AsyncClient(timeout=request_timeout, limits=limits) as client:
         for model_name in UNIFIED_MODEL_CASCADE:
             is_gemini = _is_gemini_model(model_name)
             required_key = settings.GEMINI_API_KEY if is_gemini else settings.OPEN_ROUTER_API_KEY
@@ -566,6 +582,18 @@ async def _run_cascade(
                 )
                 continue
 
+            attempt_timeout = MODEL_REQUEST_TIMEOUT
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= MIN_MODEL_ATTEMPT_TIMEOUT:
+                    budget_exhausted = True
+                    logger.warning(
+                        f"{log_prefix} Overall budget {timeout:g}s exhausted "
+                        f"before trying {model_name}"
+                    )
+                    break
+                attempt_timeout = min(MODEL_REQUEST_TIMEOUT, remaining)
+
             attempted += 1
             started = time.perf_counter()
             try:
@@ -573,11 +601,23 @@ async def _run_cascade(
                     f"{log_prefix} Trying model {model_name} "
                     f"(attempt {attempted}/{len(UNIFIED_MODEL_CASCADE)})"
                 )
-                result = validate(await call_model(model_name, client))
+                result = validate(
+                    await asyncio.wait_for(
+                        call_model(model_name, client), timeout=attempt_timeout
+                    )
+                )
                 elapsed = time.perf_counter() - started
                 logger.info(f"{log_prefix} Success with {model_name} in {elapsed:.1f}s")
                 return result
 
+            except asyncio.TimeoutError as e:
+                last_error = e
+                elapsed = time.perf_counter() - started
+                logger.warning(
+                    f"{log_prefix} {model_name} cut off after {elapsed:.1f}s "
+                    f"(attempt budget {attempt_timeout:.1f}s): {str(e) or type(e).__name__}"
+                )
+                continue
             except httpx.HTTPStatusError as e:
                 last_error = e
                 status = e.response.status_code
@@ -638,6 +678,11 @@ async def _run_cascade(
                 continue
 
     detail = f"{type(last_error).__name__}: {last_error}" if last_error else "no error captured"
+    if budget_exhausted:
+        raise TimeoutError(
+            f"Overall budget {timeout:g}s exhausted after {attempted} attempt(s). "
+            f"Last error -> {detail}"
+        )
     if attempted == 0:
         skipped_detail = ", ".join(skipped) or "cascade is empty"
         raise RuntimeError(
@@ -653,15 +698,17 @@ async def run_text_cascade(
     prompt: str,
     validate: Callable[[Dict[str, Any]], Dict[str, Any]],
     log_prefix: str = "[AI Summary]",
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run the same cascade as the photo analysis, without an image.
 
     Text-only tasks (the daily recap) reuse the vision model list rather than
     keeping their own: one place decides which models exist, which key each of
-    them needs and how long it may take.
+    them needs and how long it may take. An optional `timeout` is the overall
+    budget for the whole cascade, split across attempts.
 
     Raises RuntimeError only once every model has failed, exactly like
-    `analyze_meal_photo`.
+    `analyze_meal_photo`; raises TimeoutError when the overall budget is spent.
     """
     if not settings.WORKER_URL:
         raise ValueError("WORKER_URL not configured")
@@ -671,7 +718,7 @@ async def run_text_cascade(
             return _call_gemini_text(model_name, client, prompt)
         return _call_openrouter_text(model_name, client, prompt)
 
-    return await _run_cascade(call_model, validate, log_prefix)
+    return await _run_cascade(call_model, validate, log_prefix, timeout=timeout)
 
 
 async def analyze_meal_photo(
@@ -693,6 +740,7 @@ async def analyze_meal_photo(
     tone_humor: Optional[int] = None,
     tone_sarcasm: Optional[int] = None,
     today_meals: Optional[List[Dict[str, Any]]] = None,
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Analyze meal photo using cascading model fallback.
@@ -702,6 +750,7 @@ async def analyze_meal_photo(
     photo cannot carry (portion, hidden oil, what the dish actually was).
     `persona` / `persona_custom_text` set the voice of ai_verdict; an unknown
     persona falls back to the default one instead of failing the analysis.
+    `timeout` is the overall budget for the whole cascade, split across attempts.
 
     Raises RuntimeError only once every model in the cascade has failed, so the
     caller always gets either a valid payload or an actionable error.
@@ -734,7 +783,9 @@ async def analyze_meal_photo(
             return _call_gemini(model_name, base64_img, client, prompt)
         return _call_openrouter(model_name, base64_img, client, prompt)
 
-    result = await _run_cascade(call_model, _validate_analysis, "[AI Vision]")
+    result = await _run_cascade(
+        call_model, _validate_analysis, "[AI Vision]", timeout=timeout
+    )
     logger.info(f"[AI Vision] Analysis answered: {result['dish_name']}")
     # Stamped by the code that built the prompt, not by the model, so the stored
     # meal always names the prompt version that produced this answer.

@@ -503,10 +503,9 @@ async def generate_daily_summary_payload(
         tone_humor=tone_humor,
         tone_sarcasm=tone_sarcasm,
     )
-    result = await asyncio.wait_for(
-        run_text_cascade(
-            prompt, _validate_daily_summary_against_totals(totals, targets)
-        ),
+    result = await run_text_cascade(
+        prompt,
+        _validate_daily_summary_against_totals(totals, targets),
         timeout=DAILY_SUMMARY_TASK_TIMEOUT,
     )
     # In the in-memory result only: the stored row is written from named fields,

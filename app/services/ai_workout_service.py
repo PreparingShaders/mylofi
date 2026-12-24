@@ -898,10 +898,10 @@ async def generate_workout_preview_payload(
         tone_humor=style.tone_humor,
         tone_sarcasm=style.tone_sarcasm,
     )
-    return await asyncio.wait_for(
-        run_text_cascade(
-            prompt, _preview_validator(names, performance), "[AI Workout Preview]"
-        ),
+    return await run_text_cascade(
+        prompt,
+        _preview_validator(names, performance),
+        "[AI Workout Preview]",
         timeout=WORKOUT_AI_TASK_TIMEOUT,
     )
 
@@ -1378,8 +1378,10 @@ async def generate_workout_summary_payload(
         tone_humor=style.tone_humor,
         tone_sarcasm=style.tone_sarcasm,
     )
-    result = await asyncio.wait_for(
-        run_text_cascade(prompt, _validate_workout_summary, "[AI Workout Summary]"),
+    result = await run_text_cascade(
+        prompt,
+        _validate_workout_summary,
+        "[AI Workout Summary]",
         timeout=WORKOUT_AI_TASK_TIMEOUT,
     )
     # In-memory only: `store_workout_analysis` writes a fixed set of columns, so
