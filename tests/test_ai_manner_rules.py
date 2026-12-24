@@ -125,7 +125,7 @@ def test_dish_prompt_carries_manner_and_keeps_the_verdict_rules():
     assert RESPONSE_LENGTHS["short"] in prompt
     assert HUMOR_OFF in prompt
     assert "НОЛЬ ЭМОДЗИ" in prompt
-    assert "Персона влияет только на тон формулировок ai_verdict" in prompt
+    assert "Персона и манера влияют только на тон формулировок dish_summary и recommendation" in prompt
 
 
 def test_daily_summary_carries_manner_and_keeps_its_length_rule():

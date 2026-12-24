@@ -328,6 +328,7 @@ async loadPeriodData() {
             // daily target would be wrong.
             const cardOptions = {
                 showDate,
+                targets,
                 goalContexts: isDayPeriod
                     ? this.buildMealGoalContexts(sortedMeals, targets)
                     : null,
@@ -653,6 +654,7 @@ async loadPeriodData() {
         const targets = this.resolveMealTargets(loaded.targets);
         const cardOptions = {
             showDate,
+            targets,
             goalContexts: isDayPeriod
                 ? this.buildMealGoalContexts(sortedMeals, targets)
                 : null,

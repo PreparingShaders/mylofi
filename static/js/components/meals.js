@@ -75,15 +75,24 @@ export const mealComponents = {
      * the score sits in the verdict header, on the card background, and a black
      * pill there read as a system badge floating over a white card.
      */
+    /**
+     * Plain-spoken verdict for a meal score, so a non-expert does not have to
+     * translate "5/10" into "нормальная это еда или нет". The four bands match
+     * the prompt's scoring scale and share one tone with the score chip.
+     */
+    mealQualityMeta(score) {
+        const value = Number(score);
+        if (!Number.isFinite(value) || value <= 0) return { tone: 'none', label: '' };
+        if (value >= 8) return { tone: 'good', label: 'Хороший выбор' };
+        if (value >= 6) return { tone: 'ok', label: 'Нормальный выбор' };
+        if (value >= 4) return { tone: 'warn', label: 'Спорный выбор' };
+        return { tone: 'low', label: 'Не лучший выбор' };
+    },
+
     qualityBadge(score) {
         const value = Utils.qualityScoreFromAI(score);
-        // The grade carries the same three-state language as the advice strip:
-        // green reads as a good choice, amber as a warning, red as a violation.
-        // The thresholds are deliberately coarse - a score is a signal, not a
-        // measurement - and an unscored meal stays neutral instead of borrowing
-        // a colour it has not earned.
-        const tone = value === null ? 'none' : (value >= 8 ? 'good' : (value >= 6 ? 'warn' : 'low'));
-        const baseClasses = `meal-card-quality meal-card-quality--${tone} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums font-medium`;
+        const meta = this.mealQualityMeta(value);
+        const baseClasses = `meal-card-quality meal-card-quality--${meta.tone} inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums font-medium`;
         if (value === null) {
             return `<span class="${baseClasses}" aria-label="ИИ-качество не рассчитано">✦ ИИ —<span class="opacity-60">/10</span></span>`;
         }
@@ -217,58 +226,114 @@ export const mealComponents = {
     },
 
     /**
-     * Compact row of the nutrients beyond KBZhU that the analysis actually
-     * stores: fibre, free sugars and sodium. Values are omitted when the
-     * analysis has none, so an older meal does not print a row of zeroes. Sugar
-     * and sodium take their tone from this dish's own share of the daily
-     * ceiling, not from the day total: a 9 g sugar pill must not turn red
-     * because a dessert earlier in the day used up the budget, while a single
-     * very sweet or very salty dish is still worth flagging on its own.
+     * Structured "Пищевая ценность" strip for the meal card: fibre, free sugars
+     * and sodium, each shown as "fact / daily norm" plus a plain status word
+     * ("мало", "в норме", "много", "перебор"). Giving every number a target
+     * and a verdict turns a cryptic line of figures into something a non-expert
+     * can read; a nutrient the analysis did not return is omitted rather than
+     * printed as a zero. Sugar and sodium are judged against the dish's own
+     * share of the daily ceiling, not the running day total.
      */
     mealExtraNutrients(meal, context) {
         if (!meal) return '';
         const limits = this.extraNutrientTargets(context?.targets || {});
-        const sugarLimit = limits.sugar;
-        const sodiumLimit = limits.sodium;
-        const toneFor = (value, limit) => {
-            if (!limit || !Number.isFinite(value)) return '';
-            const ratio = value / limit;
-            return ratio >= 0.5 ? 'low' : (ratio >= 0.35 ? 'warn' : '');
+        const num = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? parsed : null;
         };
-        const item = (label, value, unit, tone, title = '') => `
-            <span class="meal-card-nutrient ${tone ? `meal-card-nutrient--${tone}` : ''}"${title ? ` title="${escapeHtml(title)}"` : ''}>
-                <span class="meal-card-nutrient__label">${escapeHtml(label)}</span>
-                <span class="meal-card-nutrient__value">${Math.round(value)} ${escapeHtml(unit)}</span>
-            </span>
-        `;
+        const fmt = (value, unit) => {
+            const rounded = unit === 'мг' ? Math.round(value) : Math.round(value * 10) / 10;
+            const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+            return `${text} ${unit}`;
+        };
 
-        const items = [];
-        const fiber = Number(meal.fiber_g);
-        if (Number.isFinite(fiber) && fiber > 0) items.push(item('Клетчатка', fiber, 'г', ''));
-        const sugar = Number(meal.sugar_g);
-        if (Number.isFinite(sugar) && sugar > 0) {
-            items.push(item(
-                'Сахар',
-                sugar,
-                'г',
-                toneFor(sugar, sugarLimit),
-                'Свободный (добавленный) сахар',
-            ));
+        const entries = [];
+        const fiber = num(meal.fiber_g);
+        if (fiber !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.fiber > 0) {
+                const ratio = fiber / limits.fiber;
+                if (ratio < 0.2) { status = 'очень мало'; tone = 'low'; }
+                else if (ratio < 0.6) { status = 'мало'; tone = 'warn'; }
+                else if (ratio < 0.85) { status = 'почти норма'; tone = 'warn'; }
+                else { status = 'в норме'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Клетчатка',
+                value: fiber,
+                unit: 'г',
+                target: limits.fiber > 0 ? limits.fiber : null,
+                status,
+                tone,
+                title: 'Клетчатка за день: норма из расчёта 14 г на 1000 ккал',
+            });
         }
-        const sodium = Number(meal.sodium_mg);
-        if (Number.isFinite(sodium) && sodium > 0) {
-            items.push(item('Натрий', sodium, 'мг', toneFor(sodium, sodiumLimit)));
+
+        const sugar = num(meal.sugar_g);
+        if (sugar !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.sugar > 0) {
+                const ratio = sugar / limits.sugar;
+                if (ratio > 1) { status = 'перебор'; tone = 'low'; }
+                else if (ratio >= 0.5) { status = 'много'; tone = 'warn'; }
+                else { status = 'в норме'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Сахар',
+                value: sugar,
+                unit: 'г',
+                target: limits.sugar > 0 ? limits.sugar : null,
+                status,
+                tone,
+                title: 'Свободный (добавленный) сахар за день',
+            });
         }
-        if (!items.length) return '';
-        // A plain separated line, not pills: these are reference numbers, and
-        // pill chrome made them compete with the advice and the score badges.
-        const separator = '<span class="meal-card-nutrients__sep" aria-hidden="true">·</span>';
-        return `<div class="meal-card-nutrients">${items.join(separator)}</div>`;
+
+        const sodium = num(meal.sodium_mg);
+        if (sodium !== null) {
+            let status = '';
+            let tone = '';
+            if (limits.sodium > 0) {
+                const ratio = sodium / limits.sodium;
+                if (ratio > 1) { status = 'перебор'; tone = 'low'; }
+                else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
+                else { status = 'в норме'; tone = 'good'; }
+            }
+            entries.push({
+                label: 'Натрий',
+                value: sodium,
+                unit: 'мг',
+                target: limits.sodium > 0 ? limits.sodium : null,
+                status,
+                tone,
+                title: 'Натрий за день (верхняя граница)',
+            });
+        }
+
+        if (!entries.length) return '';
+        return `
+            <div class="meal-card-nutrients">
+                <p class="meal-card-nutrients__title">Пищевая ценность</p>
+                <div class="meal-card-nutrients__grid">
+                    ${entries.map((entry) => `
+                        <div class="meal-card-nutrient ${entry.tone ? `meal-card-nutrient--${entry.tone}` : ''}"${entry.title ? ` title="${escapeHtml(entry.title)}"` : ''}>
+                            <span class="meal-card-nutrient__label">${escapeHtml(entry.label)}</span>
+                            <span class="meal-card-nutrient__value">${escapeHtml(fmt(entry.value, entry.unit))}${entry.target ? `<span class="meal-card-nutrient__target"> / ${escapeHtml(fmt(entry.target, entry.unit))}</span>` : ''}</span>
+                            ${entry.status ? `<span class="meal-card-nutrient__status">${escapeHtml(entry.status)}</span>` : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
     },
 
     /**
-     * Parse quality_reason JSON and render the metrics as a single dense row of
-     * score pills, so a whole AI verdict fits in one line of the meal card.
+     * Parse quality_reason JSON and render the three criteria as compact score
+     * chips. The card only ever shows the first three (the validator caps the
+     * stored list too), so no "+1" chip competes with the actual grades.
      * Falls back to plain text if JSON parsing fails.
      */
     qualityMetrics(qualityReason, { limit = 3 } = {}) {
@@ -282,7 +347,6 @@ export const mealComponents = {
         if (!Array.isArray(metrics) || metrics.length === 0) return '';
         const maxScore = 10;
         const shown = metrics.slice(0, limit);
-        const overflow = metrics.length > shown.length ? metrics.length - shown.length : 0;
 
         return `
             <div class="meal-card-metrics">
@@ -297,7 +361,6 @@ export const mealComponents = {
                         </span>
                     `;
                 }).join('')}
-                ${overflow > 0 ? `<span class="meal-card-metric meal-card-metric--more">+${overflow}</span>` : ''}
             </div>
         `;
     },

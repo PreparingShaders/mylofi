@@ -488,12 +488,15 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(item, dict) or "label" not in item or "score" not in item:
             raise ValueError("Each quality_metric must have label and score")
         item["score"] = normalise_score(item["score"], low=0.0)
+    # The card shows exactly three fixed criteria; a chatty model returning a
+    # fourth would only add a "+1" chip next to them, so keep the first three.
+    result["quality_metrics"] = qm[:3]
 
     summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
     description = _sanitize_dish_text(
         result.get("dish_description"), max_sentences=2, strip_numbers=False
     )
-    recommendation = _sanitize_dish_text(result.get("recommendation"), max_sentences=2)
+    recommendation = _sanitize_dish_text(result.get("recommendation"), max_sentences=1)
 
     legacy = result.get("ai_verdict")
     legacy_verdict = (

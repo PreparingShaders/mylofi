@@ -1357,6 +1357,11 @@ input[type="date"]::-webkit-datetime-edit {
     background: rgba(163, 230, 53, 0.18);
     border-color: rgba(132, 204, 22, 0.35);
 }
+.meal-card-quality--ok {
+    color: #3f6212;
+    background: rgba(163, 230, 53, 0.10);
+    border-color: rgba(132, 204, 22, 0.24);
+}
 .meal-card-quality--warn {
     color: #b45309;
     background: rgba(251, 191, 36, 0.16);
@@ -1371,6 +1376,11 @@ input[type="date"]::-webkit-datetime-edit {
     color: #a3e635;
     background: rgba(163, 230, 53, 0.12);
     border-color: rgba(163, 230, 53, 0.3);
+}
+.dark .meal-card-quality--ok {
+    color: #bef264;
+    background: rgba(163, 230, 53, 0.08);
+    border-color: rgba(163, 230, 53, 0.2);
 }
 .dark .meal-card-quality--warn {
     color: #fbbf24;
@@ -1403,12 +1413,65 @@ input[type="date"]::-webkit-datetime-edit {
    user actually acts on), and the long composition note is reference material
    folded behind a single row. Hierarchy, not labels and hairlines, does the
    separating now, which is what makes the panel shorter and calmer. */
+.meal-card-verdict__summary {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+/* Plain-spoken answer to "нормальная это еда или нет", derived from the score
+   so a non-expert does not have to interpret the number alone. */
+.meal-card-verdict__verdict {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--meal-text);
+}
+.meal-card-verdict__verdict--good {
+    color: #4d7c0f;
+}
+.meal-card-verdict__verdict--ok {
+    color: #3f6212;
+}
+.meal-card-verdict__verdict--warn {
+    color: #b45309;
+}
+.meal-card-verdict__verdict--low {
+    color: #be123c;
+}
+.dark .meal-card-verdict__verdict--good,
+.dark .meal-card-verdict__verdict--ok {
+    color: #a3e635;
+}
+.dark .meal-card-verdict__verdict--warn {
+    color: #fbbf24;
+}
+.dark .meal-card-verdict__verdict--low {
+    color: #fb7185;
+}
 .meal-card-verdict__lead {
     font-size: 13px;
     font-weight: 600;
     line-height: 1.4;
     color: var(--meal-text);
     overflow-wrap: break-word;
+}
+/* Small section captions ("Твой день", "Пищевая ценность") that separate the
+   verdict's jobs without adding a box. */
+.meal-card-block__label {
+    margin: 0;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--meal-text-muted);
+}
+.meal-card-goal-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
 }
 .meal-card-verdict__advice {
     display: flex;
@@ -1518,46 +1581,84 @@ input[type="date"]::-webkit-datetime-edit {
     color: var(--meal-text-soft);
     overflow-wrap: break-word;
 }
-/* Extra nutrients beyond KBZhU: one wrapped line of reference figures, not
-   chips. The value alone takes the tone when this dish uses a large share of
-   the sugar or sodium ceiling; fibre has no ceiling and stays neutral. */
+/* Nutrient strip: own labelled block instead of a loose line mixed into the
+   advice. Each cell carries the fact, the daily norm and a plain status word so
+   the figures mean something to a non-expert. */
 .meal-card-nutrients {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 6px;
+    flex-direction: column;
+    gap: 5px;
     min-width: 0;
-    font-size: 10.5px;
-    line-height: 1.4;
+}
+.meal-card-nutrients__title {
+    margin: 0;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--meal-text-muted);
+}
+.meal-card-nutrients__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
 }
 .meal-card-nutrient {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 3px;
-    white-space: nowrap;
-}
-.meal-card-nutrients__sep {
-    color: var(--meal-text-faint);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    padding: 6px 7px;
+    border-radius: 0.5rem;
+    background: var(--meal-surface-soft);
+    border: 1px solid var(--meal-border);
 }
 .meal-card-nutrient__label {
-    color: var(--meal-text-muted);
+    font-size: 9px;
     font-weight: 600;
+    line-height: 1.2;
+    color: var(--meal-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .meal-card-nutrient__value {
-    color: var(--meal-text);
+    font-size: 11.5px;
     font-weight: 700;
+    line-height: 1.25;
+    color: var(--meal-text);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
-.meal-card-nutrient--warn .meal-card-nutrient__value {
+.meal-card-nutrient__target {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--meal-text-muted);
+    white-space: nowrap;
+}
+.meal-card-nutrient__status {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--meal-text-muted);
+}
+.meal-card-nutrient--good .meal-card-nutrient__status {
+    color: #4d7c0f;
+}
+.meal-card-nutrient--warn .meal-card-nutrient__status {
     color: #b45309;
 }
-.meal-card-nutrient--low .meal-card-nutrient__value {
+.meal-card-nutrient--low .meal-card-nutrient__status {
     color: #be123c;
 }
-.dark .meal-card-nutrient--warn .meal-card-nutrient__value {
+.dark .meal-card-nutrient--good .meal-card-nutrient__status {
+    color: #a3e635;
+}
+.dark .meal-card-nutrient--warn .meal-card-nutrient__status {
     color: #fbbf24;
 }
-.dark .meal-card-nutrient--low .meal-card-nutrient__value {
+.dark .meal-card-nutrient--low .meal-card-nutrient__status {
     color: #fb7185;
 }
 /* Composition disclosure: folded by default because it is the longest and
@@ -1604,10 +1705,15 @@ input[type="date"]::-webkit-datetime-edit {
     display: none;
 }
 .meal-card-description[data-expanded="true"] {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
     margin-top: 5px;
     font-size: 12px;
     line-height: 1.45;
+}
+.meal-card-description__text {
+    margin: 0;
 }
 /* Criterion scores inside the disclosure. The heading names the scale, because
    "Обработка 4" alone reads like a quantity while it is a 0–10 quality grade. */
