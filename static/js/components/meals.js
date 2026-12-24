@@ -255,10 +255,9 @@ export const mealComponents = {
             let tone = '';
             if (limits.fiber > 0) {
                 const ratio = fiber / limits.fiber;
-                if (ratio < 0.2) { status = 'очень мало'; tone = 'low'; }
-                else if (ratio < 0.6) { status = 'мало'; tone = 'warn'; }
-                else if (ratio < 0.85) { status = 'почти норма'; tone = 'warn'; }
-                else { status = 'в норме'; tone = 'good'; }
+                if (ratio < 0.2) { status = 'мало'; tone = 'low'; }
+                else if (ratio < 0.85) { status = 'мало'; tone = 'warn'; }
+                else { status = 'норма'; tone = 'good'; }
             }
             entries.push({
                 label: 'Клетчатка',
@@ -278,7 +277,6 @@ export const mealComponents = {
             if (limits.sugar > 0) {
                 const ratio = sugar / limits.sugar;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
-                else if (ratio >= 0.7) { status = 'очень много'; tone = 'warn'; }
                 else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
                 else { status = 'немного'; tone = 'good'; }
             }
@@ -300,7 +298,6 @@ export const mealComponents = {
             if (limits.sodium > 0) {
                 const ratio = sodium / limits.sodium;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
-                else if (ratio >= 0.7) { status = 'очень много'; tone = 'warn'; }
                 else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
                 else { status = 'немного'; tone = 'good'; }
             }
@@ -322,9 +319,11 @@ export const mealComponents = {
                 <div class="meal-card-nutrients__grid">
                     ${entries.map((entry) => `
                         <div class="meal-card-nutrient ${entry.tone ? `meal-card-nutrient--${entry.tone}` : ''}"${entry.title ? ` title="${escapeHtml(entry.title)}"` : ''}>
-                            <span class="meal-card-nutrient__label">${escapeHtml(entry.label)}</span>
+                            <div class="meal-card-nutrient__head">
+                                <span class="meal-card-nutrient__label">${escapeHtml(entry.label)}</span>
+                                ${entry.status ? `<span class="meal-card-nutrient__status">${escapeHtml(entry.status)}</span>` : ''}
+                            </div>
                             <span class="meal-card-nutrient__value">${escapeHtml(fmt(entry.value, entry.unit))}${entry.target ? `<span class="meal-card-nutrient__target"> / ${escapeHtml(fmt(entry.target, entry.unit))}</span>` : ''}</span>
-                            ${entry.status ? `<span class="meal-card-nutrient__status">${escapeHtml(entry.status)}</span>` : ''}
                         </div>
                     `).join('')}
                 </div>

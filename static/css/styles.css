@@ -1587,12 +1587,12 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-card-nutrients {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 3px;
     min-width: 0;
 }
 .meal-card-nutrients__title {
     margin: 0;
-    font-size: 9px;
+    font-size: 8.5px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -1601,42 +1601,50 @@ input[type="date"]::-webkit-datetime-edit {
 .meal-card-nutrients__grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
 }
 .meal-card-nutrient {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 0;
     min-width: 0;
-    padding: 6px 7px;
-    border-radius: 0.5rem;
+    padding: 4px 6px;
+    border-radius: 0.45rem;
     background: var(--meal-surface-soft);
     border: 1px solid var(--meal-border);
 }
 .meal-card-nutrient--good {
-    background: rgba(163, 230, 53, 0.08);
-    border-color: rgba(132, 204, 22, 0.26);
+    background: rgba(163, 230, 53, 0.06);
+    border-color: rgba(132, 204, 22, 0.24);
 }
 .meal-card-nutrient--warn {
-    background: rgba(251, 191, 36, 0.09);
-    border-color: rgba(245, 158, 11, 0.30);
+    background: rgba(251, 191, 36, 0.07);
+    border-color: rgba(245, 158, 11, 0.28);
 }
 .meal-card-nutrient--low {
-    background: rgba(244, 63, 94, 0.08);
-    border-color: rgba(244, 63, 94, 0.30);
+    background: rgba(244, 63, 94, 0.06);
+    border-color: rgba(244, 63, 94, 0.28);
 }
 .dark .meal-card-nutrient--good {
-    background: rgba(163, 230, 53, 0.07);
+    background: rgba(163, 230, 53, 0.06);
 }
 .dark .meal-card-nutrient--warn {
-    background: rgba(251, 191, 36, 0.07);
+    background: rgba(251, 191, 36, 0.06);
 }
 .dark .meal-card-nutrient--low {
-    background: rgba(251, 113, 133, 0.07);
+    background: rgba(251, 113, 133, 0.06);
+}
+.meal-card-nutrient__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+    min-width: 0;
 }
 .meal-card-nutrient__label {
-    font-size: 9px;
+    min-width: 0;
+    font-size: 8.5px;
     font-weight: 600;
     line-height: 1.2;
     color: var(--meal-text-muted);
@@ -1651,21 +1659,23 @@ input[type="date"]::-webkit-datetime-edit {
     row-gap: 0;
     font-size: 11.5px;
     font-weight: 700;
-    line-height: 1.25;
+    line-height: 1.15;
     color: var(--meal-text);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
 .meal-card-nutrient__target {
-    font-size: 9.5px;
+    font-size: 9px;
     font-weight: 600;
     color: var(--meal-text-muted);
     white-space: nowrap;
 }
 .meal-card-nutrient__status {
-    font-size: 9px;
+    flex-shrink: 0;
+    font-size: 8.5px;
     font-weight: 700;
     line-height: 1.2;
+    white-space: nowrap;
     color: var(--meal-text-muted);
 }
 .meal-card-nutrient--good .meal-card-nutrient__status {

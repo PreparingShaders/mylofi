@@ -65,9 +65,9 @@ test('meal card separates the day impact, advice and nutrient value into distinc
 
     assert.match(html, /Пищевая ценность/);
     assert.equal((html.match(/class="meal-card-nutrient /g) || []).length, 3);
-    assert.match(html, /Клетчатка[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 25 г<\/span>[\s\S]*очень мало/);
-    assert.match(html, /Сахар[\s\S]*3 г<span class="meal-card-nutrient__target"> \/ 50 г<\/span>[\s\S]*немного/);
-    assert.match(html, /Натрий[\s\S]*850 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>[\s\S]*много/);
+    assert.match(html, /Клетчатка<\/span>[\s\S]*>мало<\/span>[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 25 г<\/span>/);
+    assert.match(html, /Сахар<\/span>[\s\S]*>немного<\/span>[\s\S]*3 г<span class="meal-card-nutrient__target"> \/ 50 г<\/span>/);
+    assert.match(html, /Натрий<\/span>[\s\S]*>много<\/span>[\s\S]*850 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
 });
 
 test('sugar close to half the daily limit is flagged as a lot, and near-limit shows remainder', () => {
@@ -82,8 +82,8 @@ test('sugar close to half the daily limit is flagged as a lot, and near-limit sh
         { targets, goalContexts },
     );
 
-    assert.match(html, /Сахар[\s\S]*35 г<span class="meal-card-nutrient__target"> \/ 75 г<\/span>[\s\S]*много/);
-    assert.match(html, /Натрий[\s\S]*300 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>[\s\S]*немного/);
+    assert.match(html, /Сахар<\/span>[\s\S]*>много<\/span>[\s\S]*35 г<span class="meal-card-nutrient__target"> \/ 75 г<\/span>/);
+    assert.match(html, /Натрий<\/span>[\s\S]*>немного<\/span>[\s\S]*300 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
     assert.match(html, /Почти лимит/);
     assert.match(html, /натрий 1\s?880 из 2\s?000 мг · осталось 120 мг/);
 });
