@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import threading
+import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -68,9 +69,16 @@ SUMMARY_MIN_SENTENCES = 5
 SUMMARY_MAX_SENTENCES = 7
 
 # Wall-clock budget for one recap. `run_text_cascade` bounds every individual
-# model call; this bounds the cascade as a whole so the request that triggered an
-# on-demand generation always gets an answer.
-DAILY_SUMMARY_TASK_TIMEOUT = 60.0
+# model call (40s per attempt) and this bounds the cascade as a whole: a single
+# slow model must not consume the whole budget, and 150s leaves room for several
+# fallbacks in the background task. The foreground GET never waits for this -
+# it answers with the loading state and gets the result over WebSocket/polling.
+DAILY_SUMMARY_TASK_TIMEOUT = 150.0
+
+# After a background generation fails, a plain GET for the same day returns the
+# "failed" reason for this long instead of immediately enqueueing another try.
+# The user can still press the generate button (a forced run) to retry at once.
+DAILY_SUMMARY_FAILURE_COOLDOWN_SECONDS = 300.0
 
 # A day with a huge number of logged meals must not push the per-meal lines out
 # of the prompt: the totals are passed separately and carry the picture, so the
@@ -709,6 +717,7 @@ async def store_daily_summary(
     # Resolved once here, so the recap keeps the voice it was actually written in
     # even if the profile changes later - the same reason meals carry their persona.
     summary.ai_persona = normalize_persona(user.ai_persona)
+    summary.prompt_version = payload.get("prompt_version") or DAILY_PROMPT_VERSION
     summary.updated_at = utcnow()
 
     try:
@@ -784,7 +793,9 @@ async def write_daily_summary(
         f"[AI Summary] Day {target_date} summarised for user {user.id} "
         f"from {len(meals)} meal(s), score {payload['overall_score']}"
     )
-    return await store_daily_summary(db, user, target_date, payload)
+    summary = await store_daily_summary(db, user, target_date, payload)
+    _clear_daily_summary_failed(user.id, target_date)
+    return summary
 
 
 def _details_json(payload: Dict[str, Any]) -> Optional[str]:
@@ -858,6 +869,34 @@ def _summary_payload(
 _daily_summary_locks: Dict[tuple[int, date], "asyncio.Lock"] = {}
 _daily_summary_locks_guard = threading.Lock()
 
+# Recent background failures, keyed like the locks. Purely in-memory: it is a
+# short cooldown so a failed day does not get auto-retried on every GET, while
+# an explicit regenerate still bypasses it.
+_daily_summary_failures: Dict[tuple[int, date], float] = {}
+_daily_summary_failures_guard = threading.Lock()
+
+
+def _mark_daily_summary_failed(user_id: int, target_date: date) -> None:
+    with _daily_summary_failures_guard:
+        _daily_summary_failures[(user_id, target_date)] = time.monotonic()
+
+
+def _clear_daily_summary_failed(user_id: int, target_date: date) -> None:
+    with _daily_summary_failures_guard:
+        _daily_summary_failures.pop((user_id, target_date), None)
+
+
+def _recent_daily_summary_failure(user_id: int, target_date: date) -> bool:
+    key = (user_id, target_date)
+    with _daily_summary_failures_guard:
+        marked_at = _daily_summary_failures.get(key)
+        if marked_at is None:
+            return False
+        if time.monotonic() - marked_at > DAILY_SUMMARY_FAILURE_COOLDOWN_SECONDS:
+            _daily_summary_failures.pop(key, None)
+            return False
+        return True
+
 # Holds the in-flight background tasks so they are not garbage-collected mid-run.
 _daily_summary_tasks: set["asyncio.Task"] = set()
 
@@ -909,25 +948,30 @@ async def _generate_daily_summary_background(
     generations of the same day.
     """
     lock = _get_daily_summary_lock(user_id, target_date)
+    has_user = False
     try:
         async with lock:
             async with async_session_maker() as db:
                 user = await db.get(User, user_id)
                 if user is None:
                     return
+                has_user = True
                 # Another writer (batch pass, a forced run) may have landed while
                 # we waited for the lock: keep the stored recap if so.
                 if await get_daily_summary(db, user_id, target_date) is None:
                     await write_daily_summary(db, user, target_date, tz_offset_minutes)
-            # Notify regardless of outcome: the client re-reads and renders
-            # whatever is now stored (a recap, or the not-finished/no-meals line).
-            await _notify_daily_summary_ready(user_id, target_date)
     except Exception as e:
+        _mark_daily_summary_failed(user_id, target_date)
         logger.exception(
             f"[AI Summary] Background day {target_date} for user {user_id} failed: {e}"
         )
     finally:
         _release_daily_summary_lock(user_id, target_date)
+        # Notify regardless of outcome: the client re-reads and renders whatever
+        # is now stored (a recap, a no-meals line, or the failed state), so it
+        # never stays on the loading state because a background run failed.
+        if has_user:
+            await _notify_daily_summary_ready(user_id, target_date)
 
 
 def _schedule_daily_summary_background(
@@ -1032,6 +1076,12 @@ async def get_or_create_daily_summary(
     # trigger) stays synchronous below. A generation already running for this day
     # is not duplicated.
     if not force:
+        # A recent failure must not be auto-retried on every GET: show the failed
+        # state instead, while the regenerate button still triggers a fresh run.
+        if _recent_daily_summary_failure(user.id, target_date):
+            return _summary_payload(
+                None, target_date, available=False, reason=REASON_FAILED, totals=totals
+            )
         # A day with nothing analysed has nothing to recap: answer that straight
         # away instead of scheduling a background task that would produce no row
         # and leave the card "generating" forever.
@@ -1041,10 +1091,16 @@ async def get_or_create_daily_summary(
                 None, target_date, available=False, reason=REASON_NO_MEALS, totals=totals
             )
         lock = _get_daily_summary_lock(user.id, target_date)
-        if not lock.locked():
-            # Persist the job first (survives a restart), then kick it in-process.
-            from app.services.job_queue import enqueue_job, run_job
+        from app.services.job_queue import (
+            enqueue_job,
+            has_active_daily_summary_job,
+            run_job,
+        )
 
+        if not lock.locked() and not await has_active_daily_summary_job(
+            db, user.id, target_date
+        ):
+            # Persist the job first (survives a restart), then kick it in-process.
             job_id = await enqueue_job(
                 db,
                 "daily_summary",
@@ -1066,6 +1122,7 @@ async def get_or_create_daily_summary(
     except Exception as e:
         # The failing statement may have left the session mid-transaction; the
         # rollback keeps this session usable for the rest of the request.
+        _mark_daily_summary_failed(user.id, target_date)
         logger.exception(f"[AI Summary] Day {target_date} failed for user {user.id}: {e}")
         await db.rollback()
         if existing is not None:

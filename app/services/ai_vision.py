@@ -45,6 +45,9 @@ MODEL_CONNECT_TIMEOUT = 30.0
 # only gets what is left, and a remainder below this floor is not worth a new
 # attempt, so the cascade fails cleanly instead of being cancelled mid-request.
 MIN_MODEL_ATTEMPT_TIMEOUT = 5.0
+# Text-only answers are short, so one hanging text model must not consume the
+# whole cascade budget: cap each attempt and leave time for the next fallback.
+TEXT_MODEL_ATTEMPT_TIMEOUT = 40.0
 
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
@@ -544,6 +547,7 @@ async def _run_cascade(
     validate: Callable[[Dict[str, Any]], Dict[str, Any]],
     log_prefix: str = "[AI Vision]",
     timeout: Optional[float] = None,
+    per_attempt_timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Walk UNIFIED_MODEL_CASCADE until one model returns a usable payload.
 
@@ -553,9 +557,10 @@ async def _run_cascade(
     model cannot cost the user their analysis.
 
     `timeout` bounds the cascade as a whole. Each attempt is capped at what is
-    left of that budget (never more than MODEL_REQUEST_TIMEOUT), so a slow first
-    model consumes its own attempt and the fallbacks still get a chance instead
-    of an outer `asyncio.wait_for` cancelling the whole loop mid-request.
+    left of that budget and never more than `per_attempt_timeout` (or
+    MODEL_REQUEST_TIMEOUT when unset), so a slow first model consumes its own
+    attempt and the fallbacks still get a chance instead of an outer
+    `asyncio.wait_for` cancelling the whole loop mid-request.
 
     Credential checks, the hard per-call timeouts and the error classification
     live here so the vision and the text-only callers fail the same way and log
@@ -566,6 +571,12 @@ async def _run_cascade(
     attempted = 0
     deadline = time.monotonic() + timeout if timeout is not None else None
     budget_exhausted = False
+    max_attempt_timeout = MODEL_REQUEST_TIMEOUT
+    if per_attempt_timeout is not None:
+        max_attempt_timeout = max(
+            MIN_MODEL_ATTEMPT_TIMEOUT,
+            min(MODEL_REQUEST_TIMEOUT, per_attempt_timeout),
+        )
 
     request_timeout = httpx.Timeout(
         MODEL_REQUEST_TIMEOUT,
@@ -585,7 +596,7 @@ async def _run_cascade(
                 )
                 continue
 
-            attempt_timeout = MODEL_REQUEST_TIMEOUT
+            attempt_timeout = max_attempt_timeout
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= MIN_MODEL_ATTEMPT_TIMEOUT:
@@ -595,7 +606,7 @@ async def _run_cascade(
                         f"before trying {model_name}"
                     )
                     break
-                attempt_timeout = min(MODEL_REQUEST_TIMEOUT, remaining)
+                attempt_timeout = min(max_attempt_timeout, remaining)
 
             attempted += 1
             started = time.perf_counter()
@@ -702,13 +713,15 @@ async def run_text_cascade(
     validate: Callable[[Dict[str, Any]], Dict[str, Any]],
     log_prefix: str = "[AI Summary]",
     timeout: Optional[float] = None,
+    per_attempt_timeout: Optional[float] = TEXT_MODEL_ATTEMPT_TIMEOUT,
 ) -> Dict[str, Any]:
     """Run the same cascade as the photo analysis, without an image.
 
     Text-only tasks (the daily recap) reuse the vision model list rather than
     keeping their own: one place decides which models exist, which key each of
     them needs and how long it may take. An optional `timeout` is the overall
-    budget for the whole cascade, split across attempts.
+    budget for the whole cascade, split across attempts; each attempt is capped
+    at `per_attempt_timeout` so a hanging model leaves time for a fallback.
 
     Raises RuntimeError only once every model has failed, exactly like
     `analyze_meal_photo`; raises TimeoutError when the overall budget is spent.
@@ -721,7 +734,13 @@ async def run_text_cascade(
             return _call_gemini_text(model_name, client, prompt)
         return _call_openrouter_text(model_name, client, prompt)
 
-    return await _run_cascade(call_model, validate, log_prefix, timeout=timeout)
+    return await _run_cascade(
+        call_model,
+        validate,
+        log_prefix,
+        timeout=timeout,
+        per_attempt_timeout=per_attempt_timeout,
+    )
 
 
 async def analyze_meal_photo(

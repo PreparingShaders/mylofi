@@ -10,7 +10,7 @@ are, so the recap can only talk about them.
 
 import json
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,10 +18,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import app.services.ai_summary as ai_summary  # noqa: E402
 from app.services.ai_summary import (  # noqa: E402
     MAX_MEALS_IN_PROMPT,
     MAX_STRUCTURED_ITEM_CHARS,
     REASON_DAY_NOT_FINISHED,
+    REASON_FAILED,
     SUMMARY_MAX_SENTENCES,
     SUMMARY_MIN_SENTENCES,
     _validate_daily_summary,
@@ -640,6 +642,7 @@ async def test_store_persists_the_structured_sections():
             "attention": ["Соли многовато"],
             "risks": [],
             "next_step": "Добавь овощи в обед",
+            "prompt_version": "daily-test.1",
         },
     )
 
@@ -648,6 +651,7 @@ async def test_store_persists_the_structured_sections():
     assert stored["attention"] == ["Соли многовато"]
     assert stored["risks"] == []
     assert stored["next_step"] == "Добавь овощи в обед"
+    assert summary.prompt_version == "daily-test.1"
 
 
 @pytest.mark.asyncio
@@ -720,6 +724,90 @@ def test_meal_times_are_read_in_the_clients_own_clock():
 
 def test_reason_for_a_day_that_has_not_finished_is_about_tomorrow():
     assert "завтра" in REASON_DAY_NOT_FINISHED
+
+
+@pytest.mark.asyncio
+async def test_failed_day_does_not_auto_enqueue_another_job():
+    day = local_day_of(utcnow(), 0) - timedelta(days=1)
+    ai_summary._mark_daily_summary_failed(7, day)
+    try:
+        session = _StubSession(
+            _FakeResult(scalar=None),
+            _FakeResult(row=_row(meals_count=1, calories=530.0)),
+        )
+        payload = await get_or_create_daily_summary(session, SimpleNamespace(id=7), day)
+
+        assert payload["available"] is False
+        assert payload["reason"] == REASON_FAILED
+    finally:
+        ai_summary._clear_daily_summary_failed(7, day)
+
+
+@pytest.mark.asyncio
+async def test_active_daily_summary_job_dedupes_by_user_and_day():
+    from app.services.job_queue import has_active_daily_summary_job
+
+    class _Rows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _FakeSession:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def execute(self, statement):
+            return _Rows(self.rows)
+
+    rows = [
+        (1, json.dumps({"user_id": 7, "target_date": DAY.isoformat()})),
+        (2, "{broken"),
+        (3, json.dumps({"user_id": 8, "target_date": DAY.isoformat()})),
+    ]
+    session = _FakeSession(rows)
+
+    assert await has_active_daily_summary_job(session, 7, DAY) is True
+    assert await has_active_daily_summary_job(session, 8, DAY) is True
+    assert await has_active_daily_summary_job(session, 9, DAY) is False
+    assert await has_active_daily_summary_job(session, 7, date(2026, 10, 4)) is False
+
+
+@pytest.mark.asyncio
+async def test_background_failure_marks_cooldown_and_notifies_client(monkeypatch):
+    notified = []
+
+    async def fake_notify(user_id, target_date):
+        notified.append((user_id, target_date))
+
+    async def boom(*args, **kwargs):
+        raise TimeoutError("Overall budget 150s exhausted")
+
+    class _FakeDb:
+        async def get(self, model, pk):
+            return SimpleNamespace(id=pk)
+
+        async def execute(self, statement):
+            return _FakeResult(scalar=None)
+
+    class _FakeCtx:
+        async def __aenter__(self):
+            return _FakeDb()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(ai_summary, "async_session_maker", lambda: _FakeCtx())
+    monkeypatch.setattr(ai_summary, "write_daily_summary", boom)
+    monkeypatch.setattr(ai_summary, "_notify_daily_summary_ready", fake_notify)
+    ai_summary._clear_daily_summary_failed(7, DAY)
+
+    await ai_summary._generate_daily_summary_background(7, DAY, 0)
+
+    assert notified == [(7, DAY)]
+    assert ai_summary._recent_daily_summary_failure(7, DAY) is True
+    ai_summary._clear_daily_summary_failed(7, DAY)
 
 
 def test_day_label_is_the_readable_date():

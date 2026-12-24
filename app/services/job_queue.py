@@ -34,6 +34,43 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+async def has_active_daily_summary_job(
+    db: AsyncSession,
+    user_id: int,
+    target_date: date,
+) -> bool:
+    """Whether a pending/running recap job already covers this user and day.
+
+    The in-process lock only covers a generation that is actually running; a
+    job waiting in the queue (or claimed by another worker) would not be seen,
+    so a second GET for the same day could enqueue a duplicate. Checking the
+    durable rows closes that gap.
+    """
+    result = await db.execute(
+        select(BackgroundJob.id, BackgroundJob.payload_json).where(
+            BackgroundJob.kind == "daily_summary",
+            BackgroundJob.status.in_(("pending", "running")),
+        )
+    )
+    wanted_date = target_date.isoformat()
+    for _job_id, payload_json in result.all():
+        try:
+            payload = json.loads(payload_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        try:
+            payload_user_id = int(payload.get("user_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if payload_user_id != user_id:
+            continue
+        if payload.get("target_date") == wanted_date:
+            return True
+    return False
+
+
 async def enqueue_job(db: AsyncSession, kind: str, payload: Dict[str, Any]) -> int:
     job = BackgroundJob(
         kind=kind,
