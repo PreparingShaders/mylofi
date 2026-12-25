@@ -253,7 +253,7 @@ def _workout_summary_item(session: Any, tz_offset_minutes: int) -> Optional[Dict
         "duration_min": round(float(getattr(session, "duration_seconds", 0) or 0) / 60.0, 1),
         "overall_score": breakdown.get("overall_score"),
         "summary": summary_text,
-        "highlights": _clip_list(breakdown.get("highlights"), 4),
+        "highlights": _clip_list(breakdown.get("highlights"), 4) or _clip_list(breakdown.get("positives"), 4),
         "recovery_advice": _clip_text(breakdown.get("recovery_advice"), 260) or None,
         "intensity_conclusions": _clip_text(breakdown.get("intensity_conclusions"), 260) or None,
         "balance_analysis": _clip_text(breakdown.get("balance_analysis"), 260) or None,

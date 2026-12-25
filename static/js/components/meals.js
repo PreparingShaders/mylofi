@@ -898,10 +898,10 @@ export const mealComponents = {
             </div>
         `;
 
-        const trigger = allowAnalyze && !available
-            ? `<button type="button" data-action="analyze-workout-ai" class="ai-workout__analyze ai-shimmer btn-press"${busy ? ' disabled' : ''}>
+        const trigger = allowAnalyze
+            ? `<button type="button" data-action="analyze-workout-ai" class="ai-workout__analyze ai-shimmer btn-press${available ? ' ai-workout__analyze--secondary' : ''}"${busy ? ' disabled' : ''}>
                   <svg class="ai-workout__analyze-icon${busy ? ' animate-spin' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
-                  <span>${escapeHtml(busy ? 'Разбираем...' : analyzeLabel)}</span>
+                  <span>${escapeHtml(busy ? 'Разбираем...' : (available ? reanalyzeLabel : analyzeLabel))}</span>
               </button>`
             : '';
 
@@ -931,22 +931,46 @@ export const mealComponents = {
             `;
         }).join('');
 
-        const highlights = Array.isArray(payload.highlights) ? payload.highlights.filter(Boolean) : [];
-        const highlightsBlock = highlights.length
-            ? `<ul class="ai-workout__highlights">${highlights.map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ul>`
-            : '';
+        const textValue = (value) => (typeof value === 'string' ? value.trim() : '');
+        const listValue = (value) => (Array.isArray(value) ? value.filter(Boolean) : []);
+        const sectionLabel = (label) => (label ? `<span class="ai-workout__focus-label">${escapeHtml(label)}</span>` : '');
+        const pointList = (items, kind) => `
+            <ul class="ai-workout__points ai-workout__points--${kind}">
+                ${items.map(item => `
+                    <li class="ai-workout__point">
+                        <span class="ai-workout__point-marker" aria-hidden="true">${kind === 'bad'
+                            ? '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" d="M12 8v5m0 3.5h.01"/></svg>'
+                            : kind === 'neutral'
+                                ? '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg>'
+                                : '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'}</span>
+                        <span class="ai-workout__point-text">${escapeHtml(item)}</span>
+                    </li>
+                `).join('')}
+            </ul>
+        `;
+        const pointsBlock = (label, items, kind) => (items.length
+            ? `<div class="ai-workout__section">${sectionLabel(label)}${pointList(items, kind)}</div>`
+            : '');
+        const calloutBlock = (label, value, tone) => (value
+            ? `<div class="ai-workout__callout ai-workout__callout--${tone}">${sectionLabel(label)}<p>${escapeHtml(value)}</p></div>`
+            : '');
 
-        const recovery = typeof payload.recovery_advice === 'string' && payload.recovery_advice.trim()
-            ? `<p class="ai-workout__recovery">${escapeHtml(payload.recovery_advice.trim())}</p>`
-            : '';
+        const positives = listValue(payload.positives);
+        const mistakes = listValue(payload.mistakes);
+        const legacyHighlights = listValue(payload.highlights);
+        const comparison = textValue(payload.comparison_analysis);
+        const recovery = textValue(payload.recovery_advice);
+        const intensity = textValue(payload.intensity_conclusions);
+        const balance = textValue(payload.balance_analysis);
 
-        const intensity = typeof payload.intensity_conclusions === 'string' && payload.intensity_conclusions.trim()
-            ? `<div class="ai-workout__callout ai-workout__callout--amber">${escapeHtml(payload.intensity_conclusions.trim())}</div>`
-            : '';
-
-        const balance = typeof payload.balance_analysis === 'string' && payload.balance_analysis.trim()
-            ? `<div class="ai-workout__callout ai-workout__callout--indigo">${escapeHtml(payload.balance_analysis.trim())}</div>`
-            : '';
+        const positivesBlock = positives.length
+            ? pointsBlock('Плюсы', positives, 'good')
+            : (legacyHighlights.length ? pointsBlock('Ключевые наблюдения', legacyHighlights, 'neutral') : '');
+        const mistakesBlock = pointsBlock('Просчёты', mistakes, 'bad');
+        const comparisonBlock = calloutBlock('Сравнение с прошлыми тренировками', comparison, 'blue');
+        const intensityBlock = calloutBlock('Интенсивность и темп', intensity, 'amber');
+        const balanceBlock = calloutBlock('Баланс нагрузки', balance, 'indigo');
+        const recoveryBlock = calloutBlock('Восстановление', recovery, 'lime');
 
         const recommendations = (Array.isArray(payload.recommendations) ? payload.recommendations : [])
             .filter(r => r && r.title && r.text)
@@ -962,28 +986,34 @@ export const mealComponents = {
                 </li>
             `).join('');
 
-        const focus = Array.isArray(payload.next_workout_focus) ? payload.next_workout_focus.filter(Boolean) : [];
+        const focus = listValue(payload.next_workout_focus);
         const focusBlock = focus.length
-            ? `<ul class="ai-workout__checklist">${focus.map(f => `
+            ? `<div class="ai-workout__focus-wrap">${sectionLabel('Фокус на следующей тренировке')}<ul class="ai-workout__checklist">${focus.map(f => `
                     <li class="ai-workout__checklist-item">
                         <span class="ai-workout__checklist-marker" aria-hidden="true">
                             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                         </span>
                         <span class="ai-workout__checklist-text">${escapeHtml(f)}</span>
                     </li>
-                `).join('')}</ul>`
+                `).join('')}</ul></div>`
             : '';
 
-        const hasBody = groupPills || intensity || balance || highlightsBlock || recovery || focusBlock || recommendations;
+        const recommendationsBlock = recommendations
+            ? `<div class="ai-workout__checklist-wrap">${sectionLabel('Рекомендации')}<ul class="ai-workout__checklist">${recommendations}</ul></div>`
+            : '';
+
+        const hasBody = groupPills || positivesBlock || mistakesBlock || comparisonBlock || intensityBlock || balanceBlock || recoveryBlock || focusBlock || recommendationsBlock;
         const body = hasBody ? `
             <div class="ai-workout__body">
-                ${groupPills ? `<div class="ai-workout__pills"><span class="ai-workout__pills-label">Нагрузка по группам</span>${groupPills}</div>` : ''}
-                ${intensity}
-                ${balance}
-                ${highlightsBlock}
-                ${recovery}
-                ${focusBlock ? `<div class="ai-workout__focus-wrap"><span class="ai-workout__focus-label">Фокус на следующей тренировке</span>${focusBlock}</div>` : ''}
-                ${recommendations ? `<div class="ai-workout__checklist-wrap"><span class="ai-workout__focus-label">Рекомендации</span><ul class="ai-workout__checklist">${recommendations}</ul></div>` : ''}
+                ${groupPills ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Нагрузка по группам</span>${groupPills}</div>` : ''}
+                ${positivesBlock}
+                ${mistakesBlock}
+                ${comparisonBlock}
+                ${intensityBlock}
+                ${balanceBlock}
+                ${recoveryBlock}
+                ${focusBlock}
+                ${recommendationsBlock}
             </div>
         ` : '';
 

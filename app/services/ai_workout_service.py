@@ -119,11 +119,14 @@ MAX_HISTORY_SETS = 3
 # padding a tip the model already wrote well is worse than a slightly short one.
 MAX_MUSCLE_GROUPS = 8
 MAX_HIGHLIGHTS = 4
-MAX_RECOMMENDATIONS = 4
+MAX_RECOMMENDATIONS = 3
+MAX_POSITIVES = 3
+MAX_MISTAKES = 3
 
 # Upper bounds on the new structured report fields. These are advice sections,
 # not prose dumps: one line each, clamped so a chatty model cannot push the
 # card off the screen.
+MAX_COMPARISON_ANALYSIS_CHARS = 500
 MAX_INTENSITY_CONCLUSIONS_CHARS = 400
 MAX_BALANCE_ANALYSIS_CHARS = 400
 MAX_NEXT_WORKOUT_FOCUS_CHARS = 200
@@ -541,11 +544,18 @@ async def load_rest_stats(db: AsyncSession, session_id: int) -> Dict[str, Any]:
     )
     intervals = [rest for rest in rests if rest is not None]
     if not intervals:
-        return {"avg_rest_seconds": 0, "max_rest_seconds": 0}
+        return {
+            "avg_rest_seconds": 0,
+            "max_rest_seconds": 0,
+            "min_rest_seconds": 0,
+            "samples": 0,
+        }
 
     return {
         "avg_rest_seconds": int(sum(intervals) / len(intervals)),
         "max_rest_seconds": int(max(intervals)),
+        "min_rest_seconds": int(min(intervals)),
+        "samples": len(intervals),
     }
 
 
@@ -759,6 +769,79 @@ def _muscle_line(entry: Dict[str, Any]) -> str:
         f"- {entry['muscle_group']}: {_fmt_weight(entry['tonnage_kg'])} кг тоннажа, "
         f"{entry['sets_count']} подходов"
     )
+
+
+def _is_warmup_session_set(workout_set: Any) -> bool:
+    return str(getattr(workout_set, "set_type", None) or "normal").strip().lower() == "warmup"
+
+
+def _current_exercise_lines(session: Any) -> List[str]:
+    """What the user actually did in this session, exercise by exercise.
+
+    Totals alone cannot support an objective verdict: to compare the session
+    with previous ones and point at real mistakes, the coach needs the sets,
+    working weight and tonnage of each exercise performed today. Built from
+    the eager-loaded session tree; sessions detached from their sets simply
+    produce an empty block instead of guessing.
+    """
+    exercises = list(getattr(session, "exercises", None) or [])
+    exercises.sort(
+        key=lambda ex: (
+            getattr(ex, "order", 0) or 0,
+            getattr(ex, "id", 0) or 0,
+        )
+    )
+    lines: List[str] = []
+    for exercise in exercises[:MAX_EXERCISES_IN_PROMPT]:
+        name = _flatten(getattr(exercise, "name", ""), 80) or "Упражнение"
+        raw_sets = list(getattr(exercise, "sets", None) or [])
+        raw_sets = [item for item in raw_sets if not _is_warmup_session_set(item)]
+        if not raw_sets:
+            continue
+        raw_sets.sort(key=lambda item: getattr(item, "set_number", 0) or 0)
+        completed = [item for item in raw_sets if getattr(item, "is_completed", False)]
+        parts = [f"выполнено {len(completed)} из {len(raw_sets)} подходов"]
+        exercise_type = str(getattr(exercise, "exercise_type", "") or "weight_reps")
+        if exercise_type in ("duration_only", "duration_distance"):
+            seconds = sum(int(getattr(item, "duration_seconds", 0) or 0) for item in completed)
+            meters = sum(float(getattr(item, "distance_m", 0) or 0) for item in completed)
+            if seconds:
+                parts.append(f"время {seconds} сек")
+            if meters:
+                parts.append(f"дистанция {int(meters)} м")
+        else:
+            working = [
+                item for item in completed
+                if getattr(item, "weight_kg", None) is not None
+                and getattr(item, "reps", None) is not None
+            ]
+            if working:
+                shown = working[:8]
+                pairs = ", ".join(
+                    f"{_fmt_weight(item.weight_kg)}x{int(item.reps)}"
+                    for item in shown
+                )
+                if len(working) > len(shown):
+                    pairs += ", ..."
+                tonnage = sum(
+                    float(item.weight_kg or 0) * int(item.reps or 0)
+                    for item in working
+                )
+                best = max(
+                    working,
+                    key=lambda item: (float(item.weight_kg or 0), int(item.reps or 0)),
+                )
+                parts.append(f"рабочие подходы: {pairs}")
+                parts.append(f"тоннаж {_fmt_weight(tonnage)} кг")
+                parts.append(
+                    f"лучший подход {_fmt_weight(best.weight_kg)} кг x {int(best.reps)}"
+                )
+            else:
+                reps = sum(int(getattr(item, "reps", 0) or 0) for item in completed)
+                if reps:
+                    parts.append(f"повторений {reps}")
+        lines.append(_flatten(f"- {name}: " + ", ".join(parts) + ".", 320))
+    return lines
 
 
 # ===== preview =================================================================
@@ -1290,20 +1373,41 @@ def _validate_workout_summary(result: Dict[str, Any]) -> Dict[str, Any]:
 
     result["overall_score"] = normalise_score(result["overall_score"])
 
+    def _clean_points(raw: Any, limit: int) -> List[str]:
+        items: List[str] = []
+        if not isinstance(raw, list):
+            return items
+        for item in raw[:limit]:
+            clean = _clean_line(item, MAX_HIGHLIGHT_CHARS)
+            if clean:
+                items.append(_russianize_muscle_groups(clean))
+        return items
+
+    comparison = _clean_line(result.get("comparison_analysis"), MAX_COMPARISON_ANALYSIS_CHARS)
+    result["comparison_analysis"] = _russianize_muscle_groups(comparison) if comparison else None
+
+    # New explicit sections: what went well and what went wrong. `highlights`
+    # stays as a legacy alias when the model (or an old test) answers with it.
+    raw_positives = result.get("positives")
+    if raw_positives is None:
+        raw_positives = result.get("highlights")
+    if raw_positives is not None and not isinstance(raw_positives, list):
+        raise ValueError("positives must be a list")
+    positives = _clean_points(raw_positives, MAX_POSITIVES)
+    if not positives:
+        raise ValueError("positives are empty after cleaning")
+    result["positives"] = positives
+
+    raw_mistakes = result.get("mistakes")
+    if raw_mistakes is not None and not isinstance(raw_mistakes, list):
+        raise ValueError("mistakes must be a list")
+    result["mistakes"] = _clean_points(raw_mistakes, MAX_MISTAKES)
+
+    # Keep the legacy field clean for old consumers (synergy summary cards).
+    result["highlights"] = _clean_points(result.get("highlights"), MAX_HIGHLIGHTS)
+
     recovery = _clean_line(result.get("recovery_advice"), MAX_RECOVERY_CHARS)
     result["recovery_advice"] = _russianize_muscle_groups(recovery) if recovery else None
-
-    highlights: List[str] = []
-    raw_highlights = result.get("highlights")
-    if not isinstance(raw_highlights, list):
-        raise ValueError("highlights must be a list")
-    for item in raw_highlights[:MAX_HIGHLIGHTS]:
-        clean = _clean_line(item, MAX_HIGHLIGHT_CHARS)
-        if clean:
-            highlights.append(_russianize_muscle_groups(clean))
-    if not highlights:
-        raise ValueError("highlights are empty after cleaning")
-    result["highlights"] = highlights
 
     recommendations: List[Dict[str, str]] = []
     raw_recommendations = result.get("recommendations")
@@ -1318,9 +1422,9 @@ def _validate_workout_summary(result: Dict[str, Any]) -> Dict[str, Any]:
             recommendations.append({"title": _russianize_muscle_groups(title), "text": _russianize_muscle_groups(text)})
     result["recommendations"] = recommendations
 
-    # New structured sections: intensity_conclusions, balance_analysis,
-    # and next_workout_focus. These travel with the summary but are optional:
-    # a plan that answers the headline without them still stores a verdict.
+    # Structured sections: intensity_conclusions, balance_analysis and
+    # next_workout_focus. They stay optional so a headline-only answer still
+    # stores a usable verdict.
     result["intensity_conclusions"] = _russianize_muscle_groups(
         _clean_line(result.get("intensity_conclusions"), MAX_INTENSITY_CONCLUSIONS_CHARS)
     )
@@ -1351,6 +1455,7 @@ async def generate_workout_summary_payload(
     metrics: Dict[str, Any],
     muscle_lines: Sequence[str],
     performance_lines: Sequence[str] = (),
+    exercise_lines: Sequence[str] = (),
     notes: Optional[str] = None,
     goal: Optional[str] = None,
     user: User,
@@ -1363,6 +1468,7 @@ async def generate_workout_summary_payload(
         metrics=metrics,
         muscle_lines=muscle_lines,
         performance_lines=performance_lines,
+        exercise_lines=exercise_lines,
         notes=notes,
         goal=goal,
         athlete_line=_athlete_line(user),
@@ -1423,6 +1529,9 @@ def load_stored_analysis(session: WorkoutSession) -> Optional[Dict[str, Any]]:
         "overall_score": breakdown.get("overall_score"),
         "recovery_advice": breakdown.get("recovery_advice"),
         "highlights": breakdown.get("highlights") or [],
+        "positives": breakdown.get("positives") or [],
+        "mistakes": breakdown.get("mistakes") or [],
+        "comparison_analysis": breakdown.get("comparison_analysis"),
         "recommendations": breakdown.get("recommendations") or [],
         "intensity_conclusions": breakdown.get("intensity_conclusions"),
         "balance_analysis": breakdown.get("balance_analysis"),
@@ -1449,6 +1558,9 @@ async def store_workout_analysis(
             "overall_score": payload.get("overall_score"),
             "recovery_advice": payload.get("recovery_advice"),
             "highlights": payload.get("highlights") or [],
+            "positives": payload.get("positives") or [],
+            "mistakes": payload.get("mistakes") or [],
+            "comparison_analysis": payload.get("comparison_analysis"),
             "recommendations": payload.get("recommendations") or [],
             "intensity_conclusions": payload.get("intensity_conclusions"),
             "balance_analysis": payload.get("balance_analysis"),
@@ -1512,6 +1624,9 @@ async def build_summary_payload(
         "muscle_groups": muscle_groups,
         "recovery_advice": stored.get("recovery_advice"),
         "highlights": stored.get("highlights") or [],
+        "positives": stored.get("positives") or [],
+        "mistakes": stored.get("mistakes") or [],
+        "comparison_analysis": stored.get("comparison_analysis"),
         "recommendations": stored.get("recommendations") or [],
         "intensity_conclusions": stored.get("intensity_conclusions"),
         "balance_analysis": stored.get("balance_analysis"),
@@ -1561,7 +1676,9 @@ async def analyze_workout_session_task(
             result = await db.execute(
                 select(WorkoutSession)
                 .where(WorkoutSession.id == session_id)
-                .options(selectinload(WorkoutSession.exercises))
+                .options(
+                    selectinload(WorkoutSession.exercises).selectinload(WorkoutSessionExercise.sets)
+                )
             )
             session = result.scalar_one_or_none()
             if session is None:
@@ -1640,6 +1757,7 @@ async def analyze_workout_session(
 
     muscle_lines = [_muscle_line(entry) for entry in await load_muscle_volume(db, session.id, user.id)]
     rest_stats = await load_rest_stats(db, session.id)
+    exercise_lines = _current_exercise_lines(session)
 
     try:
         payload = await generate_workout_summary_payload(
@@ -1647,6 +1765,7 @@ async def analyze_workout_session(
             metrics=metrics,
             muscle_lines=muscle_lines,
             performance_lines=performance_lines,
+            exercise_lines=exercise_lines,
             notes=notes,
             goal=None,
             user=user,
@@ -1692,6 +1811,8 @@ __all__ = [
     "MAX_MUSCLE_GROUPS",
     "MAX_RECENT_SESSIONS",
     "MAX_RECOMMENDATIONS",
+    "MAX_POSITIVES",
+    "MAX_MISTAKES",
     "OTHER_MUSCLE_GROUP",
     "AI_PLAN_STATUS_PENDING",
     "AI_PLAN_STATUS_AVAILABLE",

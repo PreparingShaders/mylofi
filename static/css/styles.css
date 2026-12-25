@@ -22484,3 +22484,114 @@ html.is-telegram-miniapp #bottom-nav {
 }
 .progress-details .workouts-compare { margin-top: 0; }
 .progress-details .workouts-compare__row { cursor: default; }
+
+/* ============================================================================
+   AI workout report: objective sections, positives/mistakes and readable markers
+   ============================================================================ */
+.ai-workout__checklist-marker svg {
+    width: 11px;
+    height: 11px;
+    display: block;
+}
+.ai-workout__section {
+    margin: 4px 0 2px;
+}
+.ai-workout__section .ai-workout__focus-label,
+.ai-workout__callout .ai-workout__focus-label {
+    margin-bottom: 5px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.ai-workout__points {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.ai-workout__point {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #3f3f46;
+}
+.dark .ai-workout__point {
+    color: #d4d4d8;
+}
+.ai-workout__point-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    border-radius: 999px;
+}
+.ai-workout__point-marker svg {
+    width: 11px;
+    height: 11px;
+    display: block;
+}
+.ai-workout__points--good .ai-workout__point-marker {
+    color: #4d7c0f;
+    background: rgba(132, 204, 22, 0.16);
+}
+.dark .ai-workout__points--good .ai-workout__point-marker {
+    color: #bef264;
+    background: rgba(163, 230, 53, 0.14);
+}
+.ai-workout__points--bad .ai-workout__point-marker {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.16);
+}
+.dark .ai-workout__points--bad .ai-workout__point-marker {
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.14);
+}
+.ai-workout__points--neutral .ai-workout__point-marker {
+    color: #71717a;
+    background: rgba(24, 24, 27, 0.06);
+}
+.dark .ai-workout__points--neutral .ai-workout__point-marker {
+    color: #a1a1aa;
+    background: rgba(255, 255, 255, 0.07);
+}
+.ai-workout__point-text {
+    min-width: 0;
+}
+.ai-workout__callout p {
+    margin: 0;
+}
+.ai-workout__callout--blue {
+    --ai-callout-accent: rgba(56, 189, 248, 0.6);
+}
+.dark .ai-workout__callout--blue {
+    --ai-callout-accent: rgba(125, 211, 252, 0.5);
+}
+.ai-workout__callout--lime {
+    --ai-callout-accent: rgba(132, 204, 22, 0.55);
+}
+.dark .ai-workout__callout--lime {
+    --ai-callout-accent: rgba(163, 230, 53, 0.45);
+}
+.ai-workout__pills .ai-workout__focus-label {
+    flex: 1 1 100%;
+    margin-bottom: 0;
+}
+.ai-workout__analyze--secondary {
+    background-color: transparent;
+    box-shadow: none;
+    border-color: rgba(124, 58, 237, 0.24);
+    color: #6d28d9;
+}
+.dark .ai-workout__analyze--secondary {
+    background-color: transparent;
+    box-shadow: none;
+    border-color: rgba(192, 132, 252, 0.26);
+    color: #d8b4fe;
+}

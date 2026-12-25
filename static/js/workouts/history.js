@@ -706,9 +706,12 @@ export const historyMethods = {
         container.querySelectorAll('[data-action="history-analyze-ai"]').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const sessionId = parseInt(e.currentTarget.dataset.sessionId, 10);
+                const target = e.currentTarget;
+                const sessionId = parseInt(target.dataset.sessionId, 10);
                 if (!isNaN(sessionId)) {
-                    this.analyzeWorkout(app, sessionId);
+                    this.analyzeWorkout(app, sessionId, {
+                        force: target.classList.contains('is-ready'),
+                    });
                 }
             });
         });
@@ -1474,13 +1477,10 @@ export const historyMethods = {
             const trigger = host.querySelector('[data-action="analyze-workout-ai"]');
             trigger?.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                if (current?.available === true) {
-                    app.showToast('Анализ тренировки уже сохранён.', 'info');
-                    return;
-                }
+                const isReanalyze = current?.available === true;
                 draw(current, true);
                 const next = await this.analyzeWorkout(app, sessionId, {
-                    force: current?.available === true,
+                    force: isReanalyze,
                     rerender: (result) => draw(result),
                 });
                 if (!next) draw(current);

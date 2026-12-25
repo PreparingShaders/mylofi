@@ -124,10 +124,14 @@ class AIWorkoutSummaryResponse(BaseModel):
     `reanalyzed` a rewrite of a stored one. `limit` travels on every answer,
     allowed or not, so the history card can show the tier state without guessing.
 
-    The new report structure adds structured sections beyond the headline
-    `ai_summary`: `intensity_conclusions` (how hard the work was relative to plan
-    and history), `balance_analysis` (distribution across muscle groups), and
+    The report structure adds structured sections beyond the headline
+    `ai_summary`: `comparison_analysis` (how the session compares with previous
+    ones), `positives` and `mistakes` (what went well and what needs fixing),
+    `intensity_conclusions` (how hard the work was relative to plan and
+    history), `balance_analysis` (distribution across muscle groups), and
     `next_workout_focus` (1-3 concrete actions for the following session).
+    `highlights` and `recovery_advice` stay for older stored verdicts and
+    backwards compatibility.
     """
 
     workout_id: int
@@ -138,8 +142,11 @@ class AIWorkoutSummaryResponse(BaseModel):
     muscle_groups: List[AIWorkoutMuscleVolume] = []
     recovery_advice: Optional[str] = None
     highlights: List[str] = []
+    positives: List[str] = []
+    mistakes: List[str] = []
+    comparison_analysis: Optional[str] = None
     recommendations: List[AIWorkoutRecommendation] = []
-    # New structured sections for the refactored report.
+    # Structured analytical sections for the report.
     intensity_conclusions: Optional[str] = None
     balance_analysis: Optional[str] = None
     next_workout_focus: List[str] = []

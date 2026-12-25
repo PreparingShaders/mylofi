@@ -48,6 +48,7 @@ from app.services.ai_workout_service import (  # noqa: E402
     build_workout_summary_prompt,
     load_recent_performance,
     load_stored_analysis,
+    _current_exercise_lines,
     _preview_validator,
     _validate_workout_preview,
     _validate_workout_summary,
@@ -163,6 +164,9 @@ def _stored_session():
                 "overall_score": 7.5,
                 "recovery_advice": "Сон и белок",
                 "highlights": ["Объём вырос"],
+                "positives": ["Объём вырос"],
+                "mistakes": ["Спина отработала меньше"],
+                "comparison_analysis": "Жим лёжа вырос относительно прошлой тренировки",
                 "recommendations": [{"title": "Тяга", "text": "Добавь 3 подхода"}],
                 "intensity_conclusions": "Тренировка шла тяжело",
                 "balance_analysis": "Кроссовер в грудь, спина отстаёт",
@@ -277,6 +281,10 @@ def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     assert "НОЛЬ ЭМОДЗИ" in prompt
     assert not EMOJI_PATTERN.search(prompt)
     assert "ЧЕСТНОСТЬ" in prompt
+    assert "запрещены насмешки, сарказм, ирония" in prompt
+    assert "positives" in prompt and "mistakes" in prompt
+    assert "comparison_analysis" in prompt
+    assert "ОЦЕНКА overall_score" in prompt
     assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
     assert _persona(prompt, "Персона")
     # The coach answers in its own voice, not the nutritionist's.
@@ -317,6 +325,68 @@ def test_summary_prompt_says_so_when_there_is_no_history():
 
     assert "Предыдущих тренировок по этим упражнениям нет" in prompt
     assert "Распределение по мышечным группам определить не удалось" in prompt
+    assert "Детализация по упражнениям недоступна" in prompt
+
+
+def test_summary_prompt_carries_current_exercise_results_and_rest_facts():
+    prompt = _summary_prompt(
+        exercise_lines=["- Жим лёжа: выполнено 4 из 4 подходов, рабочие подходы: 60x8, 60x8, тоннаж 960 кг."],
+        rest_stats={"avg_rest_seconds": 90, "max_rest_seconds": 150, "min_rest_seconds": 60, "samples": 3},
+    )
+
+    assert "Результаты этой тренировки по упражнениям" in prompt
+    assert "- Жим лёжа: выполнено 4 из 4 подходов" in prompt
+    assert "среднее время отдыха 90 сек" in prompt
+    assert "минимальное 60 сек" in prompt
+    assert "замеров 3" in prompt
+    assert "90 секунд" in prompt
+
+
+def test_summary_prompt_does_not_let_the_model_invent_rest_without_data():
+    prompt = _summary_prompt(rest_stats={"avg_rest_seconds": 0, "max_rest_seconds": 0})
+
+    assert "Данных об интервалах отдыха между подходами нет" in prompt
+    assert "не упоминай отдых" in prompt
+
+
+def test_current_exercise_lines_describe_working_sets_and_skip_warmups():
+    def _s(number, weight, reps, *, completed=True, set_type="normal"):
+        return SimpleNamespace(
+            set_number=number, weight_kg=weight, reps=reps,
+            is_completed=completed, set_type=set_type, duration_seconds=None, distance_m=None,
+        )
+
+    session = _session(
+        exercises=[
+            SimpleNamespace(
+                id=1, name="Жим лёжа", order=0, exercise_type="weight_reps",
+                sets=[
+                    _s(1, 40, 10, set_type="warmup"),
+                    _s(2, 60, 8),
+                    _s(3, 60, 7),
+                    _s(4, 60, 6, completed=False),
+                ],
+            ),
+            SimpleNamespace(
+                id=2, name="Планка", order=1, exercise_type="duration_only",
+                sets=[
+                    SimpleNamespace(
+                        set_number=1, weight_kg=None, reps=None, is_completed=True,
+                        set_type="normal", duration_seconds=60, distance_m=None,
+                    )
+                ],
+            ),
+        ]
+    )
+
+    lines = _current_exercise_lines(session)
+
+    assert lines[0].startswith("- Жим лёжа: выполнено 2 из 3 подходов")
+    assert "60x8, 60x7" in lines[0]
+    assert "тоннаж 900 кг" in lines[0]
+    assert "лучший подход 60 кг x 8" in lines[0]
+    assert "40x10" not in lines[0]
+    assert "Планка" in lines[1] and "время 60 сек" in lines[1]
 
 
 def test_summary_prompt_flattens_and_caps_the_user_note():
@@ -453,9 +523,16 @@ def test_validate_rejects_a_verdict_without_text_or_score():
     with pytest.raises(ValueError, match="Missing required field: overall_score"):
         _validate_workout_summary({"ai_summary": GOOD_SUMMARY})
     with pytest.raises(ValueError, match="empty after removing emoji"):
-        _validate_workout_summary({"ai_summary": "💪🔥", "overall_score": 7.0, "highlights": ["x"]})
-    with pytest.raises(ValueError, match="highlights must be a list"):
+        _validate_workout_summary({"ai_summary": "💪🔥", "overall_score": 7.0, "positives": ["x"]})
+    with pytest.raises(ValueError, match="positives are empty after cleaning"):
         _validate_workout_summary({"ai_summary": GOOD_SUMMARY, "overall_score": 7.0})
+    with pytest.raises(ValueError, match="positives must be a list"):
+        _validate_workout_summary({"ai_summary": GOOD_SUMMARY, "overall_score": 7.0, "positives": "Объём вырос"})
+    with pytest.raises(ValueError, match="mistakes must be a list"):
+        _validate_workout_summary({
+            "ai_summary": GOOD_SUMMARY, "overall_score": 7.0,
+            "positives": ["Объём вырос"], "mistakes": "Мало отдыха",
+        })
 
 
 def test_validate_cleans_the_breakdown_the_verdict_comes_with():
@@ -464,7 +541,10 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
             "ai_summary": GOOD_SUMMARY,
             "overall_score": 7.5,
             "recovery_advice": "  Сон 😴\nи белок  ",
-            "highlights": ["- Объём вырос 📈", "   ", None],
+            "positives": ["- Объём вырос 📈", "   ", None],
+            "mistakes": ["- Короткий отдых 😴", "  ", None],
+            "comparison_analysis": "  Жим лёжа вырос по сравнению с прошлой тренировкой  ",
+            "highlights": ["- Объём вырос 📈"],
             "intensity_conclusions": "  Тренировка шла тяжело, но ровно  ",
             "balance_analysis": "  Кроссовер в грудь, спина отстаёт  ",
             "next_workout_focus": ["Добавить тягу", "  Увеличить вес на 5 кг  ", None],
@@ -478,6 +558,9 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
     )
 
     assert result["recovery_advice"] == "Сон и белок"
+    assert result["positives"] == ["Объём вырос"]
+    assert result["mistakes"] == ["Короткий отдых"]
+    assert result["comparison_analysis"] == "Жим лёжа вырос по сравнению с прошлой тренировкой"
     assert result["highlights"] == ["Объём вырос"]
     assert result["recommendations"] == [{"title": "Тяга", "text": "Добавь 3 подхода"}]
     assert result["intensity_conclusions"] == "Тренировка шла тяжело, но ровно"
@@ -485,8 +568,26 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
     assert result["next_workout_focus"] == ["Добавить тягу", "Увеличить вес на 5 кг"]
 
 
+def test_validate_accepts_a_verdict_with_no_mistakes_and_legacy_highlights():
+    result = _validate_workout_summary({
+        "ai_summary": GOOD_SUMMARY, "overall_score": 8.0,
+        "positives": ["План выполнен полностью"], "mistakes": [],
+    })
+    assert result["mistakes"] == []
+
+    legacy = _validate_workout_summary({
+        "ai_summary": GOOD_SUMMARY, "overall_score": 8.0,
+        "highlights": ["Объём вырос"],
+    })
+    assert legacy["positives"] == ["Объём вырос"]
+
+
 def test_validate_rejects_a_breakdown_with_nothing_in_it():
-    with pytest.raises(ValueError, match="highlights are empty"):
+    with pytest.raises(ValueError, match="positives are empty"):
+        _validate_workout_summary(
+            {"ai_summary": GOOD_SUMMARY, "overall_score": 7.5, "positives": ["  ", None]}
+        )
+    with pytest.raises(ValueError, match="positives are empty"):
         _validate_workout_summary(
             {"ai_summary": GOOD_SUMMARY, "overall_score": 7.5, "highlights": ["  ", None]}
         )
@@ -556,6 +657,9 @@ def test_stored_verdict_is_read_back_out_of_the_json_column():
     assert stored["ai_summary"] == GOOD_SUMMARY
     assert stored["overall_score"] == 7.5
     assert stored["recovery_advice"] == "Сон и белок"
+    assert stored["positives"] == ["Объём вырос"]
+    assert stored["mistakes"] == ["Спина отработала меньше"]
+    assert stored["comparison_analysis"] == "Жим лёжа вырос относительно прошлой тренировки"
     assert stored["recommendations"] == [{"title": "Тяга", "text": "Добавь 3 подхода"}]
     assert stored["intensity_conclusions"] == "Тренировка шла тяжело"
     assert stored["balance_analysis"] == "Кроссовер в грудь, спина отстаёт"
