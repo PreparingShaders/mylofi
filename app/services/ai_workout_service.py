@@ -102,12 +102,13 @@ def _json_default(obj: Any) -> str:
 # verdict always gets an answer - a stored one, or an empty state.
 WORKOUT_AI_TASK_TIMEOUT = 90.0
 
-# A verdict on a session is read, not studied: 3-6 sentences is one glance on the
-# phone. The upper bound is enforced by a clamp (a model drifting into an essay is
-# cut on a sentence end); the lower one is a prompt rule only, because padding a
-# verdict the model already wrote well is worse than a slightly short one.
-SUMMARY_MIN_SENTENCES = 3
-SUMMARY_MAX_SENTENCES = 6
+# A verdict on a session is a short piece of advice, not a report: 2-4 sentences
+# is one glance on the phone. The upper bound is enforced by a clamp (a model
+# drifting into an essay is cut on a sentence end); the lower one is a prompt
+# rule only, because padding a verdict the model already wrote well is worse
+# than a slightly short one.
+SUMMARY_MIN_SENTENCES = 2
+SUMMARY_MAX_SENTENCES = 4
 
 # Upper bounds on a prompt, not on the workout: a template with 30 exercises must
 # not crowd the exercises the user actually picked out of the answer, and a long
@@ -127,9 +128,9 @@ MAX_HISTORY_SETS = 3
 # padding a tip the model already wrote well is worse than a slightly short one.
 MAX_MUSCLE_GROUPS = 8
 MAX_HIGHLIGHTS = 4
-MAX_RECOMMENDATIONS = 3
-MAX_POSITIVES = 3
-MAX_MISTAKES = 3
+MAX_RECOMMENDATIONS = 2
+MAX_POSITIVES = 2
+MAX_MISTAKES = 2
 
 # Upper bounds on the new structured report fields. These are advice sections,
 # not prose dumps: one line each, clamped so a chatty model cannot push the
@@ -138,7 +139,7 @@ MAX_COMPARISON_ANALYSIS_CHARS = 500
 MAX_INTENSITY_CONCLUSIONS_CHARS = 400
 MAX_BALANCE_ANALYSIS_CHARS = 400
 MAX_NEXT_WORKOUT_FOCUS_CHARS = 200
-MAX_NEXT_WORKOUT_FOCUS_ITEMS = 3
+MAX_NEXT_WORKOUT_FOCUS_ITEMS = 2
 
 # Plausible ranges for the figures the model proposes. A value outside one of them
 # is dropped rather than clamped: printing "340 кг" as a working weight would be

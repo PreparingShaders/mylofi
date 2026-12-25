@@ -1075,19 +1075,40 @@ export const mealComponents = {
             ? `<div class="ai-workout__checklist-wrap">${sectionLabel('Рекомендации')}<ul class="ai-workout__checklist">${recommendations}</ul></div>`
             : '';
 
-        const hasBody = groupPills || loadBalanceBlock || positivesBlock || mistakesBlock || comparisonBlock || intensityBlock || balanceBlock || recoveryBlock || focusBlock || recommendationsBlock;
-        const body = hasBody ? `
-            <div class="ai-workout__body">
-                ${loadBalanceBlock}
-                ${groupPills ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Тоннаж этой тренировки по группам</span>${groupPills}</div>` : ''}
+        const tonnagePillsBlock = groupPills
+            ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Тоннаж этой тренировки по группам</span>${groupPills}</div>`
+            : '';
+
+        // The main card is a short coach's advice: summary, what went well,
+        // what to fix and the next step. The metric table, comparison and
+        // supporting analysis stay one tap away so the card does not turn into
+        // a wall of numbers.
+        const mainAdviceBlock = recommendationsBlock || focusBlock;
+        const secondaryAdviceBlock = recommendationsBlock ? focusBlock : '';
+        const detailsParts = [
+            loadBalanceBlock,
+            tonnagePillsBlock,
+            comparisonBlock,
+            intensityBlock,
+            balanceBlock,
+            recoveryBlock,
+            secondaryAdviceBlock,
+        ].filter(Boolean);
+        const detailsBlock = detailsParts.length ? `
+            <details class="ai-workout__details">
+                <summary class="ai-workout__details-summary">
+                    <span class="ai-workout__details-title">Подробная статистика и разбор</span>
+                    <span class="ai-workout__details-hint">нормы, сравнение, восстановление</span>
+                </summary>
+                <div class="ai-workout__details-body">${detailsParts.join('')}</div>
+            </details>
+        ` : '';
+
+        const mainBody = positivesBlock || mistakesBlock || mainAdviceBlock ? `
+            <div class="ai-workout__body ai-workout__body--main">
                 ${positivesBlock}
                 ${mistakesBlock}
-                ${comparisonBlock}
-                ${intensityBlock}
-                ${balanceBlock}
-                ${recoveryBlock}
-                ${focusBlock}
-                ${recommendationsBlock}
+                ${mainAdviceBlock}
             </div>
         ` : '';
 
@@ -1095,7 +1116,8 @@ export const mealComponents = {
             <section class="ai-workout glass rounded-3xl" aria-label="${escapeHtml(title)}">
                 ${head}
                 <p class="ai-workout__text">${escapeHtml(text)}</p>
-                ${body}
+                ${mainBody}
+                ${detailsBlock}
                 ${trigger}
             </section>
         `;

@@ -663,7 +663,7 @@ export const chartComponents = {
         const range = max - min || 1;
 
         const W = 320;
-        const H = Math.max(88, Number(height) || 104);
+        const H = Math.max(72, Number(height) || 104);
         const left = 34;
         const right = 10;
         const top = 12;

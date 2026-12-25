@@ -286,8 +286,8 @@ def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     assert "comparison_analysis" in prompt
     assert "ОЦЕНКА overall_score" in prompt
     assert "НЕДЕЛЬНАЯ И МЕСЯЧНАЯ НОРМА" in prompt
-    assert "стимул-подходах" in prompt
-    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
+    assert "стимул-подход" in prompt
+    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES}" in prompt
     assert _persona(prompt, "Персона")
     # The coach answers in its own voice, not the nutritionist's.
     assert "нутрициолог" not in prompt.lower()
@@ -298,7 +298,9 @@ def test_summary_prompt_requires_concrete_figures_from_context():
 
     assert "КОНКРЕТНЫЕ ЦИФРЫ ИЗ КОНТЕКСТА" in prompt
     assert "пиши их цифрами" in prompt
-    assert "Грудь: 12 стимул-подходов за неделю при цели 8–16; за 28 дней 40 при цели 32–64" in prompt
+    assert "Грудь: 12 стимул-подходов при цели 8–16" in prompt
+    assert "не перечисляй все группы — полная таблица уже показана пользователю отдельно" in prompt
+    assert "1-2 самых важных числа на мысль" in prompt
     assert "Запрещено выдумывать числа, которых нет в контексте" in prompt
     # The exact sums are still context - the coach cites them instead of
     # replacing them with vague wording.
@@ -311,10 +313,20 @@ def test_summary_prompt_requires_concrete_figures_from_context():
 def test_summary_prompt_requires_actual_vs_target_numbers_in_balance_analysis():
     prompt = _summary_prompt()
 
-    assert "В balance_analysis для каждой упомянутой группы обязательно укажи" in prompt
-    assert "сколько стимул-подходов за 7 дней и целевой недельный диапазон" in prompt
-    assert "сколько за 28 дней и цель за 28 дней" in prompt
-    assert "Обязательно называй цифры" in prompt
+    assert "В balance_analysis назови 1-2 ключевые группы с фактическими стимул-подходами за неделю и целью" in prompt
+    assert "не перечисляй все группы" in prompt
+    assert "полная таблица уже есть в карточке" in prompt
+    assert "1-2 ключевые группы с фактическими стимул-подходами за неделю и целью" in prompt
+
+
+def test_summary_prompt_keeps_the_advice_concise():
+    prompt = _summary_prompt()
+
+    assert "пиши коротко, как совет тренера для обычного пользователя" in prompt
+    assert "positives — массив из 1-2 коротких пунктов" in prompt
+    assert "mistakes — массив из 0-2 коротких пунктов" in prompt
+    assert "recommendations — массив из 1-2" in prompt
+    assert "next_workout_focus — массив из 1-2" in prompt
 
 
 def test_summary_prompt_carries_the_session_it_is_about():
@@ -550,7 +562,7 @@ def test_summary_prompt_uses_an_unknown_persona_as_the_default_one():
     prompt = _summary_prompt(persona="coach-mode-that-does-not-exist")
 
     assert "Ты — добрый тренер." in prompt
-    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
+    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES}" in prompt
 
 
 def test_preview_prompt_lists_the_chosen_exercises_and_closes_the_list():

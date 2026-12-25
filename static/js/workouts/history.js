@@ -898,7 +898,7 @@ export const historyMethods = {
                 count: cleaned.length,
                 range,
                 chart: cleaned.length >= 2
-                    ? Components.exerciseTrendChart(cleaned, { unit, currentSessionId: detail.id })
+                    ? Components.exerciseTrendChart(cleaned, { unit, currentSessionId: detail.id, height: 80 })
                     : `<div class="history-trend-empty">${cleaned.length === 1 ? 'Это первая тренировка с таким результатом — график появится после следующей.' : 'Пока нет данных для графика.'}</div>`,
             };
         };
@@ -1023,14 +1023,25 @@ export const historyMethods = {
 
             const setRows = [...(exercise.sets || [])]
                 .sort((a, b) => a.set_number - b.set_number)
-                .map((set, setIndex, arr) => `
-                    <div class="history-set-row ${set.is_completed ? '' : 'is-skipped'}">
-                        <span class="history-set-row__num">${set.set_number}</span>
-                        <span class="history-set-row__load">${this.escapeHtml(formatSetLoad(set, exercise))}</span>
-                        ${set.rpe ? `<span class="history-set-row__rpe">RPE ${this.escapeHtml(set.rpe)}</span>` : ''}
-                    </div>
-                    ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
-                `).join('');
+                .map((set, setIndex, arr) => {
+                    const restSeconds = Number(set.rest_time_seconds);
+                    const hasRest = set.rest_time_seconds != null && restSeconds > 0 && setIndex < arr.length - 1;
+                    const restChip = hasRest ? `
+                        <span class="history-set-row__rest" title="Отдых перед следующим подходом">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/></svg>
+                            ${this.escapeHtml(this.formatTimer(restSeconds))}
+                        </span>` : '';
+                    return `
+                        <div class="history-set-row ${set.is_completed ? '' : 'is-skipped'}">
+                            <span class="history-set-row__num">${set.set_number}</span>
+                            <span class="history-set-row__load">${this.escapeHtml(formatSetLoad(set, exercise))}</span>
+                            <span class="history-set-row__meta">
+                                ${set.rpe ? `<span class="history-set-row__rpe">RPE ${this.escapeHtml(set.rpe)}</span>` : ''}
+                                ${restChip}
+                            </span>
+                        </div>
+                    `;
+                }).join('');
 
             return `
                 <article class="glass history-exercise-card">
@@ -1053,9 +1064,9 @@ export const historyMethods = {
                         `).join('')}
                     </div>
 
-                    ${trendHtml}
-
                     ${setRows ? `<div class="history-exercise-sets">${setRows}</div>` : ''}
+
+                    ${trendHtml}
                 </article>
             `;
         };
