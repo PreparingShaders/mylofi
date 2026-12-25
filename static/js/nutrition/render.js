@@ -246,6 +246,10 @@ async loadPeriodData() {
             this._state.ui.selectedPeriod = 'day';
         }
 
+        // One-shot page transition hint set by date / period navigation.
+        const motion = this._state.ui.motion || 'none';
+        this._state.ui.motion = null;
+
         // Close any open modal before re-rendering
         this.closeNutrientInfo();
         this.closeNewMealModal();
@@ -331,12 +335,20 @@ async loadPeriodData() {
                     : null,
             };
 
+            const dashboardModel = this.buildDashboardModel({
+                summary,
+                apiTargets,
+                targets,
+                periodData,
+                totalMeals,
+            });
             const dashboard = this.buildDashboardCard({
                 summary,
                 apiTargets,
                 targets,
                 periodData,
                 totalMeals,
+                model: dashboardModel,
             });
 
             // On a user-triggered render (page switch, date step) in the day
@@ -362,6 +374,8 @@ async loadPeriodData() {
                 cardOptions,
                 failedItems,
                 totalMeals,
+                tone: dashboardModel.tone,
+                motion,
             });
 
             if (isStale()) return;
@@ -384,6 +398,17 @@ async loadPeriodData() {
             // A meal still being analysed needs a backstop in case the live
             // channel is down; the watcher stops itself once none is pending.
             this.watchPendingAnalysis();
+
+            // The motion hook is one-shot: clear it after the entrance finishes
+            // so an in-place poll refresh does not replay the entrance.
+            if (motion !== 'none') {
+                const pageRoot = container.querySelector('.nutrition-page');
+                if (pageRoot) {
+                    setTimeout(() => {
+                        if (pageRoot.isConnected) pageRoot.removeAttribute('data-day-motion');
+                    }, 1400);
+                }
+            }
 
         } catch (error) {
             if (isStale()) return;
@@ -416,7 +441,7 @@ async loadPeriodData() {
     /**
      * Build the complete page HTML structure.
      */
-    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals }) {
+    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals, tone = 'neutral', motion = 'none' }) {
         const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals });
         const pendingBannerHtml = pendingSorted.length > 0
             ? `
@@ -444,8 +469,9 @@ async loadPeriodData() {
             `
             : '';
 
+        const motionAttr = motion && motion !== 'none' ? ` data-day-motion="${motion}"` : '';
         return `
-            <div class="single-viewport nutrition-page pt-4 pb-20">
+            <div class="single-viewport nutrition-page pt-4 pb-20" data-nutrition-tone="${tone}"${motionAttr}>
                 <!-- HEADER -->
                 <div class="viewport-header p-1 pt-0 pb-2">
                     ${this.renderDateNav(fromCache)}
@@ -538,7 +564,7 @@ async loadPeriodData() {
      * editing or deleting a meal changes the day totals, and the ring has to
      * follow without a page reload.
      */
-    buildDashboardCard({ summary, apiTargets, targets, periodData, totalMeals }) {
+    buildDashboardModel({ summary, apiTargets, targets, periodData, totalMeals }) {
         const isDayPeriod = this._state.ui.selectedPeriod === 'day';
         const period = this.periodAverage(periodData);
         const ringSummary = isDayPeriod ? summary : period.summary;
@@ -563,11 +589,33 @@ async loadPeriodData() {
                 periodData?.active_days
                 || periodData?.series?.some((day) => Number(day.meals_count) > 0),
             );
+        return {
+            ringSummary,
+            ringTargets,
+            qualityScore,
+            caption: this.periodCaption(periodData),
+            tone: nutritionDashboardTone(ringSummary, ringTargets, hasDashboardData),
+        };
+    },
+
+    buildDashboardCard({ summary, apiTargets, targets, periodData, totalMeals, model = null }) {
+        const dashboard = model || this.buildDashboardModel({
+            summary,
+            apiTargets,
+            targets,
+            periodData,
+            totalMeals,
+        });
         return Components.nutritionDashboardCard({
             title: 'Питание',
             tabs: this.renderPeriodTabs(),
-            tone: nutritionDashboardTone(ringSummary, ringTargets, hasDashboardData),
-            body: this.renderNutritionSlide(ringSummary, ringTargets, qualityScore, this.periodCaption(periodData)),
+            tone: dashboard.tone,
+            body: this.renderNutritionSlide(
+                dashboard.ringSummary,
+                dashboard.ringTargets,
+                dashboard.qualityScore,
+                dashboard.caption,
+            ),
         });
     },
 
@@ -688,12 +736,20 @@ async loadPeriodData() {
         // Refresh the «Питание» dashboard tile in place. It reads the same day
         // totals as the meal cards, so a meal that just finished analysing must
         // move the ring too instead of waiting for a page reload.
+        const dashboardModel = this.buildDashboardModel({
+            summary,
+            apiTargets: loaded.targets,
+            targets,
+            periodData,
+            totalMeals,
+        });
         const dashboardHtml = this.buildDashboardCard({
             summary,
             apiTargets: loaded.targets,
             targets,
             periodData,
             totalMeals,
+            model: dashboardModel,
         });
         const currentDashboard = container.querySelector('.nutrition-dashboard');
         if (currentDashboard) {
@@ -702,6 +758,9 @@ async loadPeriodData() {
             const fresh = host.firstElementChild;
             if (fresh) currentDashboard.replaceWith(fresh);
         }
+        // The page-level status glow follows the refreshed dashboard tone.
+        const pageRoot = container.querySelector('.nutrition-page');
+        if (pageRoot) pageRoot.dataset.nutritionTone = dashboardModel.tone;
 
         // Sync the meal-nav bar (it is a sibling of the carousel, so the
         // outerHTML swap above leaves it untouched). bindMealNav below rebuilds

@@ -373,8 +373,12 @@ export const calendarMethods = {
         const ui = this._state.ui;
 
         if (cal.mode === 'day') {
+            const previousDate = ui.selectedDate;
             ui.selectedPeriod = 'day';
             ui.selectedDate = dateISO;
+            ui.motion = previousDate === dateISO
+                ? 'period'
+                : (previousDate && dateISO < previousDate ? 'prev' : 'next');
             this.closeCalendar();
             await this.render(this.app.elements.pageContent, this.app);
             return;
@@ -405,6 +409,7 @@ export const calendarMethods = {
         const period = ui.selectedPeriod === 'day' ? 'custom' : ui.selectedPeriod;
         this.setRangeForPeriod(period, range);
         ui.selectedDate = range.end;
+        ui.motion = 'period';
         this.closeCalendar();
         await this.render(this.app.elements.pageContent, this.app);
     },

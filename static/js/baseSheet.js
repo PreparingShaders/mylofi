@@ -223,6 +223,7 @@ export class BaseSheet {
                     ui.selectedPeriod = 'day';
                     ui.selectedDate = start;
                 }
+                ui.motion = 'period';
 
                 await this.nutrition.render(this.nutrition.app.elements.pageContent, this.nutrition.app);
             };

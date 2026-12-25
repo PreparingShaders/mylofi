@@ -25326,3 +25326,679 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     background: linear-gradient(135deg, rgba(139, 92, 246, 0.5) 0%, rgba(109, 40, 217, 0.45) 60%, rgba(76, 29, 149, 0.42) 100%);
     box-shadow: none;
 }
+
+/* ============================================================================
+   Nutrition screen theme: result-tinted ambient glow.
+   The dashboard surface is no longer a framed tile, so the green / amber / red
+   status aura now lives at page level: the area behind the ring and the top
+   ambient wash follow the same tone helper that grades the day or period.
+   ============================================================================ */
+.nutrition-page {
+    position: relative;
+    isolation: isolate;
+}
+.nutrition-page::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(620px 500px at 50% 170px, var(--nut-page-glow, transparent), transparent 72%),
+        radial-gradient(340px 440px at -40px 30px, var(--nut-page-glow-soft, transparent), transparent 76%),
+        radial-gradient(340px 440px at calc(100% + 40px) 50px, var(--nut-page-glow-soft, transparent), transparent 76%);
+    opacity: 1;
+}
+.nutrition-page[data-nutrition-tone="good"] {
+    --nut-page-glow: rgba(34, 197, 94, 0.15);
+    --nut-page-glow-soft: rgba(132, 204, 22, 0.07);
+    --nut-ring-aura: rgba(34, 197, 94, 0.20);
+}
+.nutrition-page[data-nutrition-tone="warn"] {
+    --nut-page-glow: rgba(245, 158, 11, 0.13);
+    --nut-page-glow-soft: rgba(251, 191, 36, 0.06);
+    --nut-ring-aura: rgba(245, 158, 11, 0.18);
+}
+.nutrition-page[data-nutrition-tone="over"] {
+    --nut-page-glow: rgba(244, 63, 94, 0.16);
+    --nut-page-glow-soft: rgba(251, 113, 133, 0.08);
+    --nut-ring-aura: rgba(244, 63, 94, 0.22);
+}
+.dark .nutrition-page[data-nutrition-tone="good"] {
+    --nut-page-glow: rgba(52, 211, 153, 0.14);
+    --nut-page-glow-soft: rgba(163, 230, 53, 0.06);
+    --nut-ring-aura: rgba(52, 211, 153, 0.22);
+}
+.dark .nutrition-page[data-nutrition-tone="warn"] {
+    --nut-page-glow: rgba(251, 191, 36, 0.11);
+    --nut-page-glow-soft: rgba(245, 158, 11, 0.055);
+    --nut-ring-aura: rgba(251, 191, 36, 0.18);
+}
+.dark .nutrition-page[data-nutrition-tone="over"] {
+    --nut-page-glow: rgba(248, 113, 113, 0.14);
+    --nut-page-glow-soft: rgba(244, 63, 94, 0.07);
+    --nut-ring-aura: rgba(248, 113, 113, 0.23);
+}
+.nutrition-ring__aura {
+    background: radial-gradient(circle at 50% 50%, var(--nut-ring-aura, rgba(168, 85, 247, 0.16)), transparent 68%);
+    transition: background 0.5s ease;
+}
+.dark .nutrition-ring__aura {
+    background: radial-gradient(circle at 50% 50%, var(--nut-ring-aura, rgba(192, 132, 252, 0.22)), transparent 68%);
+}
+.nutrition-page .nutrition-dashboard::before {
+    inset: -18px -4px -10px;
+    opacity: 0.5;
+    filter: blur(16px);
+}
+
+/* ============================================================================
+   Nutrition day / period switch choreography.
+   A switch rebuilds the whole page from scratch, so each block enters in the
+   travel direction with a short stagger while the ring arcs sweep from zero
+   to their new values. Everything is one-shot: the root attribute is removed
+   after the entrance so in-place poll updates stay calm.
+   ============================================================================ */
+.nutrition-page[data-day-motion] {
+    --nutr-shift-x: 0px;
+    --nutr-shift-y: 10px;
+}
+.nutrition-page[data-day-motion="prev"] {
+    --nutr-shift-x: -22px;
+    --nutr-shift-y: 0px;
+}
+.nutrition-page[data-day-motion="next"] {
+    --nutr-shift-x: 22px;
+    --nutr-shift-y: 0px;
+}
+@keyframes nutr-reveal {
+    from {
+        opacity: 0;
+        translate: var(--nutr-shift-x, 0px) var(--nutr-shift-y, 0px);
+    }
+}
+@keyframes nutr-reveal-y {
+    from { opacity: 0; translate: 0 10px; }
+}
+@keyframes nutr-card-in {
+    from {
+        opacity: 0;
+        translate: 0 10px;
+    }
+}
+@keyframes nutr-ring-draw {
+    from { stroke-dashoffset: 1; opacity: 0; }
+    to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes nutr-glyph-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes nutr-glow-in {
+    from { opacity: 0; }
+}
+.nutrition-page[data-day-motion]::before {
+    animation: nutr-glow-in 0.55s ease backwards;
+}
+.nutrition-page[data-day-motion] .date-nav__label-text {
+    animation: nutr-reveal 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.nutrition-page[data-day-motion] .nutrition-dashboard {
+    animation: nutr-reveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.02s backwards;
+}
+.nutrition-page[data-day-motion] .nutrition-ring__center {
+    animation: nutr-reveal 0.40s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+}
+.nutrition-page[data-day-motion] .macro-label {
+    animation: nutr-reveal 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards;
+}
+.nutrition-page[data-day-motion] .nutrition-ring__pill {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: nutr-ring-draw 0.72s cubic-bezier(0.22, 1, 0.36, 1) calc(0.08s + var(--nutr-pill-delay, 0s)) both;
+}
+.nutrition-page[data-day-motion] .nutrition-ring__glyph {
+    animation: nutr-glyph-in 0.28s ease calc(0.46s + var(--nutr-delay, 0s)) both;
+}
+.nutrition-page[data-day-motion] .nutrition-ring__caption {
+    animation: nutr-reveal-y 0.40s cubic-bezier(0.22, 1, 0.36, 1) 0.14s backwards;
+}
+.nutrition-page[data-day-motion] .nutrition-extras {
+    animation: nutr-reveal-y 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.19s backwards;
+}
+.nutrition-page[data-day-motion] .meal-nav,
+.nutrition-page[data-day-motion] > .shrink-0.mb-1 {
+    animation: nutr-reveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.12s backwards;
+}
+.nutrition-page[data-day-motion] #failed-items-section {
+    animation: nutr-reveal-y 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.20s backwards;
+}
+.nutrition-page[data-day-motion] .meal-carousel > * {
+    animation: nutr-card-in 0.50s cubic-bezier(0.22, 1, 0.36, 1) calc(0.16s + var(--nutr-i, 0) * 55ms) backwards;
+}
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(1) { --nutr-i: 0; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(2) { --nutr-i: 1; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(3) { --nutr-i: 2; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(4) { --nutr-i: 3; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(5) { --nutr-i: 4; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(6) { --nutr-i: 5; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(7) { --nutr-i: 6; }
+.nutrition-page[data-day-motion] .meal-carousel > :nth-child(n+8) { --nutr-i: 7; }
+
+@media (prefers-reduced-motion: reduce) {
+    .nutrition-page[data-day-motion]::before,
+    .nutrition-page[data-day-motion] .date-nav__label-text,
+    .nutrition-page[data-day-motion] .nutrition-dashboard,
+    .nutrition-page[data-day-motion] .nutrition-ring__center,
+    .nutrition-page[data-day-motion] .macro-label,
+    .nutrition-page[data-day-motion] .nutrition-ring__pill,
+    .nutrition-page[data-day-motion] .nutrition-ring__glyph,
+    .nutrition-page[data-day-motion] .nutrition-ring__caption,
+    .nutrition-page[data-day-motion] .nutrition-extras,
+    .nutrition-page[data-day-motion] .meal-nav,
+    .nutrition-page[data-day-motion] > .shrink-0.mb-1,
+    .nutrition-page[data-day-motion] #failed-items-section,
+    .nutrition-page[data-day-motion] .meal-carousel > * {
+        animation: none !important;
+    }
+    .nutrition-page[data-day-motion] .nutrition-ring__pill {
+        stroke-dasharray: none !important;
+        stroke-dashoffset: 0 !important;
+    }
+}
+
+/* ============================================================================
+   Nutrient labels are the tooltip triggers: the separate "i" badge is gone
+   and the name itself is a quiet dotted-underline button, so the ring legend
+   and the reference row stay visually tidy while remaining discoverable.
+   ============================================================================ */
+.nutrient-info-trigger {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    font-style: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    text-decoration-color: rgba(113, 113, 122, 0.5);
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease, text-decoration-color 0.15s ease, background-color 0.15s ease;
+}
+.dark .nutrient-info-trigger {
+    text-decoration-color: rgba(161, 161, 170, 0.5);
+}
+.nutrient-info-trigger:hover,
+.nutrient-info-trigger.is-active {
+    color: #4d7c0f;
+    text-decoration-color: currentColor;
+    text-decoration-style: solid;
+}
+.dark .nutrient-info-trigger:hover,
+.dark .nutrient-info-trigger.is-active {
+    color: #d9f99d;
+    text-decoration-color: currentColor;
+    text-decoration-style: solid;
+}
+.nutrient-info-trigger:focus-visible {
+    outline: 2px solid rgba(132, 204, 22, 0.65);
+    outline-offset: 2px;
+}
+.macro-label__name .nutrient-info-trigger {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nutrition-extras__label .nutrient-info-trigger {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ============================================================================
+   New meal sheet: shares the edit-meal sheet's rounded graphite/violet chrome
+   instead of default form controls. The photo source tiles and meal-type chips
+   are tactile, and the submit button is the same violet CTA language as the
+   "Добавить приём пищи" launch button.
+   ============================================================================ */
+.new-meal__backdrop {
+    background: rgba(9, 9, 11, 0.48);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+.dark .new-meal__backdrop {
+    background: rgba(0, 0, 0, 0.64);
+}
+.new-meal-panel {
+    width: 100%;
+    max-height: 92dvh;
+    overflow: hidden;
+    border-radius: 28px 28px 0 0;
+    background: linear-gradient(170deg, #ffffff, #f7f7fa);
+    color: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    border-bottom: 0;
+    box-shadow: 0 -24px 60px -24px rgba(24, 24, 27, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.dark .new-meal-panel {
+    background: linear-gradient(175deg, rgba(32, 32, 36, 0.98), rgba(17, 17, 20, 0.99));
+    color: #fafafa;
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: 0 -24px 70px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.new-meal__body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.new-meal__handle {
+    width: 40px;
+    height: 4px;
+    margin: 10px auto 0;
+    border-radius: 999px;
+    background: rgba(113, 113, 122, 0.35);
+    flex-shrink: 0;
+}
+.dark .new-meal__handle {
+    background: rgba(255, 255, 255, 0.22);
+}
+.new-meal__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.new-meal__eyebrow {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .new-meal__eyebrow {
+    color: #a1a1aa;
+}
+.new-meal__title {
+    margin: 2px 0 0;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+.new-meal__close {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    background: rgba(24, 24, 27, 0.05);
+    color: #52525b;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.dark .new-meal__close {
+    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.05);
+    color: #d4d4d8;
+}
+.new-meal__close:hover {
+    background: rgba(24, 24, 27, 0.09);
+    color: #18181b;
+}
+.dark .new-meal__close:hover {
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+.new-meal__preview {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 18px;
+    background: #18181b;
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    box-shadow: 0 12px 28px -18px rgba(24, 24, 27, 0.45);
+}
+.dark .new-meal__preview {
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.8);
+}
+.new-meal__preview img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.new-meal__preview-remove {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.58);
+    color: #ffffff;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.12s ease;
+}
+.new-meal__preview-remove:hover {
+    background: rgba(0, 0, 0, 0.76);
+}
+.new-meal__preview-remove:active {
+    transform: scale(0.94);
+}
+.new-meal__sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.new-meal__source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 11px;
+    border-radius: 16px;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    background: #ffffff;
+    color: #18181b;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -8px rgba(24, 24, 27, 0.18);
+    transition: border-color 0.15s ease, box-shadow 0.18s ease, transform 0.12s ease, background-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.dark .new-meal__source {
+    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.045);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.new-meal__source:hover {
+    border-color: rgba(139, 92, 246, 0.55);
+    box-shadow: 0 8px 18px -12px rgba(124, 58, 237, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.dark .new-meal__source:hover {
+    border-color: rgba(167, 139, 250, 0.5);
+    box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.new-meal__source:active {
+    transform: scale(0.985);
+}
+.new-meal__source-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    background: rgba(139, 92, 246, 0.12);
+    color: #6d28d9;
+}
+.dark .new-meal__source-icon {
+    background: rgba(167, 139, 250, 0.14);
+    color: #c4b5fd;
+}
+.new-meal__source-icon svg {
+    width: 18px;
+    height: 18px;
+}
+.new-meal__source-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.new-meal__source-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #18181b;
+    white-space: nowrap;
+}
+.dark .new-meal__source-title {
+    color: #f4f4f5;
+}
+.new-meal__source-sub {
+    font-size: 10px;
+    line-height: 1.25;
+    color: #71717a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.dark .new-meal__source-sub {
+    color: #a1a1aa;
+}
+.new-meal__label {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark .new-meal__label {
+    color: #a1a1aa;
+}
+.new-meal__optional {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 0.7;
+}
+.new-meal__chips {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+.new-meal-type-chip {
+    min-height: 42px;
+    padding: 0 5px;
+    border-radius: 14px;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    background: rgba(24, 24, 27, 0.04);
+    color: #52525b;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.dark .new-meal-type-chip {
+    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.045);
+    color: #a1a1aa;
+}
+.new-meal-type-chip:hover {
+    border-color: rgba(139, 92, 246, 0.5);
+    color: #5b21b6;
+}
+.dark .new-meal-type-chip:hover {
+    color: #ddd6fe;
+}
+.new-meal-type-chip:active {
+    transform: scale(0.97);
+}
+.new-meal-type-chip.active,
+.dark .new-meal-type-chip.active {
+    border-color: rgba(139, 92, 246, 0.72);
+    background: rgba(139, 92, 246, 0.16);
+    color: #5b21b6;
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.dark .new-meal-type-chip.active {
+    border-color: rgba(167, 139, 250, 0.68);
+    background: rgba(139, 92, 246, 0.22);
+    color: #ede9fe;
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.new-meal__input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 14px;
+    border: 1px solid rgba(24, 24, 27, 0.12);
+    background: #ffffff;
+    color: #18181b;
+    font-family: inherit;
+    font-size: 15px;
+    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.04);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.dark .new-meal__input {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #fafafa;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.new-meal__date {
+    display: block;
+    height: 48px;
+    padding: 0 14px;
+    text-align: center;
+    font-weight: 600;
+}
+.new-meal__textarea {
+    min-height: 78px;
+    padding: 12px 14px;
+    line-height: 1.4;
+    resize: vertical;
+}
+.new-meal__textarea::placeholder {
+    color: #a1a1aa;
+}
+.new-meal__input:focus {
+    outline: none;
+    border-color: #8b5cf6;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+}
+.dark .new-meal__input:focus {
+    border-color: #a78bfa;
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+}
+.new-meal__hint {
+    margin: 7px 2px 0;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: #71717a;
+}
+.dark .new-meal__hint {
+    color: #a1a1aa;
+}
+.new-meal__submit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 54px;
+    margin-top: 2px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 18px;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: #faf5ff;
+    background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 34%, #6d28d9 68%, #4c1d95 100%);
+    box-shadow:
+        0 16px 32px -14px rgba(109, 40, 217, 0.75),
+        0 6px 14px -8px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.36),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.42);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.new-meal__submit svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+.new-meal__submit:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow:
+        0 18px 36px -14px rgba(109, 40, 217, 0.82),
+        0 8px 16px -8px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.42);
+}
+.new-meal__submit:active:not(:disabled) {
+    transform: translateY(0) scale(0.985);
+}
+.new-meal__submit:disabled {
+    cursor: not-allowed;
+    color: rgba(76, 29, 149, 0.55);
+    background: rgba(139, 92, 246, 0.10);
+    box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.14);
+    transform: none;
+    filter: none;
+}
+.dark .new-meal__submit:disabled {
+    color: rgba(196, 181, 253, 0.55);
+    background: rgba(139, 92, 246, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.12);
+}
+.new-meal__submit:focus-visible,
+.new-meal-type-chip:focus-visible,
+.new-meal__source:focus-visible,
+.new-meal__close:focus-visible {
+    outline: 2px solid rgba(167, 139, 250, 0.8);
+    outline-offset: 2px;
+}
+@media (min-width: 640px) {
+    .new-meal-panel {
+        left: 0;
+        right: 0;
+        max-width: 520px;
+        margin: 0 auto;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .new-meal__source,
+    .new-meal__submit,
+    .new-meal-type-chip,
+    .new-meal__preview-remove {
+        transition: none;
+    }
+    .new-meal__source:active,
+    .new-meal-type-chip:active,
+    .new-meal__preview-remove:active,
+    .new-meal__submit:hover:not(:disabled),
+    .new-meal__submit:active:not(:disabled) {
+        transform: none;
+    }
+}

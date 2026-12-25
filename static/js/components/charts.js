@@ -68,12 +68,16 @@ function macroTone(key, current, target) {
 }
 
 export const chartComponents = {
-    /** Small "i" button that opens a nutrient reference tooltip. */
-    nutrientInfoButton(key) {
+    /**
+     * Nutrient name rendered as the tooltip trigger itself: there is no
+     * separate "i" badge, the label is clickable and opens its reference card.
+     */
+    nutrientInfoTrigger(key, label, extraClass = '') {
         const info = NUTRIENT_INFO[key];
         if (!info) return '';
-        return `<button type="button" class="nutrient-info-btn" data-nutrient-info="${escapeHtml(key)}"
-                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true">i</span></button>`;
+        const classes = `nutrient-info-trigger${extraClass ? ` ${extraClass}` : ''}`;
+        return `<button type="button" class="${classes}" data-nutrient-info="${escapeHtml(key)}"
+                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false">${escapeHtml(label ?? info.title)}</button>`;
     },
 
     progressRing(value, max, size = 120, strokeWidth = 10, color = 'primary-600 dark:text-zinc-200', bgColor = 'surface-300 dark:text-zinc-800', label = null) {
@@ -249,12 +253,13 @@ export const chartComponents = {
             return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${sweepDeg > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
         };
 
-        const glyph = (macro, tone, deg) => {
+        const glyph = (macro, tone, deg, index = 0) => {
             const [x, y] = point(deg);
             const offset = glyphSize / 2;
             return `<svg x="${(x - offset).toFixed(2)}" y="${(y - offset).toFixed(2)}"
                              width="${glyphSize.toFixed(2)}" height="${glyphSize.toFixed(2)}" viewBox="0 0 24 24"
                              class="nutrition-ring__glyph nutrition-ring__glyph--${tone}"
+                             style="--nutr-delay: ${(index * 0.08).toFixed(2)}s"
                              fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
                              aria-hidden="true">${MACRO_ICON_PATHS[macro.icon]}</svg>`;
         };
@@ -276,9 +281,10 @@ export const chartComponents = {
                     ${track ? `<path d="${track}" class="nutrition-ring__track" fill="none" stroke-width="${strokeWidth}" stroke-linecap="round"/>` : ''}
                     ${progressDeg > 0.05 ? `
                         <path d="${arc(drawStart, progressDeg)}" class="nutrition-ring__pill nutrition-ring__pill--${tone}"
-                              fill="none" stroke="url(#${gradient})" stroke-width="${strokeWidth}" stroke-linecap="round"/>
+                              fill="none" stroke="url(#${gradient})" stroke-width="${strokeWidth}" stroke-linecap="round"
+                              pathLength="1" style="--nutr-pill-delay: ${(index * 0.08).toFixed(2)}s"/>
                     ` : ''}
-                    ${showGlyph ? glyph(macro, tone, drawStart + progressDeg) : ''}
+                    ${showGlyph ? glyph(macro, tone, drawStart + progressDeg, index) : ''}
                 </g>
             `;
         };
@@ -321,8 +327,7 @@ export const chartComponents = {
                     <span class="macro-label__value macro-label__value--${tone}">${formatNum(macro.current)}<span class="macro-label__target">${macro.target > 0 ? `/ ${formatNum(macro.target)} г` : ' г'}</span></span>
                     <span class="macro-label__name">
                         <span class="macro-label__dot macro-label__dot--${tone}"></span>
-                        <span class="macro-label__name-text">${escapeHtml(macro.label)}</span>
-                        ${this.nutrientInfoButton(macro.key)}
+                        ${this.nutrientInfoTrigger(macro.key, macro.label, 'macro-label__name-text')}
                     </span>
                 </div>
             `;
@@ -386,8 +391,7 @@ export const chartComponents = {
             return `
                 <span class="nutrition-extras__item">
                     <span class="nutrition-extras__label">
-                        <span class="nutrition-extras__label-text">${escapeHtml(label)}</span>
-                        ${this.nutrientInfoButton(key)}
+                        ${this.nutrientInfoTrigger(key, label, 'nutrition-extras__label-text')}
                     </span>
                     <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
                 </span>
