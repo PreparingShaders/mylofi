@@ -242,3 +242,35 @@ async def test_recovery_keeps_decaying_across_the_week_boundary(db_session, norm
     assert chest["recovery_status"] in ("recovering", "fatigued")
     assert chest["recovery_status"] != "ready"
     assert chest["recovery_status"] != "no_data"
+
+
+@pytest.mark.asyncio
+async def test_history_stats_reports_best_set_activity_and_active_days(db_session, normal_user):
+    await _session(
+        db_session,
+        normal_user.id,
+        SUNDAY_EVENING,
+        [("Жим лёжа", 2, 70.0, 8)],
+    )
+    await _session(
+        db_session,
+        normal_user.id,
+        MONDAY - timedelta(hours=1),
+        [("Жим лёжа", 1, 75.0, 8), ("Отжимания", 1, 0.0, 12)],
+    )
+
+    week = await get_workout_history_stats(db_session, normal_user.id, "week", now=MONDAY)
+
+    assert week["active_days"] == 2
+    assert week["working_reps"] == 8 + 8 + 8 + 12
+    assert week["best_set"] == {
+        "exercise_name": "Жим лёжа",
+        "weight_kg": 75.0,
+        "reps": 8,
+        "e1rm": 95.0,
+        "achieved_at": (MONDAY - timedelta(hours=1)).isoformat(),
+    }
+    # The week activity is exactly 7 calendar bars including today.
+    assert len(week["activity"]) == 7
+    assert sum(day["workouts"] for day in week["activity"]) == 2
+    assert sum(day["sets"] for day in week["activity"]) == 4

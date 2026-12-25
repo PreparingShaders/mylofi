@@ -143,65 +143,271 @@ export const progressMethods = {
         loading = false,
         filters = [],
     } = {}) {
+        const e = (value) => this.escapeHtml(value == null ? '' : String(value));
         const filterCount = Array.isArray(filters) ? filters.length : 0;
         const filtered = filterCount > 0 && !!tonnage;
-        const workouts = Number(filtered
-            ? (tonnage.workouts_count || 0)
-            : (summary?.total_workouts ?? tonnage?.workouts_count ?? 0));
-        const total = Number(filtered
-            ? (tonnage.total_tonnage_kg || 0)
-            : (summary?.total_tonnage_kg ?? tonnage?.total_tonnage_kg ?? 0));
-        const hasSeries = (tonnage?.series || []).some(point => Number(point.tonnage_kg) > 0);
-        const hasData = workouts > 0 || total > 0 || hasSeries;
+        const periodLabel = PERIOD_LABELS[period] || PERIOD_LABELS.week;
+        const periodPhrase = period === 'week' ? 'за 7 дней' : period === 'month' ? 'за 30 дней' : 'за всё время';
+        const fmtNumber = (value) => {
+            const number = Number(value || 0);
+            if (!Number.isFinite(number)) return '0';
+            return (Math.round(number * 10) / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+        };
+        const fmtClock = (seconds) => {
+            const total = Math.max(0, Math.round(Number(seconds) || 0));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+        };
+        const fmtKm = (meters) => {
+            const km = (Number(meters) || 0) / 1000;
+            return km > 0 ? `${Number(km.toFixed(2))} км` : '';
+        };
+
+        const workouts = Number(summary?.total_workouts ?? tonnage?.workouts_count ?? 0);
+        const totalTonnage = Number(summary?.total_tonnage_kg ?? tonnage?.total_tonnage_kg ?? 0);
+        const completedSets = Number(summary?.completed_sets ?? tonnage?.sets_count ?? 0);
+        const totalSets = Number(summary?.total_sets ?? completedSets);
+        const totalDuration = Number(summary?.total_duration_seconds ?? tonnage?.duration_seconds ?? 0);
+        const avgDuration = Number(summary?.avg_duration_seconds ?? tonnage?.avg_duration_seconds ?? 0);
+        const activeDays = Number(summary?.active_days ?? 0);
+        const cardioSeconds = Number(summary?.total_cardio_seconds ?? 0);
+        const cardioMeters = Number(summary?.total_distance_m ?? 0);
+        const bestSet = summary?.best_set && Number(summary.best_set.weight_kg) > 0 ? summary.best_set : null;
+        const summaryActivity = Array.isArray(summary?.activity) ? summary.activity : [];
+        const hasActivity = summaryActivity.some(item => Number(item?.sets) > 0 || Number(item?.workouts) > 0)
+            || (tonnage?.series || []).some(item => Number(item?.sets_count) > 0 || Number(item?.workouts) > 0);
+        const hasData = workouts > 0 || totalTonnage > 0 || completedSets > 0 || !!bestSet || hasActivity;
         const emptyText = filterCount > 0
             ? 'По выбранным фильтрам ничего не найдено.'
             : 'За этот период пока нет тренировок.';
-        return `
-            <section id="workouts-summary" class="workouts-section workouts-section--summary" aria-labelledby="workouts-summary-title">
-                <div class="workouts-section__head">
-                    <h2 id="workouts-summary-title" class="workouts-section__title">Сводка</h2>
-                    <div class="workouts-summary__head-actions">
-                        ${this.renderPeriodTabs(period)}
-                        <button type="button" data-summary-filters-open
-                                class="workouts-filter-btn ${filterCount ? 'is-active' : ''}"
-                                aria-label="Фильтры тренировок" title="Фильтры тренировок">
-                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 2v-5.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
-                            </svg>
-                            ${filterCount ? `<span class="workouts-filter-btn__count">${filterCount}</span>` : ''}
-                        </button>
-                    </div>
-                </div>
-                <span id="workouts-progress" class="workouts-anchor" aria-hidden="true"></span>
-                ${freshRecord && hasData ? `
-                    <button type="button" data-diary-progress class="workouts-record-callout" title="Перейти к прогрессу">
-                        <span class="workouts-record-callout__eyebrow">Новый рекорд</span>
-                        <span class="workouts-record-callout__text">${this.escapeHtml(freshRecord.name)} · ${freshRecord.weight} кг × ${freshRecord.reps} <span class="opacity-70">≈${freshRecord.e1rm} кг</span></span>
+
+        // Active filters scope the volume/activity figures; the personal-best
+        // lift is always the period's overall achievement.
+        const display = filtered
+            ? {
+                workouts: Number(tonnage?.workouts_count) || 0,
+                sets: Number(tonnage?.sets_count) || 0,
+                duration: Number(tonnage?.duration_seconds) || 0,
+                avgDuration: Number(tonnage?.avg_duration_seconds) || 0,
+                tonnage: Number(tonnage?.total_tonnage_kg) || 0,
+            }
+            : {
+                workouts,
+                sets: completedSets,
+                duration: totalDuration,
+                avgDuration,
+                tonnage: totalTonnage,
+            };
+
+        const filterButton = `
+            <button type="button" data-summary-filters-open
+                    class="workouts-filter-btn ${filterCount ? 'is-active' : ''}"
+                    aria-label="Фильтры статистики" title="Фильтры статистики">
+                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 2v-5.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+                </svg>
+                ${filterCount ? `<span class="workouts-filter-btn__count">${filterCount}</span>` : ''}
+            </button>
+        `;
+
+        const sectionHead = `
+            <div class="workouts-section__head stats-head">
+                <h2 id="workouts-summary-title" class="workouts-section__title">Статистика</h2>
+                <div class="workouts-summary__head-actions">${filterButton}</div>
+            </div>
+            <span id="workouts-progress" class="workouts-anchor" aria-hidden="true"></span>
+        `;
+
+        const filterChips = filterCount ? `
+            <div class="workouts-summary__filters stats-filters">
+                ${filters.map(chip => `
+                    <button type="button" class="workouts-filter-chip" data-summary-filter-remove="${e(chip.key)}">
+                        ${e(chip.label)} <span aria-hidden="true">✕</span>
                     </button>
-                ` : ''}
-                ${filterCount ? `
-                    <div class="workouts-summary__filters">
-                        ${filters.map(chip => `
-                            <button type="button" class="workouts-filter-chip" data-summary-filter-remove="${this.escapeHtml(chip.key)}">
-                                ${this.escapeHtml(chip.label)} <span aria-hidden="true">✕</span>
-                            </button>
-                        `).join('')}
-                        <button type="button" class="workouts-filter-clear" data-summary-filter-clear>Сбросить</button>
+                `).join('')}
+                <button type="button" class="workouts-filter-clear" data-summary-filter-clear>Сбросить</button>
+            </div>
+        ` : '';
+
+        if (loading) {
+            return `
+                <section id="workouts-summary" class="workouts-section workouts-section--summary stats-section" aria-labelledby="workouts-summary-title">
+                    ${sectionHead}
+                    <div class="glass stats-card">
+                        <div class="stats-card__top">${this.renderPeriodTabs(period)}</div>
+                        <div class="stats-card__loading">${this.workoutSkeleton(5)}</div>
+                    </div>
+                </section>
+            `;
+        }
+
+        if (!hasData) {
+            return `
+                <section id="workouts-summary" class="workouts-section workouts-section--summary stats-section" aria-labelledby="workouts-summary-title">
+                    ${sectionHead}
+                    <div class="glass stats-card stats-card--empty">
+                        <div class="stats-card__top">${this.renderPeriodTabs(period)}</div>
+                        ${filterChips}
+                        <div class="workouts-empty workouts-empty--summary">
+                            <p class="workouts-empty__text">${e(emptyText)}</p>
+                            <p class="workouts-empty__hint">Начните тренировку — здесь появится статистика за период.</p>
+                        </div>
+                    </div>
+                </section>
+            `;
+        }
+
+        // ── Personal-best lift ──────────────────────────────────────────────
+        const lift = freshRecord && Number(freshRecord.weight) > 0 && Number(freshRecord.reps) > 0
+            ? {
+                isFresh: true,
+                name: freshRecord.name || 'Упражнение',
+                weight: Number(freshRecord.weight),
+                reps: Number(freshRecord.reps),
+                e1rm: Number(freshRecord.e1rm) || 0,
+            }
+            : bestSet
+                ? {
+                    isFresh: false,
+                    name: bestSet.exercise_name || 'Упражнение',
+                    weight: Number(bestSet.weight_kg) || 0,
+                    reps: Number(bestSet.reps) || 0,
+                    e1rm: Number(bestSet.e1rm) || 0,
+                }
+                : null;
+        const liftHtml = lift ? `
+            <div class="stats-lift ${lift.isFresh ? 'is-fresh' : ''}">
+                <div class="stats-lift__main">
+                    <span class="stats-lift__eyebrow">${lift.isFresh ? 'Новый рекорд' : 'Лучший подход'}</span>
+                    <div class="stats-lift__value">${fmtNumber(lift.weight)} кг <span>× ${e(lift.reps)}</span></div>
+                    <p class="stats-lift__name" title="${e(lift.name)}">${e(lift.name)}</p>
+                </div>
+                ${lift.e1rm > 0 ? `
+                    <div class="stats-lift__side">
+                        <span class="stats-lift__e1rm">≈${Math.round(lift.e1rm)} кг</span>
+                        <span class="stats-lift__e1rm-label">на 1 повтор</span>
                     </div>
                 ` : ''}
-                ${loading
-                    ? `<div class="glass rounded-2xl p-3">${this.workoutSkeleton(4)}</div>`
-                    : hasData
-                        ? `${this.renderProgressKpis(summary, tonnage, period, { hasFilters: filterCount > 0 })}
-                           <div id="home-progress-chart" class="mt-3">${this.renderProgressChart(tonnage, period, { hasFilters: filterCount > 0 })}</div>
-                           <button type="button" class="workouts-summary__more" data-summary-details>
-                               <span>Сравнение и прогресс</span>
-                               <span aria-hidden="true">→</span>
-                           </button>`
-                        : `<div class="glass workouts-empty workouts-empty--summary">
-                               <p class="workouts-empty__text">${emptyText}</p>
-                               <p class="workouts-empty__hint">Начните тренировку — здесь появится сводка за период.</p>
-                           </div>`}
+            </div>
+        ` : '';
+
+        // ── Key numbers ─────────────────────────────────────────────────────
+        const avgSets = display.workouts > 0 ? Math.round(display.sets / display.workouts) : 0;
+        const completionPct = !filtered && totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : null;
+        const setsHint = !filtered && totalSets > completedSets
+            ? `выполнено ${completionPct}%`
+            : (display.workouts > 1 && avgSets > 0
+                ? `в среднем ${avgSets} ${Utils.pluralize(avgSets, 'подход', 'подхода', 'подходов')} за тренировку`
+                : (completionPct === 100 ? '100% выполнено' : ''));
+        const workoutsHint = activeDays > 0 && !filtered
+            ? `${activeDays} ${Utils.pluralize(activeDays, 'активный день', 'активных дня', 'активных дней')}`
+            : periodPhrase;
+        const timeValue = display.duration > 0 ? Utils.formatDurationHuman(display.duration) : '—';
+        const timeHint = display.avgDuration >= 60 && display.workouts > 1
+            ? `в среднем ${Utils.formatDurationHuman(display.avgDuration)}`
+            : (display.duration > 0 ? periodPhrase : 'нет данных');
+        const rawDelta = tonnage?.delta_percent;
+        const delta = rawDelta !== null && rawDelta !== undefined && Number.isFinite(Number(rawDelta)) ? Number(rawDelta) : null;
+        const prevHint = period === 'week' ? 'к прошлой неделе' : period === 'month' ? 'к прошлому месяцу' : '';
+        const tonnageHint = delta !== null && delta !== 0
+            ? `${delta > 0 ? '▲ +' : '▼ '}${String(delta).replace('.', ',')}%${prevHint ? ` ${prevHint}` : ''}`
+            : (display.tonnage > 0 ? (prevHint ? 'нет сравнения' : 'объём нагрузки') : 'силовых подходов нет');
+        const tonnageValue = display.tonnage > 0
+            ? Utils.formatTonnage(display.tonnage, { forceTons: display.tonnage >= 1000 })
+            : '—';
+        const metricIcon = (paths) => `<svg class="stats-metric__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+        const metricTile = (key, icon, label, value, hint) => `
+            <div class="stats-metric stats-metric--${key}">
+                <span class="stats-metric__label">${metricIcon(icon)}${e(label)}</span>
+                <strong class="stats-metric__value">${e(value)}</strong>
+                ${hint ? `<span class="stats-metric__hint">${e(hint)}</span>` : ''}
+            </div>
+        `;
+        const metricsHtml = `
+            <div class="stats-metrics">
+                ${metricTile('workouts', '<path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/>', 'Тренировки', display.workouts, workoutsHint)}
+                ${metricTile('sets', '<path d="M4 7l2 2 3-4M4 15l2 2 3-4M12 7h8M12 16h8"/>', 'Подходы', display.sets, setsHint)}
+                ${metricTile('time', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>', 'Время', timeValue, timeHint)}
+                ${metricTile('tonnage', '<path d="M5 19V10M10 19V5M15 19v-7M20 19v-4"/>', 'Тоннаж', tonnageValue, tonnageHint)}
+            </div>
+        `;
+        const cardioHtml = (cardioSeconds || cardioMeters) ? `
+            <div class="stats-cardio">
+                <span class="stats-cardio__icon" aria-hidden="true">♥</span>
+                <span class="stats-cardio__label">Кардио</span>
+                <strong class="stats-cardio__value">${cardioSeconds ? fmtClock(cardioSeconds) : '—'}${cardioMeters ? ` · ${fmtKm(cardioMeters)}` : ''}</strong>
+            </div>
+        ` : '';
+
+        // ── Activity bars ───────────────────────────────────────────────────
+        const activityRaw = filtered
+            ? (tonnage?.series || []).map(item => ({
+                key: item.key,
+                label: item.label,
+                workouts: Number(item.workouts) || 0,
+                sets: Number(item.sets_count) || 0,
+            }))
+            : (summaryActivity.length
+                ? summaryActivity.map(item => ({
+                    key: item.key,
+                    label: item.label,
+                    workouts: Number(item.workouts) || 0,
+                    sets: Number(item.sets) || 0,
+                }))
+                : (tonnage?.series || []).map(item => ({
+                    key: item.key,
+                    label: item.label,
+                    workouts: Number(item.workouts) || 0,
+                    sets: Number(item.sets_count) || 0,
+                })));
+        const maxSets = Math.max(1, ...activityRaw.map(item => item.sets));
+        const barsHtml = activityRaw.map((item) => {
+            const sets = Math.max(0, Number(item.sets) || 0);
+            const height = sets > 0 ? Math.max(14, Math.round((sets / maxSets) * 100)) : 4;
+            const label = `${item.label || ''}: ${sets} ${Utils.pluralize(sets, 'подход', 'подхода', 'подходов')}`;
+            return `<span class="stats-bar${sets > 0 ? ' has-data' : ''}" title="${e(label)}"><i style="height: ${height}%"></i></span>`;
+        }).join('');
+        const axisIndexes = activityRaw.length <= 1
+            ? [0]
+            : [0, Math.floor((activityRaw.length - 1) / 2), activityRaw.length - 1];
+        const axisLabels = [...new Set(axisIndexes)]
+            .filter(index => activityRaw[index])
+            .map((index, position, list) => {
+                const align = list.length === 1 ? 'center' : position === 0 ? 'left' : position === list.length - 1 ? 'right' : 'center';
+                return `<span class="stats-bars__label is-${align}">${e(activityRaw[index].label || '')}</span>`;
+            }).join('');
+        const activityTitle = period === 'all' ? 'Подходы по месяцам' : 'Подходы по дням';
+        const activityHtml = activityRaw.length ? `
+            <div class="stats-activity">
+                <div class="stats-activity__head">
+                    <div>
+                        <h3 class="stats-activity__title">Активность</h3>
+                        <p class="stats-activity__sub">${e(activityTitle)}${filtered ? ' · по фильтрам' : ''}</p>
+                    </div>
+                    <span class="stats-activity__total">${display.sets} ${Utils.pluralize(display.sets, 'подход', 'подхода', 'подходов')}</span>
+                </div>
+                <div class="stats-bars" role="img" aria-label="${e(`Активность: ${display.sets} подходов, ${activityTitle.toLowerCase()}`)}">${barsHtml}</div>
+                <div class="stats-bars__axis">${axisLabels}</div>
+            </div>
+        ` : '';
+
+        return `
+            <section id="workouts-summary" class="workouts-section workouts-section--summary stats-section" aria-labelledby="workouts-summary-title">
+                ${sectionHead}
+                <div class="glass stats-card">
+                    <div class="stats-card__top">${this.renderPeriodTabs(period)}</div>
+                    ${filterChips}
+                    ${liftHtml}
+                    ${metricsHtml}
+                    ${cardioHtml}
+                    ${activityHtml}
+                    <button type="button" class="stats-more" data-summary-details>
+                        <span>Сравнение и прогресс</span>
+                        <span class="stats-more__arrow" aria-hidden="true">→</span>
+                    </button>
+                </div>
             </section>
         `;
     },

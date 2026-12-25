@@ -987,25 +987,87 @@ async def get_workout_history_stats(
     total_duration_seconds = 0
     total_sets = 0
     completed_sets = 0
+    working_reps = 0
     total_cardio_seconds = 0
     total_distance_m = 0.0
+    active_days: set[str] = set()
+    activity_sessions: list[tuple[datetime, int]] = []
+    best_set: Optional[dict] = None
 
     for session in sessions:
         total_duration_seconds += session.duration_seconds or 0
+        stamp = as_utc(session.completed_at) or as_utc(session.started_at)
+        if stamp is not None:
+            active_days.add(stamp.date().isoformat())
+        session_completed_sets = 0
         for exercise in session.exercises or []:
             for set_ in exercise.sets or []:
                 if _is_warmup_set(getattr(set_, "set_type", None)):
                     continue
                 total_sets += 1
-                if set_.is_completed:
-                    completed_sets += 1
-                    total_tonnage_kg += (set_.weight_kg or 0) * (set_.reps or 0)
-                    total_cardio_seconds += set_.duration_seconds or 0
-                    total_distance_m += set_.distance_m or 0.0
+                if not set_.is_completed:
+                    continue
+                completed_sets += 1
+                session_completed_sets += 1
+                set_reps = int(set_.reps or 0)
+                working_reps += set_reps
+                set_weight = float(set_.weight_kg or 0)
+                total_tonnage_kg += set_weight * set_reps
+                total_cardio_seconds += set_.duration_seconds or 0
+                total_distance_m += set_.distance_m or 0.0
+                if set_weight > 0 and set_reps > 0 and (
+                    best_set is None
+                    or set_weight > best_set["weight_kg"]
+                    or (set_weight == best_set["weight_kg"] and set_reps > best_set["reps"])
+                ):
+                    best_set = {
+                        "exercise_name": exercise.name or "Упражнение",
+                        "weight_kg": round(set_weight, 1),
+                        "reps": set_reps,
+                        "e1rm": round(estimate_one_rep_max(set_weight, set_reps), 1),
+                        "achieved_at": stamp.isoformat() if stamp is not None else None,
+                    }
+        if stamp is not None:
+            activity_sessions.append((stamp, session_completed_sets))
 
     avg_duration_seconds = (
         total_duration_seconds // total_workouts if total_workouts > 0 else 0
     )
+
+    # Activity timeline: sessions and working sets per day (week/month) or per
+    # month (all time), including bodyweight sessions that the tonnage chart
+    # does not see because they carry no weight.
+    activity: List[dict] = []
+    if activity_sessions:
+        granularity = "month" if period == "all" else "day"
+        if period == "all":
+            activity_start = min(stamp for stamp, _ in activity_sessions)
+        else:
+            # Exactly 7 / 30 calendar buckets including today.
+            days_back = 6 if period == "week" else 29
+            activity_start = (now_dt - timedelta(days=days_back)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+        buckets = build_tonnage_buckets(activity_start, now_dt, granularity)
+        bucket_by_key = {bucket["key"]: bucket for bucket in buckets}
+        for stamp, sets_count in activity_sessions:
+            if stamp < activity_start:
+                continue
+            key = stamp.strftime("%Y-%m") if granularity == "month" else stamp.strftime("%Y-%m-%d")
+            bucket = bucket_by_key.get(key)
+            if bucket is None:
+                continue
+            bucket["workouts"] += 1
+            bucket["sets_count"] += sets_count
+        activity = [
+            {
+                "key": bucket["key"],
+                "label": bucket["label"],
+                "workouts": int(bucket["workouts"]),
+                "sets": int(bucket["sets_count"]),
+            }
+            for bucket in buckets
+        ]
 
     return {
         "total_workouts": total_workouts,
@@ -1014,8 +1076,12 @@ async def get_workout_history_stats(
         "avg_duration_seconds": avg_duration_seconds,
         "total_sets": total_sets,
         "completed_sets": completed_sets,
+        "working_reps": working_reps,
         "total_cardio_seconds": total_cardio_seconds,
         "total_distance_m": round(total_distance_m, 1),
+        "active_days": len(active_days),
+        "best_set": best_set,
+        "activity": activity,
     }
 
 

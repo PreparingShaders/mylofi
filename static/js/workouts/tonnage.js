@@ -435,68 +435,76 @@ export const tonnageMethods = {
 
         const sheet = document.createElement('div');
         sheet.id = 'tonnageFiltersSheet';
-        sheet.className = 'drum-sheet fixed inset-0 z-[60] pointer-events-auto';
+        sheet.className = 'drum-sheet stats-filter-sheet';
         sheet.innerHTML = `
-            <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="tonnage-filters-close"></div>
-            <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="tonnage-filters-title">
-                <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
-                <div class="flex items-start justify-between gap-3 px-4 pt-1 pb-2">
-                    <div class="min-w-0">
-                        <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Тоннаж</div>
-                        <div id="tonnage-filters-title" class="text-base font-bold">Фильтры</div>
+            <div class="drum-sheet-backdrop stats-filter-sheet__backdrop" data-action="tonnage-filters-close"></div>
+            <div class="drum-sheet-panel stats-filter-panel" role="dialog" aria-modal="true" aria-labelledby="tonnage-filters-title">
+                <div class="stats-filter-panel__handle" aria-hidden="true"></div>
+                <header class="stats-filter-head">
+                    <div class="stats-filter-head__copy">
+                        <span class="stats-filter-head__eyebrow">Статистика</span>
+                        <h2 id="tonnage-filters-title" class="stats-filter-head__title">Фильтры</h2>
                     </div>
-                    <button type="button" data-action="tonnage-filters-close" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0">✕</button>
-                </div>
+                    <button type="button" data-action="tonnage-filters-close" class="stats-filter-close" aria-label="Закрыть фильтры" title="Закрыть">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
+                </header>
 
-                <div class="px-4 pb-4 overflow-y-auto space-y-4">
-                    <div>
-                        <label class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Период (даты)</label>
-                        <div class="flex gap-2 mt-1.5">
-                            <input type="date" data-filter="start_date" value="${this.escapeHtml(filters.start_date)}"
-                                   class="flex-1 px-3 py-2.5 text-sm glass-input rounded-xl">
-                            <input type="date" data-filter="end_date" value="${this.escapeHtml(filters.end_date)}"
-                                   class="flex-1 px-3 py-2.5 text-sm glass-input rounded-xl">
+                <div class="stats-filter-body">
+                    <div class="stats-filter-field">
+                        <span class="stats-filter-label">Период</span>
+                        <div class="stats-filter-dates">
+                            <label class="stats-filter-date">
+                                <span>С</span>
+                                <input type="date" data-filter="start_date" value="${this.escapeHtml(filters.start_date)}" aria-label="Дата начала">
+                            </label>
+                            <label class="stats-filter-date">
+                                <span>По</span>
+                                <input type="date" data-filter="end_date" value="${this.escapeHtml(filters.end_date)}" aria-label="Дата окончания">
+                            </label>
                         </div>
-                        <p class="text-[11px] text-zinc-500 mt-1.5">Указанные даты заменяют переключатель «Неделя / Месяц / Всё время».</p>
+                        <p class="stats-filter-hint">Даты заменяют переключатель «Неделя / Месяц / Всё время».</p>
                     </div>
 
-                    <div>
-                        <label class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold" for="tonnage-filter-group">Группа мышц</label>
-                        <select id="tonnage-filter-group" data-filter="muscle_group" class="w-full px-3 py-2.5 text-sm glass-input rounded-xl mt-1.5">
-                            <option value="">Любая</option>
-                            ${groupOptions.map(([slug, label]) => `
-                                <option value="${slug}" ${filters.muscle_group === slug ? 'selected' : ''}>${this.escapeHtml(label)}</option>
-                            `).join('')}
-                        </select>
+                    <div class="stats-filter-field">
+                        <label class="stats-filter-label" for="tonnage-filter-group">Группа мышц</label>
+                        <span class="stats-filter-select">
+                            <select id="tonnage-filter-group" data-filter="muscle_group" class="stats-filter-input">
+                                <option value="">Любая</option>
+                                ${groupOptions.map(([slug, label]) => `
+                                    <option value="${slug}" ${filters.muscle_group === slug ? 'selected' : ''}>${this.escapeHtml(label)}</option>
+                                `).join('')}
+                            </select>
+                        </span>
                     </div>
 
-                    <div>
-                        <label class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold" for="tonnage-filter-exercise">Упражнение</label>
+                    <div class="stats-filter-field">
+                        <label class="stats-filter-label" for="tonnage-filter-exercise">Упражнение</label>
                         <input id="tonnage-filter-exercise" type="text" list="tonnage-exercise-options" data-filter="exercise_name"
                                value="${this.escapeHtml(filters.exercise_name)}" placeholder="Любое упражнение"
-                               class="w-full px-3 py-2.5 text-sm glass-input rounded-xl mt-1.5">
+                               class="stats-filter-input" autocomplete="off">
                         <datalist id="tonnage-exercise-options">
                             ${exerciseNames.map(name => `<option value="${this.escapeHtml(name)}"></option>`).join('')}
                         </datalist>
                     </div>
 
-                    <div>
-                        <label class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold" for="tonnage-filter-template">Шаблон</label>
-                        <select id="tonnage-filter-template" data-filter="template_id" class="w-full px-3 py-2.5 text-sm glass-input rounded-xl mt-1.5">
-                            <option value="">Любой</option>
-                            ${templates.map(t => `
-                                <option value="${t.id}" ${String(filters.template_id) === String(t.id) ? 'selected' : ''}>${this.escapeHtml(t.name)}</option>
-                            `).join('')}
-                        </select>
+                    <div class="stats-filter-field">
+                        <label class="stats-filter-label" for="tonnage-filter-template">Шаблон</label>
+                        <span class="stats-filter-select">
+                            <select id="tonnage-filter-template" data-filter="template_id" class="stats-filter-input">
+                                <option value="">Любой</option>
+                                ${templates.map(t => `
+                                    <option value="${t.id}" ${String(filters.template_id) === String(t.id) ? 'selected' : ''}>${this.escapeHtml(t.name)}</option>
+                                `).join('')}
+                            </select>
+                        </span>
                     </div>
                 </div>
 
-                <div class="px-4 pb-4 pt-2 flex gap-2 border-t border-zinc-200 dark:border-white/10">
-                    <button type="button" data-action="tonnage-filters-reset"
-                            class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Сбросить</button>
-                    <button type="button" data-action="tonnage-filters-apply"
-                            class="flex-1 py-3 rounded-2xl bg-lime-500 text-zinc-950 font-bold text-sm shadow-md btn-press">Применить</button>
-                </div>
+                <footer class="stats-filter-foot">
+                    <button type="button" data-action="tonnage-filters-reset" class="stats-filter-btn stats-filter-btn--ghost">Сбросить</button>
+                    <button type="button" data-action="tonnage-filters-apply" class="stats-filter-btn stats-filter-btn--apply">Применить</button>
+                </footer>
             </div>
         `;
 

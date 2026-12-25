@@ -435,6 +435,10 @@ export const homeMethods = {
         const slot = container?.querySelector('#slot-summary');
         if (!data || !slot) return;
         const period = data.period || this.progressPeriod;
+        // Re-render only the statistics widget, and keep it anchored at the
+        // same viewport position if its height changes after filtering or a
+        // period switch.
+        const topBefore = slot.getBoundingClientRect().top;
         slot.innerHTML = this.renderSummarySection({
             summary: data.summary,
             tonnage: data.periodTonnage,
@@ -442,9 +446,11 @@ export const homeMethods = {
             freshRecord: data.freshRecord,
             filters: this.tonnageFilterChips({ meta: data.meta, templates: data.templates }),
         });
+        const shift = slot.getBoundingClientRect().top - topBefore;
+        if (Math.abs(shift) > 0.5) {
+            container.scrollTop += shift;
+        }
         this.bindSummaryEvents(container, app);
-        const chart = slot.querySelector('[data-role="tonnage-chart"]');
-        if (chart) this.bindTonnageChart?.(chart);
     },
 
     async refreshHomeSummary(app) {
@@ -455,17 +461,13 @@ export const homeMethods = {
         const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
         const homeRun = this._homeRun;
         const token = app.state.tokens.access;
-        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
 
         const slot = container.querySelector('#slot-summary');
         if (slot) {
-            slot.innerHTML = this.renderSummarySection({
-                period,
-                loading: true,
-                filters,
-                compareMode: this.summaryCompareMode,
-            });
-            this.bindSummaryEvents(container, app);
+            // Dim the existing widget in place instead of swapping in a short
+            // skeleton: a collapse/expand made the scrollable page jump.
+            slot.classList.add('is-refreshing');
+            slot.setAttribute('aria-busy', 'true');
         }
 
         let tonnage = null;
@@ -479,6 +481,11 @@ export const homeMethods = {
         data.periodTonnage = tonnage;
         this._progressData = { ...(this._progressData || {}), tonnage };
         this.renderHomeSummary(app);
+        const currentSlot = container.querySelector('#slot-summary');
+        if (currentSlot) {
+            currentSlot.classList.remove('is-refreshing');
+            currentSlot.removeAttribute('aria-busy');
+        }
     },
 
     async changeHomePeriod(app, next) {
@@ -491,17 +498,17 @@ export const homeMethods = {
         const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
         const homeRun = this._homeRun;
         const token = app.state.tokens.access;
-        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
 
         const summarySlot = container.querySelector('#slot-summary');
         if (summarySlot) {
-            summarySlot.innerHTML = this.renderSummarySection({
-                period: next,
-                loading: true,
-                filters,
-                compareMode: this.summaryCompareMode,
+            summarySlot.classList.add('is-refreshing');
+            summarySlot.setAttribute('aria-busy', 'true');
+            // Reflect the chosen period immediately without replacing the DOM.
+            summarySlot.querySelectorAll('[data-progress-period]').forEach(btn => {
+                const active = btn.dataset.progressPeriod === next;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
             });
-            this.bindSummaryEvents(container, app);
         }
 
         const [summaryResult, tonnageResult] = await Promise.allSettled([
@@ -523,6 +530,11 @@ export const homeMethods = {
             period: next,
         };
         this.renderHomeSummary(app);
+        const currentSlot = container.querySelector('#slot-summary');
+        if (currentSlot) {
+            currentSlot.classList.remove('is-refreshing');
+            currentSlot.removeAttribute('aria-busy');
+        }
     },
 
     // ── Progress section ───────────────────────────────────────────────────

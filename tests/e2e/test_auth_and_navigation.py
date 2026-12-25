@@ -427,7 +427,7 @@ class TestNavigation:
 
         # The home is a single page: body-map hero on top, no legacy header/tabs.
         await page.wait_for_selector('#page-content [data-muscle-hero]', timeout=10000)
-        await page.wait_for_selector('#page-content .workouts-section__title:has-text("Сводка")', timeout=10000)
+        await page.wait_for_selector('#page-content .workouts-section__title:has-text("Статистика")', timeout=10000)
         assert await page.locator('#page-content h1:has-text("Тренировки")').count() == 0
         assert await page.locator('#page-content .workouts-tabs').count() == 0
         assert await page.locator('#page-content [data-diary-start]').count() == 1
@@ -437,7 +437,7 @@ class TestNavigation:
         assert await page.locator('#page-content .muscle-hero__view-switch').count() == 1
         assert await page.locator('#page-content .workouts-compare').count() == 0
         titles = await page.locator('#page-content .workouts-section__title').all_text_contents()
-        assert titles == ["Шаблоны", "История", "Сводка"]
+        assert titles == ["Шаблоны", "История", "Статистика"]
 
         details_btn = page.locator('#page-content [data-summary-details]')
         if await details_btn.count():

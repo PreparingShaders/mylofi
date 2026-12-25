@@ -24112,3 +24112,601 @@ html.is-telegram-miniapp #bottom-nav {
 }
 .dark .workouts-home .muscle-hero .muscle-hero__view-switch button { color: #a1a1aa; }
 .dark .workouts-home .muscle-hero .muscle-hero__view-switch button.is-active { color: #111407; }
+
+/* ============================================================================
+   Home statistics section: one coherent dashboard card (period switch, best
+   lift, key metrics, activity bars) instead of separate KPI boxes + tonnage.
+   ============================================================================ */
+.stats-section { min-width: 0; }
+.stats-section .stats-head { margin-bottom: 7px; }
+.stats-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 20px;
+}
+.stats-card__top .workout-period-tabs {
+    width: 100%;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 13px;
+    background: rgba(24, 24, 27, 0.05);
+    border: 1px solid var(--w-line-soft);
+    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.05);
+}
+.dark .stats-card__top .workout-period-tabs {
+    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.stats-card__top .workout-period-tab {
+    min-height: 32px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    font-weight: 700;
+}
+.stats-card__top .workout-period-tab.is-active {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.86));
+    color: #18181b;
+    box-shadow: 0 3px 8px -6px rgba(24, 24, 27, 0.5), inset 0 1px 0 #ffffff;
+}
+.dark .stats-card__top .workout-period-tab.is-active {
+    background: linear-gradient(180deg, rgba(63, 63, 70, 0.95), rgba(39, 39, 42, 0.9));
+    color: #fafafa;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.stats-filters { margin: 0; }
+.stats-card__loading { padding: 2px 0; }
+.stats-card--empty .workouts-empty--summary { padding: 4px 2px 2px; }
+
+/* Best / fresh lift */
+.stats-lift {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 15px;
+    background: linear-gradient(135deg, rgba(24, 24, 27, 0.04), rgba(24, 24, 27, 0.015));
+    border: 1px solid var(--w-line-soft);
+}
+.dark .stats-lift {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+    border-color: rgba(255, 255, 255, 0.07);
+}
+.stats-lift.is-fresh {
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.14), rgba(132, 204, 22, 0.03));
+    border-color: rgba(132, 204, 22, 0.26);
+}
+.dark .stats-lift.is-fresh {
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.11), rgba(132, 204, 22, 0.02));
+    border-color: rgba(163, 230, 53, 0.2);
+}
+.stats-lift__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.stats-lift__eyebrow {
+    font-size: 8.5px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.stats-lift.is-fresh .stats-lift__eyebrow { color: #4d7c0f; }
+.dark .stats-lift.is-fresh .stats-lift__eyebrow { color: #bef264; }
+.stats-lift__value {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    color: var(--w-ink);
+    font-variant-numeric: tabular-nums;
+}
+.stats-lift.is-fresh .stats-lift__value { color: #3f6212; }
+.dark .stats-lift.is-fresh .stats-lift__value { color: #d9f99d; }
+.stats-lift__value span { font-size: 15px; font-weight: 750; color: var(--w-ink); opacity: 0.85; }
+.stats-lift__name {
+    margin: 1px 0 0;
+    font-size: 10.5px;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--w-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.stats-lift__side {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+    text-align: right;
+}
+.stats-lift__e1rm {
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--w-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.stats-lift__e1rm-label { font-size: 8.5px; font-weight: 600; color: var(--w-muted); white-space: nowrap; }
+
+/* Key metric tiles */
+.stats-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+.stats-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 9px 10px;
+    border-radius: 13px;
+    background: rgba(24, 24, 27, 0.03);
+    border: 1px solid var(--w-line-soft);
+}
+.dark .stats-metric {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+.stats-metric__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+    white-space: nowrap;
+}
+.stats-metric__icon { width: 12px; height: 12px; flex-shrink: 0; opacity: 0.75; }
+.stats-metric__value {
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    color: var(--w-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.stats-metric--tonnage .stats-metric__value { color: var(--w-muted); font-weight: 750; }
+.stats-metric__hint {
+    font-size: 9px;
+    line-height: 1.3;
+    font-weight: 550;
+    color: var(--w-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.stats-metric--tonnage .stats-metric__hint { opacity: 0.82; }
+.stats-cardio {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-radius: 11px;
+    background: rgba(56, 189, 248, 0.07);
+    border: 1px solid rgba(56, 189, 248, 0.16);
+}
+.stats-cardio__icon { color: #0284c7; font-size: 11px; }
+.dark .stats-cardio__icon { color: #7dd3fc; }
+.stats-cardio__label {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.stats-cardio__value {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 750;
+    color: var(--w-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Activity bars */
+.stats-activity__head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+}
+.stats-activity__title { margin: 0; font-size: 11.5px; font-weight: 750; color: var(--w-ink); }
+.stats-activity__sub { margin: 1px 0 0; font-size: 9px; font-weight: 550; color: var(--w-muted); }
+.stats-activity__total {
+    flex-shrink: 0;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #4d7c0f;
+    font-variant-numeric: tabular-nums;
+}
+.dark .stats-activity__total { color: #bef264; }
+.stats-bars {
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+    height: 62px;
+    padding-top: 2px;
+    border-bottom: 1px solid var(--w-line-soft);
+}
+.dark .stats-bars { border-bottom-color: rgba(255, 255, 255, 0.06); }
+.stats-bar {
+    flex: 1 1 0;
+    min-width: 2px;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+}
+.stats-bar i {
+    display: block;
+    width: 100%;
+    min-height: 3px;
+    border-radius: 4px 4px 2px 2px;
+    background: rgba(24, 24, 27, 0.10);
+    transition: height 0.25s ease;
+}
+.dark .stats-bar i { background: rgba(255, 255, 255, 0.09); }
+.stats-bar.has-data i {
+    background: linear-gradient(180deg, #bef264 0%, #84cc16 55%, #65a30d 100%);
+    box-shadow: 0 2px 6px -3px rgba(101, 163, 13, 0.6);
+}
+.stats-bars__axis {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 5px;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--w-muted);
+    font-variant-numeric: tabular-nums;
+}
+.stats-bars__label.is-center { flex: 1; text-align: center; }
+.stats-bars__label.is-right { text-align: right; }
+
+.stats-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 11px;
+    border-radius: 12px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--w-ink);
+    background: rgba(24, 24, 27, 0.035);
+    border: 1px solid var(--w-line-soft);
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.dark .stats-more {
+    background: rgba(255, 255, 255, 0.035);
+    border-color: rgba(255, 255, 255, 0.07);
+}
+.stats-more:active { transform: scale(0.99); }
+.stats-more__arrow { color: #4d7c0f; font-size: 13px; font-weight: 800; }
+.dark .stats-more__arrow { color: #bef264; }
+
+@media (min-width: 560px) {
+    .stats-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stats-card { padding: 14px; gap: 12px; }
+    .stats-lift { padding: 12px 14px; }
+    .stats-lift__value { font-size: 26px; }
+}
+
+/* Statistics widget local refresh: dim in place while new filter/period data
+   loads; no skeleton swap, so the page height and scroll position stay put. */
+#slot-summary.is-refreshing .stats-head,
+#slot-summary.is-refreshing .stats-card {
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+/* ============================================================================
+   Statistics filter bottom sheet: app-native glass panel, compact layout and
+   16px controls (so iOS Safari never zooms the page on focus).
+   ============================================================================ */
+#tonnageFiltersSheet {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    pointer-events: auto;
+}
+#tonnageFiltersSheet .stats-filter-sheet__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(9, 9, 11, 0.42);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    animation: drum-fade-in 0.2s ease-out;
+    touch-action: none;
+}
+.dark #tonnageFiltersSheet .stats-filter-sheet__backdrop { background: rgba(0, 0, 0, 0.62); }
+
+#tonnageFiltersSheet .stats-filter-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin-inline: auto;
+    width: 100%;
+    max-width: 560px;
+    max-height: min(88dvh, 720px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0 0 calc(10px + env(safe-area-inset-bottom, 0px));
+    border-radius: 22px 22px 0 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 248, 250, 0.97));
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    border-bottom: 0;
+    box-shadow:
+        0 -24px 60px -28px rgba(24, 24, 27, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    color: #18181b;
+    animation: drum-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dark #tonnageFiltersSheet .stats-filter-panel {
+    background: linear-gradient(180deg, rgba(30, 30, 34, 0.98), rgba(16, 16, 19, 0.99));
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow:
+        0 -26px 68px -30px rgba(0, 0, 0, 0.9),
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    color: #f4f4f5;
+}
+#tonnageFiltersSheet .stats-filter-panel__handle {
+    width: 36px;
+    height: 3px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.18);
+    flex-shrink: 0;
+}
+.dark #tonnageFiltersSheet .stats-filter-panel__handle { background: rgba(255, 255, 255, 0.2); }
+
+#tonnageFiltersSheet .stats-filter-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 16px 8px;
+    flex-shrink: 0;
+}
+#tonnageFiltersSheet .stats-filter-head__copy { min-width: 0; }
+#tonnageFiltersSheet .stats-filter-head__eyebrow {
+    display: block;
+    font-size: 8.5px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark #tonnageFiltersSheet .stats-filter-head__eyebrow { color: #a1a1aa; }
+#tonnageFiltersSheet .stats-filter-head__title {
+    margin: 1px 0 0;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+}
+#tonnageFiltersSheet .stats-filter-close {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    color: #71717a;
+    background: rgba(24, 24, 27, 0.055);
+    border: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark #tonnageFiltersSheet .stats-filter-close {
+    color: #d4d4d8;
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+#tonnageFiltersSheet .stats-filter-close svg { width: 14px; height: 14px; display: block; }
+
+#tonnageFiltersSheet .stats-filter-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 16px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+}
+#tonnageFiltersSheet .stats-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+#tonnageFiltersSheet .stats-filter-label {
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark #tonnageFiltersSheet .stats-filter-label { color: #a1a1aa; }
+
+#tonnageFiltersSheet .stats-filter-dates {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+#tonnageFiltersSheet .stats-filter-date {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 8px 0 10px;
+    border-radius: 12px;
+    background: rgba(24, 24, 27, 0.035);
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dark #tonnageFiltersSheet .stats-filter-date {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.09);
+}
+#tonnageFiltersSheet .stats-filter-date:focus-within,
+#tonnageFiltersSheet .stats-filter-input:focus {
+    border-color: rgba(132, 204, 22, 0.6);
+    box-shadow: 0 0 0 3px rgba(132, 204, 22, 0.14);
+    outline: none;
+}
+#tonnageFiltersSheet .stats-filter-date span {
+    flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #71717a;
+}
+.dark #tonnageFiltersSheet .stats-filter-date span { color: #a1a1aa; }
+#tonnageFiltersSheet .stats-filter-date input {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    color: inherit;
+    outline: none;
+    color-scheme: light;
+}
+.dark #tonnageFiltersSheet .stats-filter-date input { color-scheme: dark; }
+#tonnageFiltersSheet .stats-filter-date input::-webkit-calendar-picker-indicator {
+    opacity: 0.62;
+    cursor: pointer;
+}
+
+#tonnageFiltersSheet .stats-filter-input {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: rgba(24, 24, 27, 0.035);
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 550;
+    color: #18181b;
+    outline: none;
+    color-scheme: light;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dark #tonnageFiltersSheet .stats-filter-input {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.09);
+    color: #f4f4f5;
+    color-scheme: dark;
+}
+#tonnageFiltersSheet .stats-filter-input::placeholder { color: #a1a1aa; font-weight: 500; }
+#tonnageFiltersSheet .stats-filter-select {
+    position: relative;
+    display: block;
+}
+#tonnageFiltersSheet .stats-filter-select .stats-filter-input {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    cursor: pointer;
+}
+#tonnageFiltersSheet .stats-filter-select::after {
+    content: '';
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-right: 1.8px solid #71717a;
+    border-bottom: 1.8px solid #71717a;
+    transform: translateY(-68%) rotate(45deg);
+    pointer-events: none;
+}
+.dark #tonnageFiltersSheet .stats-filter-select::after { border-color: #a1a1aa; }
+#tonnageFiltersSheet .stats-filter-hint {
+    margin: 0;
+    font-size: 9.5px;
+    line-height: 1.4;
+    color: #71717a;
+}
+.dark #tonnageFiltersSheet .stats-filter-hint { color: #a1a1aa; }
+
+#tonnageFiltersSheet .stats-filter-foot {
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 8px;
+    padding: 10px 16px 0;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark #tonnageFiltersSheet .stats-filter-foot { border-top-color: rgba(255, 255, 255, 0.07); }
+#tonnageFiltersSheet .stats-filter-btn {
+    min-height: 42px;
+    border-radius: 13px;
+    font-size: 12.5px;
+    font-weight: 750;
+    letter-spacing: -0.005em;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+}
+#tonnageFiltersSheet .stats-filter-btn:active { transform: scale(0.985); }
+#tonnageFiltersSheet .stats-filter-btn--ghost {
+    color: #3f3f46;
+    background: rgba(24, 24, 27, 0.045);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+}
+.dark #tonnageFiltersSheet .stats-filter-btn--ghost {
+    color: #e4e4e7;
+    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+#tonnageFiltersSheet .stats-filter-btn--apply {
+    color: #111407;
+    background: linear-gradient(135deg, #d9f99d 0%, #a3e635 48%, #84cc16 100%);
+    box-shadow:
+        0 8px 18px -12px rgba(101, 163, 13, 0.75),
+        inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+@media (max-width: 359px) {
+    #tonnageFiltersSheet .stats-filter-dates { gap: 6px; }
+    #tonnageFiltersSheet .stats-filter-date { padding: 0 6px 0 8px; }
+    #tonnageFiltersSheet .stats-filter-body,
+    #tonnageFiltersSheet .stats-filter-head,
+    #tonnageFiltersSheet .stats-filter-foot { padding-left: 12px; padding-right: 12px; }
+}
+@media (min-width: 640px) {
+    #tonnageFiltersSheet .stats-filter-panel {
+        border-radius: 22px 22px 0 0;
+        margin-bottom: 0;
+    }
+}
+
+/* Narrow phones: stack the two date fields so the native date text and its
+   calendar icon are never clipped at the 16px input size. */
+@media (max-width: 419px) {
+    #tonnageFiltersSheet .stats-filter-dates {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

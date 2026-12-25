@@ -1079,9 +1079,13 @@ class WorkoutHistoryStatsResponse(BaseModel):
     avg_duration_seconds: int
     total_sets: int
     completed_sets: int
+    working_reps: int = 0
     # Cardio is reported next to tonnage, never inside it.
     total_cardio_seconds: int = 0
     total_distance_m: float = 0.0
+    active_days: int = 0
+    best_set: Optional[dict] = None
+    activity: List[dict] = Field(default_factory=list)
 
 
 # Exercise catalog schemas
