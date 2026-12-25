@@ -9,6 +9,7 @@ import { API } from '../api.js';
 import { Components } from '../components.js';
 import { escapeHtml } from '../html.js';
 import { AdminIcons } from './icons.js';
+import { lockAdminScroll, unlockAdminScroll } from './scrollLock.js';
 
 const fullDate = (value) => value ? new Date(value).toLocaleString('ru-RU') : '—';
 const shortDate = (value) => value ? new Date(value).toLocaleDateString('ru-RU') : '—';
@@ -223,6 +224,7 @@ export const userMethods = {
             if (this._userModalKeydown) document.removeEventListener('keydown', this._userModalKeydown);
             this.userModal.remove();
             this.userModal = null;
+            unlockAdminScroll();
         }
 
         const isCurrentUser = this.app.state.user && user.id === this.app.state.user.id;
@@ -353,7 +355,7 @@ export const userMethods = {
         this.userModal = backdrop;
         this._userModalOpener = document.activeElement;
 
-        document.body.classList.add('overflow-hidden');
+        lockAdminScroll();
 
         this._userModalBackdropClick = (event) => {
             if (event.target === backdrop) admin.closeUserModal();
@@ -380,9 +382,7 @@ export const userMethods = {
                 backdrop.remove();
                 this.userModal = null;
             }
-            if (!this.feedbackModal && !this.imageViewer) {
-                document.body.classList.remove('overflow-hidden');
-            }
+            unlockAdminScroll();
             if (this._userModalKeydown) {
                 document.removeEventListener('keydown', this._userModalKeydown);
                 this._userModalKeydown = null;

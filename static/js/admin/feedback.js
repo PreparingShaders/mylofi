@@ -9,6 +9,7 @@ import { API } from '../api.js';
 import { Components } from '../components.js';
 import { escapeHtml } from '../html.js';
 import { AdminIcons } from './icons.js';
+import { lockAdminScroll, unlockAdminScroll } from './scrollLock.js';
 
 const CATEGORY_LABELS = {
     pro_request: 'PRO запрос',
@@ -209,6 +210,7 @@ export const feedbackMethods = {
             if (this._feedbackModalKeydown) document.removeEventListener('keydown', this._feedbackModalKeydown);
             this.feedbackModal.remove();
             this.feedbackModal = null;
+            unlockAdminScroll();
         }
 
         const host = document.getElementById('modals') || document.body;
@@ -333,7 +335,7 @@ export const feedbackMethods = {
             }, { once: true });
         });
 
-        document.body.classList.add('overflow-hidden');
+        lockAdminScroll();
 
         this._feedbackModalBackdropClick = (event) => {
             if (event.target === backdrop) admin.closeFeedbackModal();
@@ -360,9 +362,7 @@ export const feedbackMethods = {
                 backdrop.remove();
                 this.feedbackModal = null;
             }
-            if (!this.userModal && !this.imageViewer) {
-                document.body.classList.remove('overflow-hidden');
-            }
+            unlockAdminScroll();
             if (this._feedbackModalKeydown) {
                 document.removeEventListener('keydown', this._feedbackModalKeydown);
                 this._feedbackModalKeydown = null;

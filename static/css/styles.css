@@ -11674,6 +11674,9 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
        and scrolls pass through to the page behind it and nothing can close. */
     pointer-events: auto;
     overscroll-behavior: contain;
+    /* Only the sheet body pans (vertical); the backdrop must never pan the
+       viewport or the card appears to slide sideways on touch devices. */
+    touch-action: none;
 }
 
 .dark .admin-modal-backdrop { background: rgba(0, 0, 0, 0.68); }
@@ -11725,6 +11728,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: auto;
     overscroll-behavior: contain;
+    touch-action: none;
 }
 
 .dark .admin-sheet {
@@ -11835,7 +11839,13 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .admin-sheet__body {
     flex: 1 1 auto;
     min-height: 0;
+    /* overflow-y:auto alone makes overflow-x compute to auto as well, which
+       turned the body into a 2D scroller: a slightly diagonal swipe could drag
+       its content left/right. Lock the horizontal axis explicitly and allow
+       only vertical panning. */
+    overflow-x: hidden;
     overflow-y: auto;
+    touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     padding: 14px 18px;
@@ -12121,6 +12131,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     transition: opacity .18s ease;
     pointer-events: auto;
     overscroll-behavior: contain;
+    touch-action: none;
 }
 
 .admin-lightbox.is-open { opacity: 1; }
