@@ -7,6 +7,7 @@
  */
 import { AdminIcons } from './icons.js';
 import { escapeHtml } from '../html.js';
+import { lockAdminScroll, unlockAdminScroll } from './scrollLock.js';
 
 export const imageMethods = {
     openFullScreenImage(url, images = []) {
@@ -22,6 +23,7 @@ export const imageMethods = {
             this.imageViewer.remove();
             this.imageViewer = null;
             this._imageViewerKeydown = null;
+            unlockAdminScroll();
         }
 
         let index = list.findIndex((image) => image.url === url);
@@ -57,7 +59,7 @@ export const imageMethods = {
         this.imageViewer = viewer;
         this._imageViewerOpener = document.activeElement;
         this._imageViewerState = { images: list, index };
-        document.body.classList.add('overflow-hidden');
+        lockAdminScroll();
 
         this._imageViewerBackdropClick = (event) => {
             if (event.target === viewer) this.closeFullScreenImage();
@@ -97,9 +99,7 @@ export const imageMethods = {
                 viewer.remove();
                 this.imageViewer = null;
             }
-            if (!this.userModal && !this.feedbackModal) {
-                document.body.classList.remove('overflow-hidden');
-            }
+            unlockAdminScroll();
             if (this._imageViewerKeydown) {
                 document.removeEventListener('keydown', this._imageViewerKeydown);
                 this._imageViewerKeydown = null;

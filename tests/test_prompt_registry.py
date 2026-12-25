@@ -200,9 +200,13 @@ def _cases():
         ),
         "summary_context": lambda: build_summary_text(
             session_name="Ноги+жим", metrics=METRICS, muscle_lines=[],
-            performance_lines=PERFORMANCE, notes="  тяжело\nшло  ",
+            performance_lines=PERFORMANCE,
+            exercise_lines=["- Приседания со штангой: выполнено 4 из 4 подходов, рабочие подходы: 80x6, 80x6, тоннаж 960 кг."],
+            load_context_note="Цель пользователя: набор мышц (гипертрофия); активная программа: «Ноги+жим», сплит: верх / низ.",
+            load_balance_lines=["- Квадрицепс: 7 дней — 10 стимул-подходов (цель 8–16 — в пределах цели); 28 дней — 36 (цель 32–64 — в пределах цели)."],
+            notes="  тяжело\nшло  ",
             goal="hypertrophy", athlete_line="Атлет: 82 кг. ",
-            rest_stats={"avg_rest_seconds": 120, "max_rest_seconds": 240},
+            rest_stats={"avg_rest_seconds": 120, "max_rest_seconds": 240, "min_rest_seconds": 90, "samples": 4},
         ),
         "summary_tones": lambda: build_summary_text(
             session_name="Ноги+жим", metrics=METRICS,

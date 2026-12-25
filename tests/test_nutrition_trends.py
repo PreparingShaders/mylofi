@@ -445,3 +445,48 @@ async def test_period_summary_averages_fibre_sugar_and_sodium(db_session, normal
     by_day = {bucket["key"]: bucket for bucket in summary["series"]}
     assert by_day["2026-12-12"]["fiber_g"] == 10
     assert by_day["2026-12-11"]["sodium_mg"] == 1500
+
+
+@pytest.mark.asyncio
+async def test_day_logs_and_single_day_range_agree_on_fiber_sugar_sodium(db_session, normal_user):
+    """The footer figures come from two endpoints; they must be the same numbers."""
+    db_session.add_all([
+        _meal(
+            normal_user.id,
+            TARGET_DATE,
+            calories=420,
+            protein_g=30,
+            fat_g=12,
+            carbs_g=48,
+            fiber_g=8.5,
+            sugar_g=0,
+            sodium_mg=350,
+        ),
+        _meal(
+            normal_user.id,
+            TARGET_DATE,
+            calories=520,
+            protein_g=45,
+            fat_g=15,
+            carbs_g=52,
+            fiber_g=6.5,
+            sugar_g=12,
+            sodium_mg=650,
+        ),
+    ])
+    await db_session.flush()
+
+    day = await get_meals_for_date(db_session, normal_user.id, TARGET_DATE, 0)
+    rng = await get_period_nutrition_summary(
+        db_session,
+        normal_user.id,
+        TARGET_DATE,
+        "custom",
+        start_date=TARGET_DATE,
+        end_date=TARGET_DATE,
+        tz_offset_minutes=0,
+    )
+
+    assert day.total_fiber_g == rng["total_fiber_g"] == rng["avg_fiber_g"] == 15.0
+    assert day.total_sugar_g == rng["total_sugar_g"] == rng["avg_sugar_g"] == 12.0
+    assert day.total_sodium_mg == rng["total_sodium_mg"] == rng["avg_sodium_mg"] == 1000.0

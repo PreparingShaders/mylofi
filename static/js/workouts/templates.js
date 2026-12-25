@@ -65,7 +65,7 @@ export const templateMethods = {
         const body = this.renderWorkoutsSubscreen(container, app, {
             title: isDetail ? 'Шаблон' : 'Шаблоны',
             action: headerAction,
-            backView: isDetail ? 'templates' : 'home',
+            backView: this.route?.backView || (isDetail ? 'templates' : 'home'),
             body: `
                 <div class="space-y-3">
                     <div class="h-10 rounded-xl bg-surface-100 dark:bg-white/5"></div>

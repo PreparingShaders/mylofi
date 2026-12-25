@@ -650,3 +650,67 @@ async def test_replace_endpoint_http_contract(db_session, normal_user, monkeypat
         )
         assert bad.status_code == 400
     app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_history_detail_and_progress_expose_working_weight_series(db_session, normal_user, monkeypatch):
+    """Working weight is the heaviest completed working set per session.
+
+    Progress feedback should be driven by 70 -> 75 kg, not summed tonnage, so
+    both the session detail and the exercise progress endpoint must expose the
+    max working weight series and exclude warmups and incomplete sets.
+    """
+    _flush_commit(db_session, monkeypatch)
+    row = await _catalog(db_session, _name("Bench"))
+
+    plans = [
+        [(60, 10, True, "normal"), (70, 8, True, "normal")],
+        [(75, 8, True, "normal"), (80, 5, True, "normal"), (90, 1, False, "normal")],
+        [(15, 10, True, "warmup"), (72.5, 8, True, "normal")],
+    ]
+    sessions = []
+    for index, plan in enumerate(plans):
+        started = BASE + timedelta(days=index * 7)
+        session = WorkoutSession(
+            user_id=normal_user.id,
+            name="Bench Day",
+            status=WorkoutSessionStatus.COMPLETED,
+            started_at=started,
+            completed_at=started + timedelta(minutes=30),
+            duration_seconds=1800,
+        )
+        db_session.add(session)
+        await db_session.flush()
+        exercise = WorkoutSessionExercise(
+            session_id=session.id,
+            name=row.name,
+            catalog_id=row.id,
+            order=0,
+            exercise_type="weight_reps",
+        )
+        db_session.add(exercise)
+        await db_session.flush()
+        for set_number, (weight, reps, completed, set_type) in enumerate(plan, start=1):
+            db_session.add(WorkoutSet(
+                exercise_id=exercise.id,
+                set_number=set_number,
+                weight_kg=weight,
+                reps=reps,
+                is_completed=completed,
+                set_type=set_type,
+            ))
+        sessions.append(session)
+    await db_session.flush()
+
+    detail = await get_workout_session_detail(db_session, normal_user.id, sessions[-1].id)
+    exercise = detail["exercises"][0]
+    assert exercise["working_weight_kg"] == 72.5
+    assert exercise["working_weight_reps"] == 8
+    assert [point["session_id"] for point in exercise["weight_series"]] == [s.id for s in sessions]
+    assert [point["value"] for point in exercise["weight_series"]] == [70.0, 80.0, 72.5]
+
+    progress = await get_exercise_progress(db_session, normal_user.id, row.name, catalog_id=row.id)
+    assert [point["value"] for point in progress["weight_series"]] == [70.0, 80.0, 72.5]
+    assert [point["reps"] for point in progress["weight_series"]] == [8, 5, 8]
+    assert progress["current_weight"] == 72.5
+    assert progress["current_weight_reps"] == 8

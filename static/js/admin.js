@@ -4,9 +4,12 @@ import { filterMethods } from './admin/filters.js';
 import { tabMethods } from './admin/tabs.js';
 import { statsMethods } from './admin/stats.js';
 import { analyticsMethods } from './admin/analytics.js';
+import { aiMethods } from './admin/ai.js';
+import { errorLogMethods } from './admin/errors.js';
 import { userMethods } from './admin/users.js';
 import { feedbackMethods } from './admin/feedback.js';
 import { imageMethods } from './admin/images.js';
+import { featureMethods } from './admin/features.js';
 
 const Admin = {
     app: null,
@@ -14,6 +17,7 @@ const Admin = {
     userModal: null,
     feedbackModal: null,
     imageViewer: null,
+    _errorDetailsText: new Map(),
 
     state: {
         activeTab: 'users',
@@ -32,12 +36,37 @@ const Admin = {
         feedback_total_pages: 1,
         analyticsDays: 14,
         analytics: null,
+        aiDays: 14,
+        ai: null,
+        errorsSearch: '',
+        errorsSource: '',
+        errorsKind: '',
+        errorsDays: '',
+        errorsPage: 1,
+        errorsTotal: 0,
+        errorsTotalPages: 1,
+        errorsData: null,
+        expandedErrors: new Set(),
         stats: null,
+        features: null,
     },
 
 };
 
-Object.assign(Admin, shellMethods, filterMethods, tabMethods, statsMethods, analyticsMethods, userMethods, feedbackMethods, imageMethods);
+Object.assign(
+    Admin,
+    shellMethods,
+    filterMethods,
+    tabMethods,
+    statsMethods,
+    analyticsMethods,
+    aiMethods,
+    errorLogMethods,
+    userMethods,
+    feedbackMethods,
+    imageMethods,
+    featureMethods,
+);
 
 document.addEventListener('click', async (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action;
@@ -50,6 +79,10 @@ document.addEventListener('click', async (e) => {
         }
         return;
     }
+    if (action === 'admin-open-ai') {
+        Admin.switchTab('ai');
+        return;
+    }
     if (action === 'admin-back') {
         Admin.app.showPage('profile');
         return;
@@ -58,12 +91,63 @@ document.addEventListener('click', async (e) => {
         Admin.refreshAll();
         return;
     }
+    if (action === 'toggle-new-year') {
+        Admin.toggleNewYear();
+        return;
+    }
     if (action === 'admin-search-clear') {
         Admin.clearUserSearch();
         return;
     }
     if (action === 'admin-feedback-search-clear') {
         Admin.clearFeedbackSearch();
+        return;
+    }
+    if (action === 'admin-errors-search-clear') {
+        Admin.clearErrorsSearch();
+        return;
+    }
+    if (action === 'admin-errors-prev-page') {
+        const el = e.target.closest('[data-action="admin-errors-prev-page"]');
+        if (!el.disabled) Admin.prevErrorsPage();
+        return;
+    }
+    if (action === 'admin-errors-next-page') {
+        const el = e.target.closest('[data-action="admin-errors-next-page"]');
+        if (!el.disabled) Admin.nextErrorsPage();
+        return;
+    }
+    if (action === 'admin-errors-source-chip') {
+        const btn = e.target.closest('[data-action="admin-errors-source-chip"]');
+        Admin.setErrorsSource(btn.dataset.source || '');
+        return;
+    }
+    if (action === 'admin-errors-kind-chip') {
+        const btn = e.target.closest('[data-action="admin-errors-kind-chip"]');
+        Admin.setErrorsKind(btn.dataset.kind || '');
+        return;
+    }
+    if (action === 'admin-errors-reset-filters') {
+        Admin.resetErrorFilters();
+        return;
+    }
+    if (action === 'admin-clear-errors-old') {
+        Admin.clearOldErrors();
+        return;
+    }
+    if (action === 'toggle-error-details') {
+        const btn = e.target.closest('[data-action="toggle-error-details"]');
+        Admin.toggleErrorDetails(parseInt(btn.dataset.errorId, 10));
+        return;
+    }
+    if (action === 'copy-error-details') {
+        const btn = e.target.closest('[data-action="copy-error-details"]');
+        Admin.copyErrorDetails(parseInt(btn.dataset.errorId, 10));
+        return;
+    }
+    if (action === 'delete-error') {
+        const btn = e.target.closest('[data-action="delete-error"]');
+        Admin.deleteError(parseInt(btn.dataset.errorId, 10));
         return;
     }
     if (action === 'toggle-active') {
@@ -219,22 +303,33 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         Admin.applyFeedbackSearch();
     }
+    if (e.key === 'Enter' && e.target.closest('#admin-errors-search')) {
+        e.preventDefault();
+        Admin.state.errorsSearch = e.target.value.trim();
+        Admin.state.errorsPage = 1;
+        Admin.loadErrors();
+    }
 });
 
 let searchTimer = null;
 document.addEventListener('input', (e) => {
-    if (e.target.id === 'admin-search' || e.target.id === 'admin-feedback-search') {
+    if (e.target.id === 'admin-search' || e.target.id === 'admin-feedback-search' || e.target.id === 'admin-errors-search') {
         Admin.syncSearchClearButtons();
+        if (e.target.id === 'admin-errors-search') Admin.syncErrorsFilterUI();
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => {
             if (e.target.id === 'admin-search') {
                 Admin.state.search = e.target.value.trim();
                 Admin.state.page = 1;
                 Admin.loadUsers();
-            } else {
+            } else if (e.target.id === 'admin-feedback-search') {
                 Admin.state.feedback_search = e.target.value.trim();
                 Admin.state.feedback_page = 1;
                 Admin.loadFeedback();
+            } else if (e.target.id === 'admin-errors-search') {
+                Admin.state.errorsSearch = e.target.value.trim();
+                Admin.state.errorsPage = 1;
+                Admin.loadErrors();
             }
         }, 350);
     }
@@ -252,6 +347,14 @@ document.addEventListener('change', (e) => {
     const analyticsRange = e.target.closest('[data-action="admin-analytics-range"]');
     if (analyticsRange) {
         Admin.setAnalyticsRange(analyticsRange.value);
+    }
+    const aiRange = e.target.closest('[data-action="admin-ai-range"]');
+    if (aiRange) {
+        Admin.setAiRange(aiRange.value);
+    }
+    const errorsSelect = e.target.closest('[data-action="admin-errors-filter"]');
+    if (errorsSelect) {
+        Admin.applyErrorsFilter(errorsSelect.dataset.filter, errorsSelect.value);
     }
 });
 

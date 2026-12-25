@@ -14,7 +14,7 @@ import { ExercisePicker } from './exercisePicker.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
-import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, fitZonePreviewSvg, preloadMuscleZoneSvgs } from './muscleIcon.js';
 import {
     computeDraftMuscleLoad,
     draftExerciseGroupLabels,
@@ -93,6 +93,23 @@ function durationUsesSeconds(exerciseType) {
     return exerciseType === 'duration_only';
 }
 
+function exerciseTypesOf(ex) {
+    const types = Array.isArray(ex?.exercise_types) && ex.exercise_types.length
+        ? ex.exercise_types
+        : [ex?.exercise_type || 'weight_reps'];
+    return [...new Set(types.map((type) => String(type || 'weight_reps')))];
+}
+
+function modeTargetsFor(row, exerciseType) {
+    if (!row) return [];
+    const wanted = exerciseType || row.exercise_type || 'weight_reps';
+    if (isCardioType(wanted)) return [];
+    const modes = Array.isArray(row.load_modes) ? row.load_modes : [];
+    const mode = modes.find((entry) => (entry?.exercise_type || 'weight_reps') === wanted);
+    if (mode && Array.isArray(mode.muscle_targets)) return mode.muscle_targets;
+    return Array.isArray(row.muscle_targets) ? row.muscle_targets : [];
+}
+
 function compactNumberOptions(min, max, step = 1, current = null) {
     const values = new Set();
     for (let value = min; value <= max; value += step) values.add(value);
@@ -169,12 +186,13 @@ export const builderMethods = {
     // Draft helpers
     // ------------------------------------------------------------------
     buildDraftExerciseFromCatalog(ex, overrides = {}) {
-        const exerciseType = overrides.exerciseType || ex.exercise_type || 'weight_reps';
+        const exerciseType = overrides.exerciseType || ex.selected_exercise_type || ex.exercise_type || 'weight_reps';
         const cardio = isCardioType(exerciseType);
         return {
             catalogId: ex.id != null && Number.isFinite(Number(ex.id)) ? Number(ex.id) : null,
             name: ex.name,
             exerciseType,
+            exerciseTypes: exerciseTypesOf(ex),
             equipment: ex.equipment ?? null,
             muscleGroup: ex.muscle_group ?? null,
             targetSets: overrides.targetSets ?? Math.max(1, toInt(overrides.sets, cardio ? 1 : 3)),
@@ -190,7 +208,7 @@ export const builderMethods = {
                 : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(overrides.restSeconds, 90)),
             supersetGroup: overrides.supersetGroup ?? null,
-            muscleTargets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+            muscleTargets: modeTargetsFor(ex, exerciseType),
             notes: overrides.notes ?? null,
         };
     },
@@ -202,6 +220,7 @@ export const builderMethods = {
             catalogId: te.catalog_id ?? catalogRow?.id ?? null,
             name: te.name,
             exerciseType,
+            exerciseTypes: exerciseTypesOf(catalogRow || te),
             equipment: catalogRow?.equipment ?? te.equipment ?? null,
             muscleGroup: catalogRow?.muscle_group ?? null,
             targetSets: Math.max(1, toInt(te.target_sets, cardio ? 1 : 3)),
@@ -214,7 +233,7 @@ export const builderMethods = {
             targetDistanceM: exerciseType === 'duration_distance' ? (te.target_distance_m ?? null) : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(te.rest_seconds, 90)),
             supersetGroup: te.superset_group ?? null,
-            muscleTargets: Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : [],
+            muscleTargets: modeTargetsFor(catalogRow, exerciseType),
             notes: te.notes ?? null,
         };
     },
@@ -231,6 +250,7 @@ export const builderMethods = {
             catalogId: ex.catalog_id ?? catalogRow?.id ?? null,
             name: ex.name,
             exerciseType,
+            exerciseTypes: exerciseTypesOf(catalogRow || ex),
             equipment: ex.equipment ?? catalogRow?.equipment ?? null,
             muscleGroup: catalogRow?.muscle_group ?? null,
             targetSets,
@@ -246,9 +266,9 @@ export const builderMethods = {
                 : null,
             restSeconds: cardio ? 0 : Math.max(0, toInt(ex.rest_seconds ?? reference?.rest_seconds, 90)),
             supersetGroup: ex.superset_group ?? null,
-            muscleTargets: Array.isArray(ex.muscle_targets)
+            muscleTargets: Array.isArray(ex.muscle_targets) && ex.muscle_targets.length
                 ? ex.muscle_targets
-                : (Array.isArray(catalogRow?.muscle_targets) ? catalogRow.muscle_targets : []),
+                : modeTargetsFor(catalogRow, exerciseType),
             notes: ex.notes ?? null,
         };
     },
@@ -592,6 +612,7 @@ export const builderMethods = {
                     gender,
                     className: 'builder-ex-zone',
                 });
+                fitZonePreviewSvg(host.querySelector('svg'));
             });
         };
 
@@ -770,6 +791,26 @@ export const builderMethods = {
                 })}`;
 
             const fieldCount = cardio ? (hasDistance ? 3 : 2) : 3;
+            const exerciseTypes = Array.isArray(ex.exerciseTypes) && ex.exerciseTypes.length
+                ? ex.exerciseTypes
+                : [ex.exerciseType || 'weight_reps'];
+            const modeToggleHtml = exerciseTypes.length > 1 ? `
+                <div class="builder-ex-card__modes" role="group" aria-label="Тип нагрузки: ${safeName}">
+                    <span class="builder-ex-card__modes-label">Тип нагрузки</span>
+                    ${exerciseTypes.map((type) => {
+                        const active = type === (ex.exerciseType || 'weight_reps');
+                        return `
+                            <button type="button"
+                                    class="builder-mode-btn${active ? ' is-active' : ''}"
+                                    data-builder-mode="${this.escapeHtml(type)}"
+                                    data-index="${i}"
+                                    aria-pressed="${active}">
+                                ${isCardioType(type) ? 'Кардио' : 'Сила'}
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+            ` : '';
             return `
                 <div class="builder-ex-card" data-draft-index="${i}">
                     ${exerciseZoneHtml(ex, i)}
@@ -794,6 +835,7 @@ export const builderMethods = {
                                 ${groups.equipmentLabel ? `<span class="builder-ex-card__equip">${this.escapeHtml(groups.equipmentLabel)}</span>` : ''}
                             </div>
                         ` : ''}
+                        ${modeToggleHtml}
                         <div class="builder-ex-card__fields" style="--builder-field-cols: ${fieldCount}">
                             ${fieldsHtml}
                         </div>
@@ -1295,6 +1337,29 @@ export const builderMethods = {
                     loadMap?.setView?.(nextView);
                 });
             });
+            sheet.querySelectorAll('[data-builder-mode]').forEach((btn) => {
+                btn.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    syncFromDom();
+                    const idx = parseInt(btn.dataset.index, 10);
+                    const ex = draft.exercises[idx];
+                    const nextType = btn.dataset.builderMode;
+                    if (!ex || !nextType || nextType === ex.exerciseType) return;
+                    const row = this.catalogRowForDraftExercise(ex, catalog);
+                    if (!row) return;
+                    const nextDraft = this.buildDraftExerciseFromCatalog(
+                        { ...row, exercise_type: nextType, load_modes: row.load_modes },
+                        {
+                            exerciseType: nextType,
+                            supersetGroup: ex.supersetGroup,
+                            notes: ex.notes ?? null,
+                        },
+                    );
+                    draft.exercises[idx] = nextDraft;
+                    renderHtml();
+                });
+            });
             sheet.querySelectorAll('.builder-ex-card input, .builder-ex-card select').forEach((input) => {
                 input.addEventListener('input', () => {
                     syncFromDom();
@@ -1591,13 +1656,16 @@ export const builderMethods = {
         notes = undefined,
     } = {}) {
         const newExerciseId = tempId ?? (TEMP_EXERCISE_ID_BASE - Math.floor(Math.random() * 100000));
-        const type = exerciseType || ex.exercise_type || 'weight_reps';
+        const type = exerciseType || ex.selected_exercise_type || ex.exercise_type || 'weight_reps';
         const cardio = isCardioType(type);
         const count = Math.max(1, toInt(setsCount, cardio ? 1 : 3));
         const exNotes = notes !== undefined
             ? notes
             : (ex.muscle_group ? `${ex.muscle_group} / ${ex.equipment}` : null);
         const exerciseRest = cardio ? null : Math.max(0, toInt(restSeconds != null ? restSeconds : 90, 90));
+        const targets = Array.isArray(ex.muscle_targets) && ex.muscle_targets.length
+            ? ex.muscle_targets
+            : modeTargetsFor(ex, type);
         return {
             id: newExerciseId,
             catalog_id: ex.id != null && Number.isFinite(Number(ex.id)) ? Number(ex.id) : null,
@@ -1606,7 +1674,7 @@ export const builderMethods = {
             notes: exNotes,
             exercise_type: type,
             equipment: ex.equipment ?? null,
-            muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+            muscle_targets: targets,
             rest_seconds: exerciseRest,
             superset_group: null,
             sets: Array.from({ length: count }, (_, i) => cardio ? {
@@ -1640,13 +1708,18 @@ export const builderMethods = {
         if (!session || !ex) return null;
         const isLocal = this.isLocalSession(session);
         const sessionKey = session.isLocal ? session.key : sessionId ?? session.id;
-        const exerciseType = draftExercise?.exerciseType || ex.exercise_type || 'weight_reps';
+        const exerciseType = draftExercise?.exerciseType || ex.selected_exercise_type || ex.exercise_type || 'weight_reps';
         const cardio = isCardioType(exerciseType);
         const targetSets = draftExercise ? draftExercise.targetSets : (cardio ? 1 : 3);
         const targetReps = draftExercise ? draftExercise.targetReps : 10;
         const targetRest = draftExercise ? draftExercise.restSeconds : 90;
         const durationSeconds = draftExercise?.targetDurationSeconds ?? null;
         const distanceM = draftExercise?.targetDistanceM ?? null;
+        const optimisticTargets = Array.isArray(draftExercise?.muscleTargets) && draftExercise.muscleTargets.length
+            ? draftExercise.muscleTargets
+            : (Array.isArray(ex.muscle_targets) && ex.muscle_targets.length
+                ? ex.muscle_targets
+                : modeTargetsFor(ex, exerciseType));
 
         if (isLocal) {
             const maxOrder = Math.max(-1, ...(session.exercises || []).map((e) => e.order ?? 0));
@@ -1690,7 +1763,7 @@ export const builderMethods = {
             })),
             exercise_type: exerciseType,
             equipment: ex.equipment ?? null,
-            muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [],
+            muscle_targets: optimisticTargets,
             rest_seconds: cardio ? null : (targetRest != null ? Number(targetRest) : 90),
             superset_group: draftExercise?.supersetGroup || null,
         };
@@ -1707,6 +1780,7 @@ export const builderMethods = {
                 default_reps: cardio ? null : targetReps,
                 default_rest_seconds: cardio ? null : targetRest,
                 superset_group: draftExercise?.supersetGroup || null,
+                exercise_type: exerciseType,
             };
             if (cardio) {
                 if (durationSeconds != null) body.target_duration_seconds = Math.round(Number(durationSeconds));

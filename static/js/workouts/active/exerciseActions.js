@@ -256,6 +256,29 @@ export function replaceExerciseInLocalSession(
     return { session, mode: 'split', source, replacement };
 }
 
+/**
+ * Remove an exercise (with its sets) from a session, closing the order gap,
+ * unlinking replacement chains that pointed at it and dissolving a superset
+ * left with a single member. Mutates and returns the removed exercise, or
+ * null when it was not found.
+ */
+export function deleteExerciseFromSession(session, exerciseId) {
+    if (!session?.exercises) return null;
+    const index = session.exercises.findIndex((ex) => String(ex.id) === String(exerciseId));
+    if (index < 0) return null;
+    const [removed] = session.exercises.splice(index, 1);
+    for (const other of session.exercises) {
+        if (other.substituted_for_id != null && String(other.substituted_for_id) === String(removed.id)) {
+            other.substituted_for_id = null;
+        }
+    }
+    const ordered = sortedExercises(session);
+    ordered.forEach((exercise, order) => { exercise.order = order; });
+    session.exercises = ordered;
+    dissolveSingletonCombos(session);
+    return removed;
+}
+
 export function getComboGroupMembers(session, group) {
     const label = normalizeGroup(group);
     if (!label) return [];

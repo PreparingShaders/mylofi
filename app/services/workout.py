@@ -20,6 +20,7 @@ from app.services.exercise_data import (
     CURATED_EXERCISE_SEED,
     DEPRECATED_EXERCISES,
 )
+from app.services import exercise_modes
 from app.services.exercise_muscles import (
     assign_session_snapshot,
     default_targets_for_group,
@@ -31,6 +32,7 @@ from app.services.exercise_muscles import (
     targets_from_orm,
     validate_targets,
 )
+from app.services.muscle_load import build_session_muscle_load
 from app.services.muscle_map import MUSCLE_GROUPS
 from app.schemas import (
     WorkoutSessionExerciseCreate,
@@ -81,6 +83,26 @@ def _default_exercise_rest(exercise_type: Optional[str], requested: Optional[int
     if requested is not None:
         return max(0, min(600, int(requested)))
     return 90
+
+
+def _past_sets_for_mode(past_sets: Iterable, is_cardio: bool) -> List:
+    """Keep only history recorded in the same load mode.
+
+    A hybrid row shares one catalog id between its cardio and strength modes,
+    so duration-only history must not seed weight/reps sets and vice versa.
+    """
+    rows = list(past_sets or [])
+    if is_cardio:
+        return [
+            s for s in rows
+            if (getattr(s, "duration_seconds", None) or 0) > 0
+            or (getattr(s, "distance_m", None) or 0) > 0
+        ]
+    return [
+        s for s in rows
+        if (getattr(s, "reps", None) or 0) > 0
+        or (getattr(s, "weight_kg", None) or 0) > 0
+    ]
 
 
 async def create_workout_template(
@@ -249,10 +271,9 @@ async def create_workout_session(
         catalog_row = await resolve_session_catalog_row(
             db, user_id, getattr(exercise_data, "catalog_id", None), exercise_data.name
         )
-        exercise_type = (
-            getattr(exercise_data, "exercise_type", None)
-            or (catalog_row.exercise_type if catalog_row is not None else None)
-            or "weight_reps"
+        exercise_type = exercise_modes.resolve_exercise_type(
+            catalog_row,
+            getattr(exercise_data, "exercise_type", None),
         )
         is_cardio = _is_cardio_type(exercise_type)
         superset_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
@@ -304,7 +325,7 @@ async def create_workout_session(
             rest_seconds=exercise_rest,
             superset_group=superset_group,
         )
-        assign_session_snapshot(exercise, catalog_row)
+        assign_session_snapshot(exercise, catalog_row, exercise_type)
         db.add(exercise)
         await db.flush()
 
@@ -436,7 +457,10 @@ async def sync_offline_session(
         catalog_row = await resolve_session_catalog_row(
             db, user_id, getattr(ex_data, "catalog_id", None), ex_data.name
         )
-        exercise_type = ex_data.exercise_type or "weight_reps"
+        exercise_type = exercise_modes.resolve_exercise_type(
+            catalog_row,
+            ex_data.exercise_type or None,
+        )
         exercise_rest = _default_exercise_rest(
             exercise_type, getattr(ex_data, "rest_seconds", None)
         )
@@ -450,7 +474,7 @@ async def sync_offline_session(
             rest_seconds=exercise_rest,
             superset_group=_normalize_superset_group(getattr(ex_data, "superset_group", None)),
         )
-        assign_session_snapshot(exercise, catalog_row)
+        assign_session_snapshot(exercise, catalog_row, exercise_type)
         db.add(exercise)
         await db.flush()
 
@@ -565,9 +589,14 @@ async def update_workout_session(
                 exercise = exercise_result.scalar_one_or_none()
                 if exercise:
                     old_name = exercise.name
+                    old_type = exercise.exercise_type
                     name_changed = (
                         exercise_data.name is not None
                         and exercise_data.name != old_name
+                    )
+                    type_changed = (
+                        exercise_data.exercise_type is not None
+                        and exercise_data.exercise_type != old_type
                     )
                     if exercise_data.name is not None:
                         exercise.name = exercise_data.name
@@ -599,7 +628,7 @@ async def update_workout_session(
                             for existing_set in sets_result.scalars().all():
                                 if not existing_set.is_completed:
                                     existing_set.rest_seconds = exercise.rest_seconds
-                    if name_changed or "catalog_id" in fields_set:
+                    if name_changed or "catalog_id" in fields_set or type_changed:
                         if name_changed:
                             # Manual rename breaks the old catalog identity and
                             # snapshot; resolve the new name fresh.
@@ -613,7 +642,11 @@ async def update_workout_session(
                         catalog_row = await resolve_session_catalog_row(
                             db, user_id, explicit_catalog_id, exercise.name
                         )
-                        assign_session_snapshot(exercise, catalog_row)
+                        if type_changed:
+                            exercise.exercise_type = exercise_modes.resolve_exercise_type(
+                                catalog_row, exercise_data.exercise_type
+                            )
+                        assign_session_snapshot(exercise, catalog_row, exercise.exercise_type)
 
                     # Handle sets
                     if exercise_data.sets is not None:
@@ -700,7 +733,9 @@ async def update_workout_session(
                     getattr(exercise_data, "catalog_id", None),
                     exercise_data.name,
                 )
-                new_type = exercise_data.exercise_type or "weight_reps"
+                new_type = exercise_modes.resolve_exercise_type(
+                    catalog_row, exercise_data.exercise_type
+                )
                 new_group = _normalize_superset_group(getattr(exercise_data, "superset_group", None))
                 if new_group and _is_cardio_type(new_type):
                     raise ValueError("Супер-сет доступен только для силовых упражнений")
@@ -717,7 +752,7 @@ async def update_workout_session(
                     rest_seconds=new_rest,
                     superset_group=new_group,
                 )
-                assign_session_snapshot(exercise, catalog_row)
+                assign_session_snapshot(exercise, catalog_row, new_type)
                 db.add(exercise)
                 await db.flush()
 
@@ -952,25 +987,87 @@ async def get_workout_history_stats(
     total_duration_seconds = 0
     total_sets = 0
     completed_sets = 0
+    working_reps = 0
     total_cardio_seconds = 0
     total_distance_m = 0.0
+    active_days: set[str] = set()
+    activity_sessions: list[tuple[datetime, int]] = []
+    best_set: Optional[dict] = None
 
     for session in sessions:
         total_duration_seconds += session.duration_seconds or 0
+        stamp = as_utc(session.completed_at) or as_utc(session.started_at)
+        if stamp is not None:
+            active_days.add(stamp.date().isoformat())
+        session_completed_sets = 0
         for exercise in session.exercises or []:
             for set_ in exercise.sets or []:
                 if _is_warmup_set(getattr(set_, "set_type", None)):
                     continue
                 total_sets += 1
-                if set_.is_completed:
-                    completed_sets += 1
-                    total_tonnage_kg += (set_.weight_kg or 0) * (set_.reps or 0)
-                    total_cardio_seconds += set_.duration_seconds or 0
-                    total_distance_m += set_.distance_m or 0.0
+                if not set_.is_completed:
+                    continue
+                completed_sets += 1
+                session_completed_sets += 1
+                set_reps = int(set_.reps or 0)
+                working_reps += set_reps
+                set_weight = float(set_.weight_kg or 0)
+                total_tonnage_kg += set_weight * set_reps
+                total_cardio_seconds += set_.duration_seconds or 0
+                total_distance_m += set_.distance_m or 0.0
+                if set_weight > 0 and set_reps > 0 and (
+                    best_set is None
+                    or set_weight > best_set["weight_kg"]
+                    or (set_weight == best_set["weight_kg"] and set_reps > best_set["reps"])
+                ):
+                    best_set = {
+                        "exercise_name": exercise.name or "Упражнение",
+                        "weight_kg": round(set_weight, 1),
+                        "reps": set_reps,
+                        "e1rm": round(estimate_one_rep_max(set_weight, set_reps), 1),
+                        "achieved_at": stamp.isoformat() if stamp is not None else None,
+                    }
+        if stamp is not None:
+            activity_sessions.append((stamp, session_completed_sets))
 
     avg_duration_seconds = (
         total_duration_seconds // total_workouts if total_workouts > 0 else 0
     )
+
+    # Activity timeline: sessions and working sets per day (week/month) or per
+    # month (all time), including bodyweight sessions that the tonnage chart
+    # does not see because they carry no weight.
+    activity: List[dict] = []
+    if activity_sessions:
+        granularity = "month" if period == "all" else "day"
+        if period == "all":
+            activity_start = min(stamp for stamp, _ in activity_sessions)
+        else:
+            # Exactly 7 / 30 calendar buckets including today.
+            days_back = 6 if period == "week" else 29
+            activity_start = (now_dt - timedelta(days=days_back)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+        buckets = build_tonnage_buckets(activity_start, now_dt, granularity)
+        bucket_by_key = {bucket["key"]: bucket for bucket in buckets}
+        for stamp, sets_count in activity_sessions:
+            if stamp < activity_start:
+                continue
+            key = stamp.strftime("%Y-%m") if granularity == "month" else stamp.strftime("%Y-%m-%d")
+            bucket = bucket_by_key.get(key)
+            if bucket is None:
+                continue
+            bucket["workouts"] += 1
+            bucket["sets_count"] += sets_count
+        activity = [
+            {
+                "key": bucket["key"],
+                "label": bucket["label"],
+                "workouts": int(bucket["workouts"]),
+                "sets": int(bucket["sets_count"]),
+            }
+            for bucket in buckets
+        ]
 
     return {
         "total_workouts": total_workouts,
@@ -979,8 +1076,12 @@ async def get_workout_history_stats(
         "avg_duration_seconds": avg_duration_seconds,
         "total_sets": total_sets,
         "completed_sets": completed_sets,
+        "working_reps": working_reps,
         "total_cardio_seconds": total_cardio_seconds,
         "total_distance_m": round(total_distance_m, 1),
+        "active_days": len(active_days),
+        "best_set": best_set,
+        "activity": activity,
     }
 
 
@@ -1099,6 +1200,60 @@ async def delete_workout_set(
     return True
 
 
+async def delete_session_exercise(
+    db: AsyncSession,
+    user_id: int,
+    session_id: int,
+    exercise_id: int,
+) -> Optional[WorkoutSession]:
+    """Remove one exercise (with its sets) from an active workout.
+
+    Remaining exercises are renumbered 1..N and a superset left with a single
+    member is dissolved, mirroring the client-side delete. Completed history is
+    only removed with the exercise itself because it belongs to this active
+    session, not to a finished workout.
+    """
+    session = await get_workout_session(db, session_id, user_id)
+    if not session:
+        return None
+    if session.status != WorkoutSessionStatus.ACTIVE:
+        raise ValueError("Удалять упражнения можно только в активной тренировке")
+    exercises = list(session.exercises or [])
+    target = next((ex for ex in exercises if ex.id == exercise_id), None)
+    if target is None:
+        return None
+
+    for other in exercises:
+        if other.id != target.id and other.substituted_for_id == target.id:
+            other.substituted_for_id = None
+
+    await db.delete(target)
+    await db.flush()
+
+    remaining = [ex for ex in exercises if ex.id != target.id]
+    remaining.sort(key=lambda ex: (ex.order or 0, ex.id or 0))
+    for index, ex in enumerate(remaining):
+        ex.order = index
+
+    counts: Dict[str, int] = {}
+    for ex in remaining:
+        if ex.superset_group:
+            counts[ex.superset_group] = counts.get(ex.superset_group, 0) + 1
+    for ex in remaining:
+        if ex.superset_group and counts.get(ex.superset_group, 0) < 2:
+            ex.superset_group = None
+
+    if not remaining:
+        # An empty workout cannot be "restored from template" by the tracker
+        # recovery path: detach the template so the user's deletion of the last
+        # exercise is not undone on the next render.
+        session.template_id = None
+
+    session.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return await get_workout_session(db, session.id, user_id)
+
+
 async def create_session_set(
     db: AsyncSession,
     user_id: int,
@@ -1214,6 +1369,7 @@ async def add_exercise_to_session(
     target_duration_seconds: Optional[int] = None,
     target_distance_m: Optional[float] = None,
     superset_group: Optional[str] = None,
+    exercise_type: Optional[str] = None,
 ) -> Optional[WorkoutSession]:
     """Add a catalog exercise to an in-progress workout session.
 
@@ -1240,7 +1396,7 @@ async def add_exercise_to_session(
     if not catalog_ex:
         return None
 
-    exercise_type = catalog_ex.exercise_type or "weight_reps"
+    exercise_type = exercise_modes.resolve_exercise_type(catalog_ex, exercise_type)
     is_cardio = _is_cardio_type(exercise_type)
     normalization_group = _normalize_superset_group(superset_group)
     if is_cardio and normalization_group:
@@ -1270,13 +1426,13 @@ async def add_exercise_to_session(
         rest_seconds=rest,
         superset_group=normalization_group,
     )
-    assign_session_snapshot(exercise, catalog_ex)
+    assign_session_snapshot(exercise, catalog_ex, exercise_type)
     db.add(exercise)
     await db.flush()
 
-    past_sets = await get_last_exercise_sets(
+    past_sets = _past_sets_for_mode(await get_last_exercise_sets(
         db, user_id, catalog_ex.name, catalog_id=catalog_ex.id
-    ) or []
+    ), is_cardio)
     if past_sets:
         for ps in past_sets[:sets_count]:
             db.add(
@@ -1323,6 +1479,7 @@ async def replace_session_exercise(
     exercise_id: int,
     catalog_id: int,
     client_request_id: Optional[str] = None,
+    exercise_type: Optional[str] = None,
 ) -> Optional[WorkoutSession]:
     """Replace an exercise with another catalog row, preserving history.
 
@@ -1376,7 +1533,7 @@ async def replace_session_exercise(
         raise ValueError("Упражнение каталога недоступно")
 
     source_type = source.exercise_type or "weight_reps"
-    target_type = catalog_row.exercise_type or "weight_reps"
+    target_type = exercise_modes.resolve_exercise_type(catalog_row, exercise_type)
     source_cardio = _is_cardio_type(source_type)
     target_cardio = _is_cardio_type(target_type)
     if source_cardio != target_cardio:
@@ -1392,9 +1549,9 @@ async def replace_session_exercise(
         (s.reps for s in incomplete_sets if s.reps is not None and s.reps > 0),
         10,
     )
-    past_sets = await get_last_exercise_sets(
+    past_sets = _past_sets_for_mode(await get_last_exercise_sets(
         db, user_id, catalog_row.name, catalog_id=catalog_row.id
-    ) or []
+    ), target_cardio)
 
     def build_replacement_sets(
         ex_id: int,
@@ -1474,7 +1631,7 @@ async def replace_session_exercise(
         source.notes = _catalog_notes(catalog_row)
         if target_cardio:
             source.rest_seconds = None
-        assign_session_snapshot(source, catalog_row)
+        assign_session_snapshot(source, catalog_row, target_type)
         if client_request_id:
             source.substitution_request_id = client_request_id
         build_replacement_sets(
@@ -1515,7 +1672,7 @@ async def replace_session_exercise(
             substituted_for_id=source.id,
             substitution_request_id=client_request_id,
         )
-        assign_session_snapshot(replacement, catalog_row)
+        assign_session_snapshot(replacement, catalog_row, target_type)
         db.add(replacement)
         await db.flush()
         build_replacement_sets(
@@ -1585,6 +1742,23 @@ async def seed_exercise_catalog(db: AsyncSession) -> None:
         if row is not None:
             row.is_active = False
 
+    # Legacy duplicates of a curated row with the other ё/е spelling (e.g. a
+    # retired "Гребной тренажер" strength clone next to the curated hybrid
+    # "Гребной тренажёр") are archived: the curated row now owns both modes.
+    curated_names = {item["name"] for item in CURATED_EXERCISE_SEED}
+    curated_by_norm: Dict[str, dict] = {}
+    for item in CURATED_EXERCISE_SEED:
+        curated_by_norm.setdefault(exercise_modes.normalize_catalog_name(item["name"]), item)
+    for name, row in list(by_name.items()):
+        if name in curated_names:
+            continue
+        item = curated_by_norm.get(exercise_modes.normalize_catalog_name(name))
+        if item is None:
+            continue
+        allowed = exercise_modes.available_exercise_types(item)
+        if (row.exercise_type or "weight_reps") in allowed:
+            row.is_active = False
+
     # Seed-owned targets apply only to global catalog rows. Personal rows and
     # their targets are never part of ``by_name`` and stay untouched.
     for row in by_name.values():
@@ -1632,7 +1806,8 @@ async def get_exercises(
         ExerciseCatalog.muscle_group, ExerciseCatalog.name
     )
     result = await db.execute(query)
-    return result.scalars().all()
+    rows = list(result.scalars().all())
+    return exercise_modes.dedupe_catalog_rows(rows)
 
 
 async def _reload_catalog_row(db: AsyncSession, exercise_id: int) -> Optional[ExerciseCatalog]:
@@ -1662,10 +1837,13 @@ async def create_exercise(
     Python-folded name could never equal the stored one and the guard silently
     did nothing.
     """
+    # Fold the optional ё to е too: "Гребной тренажер" and "Гребной тренажёр"
+    # are the same exercise name for users and must not create two rows.
     existing = await db.execute(
         select(ExerciseCatalog.id)
         .where(
-            func.lower(ExerciseCatalog.name) == func.lower(exercise_data.name.strip()),
+            func.replace(func.lower(func.trim(ExerciseCatalog.name)), "ё", "е")
+            == func.replace(func.lower(func.trim(exercise_data.name)), "ё", "е"),
             or_(
                 ExerciseCatalog.user_id.is_(None),
                 ExerciseCatalog.user_id == user_id,
@@ -1817,13 +1995,16 @@ async def build_session_exercises_from_template(
         ) or []
         target_sets = ex.target_sets
         exercise_type = ex.exercise_type or "weight_reps"
-        # Upgrade the stale column default, but never downgrade a snapshot that
-        # already says this exercise is duration-based.
-        if exercise_type == "weight_reps" and catalog_ex is not None:
-            catalog_type = catalog_ex.exercise_type or "weight_reps"
-            if catalog_type != "weight_reps":
-                exercise_type = catalog_type
-        is_cardio = exercise_type in ("duration_only", "duration_distance")
+        # A pre-cardio template carries the weight_reps column default on a row
+        # that is cardio-only. A row that genuinely supports both modes (a
+        # rowing machine logged as strength) keeps its stored mode.
+        if (
+            catalog_ex is not None
+            and exercise_type not in exercise_modes.available_exercise_types(catalog_ex)
+        ):
+            exercise_type = exercise_modes.resolve_exercise_type(catalog_ex, exercise_type)
+        is_cardio = exercise_modes.is_cardio_type(exercise_type)
+        past_sets = _past_sets_for_mode(past_sets, is_cardio)
         if is_cardio:
             sets_create: list[WorkoutSetCreate] = [
                 WorkoutSetCreate(
@@ -1930,10 +2111,13 @@ async def build_workout_session(
             notes=_catalog_notes(ex),
             rest_seconds=rest_seconds,
         )
-        assign_session_snapshot(exercise, ex)
+        assign_session_snapshot(exercise, ex, exercise_type)
         db.add(exercise)
         await db.flush()
-        past_sets = await get_last_exercise_sets(db, user_id, ex.name, catalog_id=ex.id)
+        past_sets = _past_sets_for_mode(
+            await get_last_exercise_sets(db, user_id, ex.name, catalog_id=ex.id),
+            is_cardio,
+        )
         target_sets = 1 if is_cardio else data.default_sets
         if past_sets:
             for ps in past_sets[:target_sets]:
@@ -2112,7 +2296,7 @@ async def quick_start_workout(
             notes=notes,
             rest_seconds=ex_rest,
         )
-        assign_session_snapshot(exercise, ex)
+        assign_session_snapshot(exercise, ex, ex_type)
         db.add(exercise)
         await db.flush()
 
@@ -3180,6 +3364,7 @@ async def get_workout_session_detail(
     resolve_rest_times(session)
 
     exercises = sorted(session.exercises or [], key=lambda ex: (ex.order or 0, ex.id))
+    session_muscle_load = await build_session_muscle_load(db, user_id, exercises)
     metrics = {"tonnage_kg": 0.0, "total_sets": 0, "completed_sets": 0, "exercises_count": len(exercises)}
     cardio_duration_seconds = 0
     cardio_distance_m = 0.0
@@ -3261,6 +3446,7 @@ async def get_workout_session_detail(
                 WorkoutSessionExercise.name.label("name"),
                 func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).label("tonnage"),
                 func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).label("e1rm"),
+                func.max(WorkoutSet.weight_kg).label("max_weight"),
             )
             .select_from(WorkoutSessionExercise)
             .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
@@ -3280,6 +3466,7 @@ async def get_workout_session_detail(
             per_session.setdefault(trend_row.session_id, {})[trend_key] = {
                 "tonnage_kg": float(trend_row.tonnage or 0),
                 "e1rm": float(trend_row.e1rm or 0),
+                "max_weight": float(trend_row.max_weight or 0),
             }
 
     history_chronological: List[dict] = sorted(
@@ -3343,6 +3530,8 @@ async def get_workout_session_detail(
         completed = 0
         total = 0
         best_e1rm = 0.0
+        working_weight = 0.0
+        working_weight_reps = 0
         volume_reps = 0
         cardio_duration = 0
         cardio_distance = 0.0
@@ -3358,9 +3547,18 @@ async def get_workout_session_detail(
             cardio_duration += workout_set.duration_seconds or 0
             cardio_distance += workout_set.distance_m or 0.0
             best_e1rm = max(best_e1rm, estimate_one_rep_max(workout_set.weight_kg, workout_set.reps))
+            set_weight = float(workout_set.weight_kg or 0)
+            set_reps = int(workout_set.reps or 0)
+            if set_weight > 0 and (
+                set_weight > working_weight
+                or (set_weight == working_weight and set_reps > working_weight_reps)
+            ):
+                working_weight = set_weight
+                working_weight_reps = set_reps
 
         tonnage_series = []
         e1rm_series = []
+        weight_series = []
         for history_entry in history_chronological:
             exercise_entry = per_session.get(history_entry["id"], {}).get(exercise_key)
             if not exercise_entry:
@@ -3369,12 +3567,17 @@ async def get_workout_session_detail(
             ts_iso = ts.isoformat() if ts else None
             tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1), "timestamp": ts_iso})
             e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1), "timestamp": ts_iso})
+            if float(exercise_entry.get("max_weight") or 0) > 0:
+                weight_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["max_weight"], 1), "timestamp": ts_iso})
 
+        target_info = session_muscle_load["exercise_targets"].get(exercise.id) or {}
         exercise_details.append(
             {
                 "id": exercise.id,
                 "name": exercise.name,
                 "catalog_id": exercise.catalog_id,
+                "muscle_targets": target_info.get("targets", []),
+                "muscle_mapping_source": target_info.get("mapping_source"),
                 "notes": exercise.notes,
                 "exercise_type": exercise.exercise_type or "weight_reps",
                 "equipment": exercise.equipment,
@@ -3394,6 +3597,8 @@ async def get_workout_session_detail(
                 "reps": volume_reps,
                 "tonnage_kg": round(tonnage, 1),
                 "best_e1rm": round(best_e1rm, 1),
+                "working_weight_kg": round(working_weight, 1),
+                "working_weight_reps": working_weight_reps,
                 "cardio_duration_seconds": cardio_duration,
                 "cardio_distance_m": round(cardio_distance, 1),
                 "best_set": _session_best_set([exercise]),
@@ -3418,6 +3623,7 @@ async def get_workout_session_detail(
                 ],
                 "tonnage_series": tonnage_series,
                 "e1rm_series": e1rm_series,
+                "weight_series": weight_series,
             }
         )
 
@@ -3446,6 +3652,13 @@ async def get_workout_session_detail(
         },
         "best_set": _session_best_set(exercises),
         "top_exercise": top_exercise,
+        "muscle_load": {
+            "groups": session_muscle_load["groups"],
+            "regions": session_muscle_load["regions"],
+            "mapped_sets": session_muscle_load["mapped_sets"],
+            "unmapped_sets": session_muscle_load["unmapped_sets"],
+            "unmapped_exercises": session_muscle_load["unmapped_exercises"],
+        },
         "exercises": exercise_details,
     }
     detail["summary"] = build_session_summary_text(detail)
@@ -3589,6 +3802,7 @@ async def get_exercise_progress(
 
     # Build progress data points
     e1rm_points = []
+    weight_points = []
     volume_points = []
     best_sets = []
     weekly_volume = {}  # iso_week_key -> volume_kg
@@ -3623,6 +3837,8 @@ async def get_exercise_progress(
         session_best_weight = 0
         session_best_reps = 0
         session_best_rpe = None
+        session_max_weight = 0
+        session_max_weight_reps = 0
         session_volume = 0
 
         for s in completed_sets:
@@ -3632,6 +3848,11 @@ async def get_exercise_progress(
                 session_best_weight = s.weight_kg
                 session_best_reps = s.reps
                 session_best_rpe = s.rpe
+            if s.weight_kg > session_max_weight or (
+                s.weight_kg == session_max_weight and (s.reps or 0) > session_max_weight_reps
+            ):
+                session_max_weight = s.weight_kg
+                session_max_weight_reps = s.reps or 0
             session_volume += s.weight_kg * s.reps
 
         # Add to trend points (with session date)
@@ -3639,6 +3860,13 @@ async def get_exercise_progress(
         e1rm_points.append({
             "session_id": session.id,
             "value": round(session_best_e1rm, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+        weight_points.append({
+            "session_id": session.id,
+            "value": round(session_max_weight, 1),
+            "reps": session_max_weight_reps,
             "timestamp": ts_iso,
             "date": session_date.strftime("%d.%m"),
         })
@@ -3708,10 +3936,13 @@ async def get_exercise_progress(
         "total_sessions": len(sessions),
         "sessions_with_weight": len(e1rm_points),
         "e1rm_series": e1rm_points[-limit_sessions:],
+        "weight_series": weight_points[-limit_sessions:],
         "volume_series": volume_points[-limit_sessions:],
         "best_sets": top_best_sets,
         "weekly_volume": weekly_volume_series,
         "current_1rm": round(e1rm_points[-1]["value"], 1) if e1rm_points else 0,
+        "current_weight": round(weight_points[-1]["value"], 1) if weight_points else 0,
+        "current_weight_reps": weight_points[-1]["reps"] if weight_points else 0,
         "progression_alert": progression_alert,
         "suggested_next": suggested_next,
     }

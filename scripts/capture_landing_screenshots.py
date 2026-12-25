@@ -15,6 +15,15 @@ app in dark and light themes and writes WebP files to
 `static/images/{Black,White}/{nutrition,workout,sinergy}/<n>.webp`.
 Raw PNG frames are kept in a temporary directory for visual review.
 
+The seasonal New Year layer (snow, garland, Santa hat) is explicitly disabled
+while capturing, so the screenshots always show the clean product UI.
+
+Screens captured per theme (11 total):
+    nutrition/1..3  — day dashboard, meal card, AI day summary
+    workout/1..5    — muscle hero map, active workout, templates, progress
+                      metrics, AI workout breakdown
+    sinergy/1..3    — 7-day AI report, growth points, 30-day comparison
+
 Usage:
     python scripts/capture_landing_screenshots.py
     python scripts/capture_landing_screenshots.py --base-url http://localhost:8000
@@ -24,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import tempfile
 import time
@@ -42,6 +52,7 @@ THEMES = [
 
 SCREENSHOT_CSS = """
 #toast-container, #network-banner, .network-status-banner { display: none !important; }
+#ny-snow, .ny-garland, .ny-santa-layer, .ny-santa-hat { display: none !important; }
 *, *::before, *::after {
     animation-duration: 0.001s !important;
     animation-delay: 0s !important;
@@ -53,6 +64,8 @@ SCREENSHOT_CSS = """
 ::-webkit-scrollbar { display: none !important; }
 html { scrollbar-width: none !important; }
 """
+
+NO_NEW_YEAR_JSON = json.dumps({"new_year_enabled": False})
 
 
 def optimize_webp(png_path: Path, webp_path: Path, quality: int = 82) -> int:
@@ -117,8 +130,19 @@ async def new_context(browser: Browser, theme: dict) -> BrowserContext:
         ),
     )
     await context.add_init_script(
-        "try { localStorage.setItem('theme', %r); localStorage.removeItem('logged_out'); } catch (e) {}"
-        % theme["name"]
+        "try {"
+        f" localStorage.setItem('theme', {theme['name']!r});"
+        " localStorage.setItem('mylofi:new_year_enabled', '0');"
+        " localStorage.removeItem('logged_out');"
+        " } catch (e) {}"
+    )
+    await context.route(
+        "**/api/v1/features*",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=NO_NEW_YEAR_JSON,
+        ),
     )
     return context
 
@@ -184,9 +208,7 @@ async def scroll_carousel(page: Page, predicate_text: str | None = None, selecto
                     .find(el => el.innerText.includes(text));
             }
             if (!slot) return;
-            const cb = carousel.getBoundingClientRect();
-            const sb = slot.getBoundingClientRect();
-            const target = carousel.scrollLeft + (sb.left - cb.left) - (carousel.clientWidth - slot.clientWidth) / 2;
+            const target = slot.offsetLeft - 12;
             carousel.scrollLeft = Math.max(0, target);
         }""",
         [predicate_text, selector],
@@ -207,18 +229,12 @@ async def scroll_page_to(page: Page, selector: str, top: int = 12) -> None:
     )
 
 
-async def scroll_page_to_text(page: Page, text: str, top: int = 12) -> None:
+async def reset_page_scroll(page: Page) -> None:
     await page.evaluate(
-        """([text, top]) => {
+        """() => {
             const pc = document.querySelector('#page-content');
-            if (!pc) return;
-            const el = Array.from(pc.querySelectorAll('.meal-card-slot')).find(node => node.innerText.includes(text));
-            if (!el) return;
-            const pr = pc.getBoundingClientRect();
-            const er = el.getBoundingClientRect();
-            pc.scrollTop += er.top - pr.top - top;
-        }""",
-        [text, top],
+            if (pc) pc.scrollTop = 0;
+        }"""
     )
 
 
@@ -226,53 +242,107 @@ async def capture_nutrition(page: Page, shooter: Shooter, theme: dict) -> None:
     print(f"[{theme['name']}] nutrition")
     await page.wait_for_selector(".nutrition-dashboard", timeout=15000)
     await page.wait_for_selector(".meal-card-slot", timeout=15000)
-    await page.wait_for_timeout(600)
+    await page.wait_for_timeout(900)
 
-    # Slide 1: day dashboard (ring of KBZHU + totals).
+    # Slide 1: day dashboard (ring of KBZHU + macros + totals) with the
+    # day-summary card peeking from below the fold.
+    await reset_page_scroll(page)
+    await scroll_carousel(page, selector=".meal-action-stack-slot")
+    await page.wait_for_timeout(600)
+    await shooter.shoot(page, theme, "nutrition", "1")
+
+    # Slide 2: lunch meal card with a real dish photo, KBZHU and verdict.
+    await scroll_carousel(page, predicate_text="Куриная грудка")
+    await page.wait_for_timeout(900)
+    await reset_page_scroll(page)
+    await page.wait_for_timeout(400)
+    await shooter.shoot(page, theme, "nutrition", "2")
+
+    # Slide 3: yesterday's AI daily recap with the four mini rings.
+    await scroll_carousel(page, selector=".meal-action-stack-slot")
+    await page.wait_for_timeout(700)
+    await scroll_page_to(page, ".daily-summary", top=12)
+    await page.wait_for_timeout(500)
+    await shooter.shoot(page, theme, "nutrition", "3")
+
+
+async def capture_workouts(page: Page, token: str, shooter: Shooter, theme: dict) -> None:
+    print(f"[{theme['name']}] workouts")
+    # Slide 1: workouts home with the interactive muscle hero map.
+    await page.click('.nav-item[data-page="workouts"]')
+    await page.wait_for_selector("[data-workouts-home]", timeout=15000)
+    await page.wait_for_selector(".muscle-hero .body-map__hit", state="attached", timeout=15000)
+    await page.wait_for_timeout(2600)
+    await reset_page_scroll(page)
+    await page.wait_for_timeout(700)
+    await shooter.shoot(page, theme, "workout", "1")
+
+    # Slide 3: templates list.
+    await page.evaluate("() => { window.location.hash = '#workouts/templates'; }")
+    await page.wait_for_function(
+        "() => (document.querySelector('.workouts-subscreen-title')?.innerText || '').includes('Шаблоны')",
+        timeout=15000,
+    )
+    await page.wait_for_timeout(1800)
+    await reset_page_scroll(page)
+    await page.wait_for_timeout(500)
+    await shooter.shoot(page, theme, "workout", "3")
+
+    # Slide 4: progress / metrics screen (load balance, exercise progress, records).
+    await page.evaluate("() => { window.location.hash = '#workouts/progress/details'; }")
+    await page.wait_for_selector(".progress-card", timeout=15000)
+    await page.wait_for_timeout(2200)
+    await reset_page_scroll(page)
+    await page.wait_for_timeout(500)
+    await shooter.shoot(page, theme, "workout", "4")
+
+    # Slide 5: analysed workout with the AI coach breakdown.
+    history = await api_json(page, token, "/api/v1/workouts/history?limit=20")
+    sessions = (history["body"] or {}).get("sessions") or []
+    analyzed = next((session for session in sessions if session.get("has_ai_analysis")), None)
+    if analyzed is None:
+        print("  warning: no analysed workout found; skipping workout/5")
+        return
+    await page.evaluate(
+        "(id) => { window.location.hash = '#workouts/history/' + id; }",
+        analyzed["id"],
+    )
+    ai_card = page.locator("#ai-workout-detail .ai-workout").first
+    await ai_card.wait_for(state="visible", timeout=20000)
+    await page.wait_for_timeout(900)
+    # The workout frame header is sticky; keep the AI card top just below it.
     await page.evaluate(
         """() => {
             const pc = document.querySelector('#page-content');
-            if (pc) pc.scrollTop = 0;
-            const carousel = document.querySelector('#meal-carousel');
-            if (carousel) carousel.scrollLeft = 0;
+            const ai = document.querySelector('#ai-workout-detail .ai-workout');
+            if (!pc || !ai) return;
+            const pr = pc.getBoundingClientRect();
+            const ar = ai.getBoundingClientRect();
+            pc.scrollTop += ar.top - pr.top - 96;
         }"""
     )
-    await page.wait_for_timeout(400)
-    await shooter.shoot(page, theme, "nutrition", "1")
-
-    # Slide 2: bowl meal card with photo, KBZHU and nutritionist verdict.
-    await scroll_carousel(page, predicate_text="Боул с курицей")
-    await page.wait_for_timeout(700)
-    await scroll_page_to_text(page, "Боул с курицей", top=8)
-    await page.wait_for_timeout(500)
-    await shooter.shoot(page, theme, "nutrition", "2")
-
-    # Slide 3: yesterday's AI daily recap.
-    await scroll_carousel(page, selector=".meal-action-stack-slot")
-    await page.wait_for_timeout(600)
-    await scroll_page_to(page, ".daily-summary", top=12)
-    await page.wait_for_timeout(450)
-    await shooter.shoot(page, theme, "nutrition", "3")
+    await page.wait_for_timeout(550)
+    await shooter.shoot(page, theme, "workout", "5")
 
 
 async def capture_synergy(page: Page, shooter: Shooter, theme: dict) -> None:
     print(f"[{theme['name']}] synergy")
-    await page.evaluate(
-        """() => {
-            const pc = document.querySelector('#page-content');
-            if (pc) pc.scrollTop = 0;
-        }"""
-    )
+    await page.click('.nav-item[data-page="nutrition"]')
+    await page.wait_for_selector(".nutrition-dashboard", timeout=15000)
+    await page.wait_for_timeout(1000)
+    await reset_page_scroll(page)
     await scroll_carousel(page, selector=".ai-synergy-stack-slot")
-    await page.wait_for_timeout(500)
+    await page.wait_for_timeout(600)
     open_btn = page.locator('#page-content [data-action="open-ai-synergy-modal"]').first
     await open_btn.wait_for(state="visible", timeout=10000)
     await open_btn.click()
     await page.wait_for_selector(".ai-synergy-modal", state="visible", timeout=10000)
-    await page.wait_for_timeout(700)
+    await page.wait_for_timeout(800)
 
+    # Slide 1: 7-day report (score ring, headline and metric tiles).
     await shooter.shoot(page, theme, "sinergy", "1")
 
+    # Slide 2: growth points and recommendations.
     await page.evaluate(
         """() => {
             const body = document.querySelector('.ai-synergy-modal__body');
@@ -283,7 +353,7 @@ async def capture_synergy(page: Page, shooter: Shooter, theme: dict) -> None:
             body.scrollTop += section.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
         }"""
     )
-    await page.wait_for_timeout(450)
+    await page.wait_for_timeout(550)
     await shooter.shoot(page, theme, "sinergy", "2")
 
     # Slide 3: the 30-day comparison report (period tab inside the modal).
@@ -300,18 +370,6 @@ async def capture_synergy(page: Page, shooter: Shooter, theme: dict) -> None:
             )
         except Exception:
             await page.wait_for_timeout(1200)
-        await page.wait_for_timeout(500)
-        # Close and reopen the modal once readiness for the 30-day window has
-        # settled, so the footer reflects the ready state instead of a race.
-        close_btn = page.locator('.ai-synergy-modal [data-action="close-ai-synergy-modal"]').first
-        if await close_btn.count():
-            await close_btn.click()
-            await page.wait_for_selector(".ai-synergy-modal", state="detached", timeout=5000)
-        await page.wait_for_timeout(700)
-        reopen_btn = page.locator('#page-content [data-action="open-ai-synergy-modal"]').first
-        await reopen_btn.wait_for(state="visible", timeout=8000)
-        await reopen_btn.click()
-        await page.wait_for_selector(".ai-synergy-modal", state="visible", timeout=10000)
         await page.wait_for_timeout(600)
         await page.evaluate(
             """() => {
@@ -319,10 +377,10 @@ async def capture_synergy(page: Page, shooter: Shooter, theme: dict) -> None:
                 if (body) body.scrollTop = 0;
             }"""
         )
-        await page.wait_for_timeout(350)
+        await page.wait_for_timeout(400)
         await shooter.shoot(page, theme, "sinergy", "3")
 
-    # Close the modal so the subsequent navigation starts from a clean page.
+    # Close the modal so the next capture starts from a clean page.
     close_btn = page.locator('.ai-synergy-modal [data-action="close-ai-synergy-modal"]').first
     if await close_btn.count():
         await close_btn.click()
@@ -343,75 +401,11 @@ async def capture_active_workout(page: Page, token: str, shooter: Shooter, theme
     session_id = active["id"]
     await page.evaluate("(id) => { window.location.hash = '#workouts/session/' + id; }", session_id)
     await page.wait_for_selector(".set-row", timeout=15000)
-    await page.wait_for_timeout(900)
-    await page.evaluate(
-        """() => {
-            const pc = document.querySelector('#page-content');
-            if (pc) pc.scrollTop = 0;
-        }"""
-    )
-    await page.wait_for_timeout(250)
+    await page.wait_for_timeout(1400)
+    await reset_page_scroll(page)
+    await page.wait_for_timeout(350)
     await shooter.shoot(page, theme, "workout", "2")
     return session_id
-
-
-async def capture_workouts(page: Page, token: str, shooter: Shooter, theme: dict) -> None:
-    print(f"[{theme['name']}] workouts")
-    # Diary (default workouts tab).
-    await page.click('.nav-item[data-page="workouts"]')
-    await page.wait_for_selector("#workouts-body", timeout=15000)
-    await page.wait_for_timeout(1800)
-    await page.evaluate(
-        """() => {
-            const pc = document.querySelector('#page-content');
-            if (pc) pc.scrollTop = 0;
-        }"""
-    )
-    await page.wait_for_timeout(350)
-    await shooter.shoot(page, theme, "workout", "1")
-
-    # Progress overview with weekly tonnage + personal records.
-    progress_tab = page.locator('[data-workout-tab="progress"]').first
-    await progress_tab.click()
-    await page.wait_for_selector(".workout-kpi-card", timeout=15000)
-    await page.wait_for_timeout(1500)
-    await page.evaluate(
-        """() => {
-            const pc = document.querySelector('#page-content');
-            if (pc) pc.scrollTop = 0;
-        }"""
-    )
-    await page.wait_for_timeout(350)
-    await shooter.shoot(page, theme, "workout", "3")
-
-    # Analysed workout history detail (AI coach breakdown).
-    history = await api_json(page, token, "/api/v1/workouts/history?limit=20")
-    sessions = (history["body"] or {}).get("sessions") or []
-    analyzed = next((s for s in sessions if s.get("has_ai_analysis")), None)
-    if analyzed is None:
-        print("  warning: no analysed workout found; skipping workout/4")
-        return
-    await page.evaluate(
-        "(id) => { window.location.hash = '#workouts/progress/history/' + id; }",
-        analyzed["id"],
-    )
-    ai_card = page.locator("#ai-workout-detail .ai-workout").first
-    await ai_card.wait_for(state="visible", timeout=20000)
-    await page.wait_for_timeout(700)
-    # The workout frame header is sticky; keep the AI card top just below it.
-    await page.evaluate(
-        """() => {
-            const pc = document.querySelector('#page-content');
-            const ai = document.querySelector('#ai-workout-detail .ai-workout');
-            if (!pc || !ai) return;
-            const pr = pc.getBoundingClientRect();
-            const ar = ai.getBoundingClientRect();
-            const targetTop = 148;
-            pc.scrollTop += ar.top - pr.top - targetTop;
-        }"""
-    )
-    await page.wait_for_timeout(450)
-    await shooter.shoot(page, theme, "workout", "4")
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -425,29 +419,30 @@ async def run(args: argparse.Namespace) -> None:
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
 
-        # Phase 1: active workout screen (the seeded active session is shared
-        # by both themes, so capture it before deleting it).
-        phase1: dict[str, dict] = {}
+        # Phase 1: active workout screen. The seeded active session is shared by
+        # both themes, so capture it in dark and light before deleting it.
         active_id = None
         for theme in THEMES:
             context = await new_context(browser, theme)
             page = await context.new_page()
-            token = await login(page, args.base_url, args.email, args.password)
-            await prepare_page(page)
-            active_id = await capture_active_workout(page, token, shooter, theme)
-            phase1[theme["name"]] = {"context": context, "page": page, "token": token}
+            try:
+                token = await login(page, args.base_url, args.email, args.password)
+                await prepare_page(page)
+                active_id = await capture_active_workout(page, token, shooter, theme)
+            finally:
+                await context.close()
 
-        # Delete the active demo session so the diary/progress screens are clean.
         if active_id is not None:
-            dark_page = phase1["dark"]["page"]
-            dark_token = phase1["dark"]["token"]
-            res = await api_json(dark_page, dark_token, f"/api/v1/workouts/sessions/{active_id}", method="DELETE")
-            print(f"Removed active demo session {active_id}: HTTP {res['status']}")
+            context = await new_context(browser, THEMES[0])
+            page = await context.new_page()
+            try:
+                token = await login(page, args.base_url, args.email, args.password)
+                res = await api_json(page, token, f"/api/v1/workouts/sessions/{active_id}", method="DELETE")
+                print(f"Removed active demo session {active_id}: HTTP {res['status']}")
+            finally:
+                await context.close()
 
-        for entry in phase1.values():
-            await entry["context"].close()
-
-        # Phase 2: all other screens on a clean account state.
+        # Phase 2: all other screens on a clean account state (no active session).
         for theme in THEMES:
             context = await new_context(browser, theme)
             page = await context.new_page()
@@ -455,8 +450,8 @@ async def run(args: argparse.Namespace) -> None:
                 token = await login(page, args.base_url, args.email, args.password)
                 await prepare_page(page)
                 await capture_nutrition(page, shooter, theme)
-                await capture_synergy(page, shooter, theme)
                 await capture_workouts(page, token, shooter, theme)
+                await capture_synergy(page, shooter, theme)
             finally:
                 await context.close()
 

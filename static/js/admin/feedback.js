@@ -9,6 +9,7 @@ import { API } from '../api.js';
 import { Components } from '../components.js';
 import { escapeHtml } from '../html.js';
 import { AdminIcons } from './icons.js';
+import { lockAdminScroll, unlockAdminScroll } from './scrollLock.js';
 
 const CATEGORY_LABELS = {
     pro_request: 'PRO запрос',
@@ -209,6 +210,7 @@ export const feedbackMethods = {
             if (this._feedbackModalKeydown) document.removeEventListener('keydown', this._feedbackModalKeydown);
             this.feedbackModal.remove();
             this.feedbackModal = null;
+            unlockAdminScroll();
         }
 
         const host = document.getElementById('modals') || document.body;
@@ -227,6 +229,7 @@ export const feedbackMethods = {
         panel.setAttribute('aria-labelledby', 'admin-feedback-modal-title');
 
         panel.innerHTML = `
+            <span class="admin-sheet__grabber" aria-hidden="true"></span>
             <div class="admin-sheet__head">
                 <div class="flex items-start gap-3 min-w-0">
                     <span class="admin-avatar admin-avatar--admin" style="width:42px;height:42px;flex-basis:42px">
@@ -234,7 +237,7 @@ export const feedbackMethods = {
                     </span>
                     <div class="min-w-0">
                         <h2 id="admin-feedback-modal-title" class="admin-sheet__title">Обращение #${feedback.id}</h2>
-                        <p class="admin-sheet__subtitle truncate">${escapeHtml(emailLabel(feedback))}</p>
+                        <p class="admin-sheet__subtitle">${escapeHtml(emailLabel(feedback))}</p>
                         <div class="admin-mobile-card__badges" style="margin-top:7px">
                             <span data-status-badge>${statusBadge(feedback.status)}</span>
                             <span class="admin-badge admin-badge--muted">${escapeHtml(categoryLabel(feedback.category))}</span>
@@ -332,7 +335,7 @@ export const feedbackMethods = {
             }, { once: true });
         });
 
-        document.body.classList.add('overflow-hidden');
+        lockAdminScroll();
 
         this._feedbackModalBackdropClick = (event) => {
             if (event.target === backdrop) admin.closeFeedbackModal();
@@ -359,9 +362,7 @@ export const feedbackMethods = {
                 backdrop.remove();
                 this.feedbackModal = null;
             }
-            if (!this.userModal && !this.imageViewer) {
-                document.body.classList.remove('overflow-hidden');
-            }
+            unlockAdminScroll();
             if (this._feedbackModalKeydown) {
                 document.removeEventListener('keydown', this._feedbackModalKeydown);
                 this._feedbackModalKeydown = null;

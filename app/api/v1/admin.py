@@ -3,13 +3,14 @@ import logging
 from collections import defaultdict
 from datetime import date, datetime, timedelta, time, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import delete, select, func, or_, and_
 from sqlalchemy import Date
 
 from app.db.session import get_db
 from app.models import (
+    ErrorLog,
     Feedback,
     FeedbackStatus,
     Meal,
@@ -20,7 +21,13 @@ from app.models import (
     WorkoutSessionStatus,
 )
 from app.schemas import (
+    AdminAIMetrics,
     AdminAnalytics,
+    AdminDeleteResponse,
+    AdminErrorItem,
+    AdminErrorListResponse,
+    FeatureFlags,
+    NewYearFeatureUpdate,
     AdminCountBucket,
     AdminDailyPoint,
     AdminFeedbackItem,
@@ -38,7 +45,9 @@ from app.schemas import (
     UserRole,
 )
 from app.api.deps import get_current_admin_user
+from app.services.admin_metrics import collect_ai_metrics, collect_stats_highlights
 from app.services.email import send_feedback_reply_email
+from app.services.features import get_feature_flags, set_new_year_enabled
 from app.services.limits import is_premium_active
 
 router = APIRouter()
@@ -699,6 +708,9 @@ async def get_admin_stats(
     )
 
     series = await _daily_series(db, today - timedelta(days=13), today)
+    highlights = await collect_stats_highlights(
+        db, today_start=today_start, week_start=week_start
+    )
 
     return AdminStats(
         total_users=total_users,
@@ -735,6 +747,7 @@ async def get_admin_stats(
         feedback_unresolved=feedback_unresolved,
         feedback_pro_requests=feedback_pro_requests,
         series=series,
+        **highlights,
     )
 
 
@@ -928,6 +941,7 @@ async def _build_feedback_item(
 
 @router.get("/feedback", response_model=AdminFeedbackListResponse)
 async def list_feedback(
+    search: str | None = Query(None, description="Search by email or message"),
     status: str | None = Query(None, description="Filter by status: new, resolved"),
     category: str | None = Query(None, description="Filter by category"),
     page: int = Query(1, ge=1),
@@ -938,6 +952,15 @@ async def list_feedback(
     """List feedback items with pagination and filters."""
     stmt = select(Feedback)
 
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Feedback.email.ilike(pattern),
+                Feedback.message.ilike(pattern),
+                Feedback.category.ilike(pattern),
+            )
+        )
     if status:
         stmt = stmt.where(Feedback.status == status)
     if category:
@@ -1074,3 +1097,210 @@ async def reply_feedback(
     await db.refresh(feedback)
 
     return await _build_feedback_item(db, feedback)
+
+
+@router.get("/features", response_model=FeatureFlags)
+async def get_admin_features(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Return global presentation switches for the admin panel."""
+    response.headers["Cache-Control"] = "no-store"
+    flags = await get_feature_flags(db)
+    return FeatureFlags(**flags)
+
+
+@router.patch("/features/new-year", response_model=FeatureFlags)
+async def update_new_year_feature(
+    payload: NewYearFeatureUpdate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Enable or disable the seasonal New Year layer for every user."""
+    response.headers["Cache-Control"] = "no-store"
+    flags = await set_new_year_enabled(db, payload.enabled)
+    return FeatureFlags(**flags)
+
+
+# ===== AI telemetry =====
+@router.get("/ai-metrics", response_model=AdminAIMetrics)
+async def get_admin_ai_metrics(
+    days: int = Query(14, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Which model answers each AI task, how fast, and what failed.
+
+    Built from ``ai_call_logs``: every upstream attempt of the shared model
+    cascade is one row, tagged with the task key (meal, daily_summary, ...).
+    """
+    payload = await collect_ai_metrics(db, days)
+    return AdminAIMetrics(**payload)
+
+
+# ===== Error log =====
+@router.get("/errors", response_model=AdminErrorListResponse)
+async def list_errors(
+    source: str | None = Query(None, description="Filter by source: client, network, ai, server"),
+    kind: str | None = Query(None, description="Filter by error kind"),
+    search: str | None = Query(None, description="Search by message, path or user agent"),
+    days: int | None = Query(None, ge=1, le=365, description="Only errors from the last N days"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """List collected application, network and AI errors with filters."""
+    now = datetime.now(timezone.utc)
+    base_conditions = []
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        base_conditions.append(
+            or_(
+                ErrorLog.message.ilike(pattern),
+                ErrorLog.kind.ilike(pattern),
+                ErrorLog.path.ilike(pattern),
+                ErrorLog.user_agent.ilike(pattern),
+            )
+        )
+    if days is not None:
+        base_conditions.append(ErrorLog.created_at >= now - timedelta(days=days))
+
+    conditions = list(base_conditions)
+    if source:
+        conditions.append(ErrorLog.source == source)
+    if kind:
+        conditions.append(ErrorLog.kind == kind)
+
+    total = await _count(
+        db, select(func.count()).select_from(ErrorLog).where(*conditions)
+    )
+
+    rows = (
+        await db.execute(
+            select(ErrorLog)
+            .where(*conditions)
+            .order_by(ErrorLog.created_at.desc(), ErrorLog.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).scalars().all()
+
+    # Resolve linked user emails and recurrence counts for the page in one query each.
+    user_ids = {row.user_id for row in rows if row.user_id}
+    email_map: dict[int, str] = {}
+    if user_ids:
+        user_rows = await db.execute(select(User.id, User.email).where(User.id.in_(user_ids)))
+        email_map = {uid: email for uid, email in user_rows.all()}
+
+    fingerprints = {row.fingerprint for row in rows}
+    occurrence_map: dict[str, int] = {}
+    if fingerprints:
+        occ_rows = await db.execute(
+            select(ErrorLog.fingerprint, func.count(ErrorLog.id))
+            .where(ErrorLog.fingerprint.in_(fingerprints))
+            .group_by(ErrorLog.fingerprint)
+        )
+        occurrence_map = {fp: int(count or 0) for fp, count in occ_rows.all()}
+
+    by_source = [
+        AdminCountBucket(key=str(key), count=int(count or 0))
+        for key, count in (
+            await db.execute(
+                select(ErrorLog.source, func.count(ErrorLog.id))
+                .where(*base_conditions)
+                .group_by(ErrorLog.source)
+                .order_by(func.count(ErrorLog.id).desc())
+            )
+        ).all()
+    ]
+    kind_conditions = list(base_conditions)
+    if source:
+        kind_conditions.append(ErrorLog.source == source)
+    by_kind = [
+        AdminCountBucket(key=str(key), count=int(count or 0))
+        for key, count in (
+            await db.execute(
+                select(ErrorLog.kind, func.count(ErrorLog.id))
+                .where(*kind_conditions)
+                .group_by(ErrorLog.kind)
+                .order_by(func.count(ErrorLog.id).desc())
+                .limit(12)
+            )
+        ).all()
+    ]
+    last_24h = await _count(
+        db,
+        select(func.count())
+        .select_from(ErrorLog)
+        .where(ErrorLog.created_at >= now - timedelta(hours=24)),
+    )
+    total_all = await _count(db, select(func.count()).select_from(ErrorLog))
+
+    return AdminErrorListResponse(
+        items=[
+            AdminErrorItem(
+                id=row.id,
+                source=row.source,
+                level=row.level,
+                kind=row.kind,
+                message=row.message,
+                details=row.details,
+                fingerprint=row.fingerprint,
+                path=row.path,
+                method=row.method,
+                status_code=row.status_code,
+                user_id=row.user_id,
+                user_email=email_map.get(row.user_id) if row.user_id else None,
+                user_agent=row.user_agent,
+                occurrences=occurrence_map.get(row.fingerprint, 1),
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+        by_source=by_source,
+        by_kind=by_kind,
+        last_24h=last_24h,
+        total_all=total_all,
+    )
+
+
+@router.delete("/errors/{error_id}", response_model=AdminDeleteResponse)
+async def delete_error(
+    error_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Delete a single error log row."""
+    result = await db.execute(select(ErrorLog).where(ErrorLog.id == error_id))
+    row = result.scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Error log entry not found"
+        )
+    await db.delete(row)
+    await db.commit()
+    return AdminDeleteResponse(deleted=1)
+
+
+@router.delete("/errors", response_model=AdminDeleteResponse)
+async def clear_errors(
+    older_than_days: int | None = Query(
+        None, ge=0, le=3650, description="Delete only entries older than N days; omit to clear all"
+    ),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Clear the error log, optionally keeping recent entries."""
+    stmt = delete(ErrorLog)
+    if older_than_days is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
+        stmt = stmt.where(ErrorLog.created_at < cutoff)
+    result = await db.execute(stmt)
+    await db.commit()
+    return AdminDeleteResponse(deleted=int(result.rowcount or 0))

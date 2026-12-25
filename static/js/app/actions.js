@@ -229,10 +229,12 @@ export const actionMethods = {
             case 'synergy-past-report':
                 await Nutrition.openPastAiSynergyReport();
                 break;
-            case 'synergy-add-meal':
+            case 'synergy-add-meal': {
                 Nutrition.closeAiSynergyChecklistSheet();
-                Nutrition.openNewMealModal();
+                const dateISO = event.target?.closest?.('[data-date]')?.dataset.date || null;
+                Nutrition.openNewMealModal(dateISO);
                 break;
+            }
             case 'synergy-add-workout':
                 Nutrition.closeAiSynergyChecklistSheet();
                 this.showPage('workouts');
@@ -321,6 +323,10 @@ export const actionMethods = {
             Nutrition.openAiSynergyChecklist();
             return;
         }
+        if (readiness?.report_available === false) {
+            this.showToast('Новый отчёт откроется в следующий понедельник', 'info');
+            return;
+        }
 
         const host = document.getElementById('modals') || document.body;
         const html = Components.aiSynergySleepModal({
@@ -352,11 +358,19 @@ export const actionMethods = {
         document.body.classList.add('overflow-hidden');
     },
 
-    openAiSynergyReport() {
+    async openAiSynergyReport() {
         const state = Nutrition._state.aiSynergy;
         if (state.result) {
             Nutrition.openAiSynergyModal(state.result);
             return;
+        }
+        if (state.readiness?.report_state === 'fresh') {
+            const saved = await Nutrition.fetchSavedAiSynergyReport();
+            if (saved) {
+                state.result = saved;
+                Nutrition.openAiSynergyModal(saved);
+                return;
+            }
         }
         if (state.readiness?.status === 'ready') {
             this.launchAiSynergy();
@@ -479,6 +493,10 @@ export const actionMethods = {
         const readiness = Nutrition._state.aiSynergy.readiness;
         if (readiness?.status !== 'ready') {
             Nutrition.openAiSynergyChecklist();
+            return;
+        }
+        if (readiness?.report_available === false) {
+            this.showToast('Следующий отчёт откроется в следующий понедельник', 'info');
             return;
         }
 

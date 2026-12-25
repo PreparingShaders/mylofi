@@ -35,6 +35,8 @@ export const Nutrition = {
             customRange: { start: null, end: null },
             ranges: { week: null, month: null },
             calendar: null,
+            // One-shot motion hint for the next full render ('prev' | 'next' | 'period').
+            motion: null,
         },
         // Modal/sheet state
         modals: {

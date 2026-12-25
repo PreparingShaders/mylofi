@@ -115,6 +115,47 @@ class AIWorkoutRecommendation(BaseModel):
     text: str
 
 
+class AIWorkoutLoadGroup(BaseModel):
+    """Weekly/monthly stimulus sets of one muscle group vs its reference range."""
+
+    muscle_group: str
+    muscle_key: Optional[str] = None
+    week_sets: float = 0.0
+    week_primary_sets: Optional[float] = None
+    week_secondary_sets: Optional[float] = None
+    week_target_min: Optional[float] = None
+    week_target_max: Optional[float] = None
+    week_status: Optional[str] = None
+    month_sets: float = 0.0
+    month_target_min: Optional[float] = None
+    month_target_max: Optional[float] = None
+    month_status: Optional[str] = None
+    recovery_pct: Optional[float] = None
+
+
+class AIWorkoutLoadCardio(BaseModel):
+    minutes_7d: float = 0.0
+    minutes_28d: Optional[float] = None
+    target_min: Optional[float] = None
+    target_max: Optional[float] = None
+    status: Optional[str] = None
+
+
+class AIWorkoutLoadBalance(BaseModel):
+    """Snapshot of the goal-adjusted weekly/monthly norms used for the report."""
+
+    goal_key: Optional[str] = None
+    goal_label: Optional[str] = None
+    confidence: Optional[str] = None
+    history_days: Optional[float] = None
+    mapping_coverage: Optional[float] = None
+    program_name: Optional[str] = None
+    program_goal: Optional[str] = None
+    split_type: Optional[str] = None
+    groups: List[AIWorkoutLoadGroup] = []
+    cardio: Optional[AIWorkoutLoadCardio] = None
+
+
 class AIWorkoutSummaryResponse(BaseModel):
     """The coach's verdict on one session, or the reason there is none.
 
@@ -124,10 +165,14 @@ class AIWorkoutSummaryResponse(BaseModel):
     `reanalyzed` a rewrite of a stored one. `limit` travels on every answer,
     allowed or not, so the history card can show the tier state without guessing.
 
-    The new report structure adds structured sections beyond the headline
-    `ai_summary`: `intensity_conclusions` (how hard the work was relative to plan
-    and history), `balance_analysis` (distribution across muscle groups), and
+    The report structure adds structured sections beyond the headline
+    `ai_summary`: `comparison_analysis` (how the session compares with previous
+    ones), `positives` and `mistakes` (what went well and what needs fixing),
+    `intensity_conclusions` (how hard the work was relative to plan and
+    history), `balance_analysis` (distribution across muscle groups), and
     `next_workout_focus` (1-3 concrete actions for the following session).
+    `highlights` and `recovery_advice` stay for older stored verdicts and
+    backwards compatibility.
     """
 
     workout_id: int
@@ -138,11 +183,15 @@ class AIWorkoutSummaryResponse(BaseModel):
     muscle_groups: List[AIWorkoutMuscleVolume] = []
     recovery_advice: Optional[str] = None
     highlights: List[str] = []
+    positives: List[str] = []
+    mistakes: List[str] = []
+    comparison_analysis: Optional[str] = None
     recommendations: List[AIWorkoutRecommendation] = []
-    # New structured sections for the refactored report.
+    # Structured analytical sections for the report.
     intensity_conclusions: Optional[str] = None
     balance_analysis: Optional[str] = None
     next_workout_focus: List[str] = []
+    load_balance: Optional[AIWorkoutLoadBalance] = None
     ai_persona: Optional[str] = None
     analyzed_at: Optional[UtcDateTime] = None
     generated: bool = False
@@ -185,6 +234,9 @@ __all__ = [
     "AIWorkoutSummaryResponse",
     "AIWorkoutMuscleVolume",
     "AIWorkoutRecommendation",
+    "AIWorkoutLoadGroup",
+    "AIWorkoutLoadCardio",
+    "AIWorkoutLoadBalance",
     "WorkoutCompletionResponse",
     "WorkoutCompletionRequest",
 ]

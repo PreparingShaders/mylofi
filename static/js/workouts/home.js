@@ -39,6 +39,7 @@ export const homeMethods = {
         this._homeRun = (this._homeRun || 0) + 1;
         this._homePeriodRun = (this._homePeriodRun || 0) + 1;
         this.destroyMuscleHero?.();
+        this.destroyHistoryDetailMap?.();
         this.stopProgramWatch?.();
         this.stopHomeProgramWatch?.();
     },
@@ -85,9 +86,6 @@ export const homeMethods = {
                 </div>
                 <div id="slot-summary">
                     ${this.renderSummarySection({ period, loading: true })}
-                </div>
-                <div id="slot-progress">
-                    ${sectionSkeleton(4)}
                 </div>
             </div>
         `;
@@ -180,6 +178,7 @@ export const homeMethods = {
             periodTonnage: period === 'week' ? tonnage : null,
             period,
             meta,
+            catalog: exercises,
             mapData,
             analyticsError,
         };
@@ -251,7 +250,7 @@ export const homeMethods = {
             .map(record => this.normalizePersonalRecord(record))
             .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
         const freshRecord = this.findFreshRecord(recent, records);
-        const exerciseProgress = this.computeExerciseProgress(completed);
+        const exerciseProgress = this.computeExerciseProgress(completed, period);
         const comparison = this.buildTonnageComparison(periodTonnage, period, this.summaryCompareMode);
 
         data.lastSession = lastSession;
@@ -271,10 +270,14 @@ export const homeMethods = {
         this.stats = statistics;
         this._progressData = { summary, tonnage: periodTonnage, statistics, completed, records, exerciseProgress, comparison, period };
 
-        // Section order: templates → history → summary → exercise progress → records.
+        // Section order: templates (quick start) → recent history → compact summary.
+        // Deep progress analytics live on the "Прогресс" subscreen.
         const templatesSlot = container.querySelector('#slot-templates');
         if (templatesSlot) {
-            templatesSlot.innerHTML = this.renderTemplatesSection(templates, completed);
+            templatesSlot.innerHTML = this.renderTemplatesSection(templates, completed, {
+                catalog: exercises,
+                meta,
+            });
             this.bindTemplatesEvents(container, app, data);
         }
 
@@ -291,21 +294,11 @@ export const homeMethods = {
                 tonnage: periodTonnage,
                 period,
                 freshRecord,
-                comparison,
                 filters: this.tonnageFilterChips({ meta, templates }),
-                compareMode: this.summaryCompareMode,
             });
             this.bindSummaryEvents(container, app);
-            this.bindTonnageChart?.(summarySlot.querySelector('[data-role="tonnage-chart"]'));
-        }
-
-        const progressSlot = container.querySelector('#slot-progress');
-        if (progressSlot) {
-            progressSlot.innerHTML = this.renderProgressSection({
-                records,
-                exerciseProgress,
-            });
-            this.bindProgressEvents(container, app);
+            const chart = summarySlot.querySelector('[data-role="tonnage-chart"]');
+            if (chart) this.bindTonnageChart?.(chart);
         }
     },
 
@@ -406,16 +399,10 @@ export const homeMethods = {
                 this.changeHomePeriod(app, next);
             });
         });
-        container.querySelectorAll('#slot-summary [data-diary-progress]').forEach(btn => {
+        container.querySelectorAll('#slot-summary [data-diary-progress], #slot-summary [data-summary-details]').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                container.querySelector('#workouts-progress')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-        });
-        container.querySelectorAll('#slot-summary [data-progress-exercise]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.openWorkoutView(app, 'exercise', { exercise: btn.dataset.exerciseName });
+                this.openWorkoutView(app, 'progress-details');
             });
         });
         container.querySelectorAll('#slot-summary [data-summary-filters-open]').forEach(btn => {
@@ -440,25 +427,6 @@ export const homeMethods = {
                 this.refreshHomeSummary(app);
             });
         });
-        container.querySelectorAll('#slot-summary [data-summary-compare]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const next = btn.dataset.summaryCompare === 'workouts' ? 'workouts' : 'groups';
-                if (next === this.summaryCompareMode) return;
-                this.summaryCompareMode = next;
-                this.renderHomeSummary(app);
-            });
-        });
-        container.querySelectorAll('#slot-summary [data-summary-group]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const key = btn.dataset.summaryGroup;
-                if (!key) return;
-                const filters = this.getTonnageState().filters;
-                filters.muscle_group = filters.muscle_group === key ? '' : key;
-                this.refreshHomeSummary(app);
-            });
-        });
     },
 
     renderHomeSummary(app) {
@@ -467,19 +435,22 @@ export const homeMethods = {
         const slot = container?.querySelector('#slot-summary');
         if (!data || !slot) return;
         const period = data.period || this.progressPeriod;
-        const comparison = this.buildTonnageComparison(data.periodTonnage, period, this.summaryCompareMode);
-        data.comparison = comparison;
+        // Re-render only the statistics widget, and keep it anchored at the
+        // same viewport position if its height changes after filtering or a
+        // period switch.
+        const topBefore = slot.getBoundingClientRect().top;
         slot.innerHTML = this.renderSummarySection({
             summary: data.summary,
             tonnage: data.periodTonnage,
             period,
             freshRecord: data.freshRecord,
-            comparison,
             filters: this.tonnageFilterChips({ meta: data.meta, templates: data.templates }),
-            compareMode: this.summaryCompareMode,
         });
+        const shift = slot.getBoundingClientRect().top - topBefore;
+        if (Math.abs(shift) > 0.5) {
+            container.scrollTop += shift;
+        }
         this.bindSummaryEvents(container, app);
-        this.bindTonnageChart?.(slot.querySelector('[data-role="tonnage-chart"]'));
     },
 
     async refreshHomeSummary(app) {
@@ -490,17 +461,13 @@ export const homeMethods = {
         const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
         const homeRun = this._homeRun;
         const token = app.state.tokens.access;
-        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
 
         const slot = container.querySelector('#slot-summary');
         if (slot) {
-            slot.innerHTML = this.renderSummarySection({
-                period,
-                loading: true,
-                filters,
-                compareMode: this.summaryCompareMode,
-            });
-            this.bindSummaryEvents(container, app);
+            // Dim the existing widget in place instead of swapping in a short
+            // skeleton: a collapse/expand made the scrollable page jump.
+            slot.classList.add('is-refreshing');
+            slot.setAttribute('aria-busy', 'true');
         }
 
         let tonnage = null;
@@ -514,6 +481,11 @@ export const homeMethods = {
         data.periodTonnage = tonnage;
         this._progressData = { ...(this._progressData || {}), tonnage };
         this.renderHomeSummary(app);
+        const currentSlot = container.querySelector('#slot-summary');
+        if (currentSlot) {
+            currentSlot.classList.remove('is-refreshing');
+            currentSlot.removeAttribute('aria-busy');
+        }
     },
 
     async changeHomePeriod(app, next) {
@@ -526,17 +498,17 @@ export const homeMethods = {
         const periodRun = (this._homePeriodRun = (this._homePeriodRun || 0) + 1);
         const homeRun = this._homeRun;
         const token = app.state.tokens.access;
-        const filters = this.tonnageFilterChips({ meta: data.meta, templates: data.templates });
 
         const summarySlot = container.querySelector('#slot-summary');
         if (summarySlot) {
-            summarySlot.innerHTML = this.renderSummarySection({
-                period: next,
-                loading: true,
-                filters,
-                compareMode: this.summaryCompareMode,
+            summarySlot.classList.add('is-refreshing');
+            summarySlot.setAttribute('aria-busy', 'true');
+            // Reflect the chosen period immediately without replacing the DOM.
+            summarySlot.querySelectorAll('[data-progress-period]').forEach(btn => {
+                const active = btn.dataset.progressPeriod === next;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
             });
-            this.bindSummaryEvents(container, app);
         }
 
         const [summaryResult, tonnageResult] = await Promise.allSettled([
@@ -548,19 +520,21 @@ export const homeMethods = {
 
         const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
         const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
-        const comparison = this.buildTonnageComparison(tonnage, next, this.summaryCompareMode);
         data.period = next;
         data.summary = summary;
         data.periodTonnage = tonnage;
-        data.comparison = comparison;
         this._progressData = {
             ...(this._progressData || {}),
             summary,
             tonnage,
-            comparison,
             period: next,
         };
         this.renderHomeSummary(app);
+        const currentSlot = container.querySelector('#slot-summary');
+        if (currentSlot) {
+            currentSlot.classList.remove('is-refreshing');
+            currentSlot.removeAttribute('aria-busy');
+        }
     },
 
     // ── Progress section ───────────────────────────────────────────────────
@@ -580,7 +554,7 @@ export const homeMethods = {
     },
 
     // ── Templates section ──────────────────────────────────────────────────
-    renderTemplatesSection(templates, recent) {
+    renderTemplatesSection(templates, recent, { catalog = [], meta = {} } = {}) {
         const list = Array.isArray(templates) ? templates : [];
         const head = `
             <div class="workouts-section__head">
@@ -592,8 +566,8 @@ export const homeMethods = {
             return `
                 <section id="workouts-templates" class="workouts-section" aria-labelledby="home-templates-title">
                     ${head}
-                    <div class="glass flex items-center justify-between gap-3 rounded-2xl px-3 py-3">
-                        <p class="text-xs text-surface-600 dark:text-surface-300">Пока нет тренировок — начните с плана или соберите шаблон.</p>
+                    <div class="glass workouts-empty">
+                        <p class="workouts-empty__text">Пока нет шаблонов — соберите готовую тренировку или план.</p>
                         <button type="button" data-diary-create-template class="diary-start-btn">Собрать шаблон</button>
                     </div>
                 </section>
@@ -611,25 +585,45 @@ export const homeMethods = {
             const bUsed = lastUsedByTemplate.has(b.id) ? 1 : 0;
             return bUsed - aUsed;
         }).slice(0, 3);
+        const groupState = {
+            catalogByName: new Map((catalog || []).map(item => [
+                (item?.name || '').trim().toLowerCase(),
+                item,
+            ])),
+            groupLabels: meta?.muscle_groups || {},
+        };
 
         return `
             <section id="workouts-templates" class="workouts-section" aria-labelledby="home-templates-title">
                 ${head}
-                <div class="glass divide-y divide-surface-200/70 overflow-hidden rounded-2xl dark:divide-white/10">
+                <div class="workouts-template-cards">
                     ${ordered.map(template => {
                         const lastUsed = lastUsedByTemplate.get(template.id);
                         const count = (template.exercises || []).length;
+                        const group = this.templateGroupLabel ? this.templateGroupLabel(template, groupState) : '';
+                        const usedLabel = lastUsed
+                            ? `Последний раз ${Utils.formatRelativeDate(lastUsed.completed_at || lastUsed.started_at)}`
+                            : 'Ещё не запускался';
                         return `
-                            <div class="flex items-center gap-2 px-3 py-2.5">
-                                <button type="button" class="min-w-0 flex-1 text-left" data-diary-template-open data-template-id="${template.id}">
-                                    <p class="truncate text-sm font-bold">${this.escapeHtml(template.name)}</p>
-                                    ${template.source === 'ai' ? `<p class="mt-0.5 truncate text-[10px] font-semibold text-lime-600 dark:text-lime-400">${AI_PROGRAM_BADGE_SHORT}</p>` : ''}
-                                    <p class="mt-0.5 truncate text-[11px] text-surface-500 dark:text-surface-400">
-                                        ${count} ${Utils.pluralize(count, 'упражнение', 'упражнения', 'упражнений')} · ~${this.estimateTemplateMinutes(template)} мин${lastUsed ? ` · ${Utils.formatRelativeDate(lastUsed.completed_at || lastUsed.started_at)}` : ''}
-                                    </p>
+                            <article class="glass workouts-template-card">
+                                <button type="button" class="workouts-template-card__main" data-diary-template-open data-template-id="${template.id}">
+                                    <span class="workouts-template-card__top">
+                                        <span class="workouts-template-card__icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                                                <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>
+                                            </svg>
+                                        </span>
+                                        ${template.source === 'ai' ? `<span class="program-ai-badge program-ai-badge--xs">${AI_PROGRAM_BADGE_SHORT}</span>` : ''}
+                                    </span>
+                                    <span class="workouts-template-card__name">${this.escapeHtml(template.name)}</span>
+                                    <span class="workouts-template-card__meta">
+                                        ${count} ${Utils.pluralize(count, 'упражнение', 'упражнения', 'упражнений')} · ~${this.estimateTemplateMinutes(template)} мин
+                                    </span>
+                                    ${group ? `<span class="workouts-template-card__group">${this.escapeHtml(group)}</span>` : ''}
+                                    <span class="workouts-template-card__used">${usedLabel}</span>
                                 </button>
-                                <button type="button" data-diary-template-start data-template-id="${template.id}" class="diary-start-btn">Начать</button>
-                            </div>
+                                <button type="button" data-diary-template-start data-template-id="${template.id}" class="diary-start-btn workouts-template-card__start">Начать</button>
+                            </article>
                         `;
                     }).join('')}
                 </div>
@@ -654,7 +648,7 @@ export const homeMethods = {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const id = parseInt(btn.dataset.templateId, 10);
-                if (!isNaN(id)) this.openWorkoutView(app, 'template', { id });
+                if (!isNaN(id)) this.openWorkoutView(app, 'template', { id, backView: 'home' });
             });
         });
         container.querySelectorAll('[data-diary-template-start]').forEach(btn => {
@@ -680,8 +674,8 @@ export const homeMethods = {
             return `
                 <section id="workouts-recent" class="workouts-section" aria-labelledby="home-recent-title">
                     ${head}
-                    <div class="glass rounded-2xl px-3 py-3 text-xs text-surface-500 dark:text-surface-400">
-                        Здесь появятся ваши тренировки.
+                    <div class="glass workouts-empty">
+                        <p class="workouts-empty__text">После первой тренировки здесь появится ваша история.</p>
                     </div>
                 </section>
             `;
@@ -689,29 +683,37 @@ export const homeMethods = {
         return `
             <section id="workouts-recent" class="workouts-section" aria-labelledby="home-recent-title">
                 ${head}
-                <div class="glass divide-y divide-surface-200/70 overflow-hidden rounded-2xl dark:divide-white/10">
+                <div class="glass workouts-history-list">
                     ${list.map(session => {
                         const metrics = this.getWorkoutMetrics(session);
                         const stamp = session.completed_at || session.started_at;
+                        const stampDate = new Date(stamp);
+                        const hasDate = !isNaN(stampDate.getTime());
+                        const day = hasDate ? String(stampDate.getDate()).padStart(2, '0') : '—';
+                        const month = hasDate
+                            ? stampDate.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')
+                            : '';
                         const cardioLoad = formatCardioLoad(metrics);
                         const loadLabel = metrics.tonnage > 0 || !cardioLoad
                             ? Utils.formatTonnage(metrics.tonnage)
                             : cardioLoad;
                         return `
-                            <div class="diary-recent-row">
-                                <button type="button" class="min-w-0 flex-1 px-3 py-2.5 text-left" data-diary-session-open data-session-id="${session.id}">
-                                    <div class="flex items-baseline justify-between gap-3">
-                                        <p class="truncate text-sm font-semibold">${this.escapeHtml(session.name || 'Тренировка')}</p>
-                                        <span class="flex-shrink-0 text-xs font-semibold tabular-nums text-surface-600 dark:text-surface-300">${loadLabel}</span>
-                                    </div>
-                                    <p class="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">
-                                        ${Utils.formatRelativeDate(stamp)} · ${Utils.formatDurationHuman(session.duration_seconds || 0)} · ${metrics.completed} ${Utils.pluralize(metrics.completed, 'подход', 'подхода', 'подходов')}
-                                    </p>
-                                </button>
-                                <button type="button" data-diary-session-repeat data-session-id="${session.id}" class="mr-2 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-surface-500 transition-colors hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-white/10 dark:hover:text-white" aria-label="Повторить ${this.escapeHtml(session.name || 'тренировку')}" title="Повторить">
-                                    ↻
-                                </button>
-                            </div>
+                            <button type="button" class="workouts-history-row" data-diary-session-open data-session-id="${session.id}">
+                                <span class="workouts-history-row__date" aria-hidden="true">
+                                    <span class="workouts-history-row__day">${day}</span>
+                                    <span class="workouts-history-row__month">${month}</span>
+                                </span>
+                                <span class="workouts-history-row__body">
+                                    <span class="workouts-history-row__name">${this.escapeHtml(session.name || 'Тренировка')}</span>
+                                    <span class="workouts-history-row__meta">
+                                        ${Utils.formatDurationHuman(session.duration_seconds || 0)} · ${metrics.completed} ${Utils.pluralize(metrics.completed, 'подход', 'подхода', 'подходов')}
+                                    </span>
+                                </span>
+                                <span class="workouts-history-row__side">
+                                    <span class="workouts-history-row__load">${loadLabel}</span>
+                                    <span class="workouts-history-row__chevron" aria-hidden="true">›</span>
+                                </span>
+                            </button>
                         `;
                     }).join('')}
                 </div>
@@ -730,15 +732,7 @@ export const homeMethods = {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const id = parseInt(btn.dataset.sessionId, 10);
-                if (!isNaN(id)) this.openWorkoutView(app, 'history-detail', { id });
-            });
-        });
-        container.querySelectorAll('[data-diary-session-repeat]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const id = parseInt(btn.dataset.sessionId, 10);
-                const session = (data?.recent || []).find(item => Number(item.id) === id);
-                if (session) this.repeatSession(app, session);
+                if (!isNaN(id)) this.openWorkoutView(app, 'history-detail', { id, backView: 'home' });
             });
         });
     },

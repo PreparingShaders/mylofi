@@ -180,3 +180,125 @@ export function exerciseZonePreviewHtml(exercise, meta, { matchedTarget = null, 
         </span>
     `;
 }
+
+/**
+ * Re-frame a zone SVG around every highlighted muscle (primary + synergists).
+ *
+ * The generated zone icons are full-body 600×1000 SVGs with a tight crop
+ * around their own group. That crop misses synergists elsewhere on the body,
+ * so we measure the rendered bounds of every highlighted path (through the SVG
+ * CTM, which accounts for mirrored left-side paths) and build a zoomed frame
+ * that keeps all of them in view while matching the tile's aspect ratio.
+ */
+const ZONE_MIN_VIEW_HEIGHT = 400;
+
+function zoneHighlightBBox(svg) {
+    if (!svg || typeof svg.getBoundingClientRect !== 'function' || typeof svg.createSVGPoint !== 'function') return null;
+    const nodes = svg.querySelectorAll('.mz-primary-path, .mz-secondary-path, .mz-primary-group, .mz-secondary-group');
+    if (!nodes.length) return null;
+    const ctm = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+    if (!ctm || typeof ctm.inverse !== 'function') return null;
+    const inverse = ctm.inverse();
+    const toUserSpace = (x, y) => {
+        const point = svg.createSVGPoint();
+        point.x = x;
+        point.y = y;
+        return point.matrixTransform(inverse);
+    };
+    const measure = (node) => {
+        let rect = null;
+        try {
+            rect = node.getBoundingClientRect();
+        } catch (error) {
+            return null;
+        }
+        if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+        const a = toUserSpace(rect.left, rect.top);
+        const b = toUserSpace(rect.right, rect.bottom);
+        const x1 = Math.min(a.x, b.x);
+        const x2 = Math.max(a.x, b.x);
+        const y1 = Math.min(a.y, b.y);
+        const y2 = Math.max(a.y, b.y);
+        if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
+        return { minX: x1, minY: y1, maxX: x2, maxY: y2 };
+    };
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    nodes.forEach((node) => {
+        const bounds = measure(node);
+        if (!bounds) return;
+        minX = Math.min(minX, bounds.minX);
+        minY = Math.min(minY, bounds.minY);
+        maxX = Math.max(maxX, bounds.maxX);
+        maxY = Math.max(maxY, bounds.maxY);
+    });
+    if (![minX, minY, maxX, maxY].every(Number.isFinite) || maxX <= minX || maxY <= minY) return null;
+
+    // The silhouette gives the full left-to-right body extent (including both
+    // arms). The horizontal crop never goes inside it, so an arm is never cut;
+    // only the vertical axis is cropped around the focused muscles.
+    const silhouette = measure(svg.querySelector('.body-map__base, .body-map__base-layer'));
+    return {
+        minX,
+        minY,
+        maxX,
+        maxY,
+        bodyMinX: silhouette ? Math.min(minX, silhouette.minX) : minX,
+        bodyMaxX: silhouette ? Math.max(maxX, silhouette.maxX) : maxX,
+    };
+}
+
+export function fitZonePreviewSvg(svg) {
+    if (!svg || svg.dataset?.zoneFitted === 'true') return;
+    const box = zoneHighlightBBox(svg);
+    if (!box) {
+        // SVG may still be hidden while its container animates in; retry once
+        // on the next frame without ever marking it as fitted prematurely.
+        if (svg.dataset && svg.dataset.zoneFitRetry !== '1' && typeof requestAnimationFrame === 'function') {
+            svg.dataset.zoneFitRetry = '1';
+            requestAnimationFrame(() => {
+                if (!svg.isConnected) return;
+                delete svg.dataset.zoneFitRetry;
+                fitZonePreviewSvg(svg);
+            });
+        }
+        return;
+    }
+
+    const rect = svg.getBoundingClientRect();
+    const targetAspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 0.74;
+    const height = box.maxY - box.minY;
+    const padY = Math.max(height * 0.18, 26);
+    const neededHeight = height + padY * 2;
+
+    // Horizontal frame: the whole silhouette (both arms included) plus a breath
+    // of air. The SVG keeps its own aspect, so a wider silhouette simply gives
+    // the focused vertical slice a little more room.
+    const silhouetteWidth = Math.max(1, box.bodyMaxX - box.bodyMinX);
+    const neededWidth = Math.min(600, silhouetteWidth + 36);
+    let viewWidth = neededWidth;
+    let viewHeight = Math.max(neededHeight, viewWidth / targetAspect);
+    if (viewHeight > 1000) {
+        viewHeight = 1000;
+        viewWidth = Math.min(600, viewHeight * targetAspect);
+    }
+
+    const centerX = (box.bodyMinX + box.bodyMaxX) / 2;
+    const centerY = (box.minY + box.maxY) / 2;
+    const viewX = Math.max(0, Math.min(centerX - viewWidth / 2, 600 - viewWidth));
+    const viewY = Math.max(0, Math.min(centerY - viewHeight / 2, 1000 - viewHeight));
+
+    svg.setAttribute('viewBox', `${viewX.toFixed(1)} ${viewY.toFixed(1)} ${viewWidth.toFixed(1)} ${viewHeight.toFixed(1)}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    if (svg.dataset) svg.dataset.zoneFitted = 'true';
+}
+
+export function fitZonePreviewSvgs(root) {
+    if (!root?.querySelectorAll) return;
+    root.querySelectorAll('.exercise-zone-preview svg, .workout-card__muscle--svg svg, .hist-zone-preview svg').forEach((svg) => {
+        fitZonePreviewSvg(svg);
+    });
+}

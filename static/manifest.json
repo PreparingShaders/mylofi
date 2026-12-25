@@ -11,6 +11,12 @@
     "lang": "ru",
     "icons": [
         {
+            "src": "/static/icons/logo.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any"
+        },
+        {
             "src": "/static/icons/icon-72.png",
             "sizes": "72x72",
             "type": "image/png",

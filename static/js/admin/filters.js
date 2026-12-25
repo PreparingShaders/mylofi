@@ -48,12 +48,16 @@ export const filterMethods = {
     syncSearchClearButtons() {
         const usersInput = this.container.querySelector('#admin-search');
         const feedbackInput = this.container.querySelector('#admin-feedback-search');
+        const errorsInput = this.container.querySelector('#admin-errors-search');
         const usersClear = this.container.querySelector('[data-action="admin-search-clear"]');
         const feedbackClear = this.container.querySelector('[data-action="admin-feedback-search-clear"]');
+        const errorsClear = this.container.querySelector('[data-action="admin-errors-search-clear"]');
         const usersValue = usersInput ? usersInput.value : this.state.search;
         const feedbackValue = feedbackInput ? feedbackInput.value : this.state.feedback_search;
+        const errorsValue = errorsInput ? errorsInput.value : this.state.errorsSearch;
         if (usersClear) usersClear.classList.toggle('hidden', !usersValue);
         if (feedbackClear) feedbackClear.classList.toggle('hidden', !feedbackValue);
+        if (errorsClear) errorsClear.classList.toggle('hidden', !errorsValue);
     },
 
     async applySearch() {

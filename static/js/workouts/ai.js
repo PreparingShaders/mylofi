@@ -4,7 +4,7 @@
  * Methods are mixed into the `Workouts` singleton, so `this` and shared state
  * (aiPlan, currentSession, recentSessions) resolve exactly as before.
  */
-import { API, AI_PREVIEW_TIMEOUT_MS } from '../api.js';
+import { API, AI_PREVIEW_TIMEOUT_MS, AI_SUMMARY_TIMEOUT_MS } from '../api.js';
 import { Components } from '../components.js';
 import { Camera } from '../camera.js';
 import { OFFLINE_COMPLETE_MESSAGE } from './constants.js';
@@ -246,7 +246,8 @@ export const aiMethods = {
             const payload = await API.postImmediate(
                 `/ai/workout-summary/${id}`,
                 { notes, force },
-                app.state.tokens.access
+                app.state.tokens.access,
+                AI_SUMMARY_TIMEOUT_MS
             );
             // A verdict that was just written invalidates the cached read of it.
             API.invalidateReadCache(`/ai/workout-summary/${id}`);
@@ -587,6 +588,7 @@ export const aiMethods = {
                 </div>
             </div>
         `;
+        Components.bindAiWorkoutCard?.(modal);
         const panel = modal.querySelector('[data-ai-summary-panel]');
 
         let settled = false;

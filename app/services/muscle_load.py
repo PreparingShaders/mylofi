@@ -712,5 +712,147 @@ async def build_muscle_map(
     }
 
 
+async def build_session_muscle_load(
+    db: AsyncSession,
+    user_id: int,
+    exercises: Sequence,
+) -> dict:
+    """Per-session muscle stimulus for the history detail body map.
+
+    Uses the same target resolver order and strongest-role rules as
+    :func:`build_muscle_map`, but counts only the completed working sets of
+    the given session. The returned ``groups``/``regions`` maps share the field
+    names ``createBodyMap()`` expects (``load_level``) so the detail screen can
+    feed them straight into the existing body map without a second algorithm.
+
+    Each exercise also gets its resolved targets back so the UI can show a
+    miniature zone preview per exercise and label the contributing muscles.
+    """
+    catalog_rows = await collect_catalog_rows(db, user_id)
+    catalog_by_id = {row.id: row for row in catalog_rows}
+    cache: Dict[int, dict] = {}
+
+    groups: Dict[str, dict] = {
+        group: {
+            "primary_sets": 0.0,
+            "secondary_sets": 0.0,
+            "exercises": [],
+        }
+        for group in BODY_MUSCLE_GROUPS
+    }
+    regions: Dict[str, dict] = {
+        region: {
+            "group": entry["group"],
+            "primary_sets": 0.0,
+            "secondary_sets": 0.0,
+        }
+        for region, entry in MUSCLE_REGIONS.items()
+    }
+
+    exercise_targets: Dict[int, dict] = {}
+    mapped_sets = 0
+    unmapped_sets = 0
+    unmapped_exercises: List[str] = []
+
+    for exercise in exercises or []:
+        resolved = _resolve_exercise_targets(
+            exercise_id=exercise.id,
+            name=exercise.name,
+            catalog_id=getattr(exercise, "catalog_id", None),
+            snapshot_json=getattr(exercise, "muscle_targets_json", None),
+            notes=exercise.notes,
+            catalog_by_id=catalog_by_id,
+            catalog_rows=catalog_rows,
+            user_id=user_id,
+            cache=cache,
+        )
+        is_cardio = bool(resolved.get("excluded") and resolved.get("cardio"))
+        targets = [] if resolved.get("excluded") else (resolved.get("targets") or [])
+        exercise_targets[exercise.id] = {
+            "targets": targets,
+            "mapping_source": resolved.get("mapping_source"),
+            "mapping_confidence": resolved.get("mapping_confidence"),
+            "ambiguous": bool(resolved.get("ambiguous")),
+            "cardio": is_cardio,
+        }
+
+        completed_sets = sum(
+            1
+            for workout_set in (exercise.sets or [])
+            if workout_set.is_completed
+            and getattr(workout_set, "set_type", None) != "warmup"
+        )
+        if completed_sets <= 0 or is_cardio:
+            continue
+
+        if not targets:
+            unmapped_sets += completed_sets
+            if exercise.name and exercise.name not in unmapped_exercises:
+                unmapped_exercises.append(exercise.name)
+            continue
+
+        mapped_sets += completed_sets
+        group_roles: Dict[str, str] = {}
+        region_roles: Dict[str, str] = {}
+        for target in targets:
+            group = target.get("muscle_group")
+            role = target.get("role")
+            if group not in groups or role not in ROLE_STIMULUS_WEIGHT:
+                continue
+            _strongest_role(group_roles, group, role)
+            region = target.get("region")
+            if region and region in regions and regions[region]["group"] == group:
+                _strongest_role(region_roles, region, role)
+
+        for group, role in group_roles.items():
+            acc = groups[group]
+            if role == "primary":
+                acc["primary_sets"] += completed_sets
+            else:
+                acc["secondary_sets"] += completed_sets
+            acc["exercises"].append(
+                {
+                    "id": exercise.id,
+                    "name": exercise.name,
+                    "sets": completed_sets,
+                    "role": role,
+                }
+            )
+
+        for region, role in region_roles.items():
+            acc = regions[region]
+            if role == "primary":
+                acc["primary_sets"] += completed_sets
+            else:
+                acc["secondary_sets"] += completed_sets
+
+    for acc in groups.values():
+        primary = float(acc["primary_sets"])
+        secondary = float(acc["secondary_sets"])
+        stimulus = primary + ROLE_STIMULUS_WEIGHT["secondary"] * secondary
+        acc["primary_sets"] = _round(primary)
+        acc["secondary_sets"] = _round(secondary)
+        acc["stimulus_sets"] = _round(stimulus)
+        acc["load_level"] = load_level(stimulus) if stimulus > 0 else 0
+
+    for acc in regions.values():
+        primary = float(acc["primary_sets"])
+        secondary = float(acc["secondary_sets"])
+        stimulus = primary + ROLE_STIMULUS_WEIGHT["secondary"] * secondary
+        acc["primary_sets"] = _round(primary)
+        acc["secondary_sets"] = _round(secondary)
+        acc["stimulus_sets"] = _round(stimulus)
+        acc["load_level"] = load_level(stimulus) if stimulus > 0 else 0
+
+    return {
+        "groups": groups,
+        "regions": regions,
+        "mapped_sets": mapped_sets,
+        "unmapped_sets": unmapped_sets,
+        "unmapped_exercises": unmapped_exercises,
+        "exercise_targets": exercise_targets,
+    }
+
+
 # Convenient alias for callers/tests that use the shorter name.
 compute_muscle_map = build_muscle_map

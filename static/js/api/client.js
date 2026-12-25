@@ -5,6 +5,7 @@
  */
 import { SyncEngine } from '../sync.js';
 import { Utils } from '../utils.js';
+import { flushPendingReports, reportClientError } from '../errorReporter.js';
 import {
     API_BASE,
     TOKEN_EXPIRY_SKEW_MS,
@@ -418,7 +419,7 @@ export class APIClient {
             let normalized;
             if (error?.name === 'AbortError') {
                 normalized = new Error(
-                    `Сеть недоступна (таймаут ${method} ${endpoint}). Проверьте подключение к интернету.`
+                    `Сервер не ответил вовремя (таймаут ${method} ${endpoint}). Попробуйте ещё раз.`
                 );
                 normalized.status = 0;
                 normalized.isNetworkError = true;
@@ -427,6 +428,14 @@ export class APIClient {
             } else {
                 normalized = this.normalizeError(error, method, url);
             }
+            reportClientError({
+                kind: normalized?.isTimeout ? 'timeout' : 'network',
+                message: normalized?.message || `${method} ${endpoint}`,
+                path: endpoint,
+                url,
+                method,
+                context: { errorName: error?.name || null },
+            });
             if (normalized?.isNetworkError && !skipEnqueue && this.isQueueable(method, data, isFormData)) {
                 try {
                     await this.enqueueRequest(method, endpoint, data, accessToken);
@@ -447,7 +456,25 @@ export class APIClient {
         }
 
         clearTimeout(timeoutId);
-        
+
+        // The network is clearly back: deliver error reports that were queued
+        // while it was down (no-op when the queue is empty).
+        flushPendingReports();
+
+        // Server-side failures are recorded for the admin error log. 4xx
+        // answers are normal client outcomes (validation, quotas, auth) and
+        // are deliberately not reported.
+        if (response.status >= 500) {
+            reportClientError({
+                kind: 'http',
+                message: `HTTP ${response.status} ${response.statusText || ''} — ${method} ${endpoint}`.trim(),
+                path: endpoint,
+                url,
+                method,
+                statusCode: response.status,
+            });
+        }
+
         // Try token refresh for 401 responses. Only once per request: if a
         // freshly refreshed token is rejected again the session is broken and
         // retrying forever would spin the UI and hammer the server.

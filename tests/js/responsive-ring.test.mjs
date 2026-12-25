@@ -60,3 +60,10 @@ test('macro labels are anchored inside the ring frame with a scaled gap', () => 
         assert.match(html, /aria-label="Белки 100%, жиры 75%, углеводы 80%"/);
     }
 });
+
+test('dashboard ring arcs carry normalized path length and stagger for the sweep animation', () => {
+    const html = ringHtml(390);
+    const pills = html.match(/class="nutrition-ring__pill [^"]*"[\s\S]*?pathLength="1" style="--nutr-pill-delay: [\d.]+s"/g) || [];
+    assert.equal(pills.length, 3);
+    assert.match(html, /class="nutrition-ring__glyph [^"]*"[\s\S]*?style="--nutr-delay: [\d.]+s"/);
+});

@@ -158,7 +158,7 @@ export const formComponents = {
      * New Meal Modal with photo preview, meal type selection, notes, and explicit submit.
      * Returns HTML string for the modal content.
      */
-    newMealModal() {
+    newMealModal({ selectedDate = '', todayISO = '' } = {}) {
         const mealTypes = [
             { value: 'breakfast', label: 'Завтрак' },
             { value: 'lunch', label: 'Обед' },
@@ -168,49 +168,59 @@ export const formComponents = {
 
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
-                <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="close-new-meal-modal"></div>
-                <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="new-meal-title">
-                    <div class="flex flex-col gap-3 px-4 pt-0 pb-2">
-                        <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
+                <div class="drum-sheet-backdrop absolute inset-0 new-meal__backdrop" data-action="close-new-meal-modal"></div>
+                <div class="drum-sheet-panel new-meal-panel absolute bottom-0 left-0 right-0 flex flex-col" role="dialog" aria-modal="true" aria-labelledby="new-meal-title">
+                    <div class="new-meal__body">
+                        <div class="new-meal__handle" aria-hidden="true"></div>
 
-                        <div class="flex items-start justify-between gap-3">
+                        <div class="new-meal__head">
                             <div class="min-w-0">
-                                <div class="text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold truncate">ДОБАВЛЕНИЕ ПИТАНИЯ</div>
-                                <h3 id="new-meal-title" class="text-[17px] font-bold leading-tight text-zinc-900 dark:text-zinc-100 truncate">Новый приём пищи</h3>
+                                <div class="new-meal__eyebrow">Добавление питания</div>
+                                <h3 id="new-meal-title" class="new-meal__title">Новый приём пищи</h3>
                             </div>
-                            <button type="button" data-action="close-new-meal-modal" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-lg bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
+                            <button type="button" data-action="close-new-meal-modal" aria-label="Закрыть" class="new-meal__close sheet-close-btn">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
 
                         <!-- Photo preview, revealed only once a file is picked -->
-                        <div id="new-meal-preview-container" class="hidden relative rounded-xl overflow-hidden bg-zinc-800 aspect-[4/3] flex-shrink-0">
-                            <img id="new-meal-img" src="" alt="Предпросмотр блюда" class="absolute inset-0 w-full h-full object-cover">
-                            <button type="button" id="new-meal-remove-img" data-action="remove-new-meal-img" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/75 transition-colors" aria-label="Удалить фото">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        <div id="new-meal-preview-container" class="new-meal__preview hidden">
+                            <img id="new-meal-img" src="" alt="Предпросмотр блюда">
+                            <button type="button" id="new-meal-remove-img" data-action="remove-new-meal-img" class="new-meal__preview-remove" aria-label="Удалить фото">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                             </button>
                         </div>
 
                         <!-- Photo source buttons, hidden while a preview is shown -->
-                        <div id="new-meal-source-btns" class="grid grid-cols-2 gap-2">
-                            <button type="button" data-action="new-meal-camera" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-violet-500/50 transition">
-                                <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 13a3 3 0 100-6 3 3 0 010 6z"/></svg>
-                                <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Камера</span>
+                        <div id="new-meal-source-btns" class="new-meal__sources">
+                            <button type="button" data-action="new-meal-camera" class="new-meal__source">
+                                <span class="new-meal__source-icon" aria-hidden="true">
+                                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0118.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 13a3 3 0 100-6 3 3 0 010 6z"/></svg>
+                                </span>
+                                <span class="new-meal__source-text">
+                                    <span class="new-meal__source-title">Камера</span>
+                                    <span class="new-meal__source-sub">Сделать фото</span>
+                                </span>
                             </button>
-                            <button type="button" data-action="new-meal-gallery" class="flex items-center justify-center gap-2 bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg p-2.5 cursor-pointer hover:border-violet-500/50 transition">
-                                <svg class="w-4 h-4 shrink-0 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Галерея</span>
+                            <button type="button" data-action="new-meal-gallery" class="new-meal__source">
+                                <span class="new-meal__source-icon" aria-hidden="true">
+                                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                </span>
+                                <span class="new-meal__source-text">
+                                    <span class="new-meal__source-title">Галерея</span>
+                                    <span class="new-meal__source-sub">Выбрать из фото</span>
+                                </span>
                             </button>
                         </div>
 
                         <input type="file" id="new-meal-photo-input" accept="image/*" class="hidden" capture="environment">
 
                         <div>
-                            <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Тип приёма пищи</div>
-                            <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Выберите тип приёма пищи">
+                            <div id="new-meal-type-label" class="new-meal__label">Тип приёма пищи</div>
+                            <div class="new-meal__chips" role="group" aria-labelledby="new-meal-type-label">
                                 ${mealTypes.map((t) => `
                                     <button type="button" data-action="set-new-meal-type" data-type="${t.value}" aria-pressed="false"
-                                            class="new-meal-type-chip px-1 py-2 rounded-lg bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-violet-500/50 whitespace-nowrap text-center">
+                                            class="new-meal-type-chip">
                                         ${t.label}
                                     </button>
                                 `).join('')}
@@ -218,15 +228,22 @@ export const formComponents = {
                         </div>
 
                         <div>
-                            <label for="new-meal-notes" class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Комментарий к блюду</label>
-                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="w-full px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm resize-none focus:border-violet-500 focus:outline-none"></textarea>
+                            <label for="new-meal-date" class="new-meal__label">Дата приёма пищи</label>
+                            <input type="date" id="new-meal-date" value="${escapeHtml(selectedDate || todayISO)}" max="${escapeHtml(todayISO)}"
+                                   class="new-meal__input new-meal__date"/>
+                            <p class="new-meal__hint">Добавить можно только с фото — так ИИ посчитает КБЖУ.</p>
                         </div>
 
-                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="meal-add-pill btn-press w-full" disabled>
-                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+                        <div>
+                            <label for="new-meal-notes" class="new-meal__label">Комментарий к блюду <span class="new-meal__optional">необязательно</span></label>
+                            <textarea id="new-meal-notes" placeholder="Например: Творог 1%, без сахара" rows="2" class="new-meal__input new-meal__textarea"></textarea>
+                        </div>
+
+                        <button type="button" id="new-meal-submit" data-action="submit-new-meal" class="new-meal__submit btn-press" disabled>
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
                             <span>Отправить</span>
                         </button>
-                        </div>
+                    </div>
                 </div>
             </div>
 `;

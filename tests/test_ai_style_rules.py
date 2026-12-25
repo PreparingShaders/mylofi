@@ -206,7 +206,7 @@ def test_all_five_surfaces_carry_tones_and_keep_their_mandatory_rules():
     assert "Доброта 55/100" in summary
     assert "СТРОГО валидный JSON" in summary
     assert "НОЛЬ ЭМОДЗИ" in summary
-    assert "НИ ОДНОЙ ЦИФРЫ" in summary
+    assert "КОНКРЕТНЫЕ ЦИФРЫ ИЗ КОНТЕКСТА" in summary
     assert "ЧЕСТНОСТЬ" in summary
 
 

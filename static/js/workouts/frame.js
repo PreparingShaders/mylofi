@@ -6,10 +6,10 @@
  * Methods are mixed into the `Workouts` singleton, so the buttons can call
  * `app.openWorkoutRoute()` without importing the App module.
  */
-const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'records', 'exercise', 'program'];
+const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'history-stats', 'progress-details', 'records', 'exercise', 'program'];
 
 export const frameMethods = {
-    route: { view: 'home', id: null, exercise: null, scrollTo: null },
+    route: { view: 'home', id: null, exercise: null, backView: null, backId: null, scrollTo: null },
 
     normalizeRoute(route = {}) {
         let view = route.view;
@@ -41,6 +41,10 @@ export const frameMethods = {
         }
 
         // Canonicalise shorthand combinations.
+        if (view === 'history' && id === 'stats') {
+            view = 'history-stats';
+            id = null;
+        }
         if (view === 'templates' && id != null) view = 'template';
         if (view === 'history' && id != null) view = 'history-detail';
         if (view === 'exercise') {
@@ -48,11 +52,19 @@ export const frameMethods = {
             id = null;
         }
         if (!ROUTE_VIEWS.includes(view)) view = 'home';
+        const backView = route.backView && ROUTE_VIEWS.includes(route.backView)
+            ? route.backView
+            : null;
+        const backId = backView && route.backId != null && route.backId !== ''
+            ? route.backId
+            : null;
 
         return {
             view,
             id,
             exercise,
+            backView,
+            backId,
             scrollTo: route.scrollTo || null,
         };
     },
@@ -85,6 +97,7 @@ export const frameMethods = {
         // Drop any previous explorer map instance/listeners before replacing DOM.
         this.destroyHome?.();
         this.destroyMuscleHero?.();
+        this.destroyHistoryDetailMap?.();
         container.innerHTML = `
             <div class="workouts-page workouts-subscreen">
                 <div class="workouts-subscreen-head">

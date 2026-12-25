@@ -35,6 +35,7 @@ from app.services.workout import (
     complete_workout_session,
     create_session_set,
     create_workout_session,
+    delete_session_exercise,
     delete_workout_session,
     delete_workout_set,
     get_active_workout_session,
@@ -632,11 +633,37 @@ async def add_exercise_to_session_endpoint(
         exercise_data.target_duration_seconds,
         exercise_data.target_distance_m,
         exercise_data.superset_group,
+        exercise_data.exercise_type,
     )
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session not found, not active, or exercise not accessible",
+        )
+    return session
+
+
+@router.delete(
+    "/workouts/sessions/{session_id}/exercises/{exercise_id}",
+    response_model=WorkoutSessionResponse,
+)
+async def delete_session_exercise_endpoint(
+    session_id: int,
+    exercise_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete an exercise (and its sets) from an active workout session."""
+    try:
+        session = await delete_session_exercise(
+            db, current_user.id, session_id, exercise_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session or exercise not found",
         )
     return session
 
@@ -661,6 +688,7 @@ async def replace_session_exercise_endpoint(
             exercise_id,
             request.catalog_id,
             client_request_id=request.client_request_id,
+            exercise_type=request.exercise_type,
         )
     except ValueError as exc:
         raise HTTPException(

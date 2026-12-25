@@ -45,7 +45,9 @@ def _date_of(value: Any) -> Optional[date]:
 def base_weight_points_for_days(period_days: int) -> int:
     days = max(1, int(period_days))
     if days <= 7:
-        return 3
+        # A weekly report only needs a start and an end weighing: extra
+        # measurements are a bonus, not a requirement.
+        return 2
     if days <= 14:
         return 5
     if days <= 30:

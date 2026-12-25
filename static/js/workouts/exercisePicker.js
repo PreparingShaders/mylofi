@@ -15,7 +15,7 @@ import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
-import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, fitZonePreviewSvgs, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -82,7 +82,8 @@ export const ExercisePicker = {
         let showAllReplace = false;
         const baseTitle = title;
         this._closed = false;
-        this.selected = new Set(preSelected.map(e => String(e.id || e)));
+        // id -> chosen load type (null for ordinary single-mode rows).
+        this.selected = new Map(preSelected.map((e) => [String(e?.id ?? e), e?.selected_exercise_type || null]));
         this.onSelect = onSelect;
         this.onClose = onClose;
 
@@ -153,6 +154,39 @@ export const ExercisePicker = {
         const CATEGORY = (type) => (
             ['duration_only', 'duration_distance'].includes(type || 'weight_reps') ? 'cardio' : 'strength'
         );
+        const CARDIO_TYPES = new Set(['duration_only', 'duration_distance']);
+        const normalizeName = (name) => String(name || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+        const typesOf = (exercise) => {
+            const raw = Array.isArray(exercise?.exercise_types) && exercise.exercise_types.length
+                ? exercise.exercise_types
+                : [exercise?.exercise_type || 'weight_reps'];
+            return [...new Set(raw.map((type) => String(type || 'weight_reps')))];
+        };
+        const categoriesOf = (exercise) => new Set(typesOf(exercise).map(CATEGORY));
+        const modeTargetsOf = (exercise, type) => {
+            const modes = Array.isArray(exercise?.load_modes) ? exercise.load_modes : [];
+            const wanted = type || exercise?.exercise_type || 'weight_reps';
+            const mode = modes.find((entry) => (entry?.exercise_type || 'weight_reps') === wanted);
+            if (mode && Array.isArray(mode.muscle_targets)) return mode.muscle_targets;
+            if (!modes.length || wanted === (exercise?.exercise_type || 'weight_reps')) {
+                return targetsOfExercise(exercise);
+            }
+            return [];
+        };
+        // A picker result carries its chosen load type as the plain
+        // `exercise_type` + `muscle_targets` pair, so builders / active workout
+        // and offline helpers consume it exactly like an ordinary catalog row.
+        const withSelectedMode = (exercise, type) => {
+            const wanted = type || preferredTypeFor(exercise);
+            const modes = Array.isArray(exercise?.exercise_types) && exercise.exercise_types.length > 1;
+            if (!modes) return exercise;
+            return {
+                ...exercise,
+                exercise_type: wanted,
+                selected_exercise_type: wanted,
+                muscle_targets: modeTargetsOf(exercise, wanted),
+            };
+        };
         const targetsOfExercise = (exercise) => {
             if (Array.isArray(exercise?.muscle_targets) && exercise.muscle_targets.length) {
                 return exercise.muscle_targets;
@@ -161,16 +195,22 @@ export const ExercisePicker = {
                 try {
                     const parsed = JSON.parse(exercise.muscle_targets_json);
                     const list = Array.isArray(parsed) ? parsed : parsed?.targets;
-                    if (Array.isArray(list)) return list;
+                    if (Array.isArray(list) && list.length) return list;
                 } catch (error) {}
             }
             return [];
         };
+        const targetsForCategory = (exercise, category) => {
+            const type = typesOf(exercise).find((entry) => CATEGORY(entry) === category);
+            return type ? modeTargetsOf(exercise, type) : targetsOfExercise(exercise);
+        };
+        const sourceById = replaceMode && replaceExercise.catalog_id != null
+            ? allCatalogExercises.find((ex) => Number(ex.id) === Number(replaceExercise.catalog_id)) || null
+            : null;
         const sourceCatalogRow = replaceMode ? (
-            allCatalogExercises.find((ex) => (
-                (replaceExercise.catalog_id != null && Number(ex.id) === Number(replaceExercise.catalog_id))
-                || String(ex.name || '').trim().toLowerCase() === String(replaceExercise.name || '').trim().toLowerCase()
-            )) || null
+            sourceById
+            || allCatalogExercises.find((ex) => normalizeName(ex.name) === normalizeName(replaceExercise.name))
+            || null
         ) : null;
         const sourceTargets = replaceMode
             ? (targetsOfExercise(replaceExercise).length
@@ -188,13 +228,15 @@ export const ExercisePicker = {
             : null;
         const isRecommendedReplace = (ex) => {
             if (!replaceMode) return true;
-            if (replaceSourceCategory && CATEGORY(ex?.exercise_type) !== replaceSourceCategory) return false;
+            if (replaceSourceCategory && !categoriesOf(ex).has(replaceSourceCategory)) return false;
             if (!sourcePrimaryGroups.length) return false;
-            const primaryGroups = targetsOfExercise(ex)
+            const primaryGroups = targetsForCategory(ex, replaceSourceCategory)
                 .filter((t) => (t?.role || 'primary') === 'primary')
                 .map((t) => t?.muscle_group)
                 .filter(Boolean);
-            if (!primaryGroups.length && ex?.muscle_group) primaryGroups.push(ex.muscle_group);
+            if (!primaryGroups.length && ex?.muscle_group && ex.muscle_group !== 'cardio') {
+                primaryGroups.push(ex.muscle_group);
+            }
             return primaryGroups.some((g) => sourcePrimaryGroups.includes(g));
         };
         const selectedGroupsLabel = (list) => list
@@ -202,7 +244,7 @@ export const ExercisePicker = {
             .join(' / ');
         if (replaceMode) {
             const excluded = new Set(
-                [replaceExercise.catalog_id, sourceCatalogRow?.id]
+                [replaceExercise.catalog_id, sourceById?.id]
                     .filter((id) => id != null)
                     .map((id) => String(id))
             );
@@ -214,8 +256,24 @@ export const ExercisePicker = {
         );
         const matchesReplaceQuery = (ex) => {
             if (!replaceMode) return true;
-            if (replaceSourceCategory && CATEGORY(ex?.exercise_type) !== replaceSourceCategory) return false;
+            if (replaceSourceCategory && !categoriesOf(ex).has(replaceSourceCategory)) return false;
             return true;
+        };
+        // Which load mode a hybrid row should use by default in this picker
+        // context: replacement keeps the source category, body-map filtering
+        // targets strength muscles, otherwise the catalog's primary mode.
+        const preferredTypeFor = (ex) => {
+            const types = typesOf(ex);
+            if (types.length <= 1) return types[0] || 'weight_reps';
+            if (replaceMode && replaceSourceCategory) {
+                const compatible = types.find((type) => CATEGORY(type) === replaceSourceCategory);
+                if (compatible) return compatible;
+            }
+            if (mode === 'map' && mapHasTarget() && mapTarget.group !== 'cardio') {
+                const strength = types.find((type) => !CARDIO_TYPES.has(type));
+                if (strength) return strength;
+            }
+            return types.includes(ex?.exercise_type) ? ex.exercise_type : types[0];
         };
 
         if (mapTarget.region && !mapTarget.group) {
@@ -318,8 +376,17 @@ export const ExercisePicker = {
             return '';
         };
 
-        const exerciseTileHtml = (ex, showGroup, matchedTarget = null, options = {}) => {
-            const isSelected = this.selected.has(String(ex.id));
+        const exerciseTileHtml = (ex, showGroup, targetOptions = null, options = {}) => {
+            const id = String(ex.id);
+            const types = typesOf(ex);
+            const isHybrid = types.length > 1;
+            const isSelected = this.selected.has(id);
+            const storedType = isSelected ? this.selected.get(id) : null;
+            const activeType = types.includes(storedType) ? storedType : preferredTypeFor(ex);
+            const displayEx = withSelectedMode(ex, activeType);
+            const modeTargets = Array.isArray(displayEx.muscle_targets) ? displayEx.muscle_targets : [];
+            const matchProbe = modeTargets.length ? displayEx : { ...displayEx, load_modes: [] };
+            const matchedTarget = targetOptions ? getMatchedTarget(matchProbe, targetOptions) : null;
             const matchedRole = matchedTarget?.role || null;
             const regionText = matchedTarget?.region && !options.hideRegion
                 ? (meta.muscle_regions?.[matchedTarget.region]?.label || '')
@@ -330,16 +397,16 @@ export const ExercisePicker = {
             if (matchedRole && !options.hideRole) {
                 metaParts.push(`<span class="ep-meta-role ep-meta-role--${matchedRole}" title="${roleHint(matchedRole)}">${roleLabel(matchedRole)}</span>`);
             }
-            if (showGroup) metaParts.push(`<span>${groupLabel(ex.muscle_group)}</span>`);
+            if (showGroup && !isHybrid) metaParts.push(`<span>${groupLabel(ex.muscle_group)}</span>`);
             metaParts.push(`<span>${this.escapeHtml(meta.equipment?.[ex.equipment] || ex.equipment)}</span>`);
             if (regionText) metaParts.push(`<span>${this.escapeHtml(regionText)}</span>`);
             const metaHtml = metaParts.join('<span class="ep-meta-sep" aria-hidden="true">·</span>');
-            const zonePreview = exerciseZonePreviewHtml(ex, meta, {
+            const zonePreview = exerciseZonePreviewHtml(displayEx, meta, {
                 matchedTarget,
                 className: 'ep-exercise-zone',
                 gender: mapGender,
             });
-            const hasSecondary = targetsOfExercise(ex).some((target) => target?.role === 'secondary');
+            const hasSecondary = modeTargets.some((target) => target?.role === 'secondary');
             const legendHtml = zonePreview ? `
                 <div class="ep-zone-legend" aria-hidden="true">
                     <span class="ep-zone-legend__item"><span class="ep-zone-legend__dot ep-zone-legend__dot--primary"></span>Основные</span>
@@ -348,27 +415,46 @@ export const ExercisePicker = {
             ` : '';
             let replaceWarning = '';
             if (replaceMode && !isRecommendedReplace(ex)) {
-                const exPrimaryTargets = targetsOfExercise(ex);
+                const exPrimaryTargets = targetsForCategory(ex, replaceSourceCategory);
                 const exGroups = [...new Set((exPrimaryTargets.length
                     ? exPrimaryTargets.filter((t) => (t?.role || 'primary') === 'primary').map((t) => t?.muscle_group)
-                    : [ex.muscle_group]).filter(Boolean))];
+                    : (ex.muscle_group && ex.muscle_group !== 'cardio' ? [ex.muscle_group] : [])).filter(Boolean))];
                 if (exGroups.length) {
                     replaceWarning = `<div class="ep-replace-warning">Цель изменится: ${this.escapeHtml(selectedGroupsLabel(sourcePrimaryGroups) || '—')} → ${this.escapeHtml(selectedGroupsLabel(exGroups))}</div>`;
                 }
             }
+            const modesHtml = isHybrid ? `
+                <div class="ep-exercise-modes" role="group" aria-label="Тип нагрузки: ${this.escapeHtml(ex.name)}">
+                    <span class="ep-exercise-modes__label">Тип нагрузки</span>
+                    ${types.map((type) => {
+                        const active = type === activeType;
+                        const incompatible = replaceMode && replaceSourceCategory && CATEGORY(type) !== replaceSourceCategory;
+                        return `
+                            <button type="button"
+                                    class="ep-mode-chip${active ? ' is-active' : ''}"
+                                    data-ep-mode-choice="${this.escapeHtml(type)}"
+                                    data-ex-id="${ex.id}"
+                                    aria-pressed="${active}"
+                                    ${incompatible ? `disabled title="Недоступно при замене упражнения этого типа"` : ''}>
+                                ${CARDIO_TYPES.has(type) ? 'Кардио' : 'Сила'}
+                            </button>
+                        `;
+                    }).join('')}
+                </div>
+            ` : '';
             return `
-                <button type="button"
-                        data-ex-id="${ex.id}"
-                        aria-pressed="${isSelected}"
-                        class="ep-exercise-card glass rounded-2xl p-3.5 text-left btn-press transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}">
-                    <div class="flex items-center gap-3">
+                <div class="ep-exercise-card glass rounded-2xl p-3.5 transition-all hover:scale-[1.01] ${isSelected ? 'ring-2 ring-lime-500 bg-lime-50 dark:bg-lime-900/20' : ''}"
+                     data-ex-id="${ex.id}">
+                    <button type="button"
+                            class="ep-exercise-card__main"
+                            aria-pressed="${isSelected}">
                         ${zonePreview}
-                        <div class="ep-exercise-body flex-1 min-w-0">
-                            <div class="ep-exercise-title font-semibold text-[15px] leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</div>
-                            ${metaHtml ? `<div class="ep-exercise-meta">${metaHtml}</div>` : ''}
+                        <span class="ep-exercise-body flex-1 min-w-0">
+                            <span class="block ep-exercise-title font-semibold text-[15px] leading-snug text-surface-900 dark:text-surface-50">${this.escapeHtml(ex.name)}</span>
+                            ${metaHtml ? `<span class="ep-exercise-meta">${metaHtml}</span>` : ''}
                             ${legendHtml}
                             ${replaceWarning}
-                        </div>
+                        </span>
                         ${multi ? `
                             <svg class="w-5 h-5 flex-shrink-0 ${isSelected ? 'text-lime-600 dark:text-lime-300' : 'text-surface-300 dark:text-surface-600'}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 ${isSelected
@@ -378,8 +464,9 @@ export const ExercisePicker = {
                         ` : `
                             <span class="text-base text-surface-400 dark:text-surface-500 flex-shrink-0" aria-hidden="true">⇢</span>
                         `}
-                    </div>
-                </button>
+                    </button>
+                    ${modesHtml}
+                </div>
             `;
         };
 
@@ -399,7 +486,7 @@ export const ExercisePicker = {
                 ${items.map((ex) => exerciseTileHtml(
                     ex,
                     showGroup,
-                    targetOptions ? getMatchedTarget(ex, targetOptions) : null,
+                    targetOptions,
                     options
                 )).join('')}
             </div>
@@ -816,6 +903,7 @@ export const ExercisePicker = {
             }
 
             listEl.innerHTML = html;
+            fitZonePreviewSvgs(listEl);
             updateFooter();
             renderModeChrome();
 
@@ -827,15 +915,31 @@ export const ExercisePicker = {
             }
         };
 
+        const handleModeChoice = (ex, type) => {
+            const types = typesOf(ex);
+            if (!ex || !types.includes(type)) return;
+            const id = String(ex.id);
+            if (this.multi) {
+                this.selected.set(id, type);
+                render();
+            } else {
+                close([withSelectedMode(ex, type)]);
+            }
+        };
+
         const handleSelect = (ex) => {
             const id = String(ex.id);
             if (this.multi) {
-                if (this.selected.has(id)) this.selected.delete(id);
-                else this.selected.add(id);
+                if (this.selected.has(id)) {
+                    this.selected.delete(id);
+                } else {
+                    this.selected.set(id, preferredTypeFor(ex));
+                }
                 render();
             } else {
-                // Single select - close immediately with the picked exercise.
-                close([ex]);
+                // Single select - close immediately with the picked exercise
+                // and its resolved load mode.
+                close([withSelectedMode(ex, preferredTypeFor(ex))]);
             }
         };
 
@@ -997,7 +1101,12 @@ export const ExercisePicker = {
 
         root.querySelector('#ep-select-btn')?.addEventListener('click', () => {
             if (this.selected.size === 0) return;
-            const selectedExercises = exercises.filter(ex => this.selected.has(String(ex.id)));
+            const selectedExercises = exercises
+                .filter(ex => this.selected.has(String(ex.id)))
+                .map(ex => withSelectedMode(
+                    ex,
+                    this.selected.get(String(ex.id)) || preferredTypeFor(ex),
+                ));
             close(selectedExercises);
         });
 
@@ -1142,13 +1251,20 @@ export const ExercisePicker = {
 
             const row = e.target.closest('[data-ex-id]');
             if (!row) return;
+            const modeBtn = e.target.closest('[data-ep-mode-choice]');
             const ex = exercises.find(item => String(item.id) === String(row.dataset.exId));
             if (!ex) return;
+            if (modeBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleModeChoice(ex, modeBtn.dataset.epModeChoice);
+                return;
+            }
             if (replaceMode && !isRecommendedReplace(ex)) {
-                const exTargets = targetsOfExercise(ex);
+                const exTargets = targetsForCategory(ex, replaceSourceCategory);
                 const exGroups = [...new Set((exTargets.length
                     ? exTargets.filter((t) => (t?.role || 'primary') === 'primary').map((t) => t?.muscle_group)
-                    : [ex.muscle_group]).filter(Boolean))];
+                    : (ex.muscle_group && ex.muscle_group !== 'cardio' ? [ex.muscle_group] : [])).filter(Boolean))];
                 const message = `Цель изменится: ${selectedGroupsLabel(sourcePrimaryGroups) || '—'} → ${selectedGroupsLabel(exGroups) || '—'}`;
                 if (typeof this.app?.showToast === 'function') this.app.showToast(message, 'info');
             }
@@ -1200,7 +1316,13 @@ export const ExercisePicker = {
 
         mountMapHeartSvg();
         render();
-        zonePreloadPromise = preloadMuscleZoneSvgs(exercises, meta, mapGender);
+        const zoneProbes = [];
+        for (const ex of exercises) {
+            for (const type of typesOf(ex)) {
+                zoneProbes.push({ ...ex, muscle_targets: modeTargetsOf(ex, type) });
+            }
+        }
+        zonePreloadPromise = preloadMuscleZoneSvgs(zoneProbes, meta, mapGender);
         zonePreloadPromise
             .then(() => { if (!this._closed) render(); })
             .catch(() => {});

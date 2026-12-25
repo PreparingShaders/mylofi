@@ -1035,6 +1035,99 @@ class RotatedRefreshToken(Base):
     )
 
 
+class AppSetting(Base):
+    """Global key/value settings controlled from the admin panel.
+
+    A tiny table on purpose: settings such as the seasonal New Year decoration
+    switch apply to every user and must survive restarts, while the rest of the
+    app remains schema-driven by user rows. Unknown keys are simply absent.
+    """
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class AICallLog(Base):
+    """One upstream model attempt made by the shared AI cascade.
+
+    Every model attempt is a row; the final attempt of a cascade walk (the one
+    that succeeded, or the last one that failed) additionally carries
+    ``total_ms`` and ``attempts_count`` so the admin panel can tell both "how
+    long did the winning model take" and "how long did the user wait end to
+    end". Rows of one cascade walk share ``trace_id``.
+
+    Written best-effort from the AI service: telemetry must never be the reason
+    an analysis fails, so a broken insert is swallowed and logged at debug.
+    """
+
+    __tablename__ = "ai_call_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    trace_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Short machine key: meal | daily_summary | synergy | workout_preview |
+    # workout_summary | workout_program (see app.services.ai_telemetry).
+    task: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    model: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False, default="gemini")
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    success: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # End-to-end cascade latency and attempt count, set on the final row only.
+    total_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    attempts_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    error_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    __table_args__ = (
+        Index("ix_ai_call_logs_task_created", "task", "created_at"),
+        Index("ix_ai_call_logs_model_created", "model", "created_at"),
+        Index("ix_ai_call_logs_success_created", "success", "created_at"),
+    )
+
+
+class ErrorLog(Base):
+    """Application, network and AI errors collected for the admin panel.
+
+    ``source`` separates where the failure happened (client browser, server
+    request handler, background job, AI cascade) and ``fingerprint`` groups
+    identical messages so the UI can show recurrence counts.
+    """
+
+    __tablename__ = "error_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="error")
+    kind: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    method: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    __table_args__ = (
+        Index("ix_error_logs_source_created", "source", "created_at"),
+        Index("ix_error_logs_fingerprint_created", "fingerprint", "created_at"),
+    )
+
+
 __all__ = [
     "User",
     "RefreshToken",
@@ -1061,4 +1154,7 @@ __all__ = [
     "Feedback",
     "FeedbackStatus",
     "FeedbackCategory",
+    "AppSetting",
+    "AICallLog",
+    "ErrorLog",
 ]

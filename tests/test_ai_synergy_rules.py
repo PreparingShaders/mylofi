@@ -552,6 +552,7 @@ async def test_aggregate_uses_per_day_averages_and_real_tonnage_trend():
         _Result(rows=[first, second]),   # workouts
         _Result(rows=ex_rows),           # exercise catalog
         _Result(rows=[]),                # body measurements
+        _Result(rows=[]),                # daily summaries
     )
 
     agg = await _aggregate_period_data(session, _agg_user(), window)
@@ -569,8 +570,17 @@ async def test_aggregate_uses_per_day_averages_and_real_tonnage_trend():
     assert work["tonnage_trend_pct"] == pytest.approx(50.0)
     # Only the weighted set's exercise carries volume.
     assert work["muscle_groups_hit"] == {"Грудь": 2, "Спина": 2, "Квадрицепс": 2}
-    # events + meals + workouts + catalog + measurements, no per-workout N+1.
-    assert len(session.statements) == 5
+    # events + meals + workouts + catalog + measurements + daily summaries,
+    # with no per-workout N+1.
+    assert len(session.statements) == 6
+    assert agg["daily_summaries"] == []
+    assert agg["workout_summaries"] == []
+    assert agg["summaries_used"] == {
+        "daily": 0,
+        "workouts": 0,
+        "days_with_meals": 2,
+        "valid_workouts": 2,
+    }
 
 
 @pytest.mark.asyncio
@@ -584,6 +594,7 @@ async def test_tonnage_trend_is_none_when_a_half_has_no_data():
         _Result(rows=[_meal(2, 500.0)]),
         _Result(rows=[first]),
         _Result(rows=[("Жим лёжа", "chest")]),
+        _Result(rows=[]),
         _Result(rows=[]),
     )
 
@@ -720,3 +731,130 @@ async def test_run_ai_synergy_force_throttled_when_recent(monkeypatch):
     result = await svc.run_ai_synergy(db, user, force=True)
     assert result == {"cached": True}
     assert cascade_calls["n"] == 0
+
+
+def test_preliminary_prompt_and_score_ceiling_are_conservative():
+    aggregated = _aggregated()
+    aggregated["period_summary"]["report_level"] = "preliminary"
+    prompt = build_synergy_prompt(user=_user(), aggregated=aggregated, avg_sleep_hours=7.5)
+    assert 'report_level = "preliminary"' in prompt
+    assert "предварительный отчёт" in prompt
+    assert _calibrate_synergy_score(9.4, aggregated) == 7.0
+
+
+def test_rate_limit_ignores_report_from_another_calendar_week():
+    current = PeriodWindow(date(2026, 12, 14), date(2026, 12, 20), 7, 0)
+    old_row = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=date(2026, 12, 7),
+        end_date=date(2026, 12, 13),
+        payload_json='{"report_level": "full"}',
+    )
+    same_row = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=date(2026, 12, 14),
+        end_date=date(2026, 12, 20),
+        payload_json='{"report_level": "full"}',
+    )
+    assert _check_synergy_rate_limit(old_row, window=current) is None
+    assert _check_synergy_rate_limit(same_row, window=current) is same_row
+
+
+@pytest.mark.asyncio
+async def test_run_ai_synergy_upgrades_preliminary_report_to_full(monkeypatch):
+    from app.services import ai_synergy_service as svc
+
+    current = PeriodWindow(date(2026, 12, 14), date(2026, 12, 20), 7, 0)
+    preliminary = SimpleNamespace(
+        created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        start_date=current.start_date,
+        end_date=current.end_date,
+        payload_json=json.dumps({"report_level": "preliminary", "cached": True}),
+    )
+    ready = SimpleNamespace(
+        status="ready",
+        readiness=100,
+        confidence=92,
+        report_level="full",
+        data_quality={},
+    )
+
+    async def fake_get_latest(
+        db, user_id, period_type, period_days=None, start_date=None, end_date=None
+    ):
+        return preliminary
+
+    async def fake_readiness(*args, **kwargs):
+        return ready
+
+    async def fake_aggregate(*args, **kwargs):
+        return _aggregated()
+
+    cascade_calls = {"n": 0}
+
+    async def fake_cascade(*args, **kwargs):
+        cascade_calls["n"] += 1
+        return _valid_synergy_payload()
+
+    async def fake_persist(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "compute_synergy_readiness", fake_readiness)
+    monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
+    monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
+    monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
+
+    result = await svc.run_ai_synergy(_Session(), _user(), window=current, force=False)
+    assert result["success"] is True
+    assert result["report_level"] == "full"
+    assert cascade_calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_aggregate_collects_daily_and_workout_summaries():
+    from app.services.ai_synergy_service import _aggregate_period_data
+
+    window = PeriodWindow(date(2026, 1, 1), date(2026, 1, 14), 14, 0)
+    day_summary = SimpleNamespace(
+        date=date(2026, 1, 2),
+        overall_score=8.1,
+        summary_text="Белка достаточно, жиров многовато.",
+        details_json=json.dumps({
+            "strengths": ["Белок в цели"],
+            "attention": ["Жиры выше нормы"],
+            "risks": [],
+            "next_step": "Убрать лишнее масло",
+        }),
+    )
+    workout = _workout(2, 10, "День 1", 100.0)
+    workout.ai_summary = "Хорошая силовая, но мало объёма на спину."
+    workout.ai_recommendations_json = json.dumps({
+        "overall_score": 7.4,
+        "highlights": ["Жим вырос"],
+        "recommendations": [{"title": "Спина", "text": "Добавить тягу"}],
+        "next_workout_focus": ["Тяга"],
+    })
+    session = _Session(
+        _Result(rows=[]),
+        _Result(rows=[_meal(2, 1500.0)]),
+        _Result(rows=[workout]),
+        _Result(rows=[("Жим лёжа", "chest")]),
+        _Result(rows=[]),
+        _Result(rows=[day_summary]),
+    )
+
+    agg = await _aggregate_period_data(session, _agg_user(), window)
+
+    assert agg["summaries_used"]["daily"] == 1
+    assert agg["summaries_used"]["workouts"] == 1
+    daily = agg["daily_summaries"][0]
+    assert daily["date"] == "2026-01-02"
+    assert daily["overall_score"] == 8.1
+    assert daily["strengths"] == ["Белок в цели"]
+    assert daily["next_step"] == "Убрать лишнее масло"
+    workout_item = agg["workout_summaries"][0]
+    assert workout_item["name"] == "День 1"
+    assert workout_item["overall_score"] == 7.4
+    assert workout_item["highlights"] == ["Жим вырос"]
+    assert workout_item["recommendations"][0]["title"] == "Спина"

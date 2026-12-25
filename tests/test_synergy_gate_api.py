@@ -19,6 +19,7 @@ from app.models import (
     WorkoutSet,
 )
 from app.services.nutrition import local_day_of, utcnow
+from app.services.synergy_readiness import build_period_window
 
 
 @pytest_asyncio.fixture
@@ -174,9 +175,8 @@ async def test_ready_preflight_generates_report_and_keeps_periods_separate(
 
     normal_user.is_premium = True
     normal_user.last_seen_at = utcnow()
-    today = local_day_of(utcnow(), 0)
-    start = today - timedelta(days=6)
-    days = [start + timedelta(days=i) for i in range(7)]
+    window = build_period_window(period_days=7, tz_offset_minutes=0, now=utcnow())
+    days = window.dates()
 
     for day in days:
         for _ in range(3):
@@ -254,6 +254,7 @@ async def test_ready_preflight_generates_report_and_keeps_periods_separate(
     payload = response.json()
     assert payload["status"] == "ready"
     assert payload["readiness"] == 100
+    assert payload["report_level"] == "full"
     assert payload["period_days"] == 7
     assert payload["weight"]["points"] == 3
     assert payload["data_quality"]["weight_intake_mismatch"] is False
@@ -280,9 +281,10 @@ async def test_ready_preflight_generates_report_and_keeps_periods_separate(
 async def test_readiness_paused_and_injury_flows(client, normal_user):
     normal_user.is_premium = True
     normal_user.last_seen_at = utcnow()
-    today = local_day_of(utcnow(), 0)
-    start = (today - timedelta(days=3)).isoformat()
-    end = today.isoformat()
+    window = build_period_window(period_days=7, tz_offset_minutes=0, now=utcnow())
+    # Pause four days of the seven-day report window: paused_sick_count*2 >= 7.
+    start = window.start_date.isoformat()
+    end = (window.start_date + timedelta(days=3)).isoformat()
 
     pause = await client.post(
         "/api/v1/ai/synergy/checkin",

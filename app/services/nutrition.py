@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
+from app.services.error_log import record_error_best_effort
 from app.services.limits import claim_meal_ai_reservation
 from app.services.nutrition_targets import calculate_reference_nutrient_targets
 
@@ -1398,6 +1399,12 @@ async def process_meal_photo_task(
                     _compress_image_for_ai, meal.photo_path
                 )
             except UnidentifiedImageError:
+                await record_error_best_effort(
+                    source="server",
+                    kind="meal_invalid_image",
+                    message="Не удалось прочитать загруженное фото",
+                    details={"meal_id": meal_id},
+                )
                 await mark_meal_failed(
                     db,
                     meal_id,
@@ -1522,11 +1529,29 @@ async def process_meal_photo_task(
             )
 
         except asyncio.TimeoutError:
+            await record_error_best_effort(
+                source="ai",
+                kind="meal_analysis_timeout",
+                message=f"Анализ фото превысил лимит {AI_TASK_TIMEOUT}s",
+                details={"meal_id": meal_id, "timeout_seconds": AI_TASK_TIMEOUT},
+            )
             await mark_meal_failed(db, meal_id, f"Timeout after {AI_TASK_TIMEOUT}s", "Анализ ИИ занял слишком много времени")
         except FileNotFoundError:
+            await record_error_best_effort(
+                source="server",
+                kind="meal_photo_missing",
+                message="Файл фото не найден на сервере",
+                details={"meal_id": meal_id},
+            )
             await mark_meal_failed(db, meal_id, "File not found", "Фото не найдено на сервере")
         except Exception as e:
             logger.exception(f"[AI Task] Meal {meal_id} failed: {e}")
+            await record_error_best_effort(
+                source="server",
+                kind="meal_analysis_failed",
+                message=f"{type(e).__name__}: {e}"[:2000],
+                details={"meal_id": meal_id, "exception": type(e).__name__},
+            )
             # The raw exception text goes to the logs only; the DB keeps a
             # generic message so a read of the row cannot leak internals.
             await mark_meal_failed(db, meal_id, STUCK_MEAL_ERROR, _user_facing_error(e))

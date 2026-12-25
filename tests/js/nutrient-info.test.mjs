@@ -32,6 +32,10 @@ test('macro ring labels and extra metrics carry info buttons', () => {
     for (const key of ['protein', 'fat', 'carbs']) {
         assert.match(ring, new RegExp(`data-nutrient-info="${key}"`));
     }
+    assert.doesNotMatch(ring, /nutrient-info-btn/);
+    assert.match(ring, /data-nutrient-info="protein"[^>]*>Белки<\/button>/);
+    assert.match(ring, /data-nutrient-info="fat"[^>]*>Жиры<\/button>/);
+    assert.match(ring, /data-nutrient-info="carbs"[^>]*>Углеводы<\/button>/);
 
     const extras = mixed.nutritionExtraMetrics(
         { fiber: 25, sugar: 30, sodium: 1500 },
@@ -40,7 +44,10 @@ test('macro ring labels and extra metrics carry info buttons', () => {
     for (const key of ['fiber', 'sugar', 'sodium']) {
         assert.match(extras, new RegExp(`data-nutrient-info="${key}"`));
     }
-    assert.match(extras, /class="nutrition-extras__label-text">Клетчатка</);
+    assert.doesNotMatch(extras, /nutrient-info-btn/);
+    assert.match(extras, /data-nutrient-info="fiber"[^>]*>Клетчатка<\/button>/);
+    assert.match(extras, /data-nutrient-info="sugar"[^>]*>Сахар<\/button>/);
+    assert.match(extras, /data-nutrient-info="sodium"[^>]*>Натрий<\/button>/);
 });
 
 test('tooltip content includes norm, sources and advice', () => {
@@ -57,5 +64,16 @@ test('tooltip content includes norm, sources and advice', () => {
 
 test('unknown nutrient key produces no tooltip markup', () => {
     assert.equal(mixed.nutrientInfoHtml('unknown'), '');
-    assert.equal(mixed.nutrientInfoButton('unknown'), '');
+    assert.equal(mixed.nutrientInfoTrigger('unknown', 'Неизвестно'), '');
+});
+
+test('extra nutrient footer keeps all three columns stable when a value is zero', () => {
+    const extras = mixed.nutritionExtraMetrics(
+        { fiber: 8, sugar: 0, sodium: 350 },
+        { target_calories: 3300, target_fiber_g: 46, target_sugar_g: 82, target_sodium_mg: 2000 },
+    );
+    assert.match(extras, /data-nutrient-info="fiber"/);
+    assert.match(extras, /data-nutrient-info="sugar"/);
+    assert.match(extras, /data-nutrient-info="sodium"/);
+    assert.equal((extras.match(/class="nutrition-extras__item"/g) || []).length, 3);
 });

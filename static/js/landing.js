@@ -1,23 +1,25 @@
 /**
  * Landing screen: the public marketing view shown when no live session exists.
  *
- * The showcase data, the per-chapter phone carousels, the public theme
- * switcher and the landing scroll-reveal / motion layer live here. Every
- * entry point takes the App instance because the landing root is cached on
- * `app.elements`, while the carousel, theme and motion state stays on this
- * module so it survives re-renders.
+ * The showcase data, the per-chapter phone swipe tracks, the hero phone swipe
+ * track, the public theme switcher and the landing scroll-reveal / motion
+ * layer live here. Every entry point takes the App instance because the
+ * landing root is cached on `app.elements`, while the swipe, theme and motion
+ * state stays on this module so it survives re-renders.
  */
 import { Theme } from './theme.js';
 
-// Screenshot assets — three (or four for workouts) slides per chapter.
-// Paths are theme-aware: `imageSrc` rewrites them to the Black or White set.
-// `alt` is meaningful per slide so the carousel reads as real product screens.
+// Screenshot assets — three slides for nutrition and synergy, five for
+// workouts (muscle hero map, active session, templates, progress metrics and
+// the AI workout breakdown). Paths are theme-aware: `imageSrc` rewrites them
+// to the Black or White set. `alt` is meaningful per slide so the swipe track
+// reads as real product screens.
 const SHOWCASE_IMAGES = [
     {
         folder: 'nutrition',
         alt: 'Дневник питания MyLofi',
         slides: [
-            { black: '1.webp', white: '1.webp', alt: 'Дневник питания: кольцо калорий и БЖУ, итоги дня и ИИ-Синергия' },
+            { black: '1.webp', white: '1.webp', alt: 'Дневник питания: кольцо калорий и БЖУ, итоги дня и ИИ-оценка' },
             { black: '2.webp', white: '2.webp', alt: 'Карточка блюда: фото, КБЖУ и вердикт ИИ-нутрициолога' },
             { black: '3.webp', white: '3.webp', alt: 'Итог дня от ИИ: оценка 8.8 из 10, что получилось и план на завтра' },
         ],
@@ -26,29 +28,43 @@ const SHOWCASE_IMAGES = [
         folder: 'workout',
         alt: 'Дневник тренировок MyLofi',
         slides: [
-            { black: '1.webp', white: '1.webp', alt: 'Тренировки: дневник недели, тоннаж и шаблоны' },
+            { black: '1.webp', white: '1.webp', alt: 'Карта мышц: нагрузка за неделю и быстрый старт тренировки' },
             { black: '2.webp', white: '2.webp', alt: 'Активная тренировка: подходы, вес, повторы, RPE и таймер отдыха' },
-            { black: '3.webp', white: '3.webp', alt: 'Прогресс: график тоннажа за неделю и личные рекорды' },
-            { black: '4.webp', white: '4.webp', alt: 'ИИ-разбор тренировки: оценка 8.6 из 10, нагрузка по группам и рекомендации' },
+            { black: '3.webp', white: '3.webp', alt: 'Шаблоны тренировок: готовые программы с упражнениями и стартом в один тап' },
+            { black: '4.webp', white: '4.webp', alt: 'Прогресс: баланс нагрузки, рост силы по упражнениям и личные рекорды' },
+            { black: '5.webp', white: '5.webp', alt: 'ИИ-разбор тренировки: оценка 8.6 из 10, выводы и советы тренера' },
         ],
     },
     {
         folder: 'sinergy',
         alt: 'ИИ-Синергия MyLofi',
         slides: [
-            { black: '1.webp', white: '1.webp', alt: 'ИИ-Синергия: отчёт за 7 дней с оценкой 8.6 из 10 и ключевыми выводами' },
+            { black: '1.webp', white: '1.webp', alt: 'ИИ-Синергия: отчёт за неделю с оценкой 8.6 из 10 и ключевыми выводами' },
             { black: '2.webp', white: '2.webp', alt: 'ИИ-Синергия: точки роста, факторы риска и рекомендации' },
             { black: '3.webp', white: '3.webp', alt: 'ИИ-Синергия: отчёт за 30 дней с динамикой веса и силовых' },
         ],
     },
 ];
 
-// Hero phone uses the best nutrition day screenshot (same asset as slide 1).
-const HERO_IMAGE = {
-    folder: 'nutrition',
-    slide: SHOWCASE_IMAGES[0].slides[0],
-    alt: 'Экран питания в MyLofi: кольцо калорий, БЖУ и ИИ-Синергия',
-};
+// Hero phone: the best nutrition day screen, the muscle hero map and the
+// 7-day AI synergy report — swiped left/right right inside the phone.
+const HERO_SLIDES = [
+    {
+        folder: 'nutrition',
+        slide: SHOWCASE_IMAGES[0].slides[0],
+        alt: 'Экран питания MyLofi: кольцо калорий, БЖУ и ИИ-оценка дня',
+    },
+    {
+        folder: 'workout',
+        slide: SHOWCASE_IMAGES[1].slides[0],
+        alt: 'Экран тренировок MyLofi: карта мышц и нагрузка за неделю',
+    },
+    {
+        folder: 'sinergy',
+        slide: SHOWCASE_IMAGES[2].slides[0],
+        alt: 'Экран ИИ-Синергии MyLofi: отчёт о питании и силовых с оценкой 8.6 из 10',
+    },
+];
 
 const showcaseChapters = [
     {
@@ -56,11 +72,11 @@ const showcaseChapters = [
         index: 0,
         tag: 'ПИТАНИЕ',
         title: 'Фото блюда — и КБЖУ уже в дневнике',
-        text: 'На фото блюда ИИ распознаёт состав, оценивает порцию и считает калории с белками, жирами и углеводами. Состав можно уточнить комментарием или поправить в пару касаний.',
+        text: 'На фото блюда ИИ распознаёт состав, оценивает порцию и считает калории с белками, жирами и углеводами. Состав можно уточнить комментарием или поправить в пару касаний — фото, вес и итог дня всегда под рукой.',
         points: [
-            'Калории, БЖУ и клетчатка — автоматически, без ручного поиска продуктов.',
-            'Вердикт ИИ-нутрициолога: что хорошо, а что стоит поправить.',
-            'Дневник по дням, неделям и месяцам с наглядными графиками.',
+            'Калории, БЖУ, клетчатка, сахар и натрий — автоматически, без ручного поиска продуктов.',
+            'Вердикт ИИ-нутрициолога: что получилось, а что стоит поправить в следующем приёме пищи.',
+            'Дневник по дням, неделям и месяцам с наглядными графиками и итогом дня от ИИ.',
         ],
         chips: [
             { text: '5 фото в день бесплатно' },
@@ -71,12 +87,12 @@ const showcaseChapters = [
         id: 'landing-workouts',
         index: 1,
         tag: 'ТРЕНИРОВКИ',
-        title: 'Рабочие веса, прогресс и история — под рукой',
-        text: 'Тренировка собирается из шаблона или каталога упражнений; подходы, вес и повторы записываются по ходу сессии. Приложение посчитает тоннаж, покажет личные рекорды и разберёт тренировку вместе с ИИ.',
+        title: 'От карты мышц до личного рекорда',
+        text: 'Живая карта мышц показывает нагрузку, восстановление и баланс за неделю. Шаблоны собирают тренировку в один тап, подходы и веса записываются по ходу сессии, а прогресс, тоннаж и личные рекорды всегда перед глазами.',
         points: [
-            'Подходы, повторы, RPE и таймер отдыха в одном экране.',
-            'Графики силы и тоннажа: видно, где растёт результат, а где начинается плато.',
-            'ИИ-план перед тренировкой и разбор после неё.',
+            'Карта мышц: видно, какие группы получили нагрузку, а какие ещё восстанавливаются.',
+            'Шаблоны, каталог упражнений, подходы, повторы, RPE и таймер отдыха в одном экране.',
+            'Графики силы и тоннажа, личные рекорды и ИИ-разбор тренировки после неё.',
         ],
         chips: [
             { text: 'Шаблоны и свои упражнения' },
@@ -92,7 +108,7 @@ const showcaseChapters = [
         points: [
             'Причинно-следственные связи между питанием, сном и силовыми.',
             'Понятные точки роста без общих советов.',
-            'Один сводный отчёт за 14, 30 дней или свой период.',
+            'Один сводный отчёт за неделю, 14, 30 дней или свой период.',
         ],
         badge: 'PRO · доступен',
         plannedNote: 'Возможности PRO:',
@@ -109,15 +125,15 @@ const beforeAfterRows = [
         after: 'Фото блюда → состав, вес и КБЖУ через ИИ',
     },
     {
-        before: 'Записи о весах теряются в заметках',
-        after: 'Журнал тренировок с весами, повторами и историей',
+        before: 'Записи о весах теряются в заметках и таблицах',
+        after: 'Карта мышц, шаблоны и журнал подходов в одном месте',
     },
     {
         before: 'Еда и спорт живут отдельно, выводов нет',
         after: 'ИИ-Синергия показывает, как рацион влияет на силовые',
     },
     {
-        before: 'Без интернета данных нет',
+        before: 'Без интернета данные теряются',
         after: 'Офлайн-режим и синхронизация при возвращении сети',
     },
 ];
@@ -127,19 +143,19 @@ const steps = [
         number: '01',
         icon: 'camera',
         title: 'Фото блюда',
-        text: 'Камера или галерея. Можно добавить комментарий: «без масла», «двойная порция» — ИИ учтёт детали.',
+        text: 'Камера или галерея. Комментарий вроде «без масла» или «двойная порция» поможет ИИ точнее оценить состав.',
     },
     {
         number: '02',
         icon: 'sparkles',
         title: 'Разбор от ИИ',
-        text: 'Калории, белки, жиры, углеводы и оценка качества блюда. Всё попадает в дневник автоматически.',
+        text: 'Калории, белки, жиры, углеводы, клетчатка и оценка качества блюда — всё само попадает в дневник.',
     },
     {
         number: '03',
         icon: 'chart',
         title: 'Динамика и выводы',
-        text: 'Графики питания, тоннаж и силовые, ИИ-выводы и подсказки, что скорректировать на следующей неделе.',
+        text: 'Карта мышц, графики тоннажа и силовых, ИИ-Синергия и подсказки, что скорректировать на следующей неделе.',
     },
 ];
 
@@ -179,6 +195,19 @@ const pricingTiers = [
     },
 ];
 
+// Three arc segments of the nutrition ring: mint, amber and cyan on a soft
+// graphite track. Used in the header, mobile header and splash screen.
+const LOGO_RING_PATHS = `
+    <circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="7"></circle>
+    <path d="M9.58 19.87A15 15 0 0 1 24.52 9.01" fill="none" stroke="#6ee7a8" stroke-width="7" stroke-linecap="round"></path>
+    <path d="M34.79 13.58A15 15 0 0 1 36.72 31.95" fill="none" stroke="#f6a04d" stroke-width="7" stroke-linecap="round"></path>
+    <path d="M27.63 38.55A15 15 0 0 1 10.76 31.04" fill="none" stroke="#5ec8e8" stroke-width="7" stroke-linecap="round"></path>
+`;
+
+const logoRing = (className = 'w-8 h-8') => `
+    <svg class="landing-logo-ring ${className}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${LOGO_RING_PATHS}</svg>
+`;
+
 const ICONS = {
     camera: `
         <path d="M4 8.5A2.5 2.5 0 016.5 6h1.2l.9-1.5h6.8l.9 1.5h1.2A2.5 2.5 0 0120 8.5v8A2.5 2.5 0 0117.5 19h-11A2.5 2.5 0 014 16.5v-8Z"/>
@@ -212,6 +241,10 @@ const ICONS = {
         <path d="M5 12.5a10 10 0 0114 0"/>
         <path d="M8.2 15.7a5.5 5.5 0 017.6 0"/>
         <circle cx="12" cy="19" r="1"/>`,
+    swipe: `
+        <path d="M4 12h16"/>
+        <path d="M8.5 8L4.5 12l4 4"/>
+        <path d="M15.5 8l4 4-4 4"/>`,
 };
 
 const icon = (name, className = 'h-5 w-5') => `
@@ -224,12 +257,12 @@ const prefersReducedMotion = () =>
     !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 export const Landing = {
-    state: { carousel: {}, theme: { mode: 'system', dark: false } },
+    state: { carousel: {}, hero: 0, theme: { mode: 'system', dark: false } },
     _themeListener: null,
     _carouselListener: null,
     _revealObserver: null,
     _motion: null,
-    _menuReturnFocus: null,
+    _swipes: [],
 
     render(app) {
         console.log('[Landing] Rendering landing...');
@@ -238,6 +271,7 @@ export const Landing = {
 
         this._clearReveal();
         this._clearMotion();
+        this._clearSwipes();
 
         root.innerHTML = `
             <div class="landing-page h-full w-full overflow-y-auto overflow-x-hidden">
@@ -250,8 +284,6 @@ export const Landing = {
                     </div>
 
                     ${this.renderHeader()}
-
-                    ${this.renderMobileMenu()}
 
                     <main class="relative z-10 flex-1 w-full">
                         ${this.renderHero()}
@@ -306,33 +338,32 @@ export const Landing = {
         `;
     },
 
-    renderHeader() {
-        const logo = `
-            <a href="#landing-hero" class="landing-logo flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-500/70" aria-label="MyLofi.live — на главную">
-                <span class="landing-logo-mark relative flex items-center justify-center w-10 h-10 rounded-xl">
-                    <svg class="w-5 h-5 text-lime-500 dark:text-lime-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8.4C11.2 7.3 9.8 6.9 8.6 7.4C6.4 8.2 4.9 10.2 4.9 12.6C4.9 16.4 7.4 19.7 10.2 20.3C11 20.5 11.8 20.2 12 19.6C12.2 20.2 13 20.5 13.8 20.3C16.6 19.7 19.1 16.4 19.1 12.6C19.1 10.2 17.6 8.2 15.4 7.4C14.2 6.9 12.8 7.3 12 8.4Z"></path>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8.4C12 7.3 12.1 6.3 12.3 5.5"></path>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12.4 5.7C12.9 4.1 14.6 3.2 16.3 3.6C15.9 5.2 14.5 6.3 12.9 6.2Z"></path>
-                    </svg>
-                    <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-500 animate-pulse-lime shadow-lg shadow-lime-500/50" aria-hidden="true"></span>
-                </span>
-                <span class="text-lg sm:text-xl font-bold tracking-tight text-surface-900 dark:text-zinc-100">MyLofi.live</span>
+    renderLogo(extraClass = '') {
+        return `
+            <a href="#landing-hero" class="landing-logo flex items-center gap-2.5 rounded-xl ${extraClass}" aria-label="MyLofi.live — на главную">
+                ${logoRing('w-8 h-8 sm:w-9 sm:h-9')}
+                <span class="landing-logo__text text-lg sm:text-xl font-bold tracking-tight text-surface-900 dark:text-zinc-100">MyLofi.live</span>
             </a>
         `;
+    },
+
+    renderHeader() {
+        const navLinks = [
+            { href: '#landing-nutrition', label: 'Питание' },
+            { href: '#landing-workouts', label: 'Тренировки' },
+            { href: '#landing-ai-synergy', label: 'ИИ-Синергия' },
+            { href: '#landing-pricing', label: 'Тарифы' },
+        ];
 
         return `
             <header class="landing-header sticky top-0 z-40" data-landing-header>
-                <div class="max-w-6xl mx-auto w-full px-5 sm:px-6">
-                    <div class="flex items-center justify-between h-16 gap-3">
-                        ${logo}
+                <div class="max-w-6xl mx-auto w-full px-4 sm:px-6">
+                    <div class="landing-desktop-head items-center justify-between h-16 gap-3">
+                        ${this.renderLogo()}
 
-                        <div class="hidden lg:flex items-center gap-2">
+                        <div class="flex items-center gap-2">
                             <nav class="landing-nav flex items-center gap-0.5 mr-1" aria-label="Разделы лендинга">
-                                <a href="#landing-nutrition" class="landing-nav__link">Питание</a>
-                                <a href="#landing-workouts" class="landing-nav__link">Тренировки</a>
-                                <a href="#landing-ai-synergy" class="landing-nav__link">ИИ-Синергия</a>
-                                <a href="#landing-pricing" class="landing-nav__link">Тарифы</a>
+                                ${navLinks.map(link => `<a href="${link.href}" class="landing-nav__link">${link.label}</a>`).join('')}
                             </nav>
                             ${this.themeSwitcher('landing-theme')}
                             <button type="button" data-action="open-feedback-modal" data-category="question" class="landing-btn landing-btn--ghost landing-btn--sm">
@@ -345,16 +376,35 @@ export const Landing = {
                                 Начать
                             </button>
                         </div>
+                    </div>
 
-                        <button type="button" data-action="toggle-landing-menu" aria-label="Открыть меню" aria-expanded="false" aria-controls="landing-menu-panel"
-                                class="landing-menu-toggle lg:hidden w-11 h-11 flex items-center justify-center rounded-xl border border-surface-200 dark:border-zinc-800 text-surface-600 dark:text-zinc-300 hover:text-lime-600 dark:hover:text-lime-400 transition-colors">
-                            <svg class="landing-menu-icon-bars w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h16"></path>
-                            </svg>
-                            <svg class="landing-menu-icon-close w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
-                            </svg>
-                        </button>
+                    <!-- Mobile / tablet header: always expanded instead of a collapsed burger menu -->
+                    <div class="landing-mobile-head lg:hidden" data-landing-mobile-head>
+                        <div class="landing-mobile-head__top">
+                            ${this.renderLogo('landing-logo--compact')}
+                            <div class="landing-mobile-head__tools">
+                                <button type="button" data-action="open-feedback-modal" data-category="question"
+                                        aria-label="Обратная связь" title="Обратная связь"
+                                        class="landing-mobile-icon-btn">
+                                    ${icon('feedback', 'w-[18px] h-[18px]')}
+                                </button>
+                                ${this.themeSwitcher('landing-theme-mobile')}
+                            </div>
+                        </div>
+
+                        <nav class="landing-mobile-nav" aria-label="Разделы лендинга">
+                            ${navLinks.map(link => `<a href="${link.href}" class="landing-mobile-nav__link">${link.label}</a>`).join('')}
+                        </nav>
+
+                        <div class="landing-mobile-head__cta">
+                            <button type="button" data-action="show-auth" class="landing-btn landing-btn--secondary landing-btn--sm landing-mobile-head__login">
+                                Войти
+                            </button>
+                            <button type="button" data-action="show-register" class="landing-btn landing-btn--primary landing-btn--sm landing-mobile-head__register">
+                                Начать бесплатно
+                                ${icon('arrowRight', 'w-4 h-4 landing-btn__arrow')}
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div class="landing-progress" aria-hidden="true"><div class="landing-progress__bar" data-landing-progress></div></div>
@@ -362,56 +412,17 @@ export const Landing = {
         `;
     },
 
-    renderMobileMenu() {
-        const linkClass = 'landing-menu__link flex items-center min-h-[48px] px-4 py-3 rounded-xl text-sm font-medium text-surface-600 dark:text-zinc-300 hover:text-surface-900 dark:hover:text-zinc-100 hover:bg-surface-100 dark:hover:bg-zinc-900 transition-colors';
-        return `
-            <div data-landing-menu class="lg:hidden" aria-hidden="true">
-                <div data-landing-menu-backdrop data-action="close-landing-menu" class="landing-menu-backdrop fixed inset-0 z-40" aria-hidden="true"></div>
-                <div id="landing-menu-panel" data-landing-menu-panel role="dialog" aria-modal="true" aria-label="Меню" aria-hidden="true"
-                     class="landing-menu fixed left-0 right-0 top-0 z-50 pt-safe-top">
-                    <div class="flex items-center justify-between h-16 px-5 sm:px-6">
-                        <span class="text-lg font-bold text-surface-900 dark:text-zinc-100">MyLofi.live</span>
-                        <button type="button" data-action="close-landing-menu" aria-label="Закрыть меню"
-                                class="w-11 h-11 flex items-center justify-center rounded-xl border border-surface-200 dark:border-zinc-800 text-surface-500 dark:text-zinc-300 hover:text-lime-600 dark:hover:text-lime-400 transition-colors">
-                            ${icon('close', 'w-5 h-5')}
-                        </button>
-                    </div>
-                    <nav class="px-5 sm:px-6 pb-6 flex flex-col gap-1" aria-label="Мобильная навигация">
-                        <a data-action="close-landing-menu" href="#landing-nutrition" class="${linkClass}">Питание</a>
-                        <a data-action="close-landing-menu" href="#landing-workouts" class="${linkClass}">Тренировки</a>
-                        <a data-action="close-landing-menu" href="#landing-ai-synergy" class="${linkClass}">ИИ-Синергия</a>
-                        <a data-action="close-landing-menu" href="#landing-pricing" class="${linkClass}">Тарифы</a>
-                        <button type="button" data-action="open-feedback-modal" data-category="question" class="${linkClass} w-full text-left">
-                            Обратная связь
-                        </button>
-                        <div class="flex items-center justify-between gap-3 px-1 py-2.5">
-                            <span class="text-xs font-semibold uppercase tracking-wider text-surface-500 dark:text-zinc-400">Тема</span>
-                            ${this.themeSwitcher('landing-theme-mobile')}
-                        </div>
-                        <div class="h-px bg-surface-200 dark:bg-zinc-800 my-2"></div>
-                        <button type="button" data-action="show-auth" class="landing-btn landing-btn--secondary w-full">
-                            Войти
-                        </button>
-                        <button type="button" data-action="show-register" class="landing-btn landing-btn--primary w-full">
-                            Начать бесплатно
-                        </button>
-                    </nav>
-                </div>
-            </div>
-        `;
-    },
-
     sectionHeading({ eyebrow, title, subtitle, id }) {
         return `
             <div class="landing-section-head text-center mb-12 sm:mb-16">
                 <span class="landing-eyebrow" data-reveal="fade">${eyebrow}</span>
-                <h2 id="${id}-title" class="landing-section-title" data-reveal="fade" style="--reveal-delay:70ms">${title}</h2>
-                ${subtitle ? `<p class="landing-section-sub" data-reveal="fade" style="--reveal-delay:140ms">${subtitle}</p>` : ''}
+                <h2 id="${id}-title" class="landing-section-title" data-reveal="fade" style="--reveal-delay:120ms">${title}</h2>
+                ${subtitle ? `<p class="landing-section-sub" data-reveal="fade" style="--reveal-delay:240ms">${subtitle}</p>` : ''}
             </div>
         `;
     },
 
-    phoneFrame(screenMarkup) {
+    phoneFrame(screenMarkup, { label = 'Скриншоты приложения', viewportClass = '' } = {}) {
         const statusIcons = `
             <span class="landing-phone-status__icons" aria-hidden="true">
                 <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true">
@@ -447,7 +458,8 @@ export const Landing = {
                                 <span class="landing-phone-status__island"></span>
                                 ${statusIcons}
                             </div>
-                            <div class="landing-phone-viewport">
+                            <div class="landing-phone-viewport ${viewportClass}" data-swipe-viewport tabindex="0" role="group"
+                                 aria-roledescription="карусель" aria-label="${label}">
                                 ${screenMarkup}
                             </div>
                         </div>
@@ -457,8 +469,41 @@ export const Landing = {
         `;
     },
 
+    swipeControls({ key, count, labels, hint = 'листайте свайпом', action = null, chapter = null }) {
+        const actionName = action || `${key}-slide-dot`;
+        const controlsAttr = chapter != null
+            ? `data-carousel-controls="${chapter}"`
+            : `data-swipe-controls="${key}"`;
+        const counterAttr = chapter != null
+            ? `data-carousel-counter="${chapter}"`
+            : `data-swipe-counter="${key}"`;
+        const chapterAttr = chapter != null ? ` data-chapter="${chapter}"` : '';
+        const dots = Array.from({ length: count }, (_, i) => `
+            <button type="button" data-action="${actionName}"${chapterAttr} data-slide="${i}"
+                    aria-label="${labels[i] || `Слайд ${i + 1} из ${count}`}" aria-pressed="${i === 0}"
+                    class="landing-carousel-dot ${i === 0 ? 'is-active-dot' : ''}">
+                <span class="landing-carousel-dot__inner" aria-hidden="true"></span>
+            </button>
+        `).join('');
+
+        return `
+            <div class="landing-swipe-controls" ${controlsAttr}>
+                <div class="landing-carousel-dots" role="group" aria-label="Слайды">
+                    ${dots}
+                </div>
+                <span class="landing-swipe-hint" aria-hidden="true">${icon('swipe', 'w-3.5 h-3.5')}${hint}</span>
+                <span class="landing-carousel-counter tabular-nums" ${counterAttr} aria-live="polite">1 / ${count}</span>
+            </div>
+        `;
+    },
+
     renderHero() {
-        const heroSrc = this.imageSrc(HERO_IMAGE.folder, HERO_IMAGE.slide);
+        const heroSlides = HERO_SLIDES.map((item, i) => `
+            <img data-hero-slide="${i}" src="${this.imageSrc(item.folder, item.slide)}" alt="${item.alt}"
+                 class="landing-phone-screen landing-hero-screen" width="780" height="1695" decoding="async"
+                 draggable="false" ${i === 0 ? 'fetchpriority="high"' : ''} ${i === 0 ? '' : 'aria-hidden="true"'} />
+        `).join('');
+
         return `
             <section id="landing-hero" class="landing-hero landing-section relative max-w-6xl mx-auto w-full px-5 sm:px-6 pt-10 sm:pt-16 lg:pt-20 pb-14 sm:pb-20 lg:pb-24">
                 <div class="grid lg:grid-cols-12 gap-12 lg:gap-8 items-center">
@@ -467,13 +512,13 @@ export const Landing = {
                             ${icon('sparkles', 'w-3.5 h-3.5')}
                             Питание + тренировки + ИИ
                         </span>
-                        <h1 class="landing-hero__title" data-hero-anim style="--hero-delay:60ms">
+                        <h1 class="landing-hero__title" data-hero-anim style="--hero-delay:100ms">
                             Форма — в цифрах,<br class="hidden sm:block"> а не в догадках
                         </h1>
-                        <p class="landing-hero__sub" data-hero-anim style="--hero-delay:140ms">
-                            Фото блюда — и ИИ посчитает калории и БЖУ. Записанные подходы покажут, как растут силовые. Один сервис вместо блокнота, таблиц и калькулятора.
+                        <p class="landing-hero__sub" data-hero-anim style="--hero-delay:230ms">
+                            Фото блюда — и ИИ посчитает калории и БЖУ. Подходы, веса и карта мышц покажут, как растут силовые. Один сервис вместо блокнота, таблиц и калькулятора.
                         </p>
-                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 sm:gap-4" data-hero-anim style="--hero-delay:220ms">
+                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 sm:gap-4" data-hero-anim style="--hero-delay:360ms">
                             <button type="button" data-action="show-register" class="landing-btn landing-btn--primary landing-btn--lg">
                                 Начать бесплатно
                                 ${icon('arrowRight', 'w-4 h-4 landing-btn__arrow')}
@@ -482,55 +527,62 @@ export const Landing = {
                                 Уже есть аккаунт
                             </button>
                         </div>
-                        <p class="landing-hero__trust" data-hero-anim style="--hero-delay:290ms">
+                        <p class="landing-hero__trust" data-hero-anim style="--hero-delay:470ms">
                             Бесплатно · Без карты · Работает офлайн
                         </p>
-                        <div class="landing-hero__chips flex flex-wrap items-center justify-center lg:justify-start gap-2" data-hero-anim style="--hero-delay:350ms">
+                        <div class="landing-hero__chips flex flex-wrap items-center justify-center lg:justify-start gap-2" data-hero-anim style="--hero-delay:560ms">
                             <span class="landing-chip">${icon('camera', 'w-3.5 h-3.5')}Фото → КБЖУ за секунды</span>
-                            <span class="landing-chip">${icon('dumbbell', 'w-3.5 h-3.5')}Дневник тренировок</span>
+                            <span class="landing-chip">${icon('dumbbell', 'w-3.5 h-3.5')}Карта мышц и тренировки</span>
                             <span class="landing-chip">${icon('sparkles', 'w-3.5 h-3.5')}ИИ-Синергия</span>
                         </div>
                     </div>
 
-                    <div class="lg:col-span-5" data-hero-anim style="--hero-delay:240ms">
+                    <div class="lg:col-span-5" data-hero-anim style="--hero-delay:300ms">
                         <div class="landing-phone-stage landing-phone-stage--hero">
                             <div class="landing-phone-halo" aria-hidden="true"></div>
                             <div class="landing-phone-dots" aria-hidden="true"></div>
                             <div class="landing-phone-tilt">
                                 ${this.phoneFrame(`
-                                    <img data-hero-image src="${heroSrc}" alt="${HERO_IMAGE.alt}"
-                                         class="landing-showcase-screen landing-phone-screen landing-phone-parallax landing-hero-screen is-active"
-                                         width="780" height="1695" decoding="async" fetchpriority="high" />
-                                `)}
+                                    <div class="landing-phone-track" data-track="hero">
+                                        ${heroSlides}
+                                    </div>
+                                `, { label: 'Экраны MyLofi: питание, тренировки и ИИ-Синергия — листайте свайпом', viewportClass: 'landing-phone-viewport--hero' })}
                             </div>
 
                             <div class="landing-float-card landing-float-card--one" aria-hidden="true">
                                 <span class="landing-float-card__icon">${icon('camera', 'w-4 h-4')}</span>
                                 <span class="landing-float-card__body">
-                                    <span class="landing-float-card__value">520 ккал · белок 28 г</span>
+                                    <span class="landing-float-card__value">580 ккал · белок 46 г</span>
                                     <span class="landing-float-card__label">Обед распознан по фото</span>
                                 </span>
                             </div>
                             <div class="landing-float-card landing-float-card--two" aria-hidden="true">
                                 <span class="landing-float-card__icon">${icon('dumbbell', 'w-4 h-4')}</span>
                                 <span class="landing-float-card__body">
-                                    <span class="landing-float-card__value">Жим лёжа +5 кг</span>
-                                    <span class="landing-float-card__label">Личный рекорд за месяц</span>
+                                    <span class="landing-float-card__value">Жим лёжа 85 кг × 8</span>
+                                    <span class="landing-float-card__label">Новый личный рекорд</span>
                                 </span>
                             </div>
                             <div class="landing-float-card landing-float-card--three" aria-hidden="true">
                                 <span class="landing-float-card__icon">${icon('sparkles', 'w-4 h-4')}</span>
                                 <span class="landing-float-card__body">
-                                    <span class="landing-float-card__value">ИИ-разбор: 8/10</span>
+                                    <span class="landing-float-card__value">ИИ-разбор: 8.6/10</span>
                                     <span class="landing-float-card__label">Питание и силовые</span>
                                 </span>
                             </div>
                         </div>
 
+                        ${this.swipeControls({
+                            key: 'hero',
+                            count: HERO_SLIDES.length,
+                            labels: HERO_SLIDES.map(item => item.alt),
+                            hint: 'листайте экраны свайпом',
+                        })}
+
                         <div class="landing-hero-mobile-chips sm:hidden" aria-hidden="true">
-                            <span class="landing-chip">520 ккал · белок 28 г</span>
-                            <span class="landing-chip">Жим лёжа +5 кг</span>
-                            <span class="landing-chip">ИИ-разбор: 8/10</span>
+                            <span class="landing-chip">580 ккал · белок 46 г</span>
+                            <span class="landing-chip">Жим лёжа 85 кг × 8</span>
+                            <span class="landing-chip">ИИ-разбор: 8.6/10</span>
                         </div>
                     </div>
                 </div>
@@ -555,7 +607,7 @@ export const Landing = {
                         </div>
                         <ul class="landing-compare__list">
                             ${beforeAfterRows.map((row, i) => `
-                                <li class="landing-compare__row landing-compare__row--before" data-reveal="fade" style="--reveal-delay:${i * 70}ms">
+                                <li class="landing-compare__row landing-compare__row--before" data-reveal="fade" style="--reveal-delay:${i * 110}ms">
                                     <span class="landing-compare__marker landing-compare__marker--before" aria-hidden="true"></span>
                                     <span>${row.before}</span>
                                 </li>
@@ -570,7 +622,7 @@ export const Landing = {
                         </div>
                         <ul class="landing-compare__list">
                             ${beforeAfterRows.map((row, i) => `
-                                <li class="landing-compare__row landing-compare__row--after" data-reveal="fade" style="--reveal-delay:${i * 70}ms">
+                                <li class="landing-compare__row landing-compare__row--after" data-reveal="fade" style="--reveal-delay:${140 + i * 110}ms">
                                     <span class="landing-compare__marker landing-compare__marker--after" aria-hidden="true">${icon('check', 'w-3.5 h-3.5')}</span>
                                     <span>${row.after}</span>
                                 </li>
@@ -594,7 +646,7 @@ export const Landing = {
                 <div class="landing-steps-grid relative grid md:grid-cols-3 gap-4 sm:gap-6">
                     <div class="landing-steps-connector" data-reveal="line" aria-hidden="true"></div>
                     ${steps.map((step, i) => `
-                        <article class="landing-card landing-step" data-reveal="fade" style="--reveal-delay:${i * 100}ms">
+                        <article class="landing-card landing-step" data-reveal="fade" style="--reveal-delay:${i * 150}ms">
                             <div class="landing-step__top">
                                 <span class="landing-step__number" aria-hidden="true">${step.number}</span>
                                 <span class="landing-step__icon" aria-hidden="true">${icon(step.icon, 'w-5 h-5')}</span>
@@ -614,8 +666,8 @@ export const Landing = {
         const slides = getChapterSlides(chapterIndex);
         return slides.map((slide, i) => `
             <img data-chapter="${chapterIndex}" data-slide="${i}" src="${this.imageSrc(chapter.folder, slide)}"
-                 alt="${slide.alt || chapter.alt}"
-                 class="landing-showcase-screen landing-phone-screen landing-phone-parallax absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ease-in-out ${i === 0 ? 'opacity-100 is-active' : 'opacity-0 pointer-events-none'}"
+                 alt="${slide.alt || chapter.alt}" draggable="false"
+                 class="landing-phone-screen landing-showcase-screen"
                  width="780" height="1695" decoding="async" loading="lazy"
                  ${i === 0 ? '' : 'aria-hidden="true"'} />
         `).join('');
@@ -623,36 +675,19 @@ export const Landing = {
 
     chapterBlock(chapter) {
         const chapterIndex = chapter.index;
-        const totalSlides = getChapterSlides(chapterIndex).length;
+        const slides = getChapterSlides(chapterIndex);
+        const totalSlides = slides.length;
         const hasMultiple = totalSlides > 1;
         const isMirrored = chapter.index % 2 === 1;
 
-        const dots = hasMultiple
-            ? Array.from({ length: totalSlides }, (_, i) => `
-                <button type="button" data-action="chapter-carousel-dot" data-chapter="${chapterIndex}" data-slide="${i}"
-                        aria-label="Скриншот ${i + 1} из ${totalSlides}" aria-pressed="${i === 0}"
-                        class="landing-carousel-dot ${i === 0 ? 'is-active-dot' : ''}">
-                    <span class="landing-carousel-dot__inner" aria-hidden="true"></span>
-                </button>
-            `).join('')
-            : '';
-
-        const controls = hasMultiple ? `
-            <div class="landing-carousel-controls" data-carousel-controls="${chapterIndex}">
-                <button type="button" data-action="chapter-carousel-prev" data-chapter="${chapterIndex}" aria-label="Предыдущий скриншот" disabled
-                        class="landing-carousel-arrow chapter-carousel-prev">
-                    ${icon('arrowLeft', 'w-4 h-4')}
-                </button>
-                <div class="landing-carousel-dots" role="group" aria-label="Слайды главы ${chapterIndex + 1}">
-                    ${dots}
-                </div>
-                <span class="landing-carousel-counter tabular-nums" data-carousel-counter="${chapterIndex}" aria-live="polite">1 / ${totalSlides}</span>
-                <button type="button" data-action="chapter-carousel-next" data-chapter="${chapterIndex}" aria-label="Следующий скриншот"
-                        class="landing-carousel-arrow chapter-carousel-next">
-                    ${icon('arrowRight', 'w-4 h-4')}
-                </button>
-            </div>
-        ` : '';
+        const controls = hasMultiple ? this.swipeControls({
+            key: 'chapter-carousel',
+            count: totalSlides,
+            labels: slides.map((slide, i) => `Скриншот ${i + 1} из ${totalSlides}: ${slide.alt || chapter.alt}`),
+            hint: 'листайте свайпом',
+            action: 'chapter-carousel-dot',
+            chapter: chapterIndex,
+        }) : '';
 
         const chips = chapter.chips?.length ? `
             <div class="landing-chapter__chips">
@@ -670,11 +705,11 @@ export const Landing = {
                         <span class="landing-tag__dot" aria-hidden="true"></span>
                         ${chapter.tag}
                     </span>
-                    <h3 class="landing-chapter__title" data-reveal="fade" style="--reveal-delay:60ms">${chapter.title}</h3>
-                    <p class="landing-chapter__text" data-reveal="fade" style="--reveal-delay:120ms">${chapter.text}</p>
+                    <h3 class="landing-chapter__title" data-reveal="fade" style="--reveal-delay:110ms">${chapter.title}</h3>
+                    <p class="landing-chapter__text" data-reveal="fade" style="--reveal-delay:220ms">${chapter.text}</p>
                     <ul class="landing-chapter__points">
                         ${chapter.points.map((point, i) => `
-                            <li class="landing-chapter__point" data-reveal="fade" style="--reveal-delay:${160 + i * 70}ms">
+                            <li class="landing-chapter__point" data-reveal="fade" style="--reveal-delay:${300 + i * 110}ms">
                                 <span class="landing-chapter__check" aria-hidden="true">${icon('check', 'w-3.5 h-3.5')}</span>
                                 <span>${point}</span>
                             </li>
@@ -684,14 +719,14 @@ export const Landing = {
                 </div>
 
                 <div class="w-full flex flex-col items-center">
-                    <div class="landing-phone-stage" data-reveal="scale" style="--reveal-delay:100ms">
+                    <div class="landing-phone-stage" data-reveal="scale" style="--reveal-delay:160ms">
                         <div class="landing-phone-halo" aria-hidden="true"></div>
                         <div class="landing-phone-tilt">
                             ${this.phoneFrame(`
-                                <div class="absolute inset-0" data-chapter-slides="${chapter.index}">
+                                <div class="landing-phone-track" data-track="chapter-${chapterIndex}">
                                     ${this.showcaseSlides(chapterIndex)}
                                 </div>
-                            `)}
+                            `, { label: `Скриншоты раздела «${chapter.tag}» — листайте свайпом` })}
                         </div>
                     </div>
                     ${controls}
@@ -707,7 +742,7 @@ export const Landing = {
                     id: 'landing-showcase',
                     eyebrow: 'Возможности',
                     title: 'Три инструмента, которые работают вместе',
-                    subtitle: 'Каждый закрывает свою задачу — а вместе они дают полную картину.',
+                    subtitle: 'Карта мышц, фото еды и ИИ-выводы — каждый закрывает свою задачу, а вместе они дают полную картину.',
                 })}
                 <div class="landing-showcase-list space-y-10 md:space-y-16">
                     ${showcaseChapters.map(chapter => this.chapterBlock(chapter)).join('')}
@@ -720,14 +755,14 @@ export const Landing = {
         const tierCard = (tier, i) => {
             const isPro = tier.id === 'pro';
             const features = tier.features.map((feature, fi) => `
-                <li class="landing-tier__feature" data-reveal="fade" style="--reveal-delay:${i * 90 + fi * 55}ms">
+                <li class="landing-tier__feature" data-reveal="fade" style="--reveal-delay:${120 + i * 140 + fi * 70}ms">
                     <span class="landing-tier__check ${isPro ? 'landing-tier__check--pro' : ''}" aria-hidden="true">${icon('check', 'w-3.5 h-3.5')}</span>
                     <span>${feature}</span>
                 </li>
             `).join('');
 
             return `
-                <div class="${isPro ? 'landing-tier-wrap landing-tier-wrap--pro' : 'landing-tier-wrap'}" data-reveal="fade" style="--reveal-delay:${i * 120}ms">
+                <div class="${isPro ? 'landing-tier-wrap landing-tier-wrap--pro' : 'landing-tier-wrap'}" data-reveal="fade" style="--reveal-delay:${i * 160}ms">
                     <article class="landing-card landing-tier ${isPro ? 'landing-tier--pro' : 'landing-tier--free'}" aria-labelledby="landing-tier-${tier.id}-title">
                         ${isPro ? '<div class="landing-tier__glow" aria-hidden="true"></div>' : ''}
                         <div class="landing-tier__head">
@@ -832,7 +867,7 @@ export const Landing = {
     /* ============ Theme ============ */
 
     /**
-     * Theme-aware screenshot paths for the landing carousels.
+     * Theme-aware screenshot paths for the landing swipe tracks.
      *
      * The phone mockups are exported twice: a dark-graphite set under
      * static/images/Black/<folder>/... and a light one under
@@ -869,8 +904,10 @@ export const Landing = {
             img.src = this.imageSrc(chapter.folder, slide);
         });
 
-        root.querySelectorAll('img[data-hero-image]').forEach(img => {
-            img.src = this.imageSrc(HERO_IMAGE.folder, HERO_IMAGE.slide);
+        root.querySelectorAll('img[data-hero-slide]').forEach(img => {
+            const item = HERO_SLIDES[Number(img.dataset.heroSlide)];
+            if (!item) return;
+            img.src = this.imageSrc(item.folder, item.slide);
         });
 
         this.updateControls(Theme.getMode());
@@ -878,9 +915,9 @@ export const Landing = {
 
     /**
      * Initialise the public theme switcher rendered inside the landing
-     * header and mobile menu: sync the active highlight, and listen for theme
-     * changes (manual toggle or system change routed through Theme) so the
-     * screenshots flip too.
+     * header and mobile header: sync the active highlight, and listen for
+     * theme changes (manual toggle or system change routed through Theme) so
+     * the screenshots flip too.
      */
     initTheme(app) {
         this.applyTheme(app);
@@ -900,14 +937,122 @@ export const Landing = {
         });
     },
 
-    /* ============ Showcase carousel ============ */
+    /* ============ Swipe tracks (hero + showcase phones) ============ */
+
+    _clearSwipes() {
+        this._swipes.forEach(fn => {
+            try { fn(); } catch (error) { console.warn('[Landing] Swipe cleanup failed:', error); }
+        });
+        this._swipes = [];
+    },
+
+    _setTrack(track, index, dx = 0, animate = true) {
+        if (!track) return;
+        if (animate) track.classList.remove('is-dragging');
+        track.style.transform = `translate3d(calc(${-index * 100}% + ${dx}px), 0, 0)`;
+    },
 
     /**
-     * Landing showcase: every chapter owns an independent phone with its own
-     * slide carousel (prev/next arrows and pagination dots). Each chapter's
-     * controls are scoped via `data-chapter` so flipping slides in one chapter
-     * never affects another. A single delegated listener on the landing root
-     * keeps the handlers working across re-renders without re-binding.
+     * Pointer/touch drag + keyboard arrows for a phone swipe track. Slides are
+     * flex children of `.landing-phone-track`; a horizontal drag past ~16% of
+     * the phone width (or 36px) commits to the neighbouring slide, edges apply
+     * light resistance. Vertical gestures fall through to page scrolling.
+     */
+    _bindSwipe(viewport, { track, count, getIndex, setIndex }) {
+        if (!viewport || !track || count <= 1) return;
+
+        const drag = { id: null, startX: 0, startY: 0, axis: null, dx: 0 };
+
+        const onDown = (e) => {
+            if (drag.id !== null) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            drag.id = e.pointerId;
+            drag.startX = e.clientX;
+            drag.startY = e.clientY;
+            drag.axis = null;
+            drag.dx = 0;
+        };
+
+        const onMove = (e) => {
+            if (drag.id !== e.pointerId) return;
+            const dx = e.clientX - drag.startX;
+            const dy = e.clientY - drag.startY;
+            if (!drag.axis) {
+                if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+                if (Math.abs(dx) > Math.abs(dy) * 1.1) {
+                    drag.axis = 'x';
+                    track.classList.add('is-dragging');
+                    try { viewport.setPointerCapture(e.pointerId); } catch (error) { /* noop */ }
+                } else {
+                    drag.axis = 'y';
+                    return;
+                }
+            }
+            if (drag.axis !== 'x') return;
+            if (e.cancelable) e.preventDefault();
+
+            const index = getIndex();
+            const atStart = index <= 0 && dx > 0;
+            const atEnd = index >= count - 1 && dx < 0;
+            drag.dx = dx;
+            this._setTrack(track, index, (atStart || atEnd) ? dx * 0.32 : dx, false);
+        };
+
+        const finish = (e) => {
+            if (drag.id !== e.pointerId) return;
+            const { axis, dx } = drag;
+            drag.id = null;
+            drag.axis = null;
+            if (axis !== 'x') return;
+
+            const index = getIndex();
+            const width = viewport.clientWidth || 1;
+            const threshold = Math.max(36, Math.min(90, width * 0.16));
+            let next = index;
+            if (e.type !== 'pointercancel') {
+                if (dx <= -threshold) next = Math.min(count - 1, index + 1);
+                else if (dx >= threshold) next = Math.max(0, index - 1);
+            }
+            track.classList.remove('is-dragging');
+            setIndex(next);
+        };
+
+        const onKey = (e) => {
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setIndex(Math.min(count - 1, getIndex() + 1));
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setIndex(Math.max(0, getIndex() - 1));
+            }
+        };
+
+        const onDragStart = (e) => e.preventDefault();
+
+        viewport.addEventListener('pointerdown', onDown);
+        viewport.addEventListener('pointermove', onMove);
+        viewport.addEventListener('pointerup', finish);
+        viewport.addEventListener('pointercancel', finish);
+        viewport.addEventListener('keydown', onKey);
+        viewport.addEventListener('dragstart', onDragStart);
+
+        this._swipes.push(() => {
+            viewport.removeEventListener('pointerdown', onDown);
+            viewport.removeEventListener('pointermove', onMove);
+            viewport.removeEventListener('pointerup', finish);
+            viewport.removeEventListener('pointercancel', finish);
+            viewport.removeEventListener('keydown', onKey);
+            viewport.removeEventListener('dragstart', onDragStart);
+        });
+    },
+
+    /* ============ Showcase + hero carousels ============ */
+
+    /**
+     * Landing showcase: every chapter owns an independent phone with a swipe
+     * track (drag left/right or use arrow keys), pagination dots and a
+     * counter. The hero phone is the same component with three best screens.
+     * A single delegated click listener on the landing root handles the dots.
      */
     initShowcase(app) {
         const root = app.elements.screens.landing;
@@ -915,83 +1060,123 @@ export const Landing = {
             root.removeEventListener('click', this._carouselListener);
             this._carouselListener = null;
         }
+        this._clearSwipes();
         if (!root) return;
 
         if (!this.state.carousel) this.state.carousel = {};
 
-        const getSlidesFor = (chapterIndex) =>
-            Array.from(root.querySelectorAll(`img[data-chapter="${chapterIndex}"][data-slide]`));
+        const heroSlides = Array.from(root.querySelectorAll('img[data-hero-slide]'));
+        const heroTrack = root.querySelector('[data-track="hero"]');
+        const heroViewport = heroTrack?.closest('[data-swipe-viewport]');
+        const heroCount = HERO_SLIDES.length;
 
-        const updateCarouselSlide = (chapterIndex, slideIndex) => {
-            const totalSlides = getChapterSlides(chapterIndex).length;
-            if (!totalSlides) return;
-
-            const domSlides = getSlidesFor(chapterIndex);
+        const updateHero = (slideIndex, animate = true) => {
+            if (!heroTrack || !heroCount) return;
             let idx = Number(slideIndex);
             if (!Number.isFinite(idx)) idx = 0;
-            idx = Math.max(0, Math.min(totalSlides - 1, idx));
+            idx = Math.max(0, Math.min(heroCount - 1, idx));
+            this.state.hero = idx;
 
-            this.state.carousel[chapterIndex] = idx;
+            this._setTrack(heroTrack, idx, 0, animate);
 
-            domSlides.forEach(slide => {
-                const active = Number(slide.dataset.slide) === idx;
-                slide.classList.toggle('opacity-100', active);
-                slide.classList.toggle('opacity-0', !active);
-                slide.classList.toggle('pointer-events-none', !active);
+            heroSlides.forEach(slide => {
+                const active = Number(slide.dataset.heroSlide) === idx;
                 slide.classList.toggle('is-active', active);
                 if (active) slide.removeAttribute('aria-hidden');
                 else slide.setAttribute('aria-hidden', 'true');
             });
 
-            const dots = Array.from(root.querySelectorAll(`.landing-carousel-dot[data-chapter="${chapterIndex}"]`));
-            dots.forEach((dot, i) => {
-                const active = i === idx;
+            root.querySelectorAll('[data-action="hero-slide-dot"]').forEach(dot => {
+                const active = Number(dot.dataset.slide) === idx;
                 dot.classList.toggle('is-active-dot', active);
                 dot.setAttribute('aria-pressed', String(active));
             });
 
-            const counter = root.querySelector(`[data-carousel-counter="${chapterIndex}"]`);
-            if (counter) counter.textContent = `${idx + 1} / ${totalSlides}`;
+            const counter = root.querySelector('[data-swipe-counter="hero"]');
+            if (counter) counter.textContent = `${idx + 1} / ${heroCount}`;
+        };
 
-            const prevBtn = root.querySelector(`.landing-carousel-arrow[data-action="chapter-carousel-prev"][data-chapter="${chapterIndex}"]`);
-            const nextBtn = root.querySelector(`.landing-carousel-arrow[data-action="chapter-carousel-next"][data-chapter="${chapterIndex}"]`);
-            if (prevBtn) prevBtn.disabled = idx === 0;
-            if (nextBtn) nextBtn.disabled = idx >= totalSlides - 1;
+        const chapterState = new Map();
+
+        const setupChapter = (chapterIndex) => {
+            const chapter = SHOWCASE_IMAGES[chapterIndex];
+            if (!chapter) return;
+            const slides = getChapterSlides(chapterIndex);
+            const totalSlides = slides.length;
+            if (totalSlides <= 1) return;
+            const track = root.querySelector(`[data-track="chapter-${chapterIndex}"]`);
+            const viewport = track?.closest('[data-swipe-viewport]');
+            const domSlides = Array.from(root.querySelectorAll(`img[data-chapter="${chapterIndex}"][data-slide]`));
+
+            const update = (slideIndex, animate = true) => {
+                let idx = Number(slideIndex);
+                if (!Number.isFinite(idx)) idx = 0;
+                idx = Math.max(0, Math.min(totalSlides - 1, idx));
+                this.state.carousel[chapterIndex] = idx;
+
+                this._setTrack(track, idx, 0, animate);
+
+                domSlides.forEach(slide => {
+                    const active = Number(slide.dataset.slide) === idx;
+                    slide.classList.toggle('is-active', active);
+                    if (active) slide.removeAttribute('aria-hidden');
+                    else slide.setAttribute('aria-hidden', 'true');
+                });
+
+                root.querySelectorAll(`[data-action="chapter-carousel-dot"][data-chapter="${chapterIndex}"]`).forEach(dot => {
+                    const active = Number(dot.dataset.slide) === idx;
+                    dot.classList.toggle('is-active-dot', active);
+                    dot.setAttribute('aria-pressed', String(active));
+                });
+
+                const counter = root.querySelector(`[data-carousel-counter="${chapterIndex}"]`);
+                if (counter) counter.textContent = `${idx + 1} / ${totalSlides}`;
+            };
+
+            chapterState.set(chapterIndex, update);
+            update(this.state.carousel[chapterIndex] || 0, false);
+
+            if (viewport && track) {
+                this._bindSwipe(viewport, {
+                    track,
+                    count: totalSlides,
+                    getIndex: () => this.state.carousel[chapterIndex] || 0,
+                    setIndex: (next) => update(next),
+                });
+            }
         };
 
         const carouselListener = (e) => {
-            const prevBtn = e.target.closest('[data-action="chapter-carousel-prev"]');
-            const nextBtn = e.target.closest('[data-action="chapter-carousel-next"]');
+            const heroDot = e.target.closest('[data-action="hero-slide-dot"]');
+            if (heroDot) {
+                e.preventDefault();
+                updateHero(Number(heroDot.dataset.slide));
+                return;
+            }
             const dotBtn = e.target.closest('[data-action="chapter-carousel-dot"]');
-            if (prevBtn) {
-                e.preventDefault();
-                const ci = Number(prevBtn.dataset.chapter);
-                const current = this.state.carousel[ci] || 0;
-                if (current > 0) updateCarouselSlide(ci, current - 1);
-            } else if (nextBtn) {
-                e.preventDefault();
-                const ci = Number(nextBtn.dataset.chapter);
-                const totalSlides = getChapterSlides(ci).length;
-                const current = this.state.carousel[ci] || 0;
-                if (current < totalSlides - 1) updateCarouselSlide(ci, current + 1);
-            } else if (dotBtn) {
+            if (dotBtn) {
                 e.preventDefault();
                 const ci = Number(dotBtn.dataset.chapter);
-                const si = Number(dotBtn.dataset.slide);
-                updateCarouselSlide(ci, si);
+                const update = chapterState.get(ci);
+                if (update) update(Number(dotBtn.dataset.slide));
             }
         };
 
         root.addEventListener('click', carouselListener);
         this._carouselListener = carouselListener;
 
+        updateHero(this.state.hero || 0, false);
+        if (heroViewport && heroTrack) {
+            this._bindSwipe(heroViewport, {
+                track: heroTrack,
+                count: heroCount,
+                getIndex: () => this.state.hero || 0,
+                setIndex: (next) => updateHero(next),
+            });
+        }
+
         Array.from(root.querySelectorAll('[data-chapter-index]')).forEach(chapterEl => {
-            const ci = Number(chapterEl.dataset.chapterIndex);
-            if (root.querySelector(`.landing-carousel-arrow[data-chapter="${ci}"]`)) {
-                const initial = this.state.carousel[ci] || 0;
-                this.state.carousel[ci] = initial;
-                updateCarouselSlide(ci, initial);
-            }
+            setupChapter(Number(chapterEl.dataset.chapterIndex));
         });
     },
 
@@ -1130,6 +1315,8 @@ export const Landing = {
                 if (tilt) tilt.style.transform = '';
             };
             const onPointerMove = (e) => {
+                // While dragging a swipe track the phone should stay still.
+                if (e.buttons === 1) return;
                 const stage = e.target.closest?.('.landing-phone-stage');
                 if (!stage) {
                     if (motion.activeStage) resetTilt(motion.activeStage);
@@ -1159,48 +1346,14 @@ export const Landing = {
         updateScrollState();
     },
 
-    /* ============ Mobile menu ============ */
+    /* ============ Mobile header (always expanded) ============ */
 
-    toggleMenu(app, force) {
-        const root = app.elements.screens.landing;
-        if (!root) return;
-        const toggleBtn = root.querySelector('[data-action="toggle-landing-menu"]');
-        const backdrop = root.querySelector('[data-landing-menu-backdrop]');
-        const panel = root.querySelector('[data-landing-menu-panel]');
-        const wrapper = root.querySelector('[data-landing-menu]');
-        const scroller = root.querySelector('.landing-page');
-        if (!toggleBtn || !backdrop || !panel) return;
-
-        const wasOpen = panel.classList.contains('is-open');
-        const isOpen = force ?? !wasOpen;
-        panel.classList.toggle('is-open', isOpen);
-        backdrop.classList.toggle('is-open', isOpen);
-        toggleBtn.classList.toggle('is-open', isOpen);
-        toggleBtn.setAttribute('aria-expanded', String(isOpen));
-        toggleBtn.setAttribute('aria-label', isOpen ? 'Закрыть меню' : 'Открыть меню');
-        panel.setAttribute('aria-hidden', String(!isOpen));
-        if (wrapper) wrapper.setAttribute('aria-hidden', String(!isOpen));
-        if (scroller) scroller.classList.toggle('landing-menu-open', isOpen);
-
-        if (isOpen && !wasOpen) {
-            this._menuReturnFocus = toggleBtn;
-            const target = panel.querySelector('[data-action="close-landing-menu"], a, button');
-            if (this._motion) {
-                if (this._motion.focusTimer) clearTimeout(this._motion.focusTimer);
-                this._motion.focusTimer = setTimeout(() => {
-                    if (panel.classList.contains('is-open') && target?.isConnected) {
-                        target.focus({ preventScroll: true });
-                    }
-                }, 30);
-            } else if (target) {
-                target.focus({ preventScroll: true });
-            }
-        } else if (!isOpen && wasOpen) {
-            const returnTarget = this._menuReturnFocus || toggleBtn;
-            if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
-            this._menuReturnFocus = null;
-        }
-    },
+    /**
+     * Kept for backwards compatibility with App.toggleLandingMenu(): the
+     * mobile navigation now lives permanently inside the header, so there is
+     * no collapsible panel to toggle.
+     */
+    toggleMenu() {},
 
     /**
      * Detach the delegated listeners, observer and motion listeners from the
@@ -1209,6 +1362,7 @@ export const Landing = {
     destroy(app) {
         this._clearReveal();
         this._clearMotion();
+        this._clearSwipes();
         if (this._themeListener) {
             document.removeEventListener('themechange', this._themeListener);
             this._themeListener = null;

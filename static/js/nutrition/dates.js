@@ -281,6 +281,7 @@ export const dateMethods = {
         }
         ui.selectedPeriod = period;
         if (period !== 'day') this.ensureRangeForPeriod(period);
+        ui.motion = 'period';
         await this.render(this.app.elements.pageContent, this.app);
         if (period !== 'day') this.openCalendar('range');
     },
@@ -300,6 +301,7 @@ export const dateMethods = {
             this.setRangeForPeriod(ui.selectedPeriod, shifted);
             ui.selectedDate = shifted.end;
         }
+        ui.motion = delta < 0 ? 'prev' : 'next';
         await this.render(this.app.elements.pageContent, this.app);
     },
 

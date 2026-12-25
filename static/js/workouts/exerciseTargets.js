@@ -5,9 +5,21 @@
 
 const ROLE_RANK = { primary: 0, secondary: 1 };
 
+export function normalizeCatalogName(name) {
+    return String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/\s+/g, ' ');
+}
+
 function targetsOf(exercise) {
     const targets = exercise?.muscle_targets;
-    return Array.isArray(targets) ? targets : [];
+    if (Array.isArray(targets) && targets.length) return targets;
+    // Hybrid rows keep their cardio mode targets empty and expose the
+    // strength targets inside load_modes. Let body-map filters find them.
+    const modes = Array.isArray(exercise?.load_modes) ? exercise.load_modes : [];
+    return modes.flatMap((mode) => (Array.isArray(mode?.muscle_targets) ? mode.muscle_targets : []));
 }
 
 export function getMatchedTarget(exercise, { group = null, region = null, role = 'any' } = {}) {

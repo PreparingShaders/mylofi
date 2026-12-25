@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="36%" r="78%">
+      <stop offset="0" stop-color="#1c291b"/>
+      <stop offset="0.52" stop-color="#0e1012"/>
+      <stop offset="1" stop-color="#070809"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#84cc16" stop-opacity="0.24"/>
+      <stop offset="0.55" stop-color="#84cc16" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#84cc16" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arcMint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8af2ba"/>
+      <stop offset="1" stop-color="#4fd39a"/>
+    </linearGradient>
+    <linearGradient id="arcAmber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb55e"/>
+      <stop offset="1" stop-color="#f28d3a"/>
+    </linearGradient>
+    <linearGradient id="arcCyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7adcf3"/>
+      <stop offset="1" stop-color="#45b8e0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="196" fill="url(#glow)"/>
+
+  <g transform="translate(256 256) scale(7.6) translate(-24 -24)">
+    <circle cx="24" cy="24" r="15" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="7"/>
+    <path d="M9.58 19.87A15 15 0 0 1 24.52 9.01" fill="none" stroke="url(#arcMint)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M34.79 13.58A15 15 0 0 1 36.72 31.95" fill="none" stroke="url(#arcAmber)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M27.63 38.55A15 15 0 0 1 10.76 31.04" fill="none" stroke="url(#arcCyan)" stroke-width="7" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -34,6 +34,19 @@ REGION_WEEKLY_TARGETS: Dict[str, tuple[float, float]] = {
 }
 
 GROUP_TARGETS = WEEKLY_TARGETS
+
+# Goal-specific multipliers for the weekly stimulus-set reference ranges.
+# Hypertrophy uses the baseline ranges; strength keeps the same movements but
+# slightly lower weekly volume at higher intensity, fat loss preserves muscle
+# with a moderate volume, endurance focuses on higher reps with less volume.
+GOAL_TARGET_MULTIPLIERS: Dict[str, float] = {
+    "strength": 0.85,
+    "hypertrophy": 1.0,
+    "fat_loss": 0.9,
+    "endurance": 0.75,
+    "general": 0.85,
+}
+
 REGIONAL_COVERAGE_MIN = 0.6
 REGIONAL_IMBALANCE_MIN_RATIO = 1.75
 REGIONAL_IMBALANCE_MIN_DIFFERENCE = 4.0
@@ -51,6 +64,26 @@ def target_range(subject: str) -> Optional[dict]:
     if not value:
         return None
     return {"min": float(value[0]), "max": float(value[1])}
+
+
+def goal_target_multiplier(goal: Optional[str]) -> float:
+    """How the user's training goal scales the baseline weekly ranges."""
+    key = str(goal or "").strip().lower()
+    return float(GOAL_TARGET_MULTIPLIERS.get(key, 1.0))
+
+
+def target_range_for_goal(subject: str, goal: Optional[str]) -> Optional[dict]:
+    """Weekly reference range adjusted for the user's training goal."""
+    base = target_range(subject)
+    if not base:
+        return None
+    factor = goal_target_multiplier(goal)
+    if factor == 1.0:
+        return base
+    return {
+        "min": round(base["min"] * factor, 1),
+        "max": round(base["max"] * factor, 1),
+    }
 
 
 def range_status(value: float, target: Optional[dict]) -> str:

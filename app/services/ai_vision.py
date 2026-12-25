@@ -8,6 +8,13 @@ from typing import Awaitable, Callable, Optional, Dict, Any, List
 import httpx
 
 from app.core.config import get_settings
+from app.services.ai_telemetry import (
+    new_trace_id,
+    persist_cascade_attempts,
+    provider_for_model,
+    record_cascade_failure,
+    task_from_prefix,
+)
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -565,6 +572,12 @@ async def _run_cascade(
     Credential checks, the hard per-call timeouts and the error classification
     live here so the vision and the text-only callers fail the same way and log
     under the same prefix.
+
+    Telemetry: every attempt is remembered in memory and flushed to
+    ``ai_call_logs`` in one transaction at the end of the walk (the last row
+    carries the end-to-end latency and attempt count). A finished walk without
+    an answer additionally writes one ``error_logs`` row. Persistence is
+    best-effort and can never fail the cascade.
     """
     last_error: Optional[BaseException] = None
     skipped: List[str] = []
@@ -576,6 +589,43 @@ async def _run_cascade(
         max_attempt_timeout = max(
             MIN_MODEL_ATTEMPT_TIMEOUT,
             min(MODEL_REQUEST_TIMEOUT, per_attempt_timeout),
+        )
+
+    task = task_from_prefix(log_prefix)
+    trace_id = new_trace_id()
+    cascade_started = time.perf_counter()
+    attempts_log: List[Dict[str, Any]] = []
+
+    def remember_attempt(
+        model_name: str,
+        attempt_no: int,
+        started_at: float,
+        success: bool,
+        *,
+        error_type: Optional[str] = None,
+        error_message: Optional[str] = None,
+        status_code: Optional[int] = None,
+    ) -> None:
+        attempts_log.append(
+            {
+                "model": model_name,
+                "provider": provider_for_model(model_name),
+                "attempt": attempt_no,
+                "success": success,
+                "duration_ms": int((time.perf_counter() - started_at) * 1000),
+                "error_type": error_type,
+                "error_message": (error_message or None) and str(error_message)[:1000],
+                "status_code": status_code,
+            }
+        )
+
+    async def flush_telemetry() -> None:
+        await persist_cascade_attempts(
+            trace_id=trace_id,
+            task=task,
+            attempts=attempts_log,
+            total_ms=int((time.perf_counter() - cascade_started) * 1000),
+            attempts_count=attempted,
         )
 
     request_timeout = httpx.Timeout(
@@ -621,12 +671,33 @@ async def _run_cascade(
                     )
                 )
                 elapsed = time.perf_counter() - started
+                remember_attempt(model_name, attempted, started, True)
+                await flush_telemetry()
                 logger.info(f"{log_prefix} Success with {model_name} in {elapsed:.1f}s")
                 return result
 
+            except asyncio.CancelledError:
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="cancelled",
+                    error_message="cascade was cancelled",
+                )
+                await flush_telemetry()
+                raise
             except asyncio.TimeoutError as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="timeout",
+                    error_message=str(e) or f"cut off after {attempt_timeout:g}s",
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} cut off after {elapsed:.1f}s "
                     f"(attempt budget {attempt_timeout:.1f}s): {str(e) or type(e).__name__}"
@@ -636,6 +707,15 @@ async def _run_cascade(
                 last_error = e
                 status = e.response.status_code
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="credentials" if status in (401, 403) else "http_status",
+                    error_message=f"HTTP {status}: {e.response.text[:200]}",
+                    status_code=status,
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} failed after {elapsed:.1f}s "
                     f"with HTTP {status}: {e.response.text[:200]}"
@@ -654,6 +734,14 @@ async def _run_cascade(
             ) as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="timeout",
+                    error_message=f"{type(e).__name__}: {e}",
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} timed out after {elapsed:.1f}s "
                     f"({type(e).__name__}, connect={MODEL_CONNECT_TIMEOUT}s, "
@@ -663,6 +751,14 @@ async def _run_cascade(
             except (httpx.RemoteProtocolError, httpx.LocalProtocolError) as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="protocol",
+                    error_message=f"{type(e).__name__}: {e}",
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} protocol error after {elapsed:.1f}s "
                     f"({type(e).__name__}): {e}"
@@ -671,6 +767,14 @@ async def _run_cascade(
             except httpx.RequestError as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="network",
+                    error_message=f"{type(e).__name__}: {e}",
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} request failed after {elapsed:.1f}s "
                     f"({type(e).__name__}): {e}"
@@ -679,6 +783,14 @@ async def _run_cascade(
             except (ValueError, KeyError, TypeError, IndexError, json.JSONDecodeError) as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="invalid_response",
+                    error_message=f"{type(e).__name__}: {e}",
+                )
                 logger.warning(
                     f"{log_prefix} {model_name} returned an unusable response after {elapsed:.1f}s: {e}"
                 )
@@ -686,26 +798,60 @@ async def _run_cascade(
             except Exception as e:
                 last_error = e
                 elapsed = time.perf_counter() - started
+                remember_attempt(
+                    model_name,
+                    attempted,
+                    started,
+                    False,
+                    error_type="unexpected",
+                    error_message=f"{type(e).__name__}: {e}",
+                )
                 logger.exception(
                     f"{log_prefix} Unexpected error from {model_name} after {elapsed:.1f}s"
                 )
                 continue
 
+    await flush_telemetry()
     detail = f"{type(last_error).__name__}: {last_error}" if last_error else "no error captured"
     if budget_exhausted:
-        raise TimeoutError(
+        message = (
             f"Overall budget {timeout:g}s exhausted after {attempted} attempt(s). "
             f"Last error -> {detail}"
         )
+        await record_cascade_failure(
+            trace_id=trace_id,
+            task=task,
+            message=message,
+            attempts=attempts_log,
+            kind="ai_budget_exhausted",
+            extra_details={"budget_seconds": timeout, "log_prefix": log_prefix},
+        )
+        raise TimeoutError(message)
     if attempted == 0:
         skipped_detail = ", ".join(skipped) or "cascade is empty"
-        raise RuntimeError(
+        message = (
             f"No model was attempted: every model in the cascade was skipped ({skipped_detail}). "
             "Check GEMINI_API_KEY / OPEN_ROUTER_API_KEY and WORKER_URL."
         )
-    raise RuntimeError(
-        f"All {attempted} attempted models failed. Last error -> {detail}"
+        await record_cascade_failure(
+            trace_id=trace_id,
+            task=task,
+            message=message,
+            attempts=attempts_log,
+            kind="ai_misconfigured",
+            extra_details={"skipped": skipped, "log_prefix": log_prefix},
+        )
+        raise RuntimeError(message)
+    message = f"All {attempted} attempted models failed. Last error -> {detail}"
+    await record_cascade_failure(
+        trace_id=trace_id,
+        task=task,
+        message=message,
+        attempts=attempts_log,
+        kind="ai_cascade_failed",
+        extra_details={"log_prefix": log_prefix},
     )
+    raise RuntimeError(message)
 
 
 async def run_text_cascade(

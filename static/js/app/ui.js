@@ -142,8 +142,12 @@ export const uiMethods = {
                 return `workouts/templates/${encodeURIComponent(normalized.id ?? '')}`;
             case 'history':
                 return 'workouts/history';
+            case 'history-stats':
+                return 'workouts/history/stats';
             case 'history-detail':
                 return `workouts/history/${encodeURIComponent(normalized.id ?? '')}`;
+            case 'progress-details':
+                return 'workouts/progress/details';
             case 'records':
                 return 'workouts/records';
             case 'exercise':
@@ -169,6 +173,7 @@ export const uiMethods = {
             return { route: a != null ? { view: 'program', id: a } : { view: 'program' } };
         }
         if (section === 'history') {
+            if (a === 'stats') return { route: { view: 'history-stats' } };
             return { route: a != null ? { view: 'history-detail', id: a } : { view: 'history' } };
         }
         if (section === 'records') {
@@ -180,6 +185,9 @@ export const uiMethods = {
             return { route: { view: 'exercise', exercise: name } };
         }
         if (section === 'progress') {
+            if (a === 'details') {
+                return { route: { view: 'progress-details' } };
+            }
             if (a === 'muscles') {
                 return { route: { view: 'home' }, redirect: 'workouts', fromLegacyRedirect: true };
             }
@@ -452,7 +460,18 @@ export const uiMethods = {
             || String(next.id ?? '') !== String(current.id ?? '')
             || String(next.exercise ?? '') !== String(current.exercise ?? '');
         this._pendingWorkoutScroll = route.scrollTo || null;
-        Workouts.setRoute(route);
+        // A hashchange caused by our own updateHash() re-parses the URL without
+        // the in-memory backView/backId; keep them while we stay on the same
+        // view so the back button returns to where the user came from in one
+        // step.
+        const routeToSet = (!route.backView && !changed && current.backView)
+            ? {
+                ...route,
+                backView: current.backView,
+                backId: route.backId != null ? route.backId : current.backId,
+            }
+            : route;
+        Workouts.setRoute(routeToSet);
         this.state.currentPage = 'workouts';
         this.markPageActive('workouts');
         this.saveState();

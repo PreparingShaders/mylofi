@@ -121,11 +121,11 @@ def test_weight_jump_flags_only_for_previous_calendar_day():
 
 
 def test_required_points_and_confidence_formula():
-    assert base_weight_points_for_days(7) == 3
+    assert base_weight_points_for_days(7) == 2
     assert base_weight_points_for_days(14) == 5
     assert base_weight_points_for_days(30) == 8
-    assert required_weight_points_for_window(7, 7) == 3
-    assert required_weight_points_for_window(7, 6) == 3
+    assert required_weight_points_for_window(7, 7) == 2
+    assert required_weight_points_for_window(7, 6) == 2
     assert required_weight_points_for_window(14, 14) == 5
     assert compute_weight_confidence(3, 3, 3, False) == 1.0
     assert compute_weight_confidence(3, 3, 3, True) == 0.9

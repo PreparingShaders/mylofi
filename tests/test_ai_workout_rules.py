@@ -48,6 +48,7 @@ from app.services.ai_workout_service import (  # noqa: E402
     build_workout_summary_prompt,
     load_recent_performance,
     load_stored_analysis,
+    _current_exercise_lines,
     _preview_validator,
     _validate_workout_preview,
     _validate_workout_summary,
@@ -163,6 +164,9 @@ def _stored_session():
                 "overall_score": 7.5,
                 "recovery_advice": "Сон и белок",
                 "highlights": ["Объём вырос"],
+                "positives": ["Объём вырос"],
+                "mistakes": ["Спина отработала меньше"],
+                "comparison_analysis": "Жим лёжа вырос относительно прошлой тренировки",
                 "recommendations": [{"title": "Тяга", "text": "Добавь 3 подхода"}],
                 "intensity_conclusions": "Тренировка шла тяжело",
                 "balance_analysis": "Кроссовер в грудь, спина отстаёт",
@@ -277,28 +281,52 @@ def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     assert "НОЛЬ ЭМОДЗИ" in prompt
     assert not EMOJI_PATTERN.search(prompt)
     assert "ЧЕСТНОСТЬ" in prompt
-    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
+    assert "запрещены насмешки, сарказм, ирония" in prompt
+    assert "positives" in prompt and "mistakes" in prompt
+    assert "comparison_analysis" in prompt
+    assert "ОЦЕНКА overall_score" in prompt
+    assert "НЕДЕЛЬНАЯ И МЕСЯЧНАЯ НОРМА" in prompt
+    assert "стимул-подход" in prompt
+    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES}" in prompt
     assert _persona(prompt, "Персона")
     # The coach answers in its own voice, not the nutritionist's.
     assert "нутрициолог" not in prompt.lower()
 
 
-def test_summary_prompt_forbids_the_model_from_restating_the_figures():
+def test_summary_prompt_requires_concrete_figures_from_context():
     prompt = _summary_prompt()
 
-    assert "НИ ОДНОЙ ЦИФРЫ В текстовых полях" in prompt
-    # The exact sums are still context - without them the coach cannot say whether
-    # the session was light or heavy.
+    assert "КОНКРЕТНЫЕ ЦИФРЫ ИЗ КОНТЕКСТА" in prompt
+    assert "пиши их цифрами" in prompt
+    assert "Грудь: 12 стимул-подходов при цели 8–16" in prompt
+    assert "не перечисляй все группы — полная таблица уже показана пользователю отдельно" in prompt
+    assert "1-2 самых важных числа на мысль" in prompt
+    assert "Запрещено выдумывать числа, которых нет в контексте" in prompt
+    # The exact sums are still context - the coach cites them instead of
+    # replacing them with vague wording.
     assert "посчитано точно по базе" in prompt
     assert "1605 кг" in prompt
     assert "выполнено 17 из 18 подходов" in prompt
     assert "время 52 мин" in prompt
 
 
-def test_summary_prompt_allows_figures_only_in_the_recommendations():
+def test_summary_prompt_requires_actual_vs_target_numbers_in_balance_analysis():
     prompt = _summary_prompt()
 
-    assert "Цифры допустимы только в recommendations" in prompt
+    assert "В balance_analysis назови 1-2 ключевые группы с фактическими стимул-подходами за неделю и целью" in prompt
+    assert "не перечисляй все группы" in prompt
+    assert "полная таблица уже есть в карточке" in prompt
+    assert "1-2 ключевые группы с фактическими стимул-подходами за неделю и целью" in prompt
+
+
+def test_summary_prompt_keeps_the_advice_concise():
+    prompt = _summary_prompt()
+
+    assert "пиши коротко, как совет тренера для обычного пользователя" in prompt
+    assert "positives — массив из 1-2 коротких пунктов" in prompt
+    assert "mistakes — массив из 0-2 коротких пунктов" in prompt
+    assert "recommendations — массив из 1-2" in prompt
+    assert "next_workout_focus — массив из 1-2" in prompt
 
 
 def test_summary_prompt_carries_the_session_it_is_about():
@@ -317,6 +345,204 @@ def test_summary_prompt_says_so_when_there_is_no_history():
 
     assert "Предыдущих тренировок по этим упражнениям нет" in prompt
     assert "Распределение по мышечным группам определить не удалось" in prompt
+    assert "Детализация по упражнениям недоступна" in prompt
+
+
+def test_summary_prompt_carries_current_exercise_results_and_rest_facts():
+    prompt = _summary_prompt(
+        exercise_lines=["- Жим лёжа: выполнено 4 из 4 подходов, рабочие подходы: 60x8, 60x8, тоннаж 960 кг."],
+        rest_stats={"avg_rest_seconds": 90, "max_rest_seconds": 150, "min_rest_seconds": 60, "samples": 3},
+    )
+
+    assert "Результаты этой тренировки по упражнениям" in prompt
+    assert "- Жим лёжа: выполнено 4 из 4 подходов" in prompt
+    assert "среднее время отдыха 90 сек" in prompt
+    assert "минимальное 60 сек" in prompt
+    assert "замеров 3" in prompt
+    assert "90 секунд" in prompt
+
+
+def test_summary_prompt_does_not_let_the_model_invent_rest_without_data():
+    prompt = _summary_prompt(rest_stats={"avg_rest_seconds": 0, "max_rest_seconds": 0})
+
+    assert "Данных об интервалах отдыха между подходами нет" in prompt
+    assert "не упоминай отдых" in prompt
+
+
+def test_summary_prompt_carries_weekly_and_monthly_load_norms():
+    prompt = _summary_prompt(
+        load_context_note="Цель пользователя: набор мышц; активная программа: PPL; нормы в стимул-подходах.",
+        load_balance_lines=["- Грудь: 7 дней — 12 стимул-подходов (цель 8–16 — в пределах цели); 28 дней — 30 (цель 32–64 — ниже цели)."],
+    )
+
+    assert "Цель пользователя: набор мышц" in prompt
+    assert "Нагрузка по мышечным группам за неделю и месяц" in prompt
+    assert "- Грудь: 7 дней — 12 стимул-подходов" in prompt
+    assert "НЕ используй для вывода о перекосе" in prompt
+
+
+@pytest.mark.asyncio
+async def test_training_load_context_uses_goal_program_and_weekly_monthly_norms(monkeypatch):
+    import app.services.ai_workout_service as service
+
+    program = SimpleNamespace(
+        name="PPL 6 дней", goal="hypertrophy", split_type="ppl", days_per_week=6,
+    )
+
+    class _ProgramDB:
+        async def execute(self, statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: program)
+
+    groups = {
+        group: {
+            "stimulus_sets_7d": 0.0,
+            "primary_sets_7d": 0.0,
+            "secondary_sets_7d": 0.0,
+            "baseline_weekly_stimulus_sets": 0.0,
+            "recovery_pct": 100.0,
+        }
+        for group in service.BODY_MUSCLE_GROUPS
+    }
+    groups["chest"].update({
+        "stimulus_sets_7d": 12.0,
+        "primary_sets_7d": 8.0,
+        "secondary_sets_7d": 8.0,
+        "baseline_weekly_stimulus_sets": 6.0,
+        "recovery_pct": 74.5,
+    })
+    groups["back"].update({
+        "stimulus_sets_7d": 2.0,
+        "primary_sets_7d": 2.0,
+        "secondary_sets_7d": 0.0,
+        "baseline_weekly_stimulus_sets": 4.0,
+        "recovery_pct": 92.0,
+    })
+
+    async def _fake_map(db, user_id, now=None):
+        return {
+            "groups": groups,
+            "regions": {},
+            "cardio": {
+                "minutes_7d": 40.0,
+                "baseline_weekly_minutes": 20.0,
+                "volume_status": "below_target",
+                "target_weekly": {"min": 120.0, "max": 180.0},
+            },
+            "overall": {"confidence": "high", "history_days": 45.0, "mapping_coverage": 1.0},
+        }
+
+    monkeypatch.setattr(service, "build_muscle_map", _fake_map)
+    user = _user(goal="gain")
+
+    context = await service.load_training_load_context(_ProgramDB(), user)
+
+    assert context["available"] is True
+    assert context["goal_key"] == "hypertrophy"
+    assert context["program_name"] == "PPL 6 дней"
+    assert "сплит: тяни / толкай / ноги" in context["context_note"]
+    assert "синергист — 0.5" in context["context_note"]
+    assert "крупные мышцы" in context["context_note"]
+    assert "Достоверность недельной и месячной статистики: высокая" in context["context_note"]
+    chest_line = next(line for line in context["group_lines"] if line.startswith("- Грудь:"))
+    assert "7 дней — 12 стимул-подходов" in chest_line
+    assert "основных 8, синергистских 8" in chest_line
+    assert "цель 8–16 — в пределах цели" in chest_line
+    assert "28 дней — 30" in chest_line
+    assert "цель 32–64 — ниже цели" in chest_line
+    back_line = next(line for line in context["group_lines"] if line.startswith("- Спина:"))
+    assert "7 дней — 2 стимул-подходов" in back_line
+    assert "ниже цели" in back_line
+    assert any("Кардио: 7 дней — 40 мин" in line for line in context["group_lines"])
+
+    chest = next(entry for entry in context["groups"] if entry["muscle_key"] == "chest")
+    assert chest["week_sets"] == 12.0
+    assert chest["week_primary_sets"] == 8.0
+    assert chest["week_secondary_sets"] == 8.0
+    assert chest["week_target_min"] == 8.0 and chest["week_target_max"] == 16.0
+    assert chest["week_status"] == "within_target"
+    assert chest["month_sets"] == 30.0
+    assert chest["month_target_min"] == 32.0 and chest["month_target_max"] == 64.0
+    assert chest["month_status"] == "below_target"
+    assert chest["recovery_pct"] == 74.5
+    assert context["cardio"]["minutes_7d"] == 40.0
+    assert context["cardio"]["minutes_28d"] == 100.0
+    assert context["cardio"]["status"] == "below_target"
+
+
+@pytest.mark.asyncio
+async def test_training_load_context_marks_low_confidence_as_insufficient(monkeypatch):
+    import app.services.ai_workout_service as service
+
+    class _EmptyDB:
+        async def execute(self, statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+    async def _fake_map(db, user_id, now=None):
+        return {
+            "groups": {},
+            "regions": {},
+            "cardio": {},
+            "overall": {"confidence": "low", "history_days": 2.0, "mapping_coverage": 0.3},
+        }
+
+    monkeypatch.setattr(service, "build_muscle_map", _fake_map)
+    context = await service.load_training_load_context(_EmptyDB(), _user(goal="maintain"))
+
+    assert context["confidence"] == "low"
+    assert "данных для такого вывода недостаточно" in context["context_note"]
+    assert "Активная программа не выбрана" in context["context_note"]
+
+
+def test_goal_target_ranges_scale_the_reference_by_training_goal():
+    from app.services.muscle_balance import target_range_for_goal
+
+    assert target_range_for_goal("chest", "hypertrophy") == {"min": 8.0, "max": 16.0}
+    assert target_range_for_goal("chest", "strength") == {"min": 6.8, "max": 13.6}
+    assert target_range_for_goal("chest", "endurance") == {"min": 6.0, "max": 12.0}
+    assert target_range_for_goal("chest", "general") == {"min": 6.8, "max": 13.6}
+    assert target_range_for_goal("chest", None) == {"min": 8.0, "max": 16.0}
+    assert target_range_for_goal("unknown", "hypertrophy") is None
+    assert target_range_for_goal("deltoid_anterior", "hypertrophy") == {"min": 4.0, "max": 10.0}
+
+
+def test_current_exercise_lines_describe_working_sets_and_skip_warmups():
+    def _s(number, weight, reps, *, completed=True, set_type="normal"):
+        return SimpleNamespace(
+            set_number=number, weight_kg=weight, reps=reps,
+            is_completed=completed, set_type=set_type, duration_seconds=None, distance_m=None,
+        )
+
+    session = _session(
+        exercises=[
+            SimpleNamespace(
+                id=1, name="Жим лёжа", order=0, exercise_type="weight_reps",
+                sets=[
+                    _s(1, 40, 10, set_type="warmup"),
+                    _s(2, 60, 8),
+                    _s(3, 60, 7),
+                    _s(4, 60, 6, completed=False),
+                ],
+            ),
+            SimpleNamespace(
+                id=2, name="Планка", order=1, exercise_type="duration_only",
+                sets=[
+                    SimpleNamespace(
+                        set_number=1, weight_kg=None, reps=None, is_completed=True,
+                        set_type="normal", duration_seconds=60, distance_m=None,
+                    )
+                ],
+            ),
+        ]
+    )
+
+    lines = _current_exercise_lines(session)
+
+    assert lines[0].startswith("- Жим лёжа: выполнено 2 из 3 подходов")
+    assert "60x8, 60x7" in lines[0]
+    assert "тоннаж 900 кг" in lines[0]
+    assert "лучший подход 60 кг x 8" in lines[0]
+    assert "40x10" not in lines[0]
+    assert "Планка" in lines[1] and "время 60 сек" in lines[1]
 
 
 def test_summary_prompt_flattens_and_caps_the_user_note():
@@ -336,7 +562,7 @@ def test_summary_prompt_uses_an_unknown_persona_as_the_default_one():
     prompt = _summary_prompt(persona="coach-mode-that-does-not-exist")
 
     assert "Ты — добрый тренер." in prompt
-    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
+    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES}" in prompt
 
 
 def test_preview_prompt_lists_the_chosen_exercises_and_closes_the_list():
@@ -453,9 +679,16 @@ def test_validate_rejects_a_verdict_without_text_or_score():
     with pytest.raises(ValueError, match="Missing required field: overall_score"):
         _validate_workout_summary({"ai_summary": GOOD_SUMMARY})
     with pytest.raises(ValueError, match="empty after removing emoji"):
-        _validate_workout_summary({"ai_summary": "💪🔥", "overall_score": 7.0, "highlights": ["x"]})
-    with pytest.raises(ValueError, match="highlights must be a list"):
+        _validate_workout_summary({"ai_summary": "💪🔥", "overall_score": 7.0, "positives": ["x"]})
+    with pytest.raises(ValueError, match="positives are empty after cleaning"):
         _validate_workout_summary({"ai_summary": GOOD_SUMMARY, "overall_score": 7.0})
+    with pytest.raises(ValueError, match="positives must be a list"):
+        _validate_workout_summary({"ai_summary": GOOD_SUMMARY, "overall_score": 7.0, "positives": "Объём вырос"})
+    with pytest.raises(ValueError, match="mistakes must be a list"):
+        _validate_workout_summary({
+            "ai_summary": GOOD_SUMMARY, "overall_score": 7.0,
+            "positives": ["Объём вырос"], "mistakes": "Мало отдыха",
+        })
 
 
 def test_validate_cleans_the_breakdown_the_verdict_comes_with():
@@ -464,7 +697,10 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
             "ai_summary": GOOD_SUMMARY,
             "overall_score": 7.5,
             "recovery_advice": "  Сон 😴\nи белок  ",
-            "highlights": ["- Объём вырос 📈", "   ", None],
+            "positives": ["- Объём вырос 📈", "   ", None],
+            "mistakes": ["- Короткий отдых 😴", "  ", None],
+            "comparison_analysis": "  Жим лёжа вырос по сравнению с прошлой тренировкой  ",
+            "highlights": ["- Объём вырос 📈"],
             "intensity_conclusions": "  Тренировка шла тяжело, но ровно  ",
             "balance_analysis": "  Кроссовер в грудь, спина отстаёт  ",
             "next_workout_focus": ["Добавить тягу", "  Увеличить вес на 5 кг  ", None],
@@ -478,6 +714,9 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
     )
 
     assert result["recovery_advice"] == "Сон и белок"
+    assert result["positives"] == ["Объём вырос"]
+    assert result["mistakes"] == ["Короткий отдых"]
+    assert result["comparison_analysis"] == "Жим лёжа вырос по сравнению с прошлой тренировкой"
     assert result["highlights"] == ["Объём вырос"]
     assert result["recommendations"] == [{"title": "Тяга", "text": "Добавь 3 подхода"}]
     assert result["intensity_conclusions"] == "Тренировка шла тяжело, но ровно"
@@ -485,8 +724,26 @@ def test_validate_cleans_the_breakdown_the_verdict_comes_with():
     assert result["next_workout_focus"] == ["Добавить тягу", "Увеличить вес на 5 кг"]
 
 
+def test_validate_accepts_a_verdict_with_no_mistakes_and_legacy_highlights():
+    result = _validate_workout_summary({
+        "ai_summary": GOOD_SUMMARY, "overall_score": 8.0,
+        "positives": ["План выполнен полностью"], "mistakes": [],
+    })
+    assert result["mistakes"] == []
+
+    legacy = _validate_workout_summary({
+        "ai_summary": GOOD_SUMMARY, "overall_score": 8.0,
+        "highlights": ["Объём вырос"],
+    })
+    assert legacy["positives"] == ["Объём вырос"]
+
+
 def test_validate_rejects_a_breakdown_with_nothing_in_it():
-    with pytest.raises(ValueError, match="highlights are empty"):
+    with pytest.raises(ValueError, match="positives are empty"):
+        _validate_workout_summary(
+            {"ai_summary": GOOD_SUMMARY, "overall_score": 7.5, "positives": ["  ", None]}
+        )
+    with pytest.raises(ValueError, match="positives are empty"):
         _validate_workout_summary(
             {"ai_summary": GOOD_SUMMARY, "overall_score": 7.5, "highlights": ["  ", None]}
         )
@@ -556,6 +813,10 @@ def test_stored_verdict_is_read_back_out_of_the_json_column():
     assert stored["ai_summary"] == GOOD_SUMMARY
     assert stored["overall_score"] == 7.5
     assert stored["recovery_advice"] == "Сон и белок"
+    assert stored["positives"] == ["Объём вырос"]
+    assert stored["mistakes"] == ["Спина отработала меньше"]
+    assert stored["comparison_analysis"] == "Жим лёжа вырос относительно прошлой тренировки"
+    assert stored["load_balance"] is None
     assert stored["recommendations"] == [{"title": "Тяга", "text": "Добавь 3 подхода"}]
     assert stored["intensity_conclusions"] == "Тренировка шла тяжело"
     assert stored["balance_analysis"] == "Кроссовер в грудь, спина отстаёт"
@@ -594,6 +855,17 @@ async def test_writing_a_verdict_stamps_the_analysis_and_the_weekly_cooldown(mon
             "intensity_conclusions": "Тяжело, но ровно",
             "balance_analysis": "Перекос в грудь",
             "next_workout_focus": ["Добавить тягу"],
+            "load_balance": {
+                "goal_key": "hypertrophy",
+                "goal_label": "набор мышц (гипертрофия)",
+                "groups": [{
+                    "muscle_group": "Грудь",
+                    "week_sets": 10.0,
+                    "week_target_min": 8.0,
+                    "week_target_max": 16.0,
+                    "week_status": "within_target",
+                }],
+            },
         },
     )
 
@@ -602,6 +874,10 @@ async def test_writing_a_verdict_stamps_the_analysis_and_the_weekly_cooldown(mon
     assert json.loads(session.ai_recommendations_json)["intensity_conclusions"] == "Тяжело, но ровно"
     assert json.loads(session.ai_recommendations_json)["balance_analysis"] == "Перекос в грудь"
     assert json.loads(session.ai_recommendations_json)["next_workout_focus"] == ["Добавить тягу"]
+    stored_load = json.loads(session.ai_recommendations_json)["load_balance"]
+    assert stored_load["goal_key"] == "hypertrophy"
+    assert stored_load["groups"][0]["muscle_group"] == "Грудь"
+    assert stored_load["groups"][0]["week_sets"] == 10.0
     # The cooldown reads this column, so a Free user who got a verdict cannot ask
     # again until the week is out.
     assert user.last_workout_ai_analysis_at == session.analyzed_at
@@ -617,6 +893,23 @@ def _fake_cascade(payload):
         return validate(payload)
 
     return _run
+
+
+def _stub_load_context(monkeypatch):
+    """Keep analyze_workout_session tests focused on their own query sequence."""
+    async def _empty(db, user, **kwargs):
+        return {
+            "goal_key": "hypertrophy",
+            "goal_label": "набор мышц (гипертрофия)",
+            "goal_factor": 1.0,
+            "context_note": "",
+            "group_lines": [],
+            "confidence": "low",
+            "history_days": 0.0,
+            "mapping_coverage": 0.0,
+        }
+    import app.services.ai_workout_service as service
+    monkeypatch.setattr(service, "load_training_load_context", _empty)
 
 
 # --- the answer paths ---------------------------------------------------------
@@ -693,6 +986,8 @@ async def test_a_session_without_weighted_sets_is_an_empty_state(monkeypatch):
 async def test_a_failed_model_keeps_the_last_verdict(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
+
     async def _boom(*args, **kwargs):
         raise RuntimeError("all attempted models failed")
 
@@ -718,6 +1013,7 @@ async def test_a_failed_model_keeps_the_last_verdict(monkeypatch):
 async def test_a_first_verdict_is_generated_and_stored(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service,
         "run_text_cascade",
@@ -759,6 +1055,7 @@ async def test_a_first_verdict_is_generated_and_stored(monkeypatch):
 async def test_reanalysing_is_flagged_as_a_rewrite(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service,
         "run_text_cascade",
@@ -995,6 +1292,7 @@ async def test_the_history_of_the_judged_session_is_left_out(monkeypatch):
     """
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service, "run_text_cascade", _fake_cascade({"ai_summary": GOOD_SUMMARY, "overall_score": 8.0, "highlights": ["Объём вырос"]})
     )

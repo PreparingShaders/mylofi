@@ -223,6 +223,7 @@ export class BaseSheet {
                     ui.selectedPeriod = 'day';
                     ui.selectedDate = start;
                 }
+                ui.motion = 'period';
 
                 await this.nutrition.render(this.nutrition.app.elements.pageContent, this.nutrition.app);
             };
@@ -271,6 +272,7 @@ export class BaseSheet {
                 selectedFile: null,
                 selectedMealType: null,
                 previewUrl: null,
+                selectedDate: options.selectedDate || (nutrition.todayISO ? nutrition.todayISO() : ''),
             };
             this._mealTypeHandlers = [];
             this._cameraHandler = null;
@@ -282,7 +284,10 @@ export class BaseSheet {
 
         getHtml() {
             if (!this.nutrition?.Components) return '';
-            return this.nutrition.Components.newMealModal();
+            return this.nutrition.Components.newMealModal({
+                selectedDate: this.state.selectedDate,
+                todayISO: this.nutrition.todayISO ? this.nutrition.todayISO() : '',
+            });
         }
 
         bindEvents() {
@@ -343,6 +348,15 @@ export class BaseSheet {
                     }
                 };
                 photoInput.onchange = this._photoInputHandler;
+            }
+
+            // Meal date (defaults to today; past days let the user fill a
+            // missed day of the report week, still with a required photo).
+            const dateInput = modalEl.querySelector('#new-meal-date');
+            if (dateInput) {
+                dateInput.onchange = () => {
+                    state.selectedDate = dateInput.value || state.selectedDate;
+                };
             }
 
             // Submit button

@@ -12,6 +12,7 @@ import { NUTRIENT_INFO } from '../nutrition/nutrient-info.js';
 let sparklineSeq = 0;
 let tonnageChartSeq = 0;
 let ringGradientSeq = 0;
+let trendChartSeq = 0;
 
 const MACRO_ICON_PATHS = {
     protein: '<path d="M4 9.5v5"/><path d="M7.5 7v10"/><path d="M16.5 7v10"/><path d="M20 9.5v5"/><path d="M7.5 12h9"/>',
@@ -67,12 +68,16 @@ function macroTone(key, current, target) {
 }
 
 export const chartComponents = {
-    /** Small "i" button that opens a nutrient reference tooltip. */
-    nutrientInfoButton(key) {
+    /**
+     * Nutrient name rendered as the tooltip trigger itself: there is no
+     * separate "i" badge, the label is clickable and opens its reference card.
+     */
+    nutrientInfoTrigger(key, label, extraClass = '') {
         const info = NUTRIENT_INFO[key];
         if (!info) return '';
-        return `<button type="button" class="nutrient-info-btn" data-nutrient-info="${escapeHtml(key)}"
-                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true">i</span></button>`;
+        const classes = `nutrient-info-trigger${extraClass ? ` ${extraClass}` : ''}`;
+        return `<button type="button" class="${classes}" data-nutrient-info="${escapeHtml(key)}"
+                        aria-label="Пояснение: ${escapeHtml(info.title)}" aria-haspopup="dialog" aria-expanded="false">${escapeHtml(label ?? info.title)}</button>`;
     },
 
     progressRing(value, max, size = 120, strokeWidth = 10, color = 'primary-600 dark:text-zinc-200', bgColor = 'surface-300 dark:text-zinc-800', label = null) {
@@ -248,12 +253,13 @@ export const chartComponents = {
             return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${sweepDeg > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
         };
 
-        const glyph = (macro, tone, deg) => {
+        const glyph = (macro, tone, deg, index = 0) => {
             const [x, y] = point(deg);
             const offset = glyphSize / 2;
             return `<svg x="${(x - offset).toFixed(2)}" y="${(y - offset).toFixed(2)}"
                              width="${glyphSize.toFixed(2)}" height="${glyphSize.toFixed(2)}" viewBox="0 0 24 24"
                              class="nutrition-ring__glyph nutrition-ring__glyph--${tone}"
+                             style="--nutr-delay: ${(index * 0.08).toFixed(2)}s"
                              fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
                              aria-hidden="true">${MACRO_ICON_PATHS[macro.icon]}</svg>`;
         };
@@ -275,9 +281,10 @@ export const chartComponents = {
                     ${track ? `<path d="${track}" class="nutrition-ring__track" fill="none" stroke-width="${strokeWidth}" stroke-linecap="round"/>` : ''}
                     ${progressDeg > 0.05 ? `
                         <path d="${arc(drawStart, progressDeg)}" class="nutrition-ring__pill nutrition-ring__pill--${tone}"
-                              fill="none" stroke="url(#${gradient})" stroke-width="${strokeWidth}" stroke-linecap="round"/>
+                              fill="none" stroke="url(#${gradient})" stroke-width="${strokeWidth}" stroke-linecap="round"
+                              pathLength="1" style="--nutr-pill-delay: ${(index * 0.08).toFixed(2)}s"/>
                     ` : ''}
-                    ${showGlyph ? glyph(macro, tone, drawStart + progressDeg) : ''}
+                    ${showGlyph ? glyph(macro, tone, drawStart + progressDeg, index) : ''}
                 </g>
             `;
         };
@@ -320,8 +327,7 @@ export const chartComponents = {
                     <span class="macro-label__value macro-label__value--${tone}">${formatNum(macro.current)}<span class="macro-label__target">${macro.target > 0 ? `/ ${formatNum(macro.target)} г` : ' г'}</span></span>
                     <span class="macro-label__name">
                         <span class="macro-label__dot macro-label__dot--${tone}"></span>
-                        <span class="macro-label__name-text">${escapeHtml(macro.label)}</span>
-                        ${this.nutrientInfoButton(macro.key)}
+                        ${this.nutrientInfoTrigger(macro.key, macro.label, 'macro-label__name-text')}
                     </span>
                 </div>
             `;
@@ -385,8 +391,7 @@ export const chartComponents = {
             return `
                 <span class="nutrition-extras__item">
                     <span class="nutrition-extras__label">
-                        <span class="nutrition-extras__label-text">${escapeHtml(label)}</span>
-                        ${this.nutrientInfoButton(key)}
+                        ${this.nutrientInfoTrigger(key, label, 'nutrition-extras__label-text')}
                     </span>
                     <span class="nutrition-extras__value ${tone ? `nutrition-extras__value--${tone}` : ''}">${fmt(value)}${target}</span>
                 </span>
@@ -394,22 +399,13 @@ export const chartComponents = {
         };
 
         const parts = [];
-        if (fiber > 0) {
-            const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
-            parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
-        }
-        if (sugar > 0) {
-            parts.push(item(
-                'sugar',
-                'Сахар',
-                sugar,
-                limits.sugar,
-                'г',
-                sugarToneFor(sugar, limits.sugar),
-            ));
-        }
-        if (sodium > 0) parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
-        if (!parts.length) return '';
+        // Always render all three fixed columns once any of them carries data;
+        // hiding a zero value shifted the remaining ones across the grid and
+        // made the figures look like they were jumping between columns.
+        const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
+        parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
+        parts.push(item('sugar', 'Сахар', sugar, limits.sugar, 'г', sugarToneFor(sugar, limits.sugar)));
+        parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
 
         return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, добавленный сахар и натрий">${parts.join('')}</div>`;
     },
@@ -625,6 +621,134 @@ export const chartComponents = {
                     <span data-tonnage-readout class="font-mono truncate" aria-live="polite">${escapeHtml(defaultReadout)}</span>
                     <span class="font-mono flex-shrink-0">${points.length > 1 ? `Макс: ${Math.round(max).toLocaleString('ru-RU')} кг` : ''}</span>
                 </div>
+            </div>
+        `;
+    },
+
+    /**
+     * Compact progression chart for a single exercise in the history detail.
+     *
+     * `points` is the server's tonnage/e1RM series:
+     * `[{ value, session_id, timestamp }]`. The point that belongs to the
+     * session being viewed is highlighted (the latest one stands in when the
+     * series has no match, e.g. a legacy session without a stable id).
+     * Unlike the dashboard area chart this keeps a straight polyline so sparse
+     * measurements are not visually invented between sessions.
+     */
+    exerciseTrendChart(points = [], { unit = 'кг', currentSessionId = null, height = 104 } = {}) {
+        const clean = (Array.isArray(points) ? points : [])
+            .map((point) => ({
+                value: Number(point?.value),
+                session_id: point?.session_id ?? null,
+                timestamp: point?.timestamp ?? null,
+            }))
+            .filter((point) => Number.isFinite(point.value));
+
+        if (clean.length < 2) {
+            return '<div class="history-trend-empty">Пока недостаточно данных для графика — это первая тренировка с таким результатом.</div>';
+        }
+
+        const values = clean.map((point) => point.value);
+        const rawMin = Math.min(...values);
+        const rawMax = Math.max(...values);
+        const span = rawMax - rawMin;
+        const pad = span > 0 ? span * 0.18 : Math.max(1, Math.abs(rawMax) * 0.08);
+        const min = Math.max(0, rawMin - pad);
+        const max = rawMax + pad;
+        const range = max - min || 1;
+
+        const W = 320;
+        const H = Math.max(72, Number(height) || 104);
+        const left = 34;
+        const right = 10;
+        const top = 12;
+        const bottom = 22;
+        const plotW = W - left - right;
+        const plotH = H - top - bottom;
+
+        const xAt = (index) => left + (index / (clean.length - 1)) * plotW;
+        const yAt = (value) => top + (1 - (value - min) / range) * plotH;
+        const coords = clean.map((point, index) => ({
+            ...point,
+            x: xAt(index),
+            y: yAt(point.value),
+        }));
+
+        const linePath = coords
+            .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
+            .join(' ');
+        const baseY = (H - bottom).toFixed(2);
+        const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(2)} ${baseY} L ${coords[0].x.toFixed(2)} ${baseY} Z`;
+
+        let currentIndex = clean.findIndex(
+            (point) => currentSessionId != null && point.session_id != null
+                && String(point.session_id) === String(currentSessionId),
+        );
+        if (currentIndex < 0) currentIndex = clean.length - 1;
+
+        const formatValue = (value) => {
+            const rounded = Math.round(value * 10) / 10;
+            if (Math.abs(rounded - Math.round(rounded)) < 0.05) {
+                return Math.round(rounded).toLocaleString('ru-RU');
+            }
+            return rounded.toFixed(1).replace('.', ',');
+        };
+        const formatAxisDate = (timestamp) => {
+            if (!timestamp) return '';
+            const date = new Date(timestamp);
+            if (Number.isNaN(date.getTime())) return '';
+            return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+        };
+
+        const yTicks = span > 0
+            ? [
+                { value: rawMax, y: yAt(rawMax) },
+                { value: (rawMax + rawMin) / 2, y: yAt((rawMax + rawMin) / 2) },
+                { value: rawMin, y: yAt(rawMin) },
+            ]
+            : [{ value: rawMax, y: yAt(rawMax) }];
+
+        const firstDate = formatAxisDate(clean[0].timestamp);
+        const lastDate = formatAxisDate(clean[clean.length - 1].timestamp);
+        const xLabelIndexes = [0];
+        if (clean.length >= 5) xLabelIndexes.push(Math.round((clean.length - 1) / 2));
+        xLabelIndexes.push(clean.length - 1);
+        const xLabels = [...new Set(xLabelIndexes)].map((index) => {
+            const coord = coords[index];
+            const label = formatAxisDate(coord.timestamp);
+            if (!label) return '';
+            const anchor = index === 0 ? 'start' : index === clean.length - 1 ? 'end' : 'middle';
+            return `<text class="history-trend-label" x="${coord.x.toFixed(2)}" y="${(H - 5).toFixed(2)}" text-anchor="${anchor}">${escapeHtml(label)}</text>`;
+        }).join('');
+
+        const gradientId = `exercise-trend-area-${++trendChartSeq}`;
+        const current = coords[currentIndex];
+        const currentValue = formatValue(clean[currentIndex].value);
+        const ariaLabel = `Динамика: ${formatValue(clean[0].value)} — ${formatValue(clean[clean.length - 1].value)} ${unit}, тренировок: ${clean.length}`;
+
+        return `
+            <div class="history-trend-chart">
+                <svg class="history-trend-chart__svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}">
+                    <defs>
+                        <linearGradient id="${gradientId}" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" class="history-trend-area-stop" stop-opacity="0.28"/>
+                            <stop offset="100%" class="history-trend-area-stop" stop-opacity="0"/>
+                        </linearGradient>
+                    </defs>
+                    ${yTicks.map((tick) => `
+                        <line class="history-trend-grid" x1="${left}" x2="${W - right}" y1="${tick.y.toFixed(2)}" y2="${tick.y.toFixed(2)}"/>
+                        <text class="history-trend-axis" x="${left - 6}" y="${(tick.y + 3).toFixed(2)}" text-anchor="end">${escapeHtml(formatValue(tick.value))}</text>
+                    `).join('')}
+                    <line class="history-trend-current-line" x1="${current.x.toFixed(2)}" x2="${current.x.toFixed(2)}" y1="${top}" y2="${(H - bottom).toFixed(2)}"/>
+                    <path class="history-trend-area" d="${areaPath}" fill="url(#${gradientId})"/>
+                    <path class="history-trend-line" d="${linePath}"/>
+                    ${coords.map((point, index) => index === currentIndex
+                        ? `<circle class="history-trend-dot-halo" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="7"/>
+                           <circle class="history-trend-dot history-trend-dot--current" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="3.6"/>`
+                        : `<circle class="history-trend-dot" cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="2.2"/>`).join('')}
+                    ${xLabels}
+                </svg>
+                <span class="sr-only">Текущее значение: ${escapeHtml(currentValue)} ${escapeHtml(unit)}</span>
             </div>
         `;
     },

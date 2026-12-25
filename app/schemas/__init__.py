@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated, Literal, Optional, List
+from typing import Annotated, Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated as TypingAnnotated
@@ -537,6 +537,12 @@ class AdminStats(BaseModel):
     feedback_new: int = 0
     feedback_unresolved: int = 0
     feedback_pro_requests: int = 0
+    # AI telemetry highlights (from ai_call_logs) and error log count.
+    meal_top_model: Optional[str] = None
+    meal_avg_wait_seconds: float = 0
+    ai_calls_today: int = 0
+    errors_today: int = 0
+    errors_total: int = 0
     series: List[AdminDailyPoint] = Field(default_factory=list)
 
 
@@ -563,6 +569,16 @@ class AdminAnalytics(BaseModel):
     top_exercises: List[AdminTopExercise] = Field(default_factory=list)
     feedback_by_category: List[AdminCountBucket] = Field(default_factory=list)
     feedback_by_status: List[AdminCountBucket] = Field(default_factory=list)
+
+
+class FeatureFlags(BaseModel):
+    """Global presentation flags exposed to clients and the admin panel."""
+
+    new_year_enabled: bool = True
+
+
+class NewYearFeatureUpdate(BaseModel):
+    enabled: bool
 
 
 # Feedback schemas
@@ -623,6 +639,137 @@ class AdminFeedbackUpdate(BaseModel):
 
 class AdminFeedbackReply(BaseModel):
     reply_text: str = Field(min_length=1, max_length=5000)
+
+
+# ===== Admin AI telemetry =====
+class AdminAITaskMetric(BaseModel):
+    """Per-task AI health: which model answers, how often and how fast.
+
+    ``calls`` counts completed cascade walks (one final attempt row each),
+    ``attempts`` counts every upstream model request including fallbacks.
+    ``avg_total_ms`` is the end-to-end wait of a cascade walk (the number the
+    user feels); ``avg_attempt_ms`` is the average single model response.
+    """
+
+    task: str
+    calls: int = 0
+    successes: int = 0
+    failures: int = 0
+    attempts: int = 0
+    success_rate: float = 0
+    avg_total_ms: int = 0
+    avg_attempt_ms: int = 0
+    top_model: Optional[str] = None
+    top_model_share: float = 0
+
+
+class AdminAIModelMetric(BaseModel):
+    model: str
+    provider: str = "gemini"
+    attempts: int = 0
+    successes: int = 0
+    failures: int = 0
+    success_rate: float = 0
+    avg_ms: int = 0
+    # Share of all successful model answers in the period.
+    share: float = 0
+    # Attempts per task key, e.g. {"meal": 12, "daily_summary": 3}.
+    tasks: Dict[str, int] = Field(default_factory=dict)
+    last_used_at: Optional[UtcDateTime] = None
+
+
+class AdminAIDailyPoint(BaseModel):
+    date: date
+    calls: int = 0
+    failures: int = 0
+    avg_wait_ms: int = 0
+
+
+class AdminAIRecentCall(BaseModel):
+    id: int
+    trace_id: str
+    task: str
+    model: str
+    provider: str = "gemini"
+    attempt: int = 1
+    success: bool = False
+    duration_ms: int = 0
+    total_ms: Optional[int] = None
+    attempts_count: Optional[int] = None
+    error_type: Optional[str] = None
+    error_message: Optional[str] = None
+    status_code: Optional[int] = None
+    created_at: UtcDateTime
+
+
+class AdminAIMetrics(BaseModel):
+    period_days: int
+    generated_at: UtcDateTime
+    calls: int = 0
+    attempts: int = 0
+    successes: int = 0
+    failures: int = 0
+    success_rate: float = 0
+    avg_total_ms: int = 0
+    avg_attempt_ms: int = 0
+    by_task: List[AdminAITaskMetric] = Field(default_factory=list)
+    by_model: List[AdminAIModelMetric] = Field(default_factory=list)
+    daily: List[AdminAIDailyPoint] = Field(default_factory=list)
+    recent: List[AdminAIRecentCall] = Field(default_factory=list)
+
+
+# ===== Client-reported errors & admin error log =====
+class ClientErrorReport(BaseModel):
+    """A browser-side error (network, timeout, JS exception) sent for the log."""
+
+    kind: str = Field(default="other", max_length=40)
+    message: str = Field(min_length=1, max_length=2000)
+    stack: Optional[str] = Field(default=None, max_length=8000)
+    path: Optional[str] = Field(default=None, max_length=255)
+    url: Optional[str] = Field(default=None, max_length=500)
+    method: Optional[str] = Field(default=None, max_length=10)
+    status_code: Optional[int] = Field(default=None, ge=0, le=599)
+    user_agent: Optional[str] = Field(default=None, max_length=255)
+    context: Optional[Dict[str, Any]] = None
+
+
+class ClientErrorAck(BaseModel):
+    ok: bool = True
+    id: Optional[int] = None
+
+
+class AdminErrorItem(BaseModel):
+    id: int
+    source: str
+    level: str = "error"
+    kind: str
+    message: str
+    details: Optional[str] = None
+    fingerprint: str
+    path: Optional[str] = None
+    method: Optional[str] = None
+    status_code: Optional[int] = None
+    user_id: Optional[int] = None
+    user_email: Optional[str] = None
+    user_agent: Optional[str] = None
+    # How many rows share this fingerprint in the whole log.
+    occurrences: int = 1
+    created_at: UtcDateTime
+
+
+class AdminErrorListResponse(BaseModel):
+    items: List[AdminErrorItem]
+    total: int
+    page: int
+    page_size: int
+    by_source: List[AdminCountBucket] = Field(default_factory=list)
+    by_kind: List[AdminCountBucket] = Field(default_factory=list)
+    last_24h: int = 0
+    total_all: int = 0
+
+
+class AdminDeleteResponse(BaseModel):
+    deleted: int = 0
 
 
 class AnthropometricsResponse(BaseModel):
@@ -954,6 +1101,7 @@ class AddExerciseToSessionRequest(BaseModel):
     superset_group: Optional[str] = Field(None, max_length=8)
     target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    exercise_type: Optional[str] = Field(None, max_length=32)
 
 
 class ReplaceExerciseRequest(BaseModel):
@@ -961,6 +1109,8 @@ class ReplaceExerciseRequest(BaseModel):
 
     catalog_id: int = Field(gt=0)
     client_request_id: Optional[str] = Field(None, max_length=64)
+    # Explicit mode for hybrid rows (e.g. a rowing machine logged as strength).
+    exercise_type: Optional[str] = Field(None, max_length=32)
 
 
 class WorkoutSessionExerciseBase(BaseModel):
@@ -1076,9 +1226,13 @@ class WorkoutHistoryStatsResponse(BaseModel):
     avg_duration_seconds: int
     total_sets: int
     completed_sets: int
+    working_reps: int = 0
     # Cardio is reported next to tonnage, never inside it.
     total_cardio_seconds: int = 0
     total_distance_m: float = 0.0
+    active_days: int = 0
+    best_set: Optional[dict] = None
+    activity: List[dict] = Field(default_factory=list)
 
 
 # Exercise catalog schemas
@@ -1119,6 +1273,14 @@ class ExerciseMuscleTargetResponse(BaseModel):
     role: str
 
 
+class ExerciseModeResponse(BaseModel):
+    """One selectable load mode of a catalog exercise (strength / cardio)."""
+
+    exercise_type: str
+    label: str
+    muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
+
+
 def _validate_target_list(targets: List[ExerciseMuscleTargetIn], *, muscle_group: Optional[str] = None) -> None:
     """Duplicate and minimum-role checks shared by create/update schemas."""
     seen = set()
@@ -1156,8 +1318,24 @@ class ExerciseCatalogResponse(BaseModel):
     exercise_type: str
     description: Optional[str] = None
     muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
+    # Every load mode this row supports. A rowing machine lists both its
+    # cardio type and weight_reps; an ordinary row lists only its own type.
+    exercise_types: List[str] = Field(default_factory=list)
+    load_modes: List[ExerciseModeResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def populate_load_modes(self):
+        from app.services import exercise_modes
+
+        self.exercise_types = list(exercise_modes.available_exercise_types(self))
+        if not self.load_modes:
+            self.load_modes = [
+                ExerciseModeResponse(**mode)
+                for mode in exercise_modes.load_modes_for_row(self)
+            ]
+        return self
 
 
 class ExerciseCatalogCreate(BaseModel):
@@ -1353,6 +1531,9 @@ class WSMealUpdatePayload(BaseModel):
 # a quota block). Imported at the bottom because the module reuses the datetime
 # serializer defined at the top of this file.
 from app.schemas.ai_workout import (  # noqa: E402
+    AIWorkoutLoadBalance,
+    AIWorkoutLoadCardio,
+    AIWorkoutLoadGroup,
     AIWorkoutMuscleVolume,
     AIWorkoutPreviewExercise,
     AIWorkoutPreviewRequest,
@@ -1465,6 +1646,9 @@ __all__ = [
     "AIWorkoutSummaryResponse",
     "AIWorkoutMuscleVolume",
     "AIWorkoutRecommendation",
+    "AIWorkoutLoadGroup",
+    "AIWorkoutLoadCardio",
+    "AIWorkoutLoadBalance",
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
     "ProgramDayExerciseResponse",
@@ -1490,4 +1674,6 @@ __all__ = [
     "AdminFeedbackListResponse",
     "AdminFeedbackUpdate",
     "AdminFeedbackReply",
+    "FeatureFlags",
+    "NewYearFeatureUpdate",
 ]
