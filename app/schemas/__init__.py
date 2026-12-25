@@ -1380,6 +1380,9 @@ class WSMealUpdatePayload(BaseModel):
 # a quota block). Imported at the bottom because the module reuses the datetime
 # serializer defined at the top of this file.
 from app.schemas.ai_workout import (  # noqa: E402
+    AIWorkoutLoadBalance,
+    AIWorkoutLoadCardio,
+    AIWorkoutLoadGroup,
     AIWorkoutMuscleVolume,
     AIWorkoutPreviewExercise,
     AIWorkoutPreviewRequest,
@@ -1492,6 +1495,9 @@ __all__ = [
     "AIWorkoutSummaryResponse",
     "AIWorkoutMuscleVolume",
     "AIWorkoutRecommendation",
+    "AIWorkoutLoadGroup",
+    "AIWorkoutLoadCardio",
+    "AIWorkoutLoadBalance",
     "WorkoutCompletionRequest",
     "WorkoutCompletionResponse",
     "ProgramDayExerciseResponse",

@@ -963,6 +963,79 @@ export const mealComponents = {
         const intensity = textValue(payload.intensity_conclusions);
         const balance = textValue(payload.balance_analysis);
 
+        const formatLoadNumber = (value) => {
+            const number = Number(value);
+            if (!Number.isFinite(number)) return '—';
+            return Math.abs(number - Math.round(number)) < 0.05
+                ? String(Math.round(number))
+                : String(Math.round(number * 10) / 10);
+        };
+        const formatLoadRange = (min, max) => (
+            min != null && max != null
+                ? `${formatLoadNumber(min)}–${formatLoadNumber(max)}`
+                : '—'
+        );
+        const loadStatusClass = (status) => {
+            if (status === 'within_target') return 'is-within';
+            if (status === 'below_target') return 'is-below';
+            if (status === 'above_target') return 'is-above';
+            return '';
+        };
+        const loadBalance = payload.load_balance && Array.isArray(payload.load_balance.groups) && payload.load_balance.groups.length
+            ? payload.load_balance
+            : null;
+        const loadBalanceBlock = loadBalance ? (() => {
+            const metaBits = [];
+            if (loadBalance.goal_label) metaBits.push(`Цель: ${escapeHtml(loadBalance.goal_label)}`);
+            if (loadBalance.confidence) {
+                const confidenceRu = { high: 'высокая', medium: 'средняя', low: 'низкая' }[loadBalance.confidence] || loadBalance.confidence;
+                metaBits.push(`Достоверность: ${escapeHtml(confidenceRu)}`);
+            }
+            if (loadBalance.program_name) metaBits.push(`Программа: ${escapeHtml(loadBalance.program_name)}`);
+            const rows = loadBalance.groups.map(group => `
+                <div class="ai-load-row" role="row">
+                    <span class="ai-load-row__group" role="cell">${escapeHtml(group.muscle_group)}</span>
+                    <span class="ai-load-row__metric ${loadStatusClass(group.week_status)}" role="cell" title="Факт / цель за 7 дней">
+                        <strong>${formatLoadNumber(group.week_sets)}</strong>
+                        <span class="ai-load-row__target">/ ${formatLoadRange(group.week_target_min, group.week_target_max)}</span>
+                    </span>
+                    <span class="ai-load-row__metric ${loadStatusClass(group.month_status)}" role="cell" title="Факт / цель за 28 дней">
+                        <strong>${formatLoadNumber(group.month_sets)}</strong>
+                        <span class="ai-load-row__target">/ ${formatLoadRange(group.month_target_min, group.month_target_max)}</span>
+                    </span>
+                </div>
+            `).join('');
+            const cardio = loadBalance.cardio && loadBalance.cardio.minutes_7d != null
+                ? `<div class="ai-load-row ai-load-row--cardio" role="row">
+                        <span class="ai-load-row__group" role="cell">Кардио</span>
+                        <span class="ai-load-row__metric ${loadStatusClass(loadBalance.cardio.status)}" role="cell">
+                            <strong>${formatLoadNumber(loadBalance.cardio.minutes_7d)}</strong>
+                            <span class="ai-load-row__target">/ ${formatLoadRange(loadBalance.cardio.target_min, loadBalance.cardio.target_max)} мин</span>
+                        </span>
+                        <span class="ai-load-row__metric" role="cell">
+                            <strong>${formatLoadNumber(loadBalance.cardio.minutes_28d)}</strong>
+                            <span class="ai-load-row__target">мин за 28 дн</span>
+                        </span>
+                    </div>`
+                : '';
+            return `
+                <div class="ai-workout__section ai-load">
+                    <span class="ai-workout__focus-label">Нагрузка за неделю и 28 дней · стимул-подходы</span>
+                    ${metaBits.length ? `<p class="ai-load__meta">${metaBits.join(' · ')}</p>` : ''}
+                    <div class="ai-load__table" role="table" aria-label="Фактическая и целевая нагрузка по мышечным группам">
+                        <div class="ai-load-row ai-load-row--head" role="row">
+                            <span class="ai-load-row__group" role="columnheader">Группа</span>
+                            <span class="ai-load-row__metric" role="columnheader">7 дней / цель</span>
+                            <span class="ai-load-row__metric" role="columnheader">28 дней / цель</span>
+                        </div>
+                        ${rows}
+                        ${cardio}
+                    </div>
+                    <p class="ai-load__hint">Стимул-подходы: основная мышца 1.0, синергист 0.5. Цели скорректированы под цель, за 28 дней — недельный диапазон × 4.</p>
+                </div>
+            `;
+        })() : '';
+
         const positivesBlock = positives.length
             ? pointsBlock('Плюсы', positives, 'good')
             : (legacyHighlights.length ? pointsBlock('Ключевые наблюдения', legacyHighlights, 'neutral') : '');
@@ -1002,10 +1075,11 @@ export const mealComponents = {
             ? `<div class="ai-workout__checklist-wrap">${sectionLabel('Рекомендации')}<ul class="ai-workout__checklist">${recommendations}</ul></div>`
             : '';
 
-        const hasBody = groupPills || positivesBlock || mistakesBlock || comparisonBlock || intensityBlock || balanceBlock || recoveryBlock || focusBlock || recommendationsBlock;
+        const hasBody = groupPills || loadBalanceBlock || positivesBlock || mistakesBlock || comparisonBlock || intensityBlock || balanceBlock || recoveryBlock || focusBlock || recommendationsBlock;
         const body = hasBody ? `
             <div class="ai-workout__body">
-                ${groupPills ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Нагрузка по группам</span>${groupPills}</div>` : ''}
+                ${loadBalanceBlock}
+                ${groupPills ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Тоннаж этой тренировки по группам</span>${groupPills}</div>` : ''}
                 ${positivesBlock}
                 ${mistakesBlock}
                 ${comparisonBlock}

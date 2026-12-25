@@ -293,22 +293,28 @@ def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     assert "нутрициолог" not in prompt.lower()
 
 
-def test_summary_prompt_forbids_the_model_from_restating_the_figures():
+def test_summary_prompt_requires_concrete_figures_from_context():
     prompt = _summary_prompt()
 
-    assert "НИ ОДНОЙ ЦИФРЫ В текстовых полях" in prompt
-    # The exact sums are still context - without them the coach cannot say whether
-    # the session was light or heavy.
+    assert "КОНКРЕТНЫЕ ЦИФРЫ ИЗ КОНТЕКСТА" in prompt
+    assert "пиши их цифрами" in prompt
+    assert "Грудь: 12 стимул-подходов за неделю при цели 8–16; за 28 дней 40 при цели 32–64" in prompt
+    assert "Запрещено выдумывать числа, которых нет в контексте" in prompt
+    # The exact sums are still context - the coach cites them instead of
+    # replacing them with vague wording.
     assert "посчитано точно по базе" in prompt
     assert "1605 кг" in prompt
     assert "выполнено 17 из 18 подходов" in prompt
     assert "время 52 мин" in prompt
 
 
-def test_summary_prompt_allows_figures_only_in_the_recommendations():
+def test_summary_prompt_requires_actual_vs_target_numbers_in_balance_analysis():
     prompt = _summary_prompt()
 
-    assert "Цифры допустимы только в recommendations" in prompt
+    assert "В balance_analysis для каждой упомянутой группы обязательно укажи" in prompt
+    assert "сколько стимул-подходов за 7 дней и целевой недельный диапазон" in prompt
+    assert "сколько за 28 дней и цель за 28 дней" in prompt
+    assert "Обязательно называй цифры" in prompt
 
 
 def test_summary_prompt_carries_the_session_it_is_about():
@@ -406,6 +412,7 @@ async def test_training_load_context_uses_goal_program_and_weekly_monthly_norms(
             "regions": {},
             "cardio": {
                 "minutes_7d": 40.0,
+                "baseline_weekly_minutes": 20.0,
                 "volume_status": "below_target",
                 "target_weekly": {"min": 120.0, "max": 180.0},
             },
@@ -434,6 +441,20 @@ async def test_training_load_context_uses_goal_program_and_weekly_monthly_norms(
     assert "7 дней — 2 стимул-подходов" in back_line
     assert "ниже цели" in back_line
     assert any("Кардио: 7 дней — 40 мин" in line for line in context["group_lines"])
+
+    chest = next(entry for entry in context["groups"] if entry["muscle_key"] == "chest")
+    assert chest["week_sets"] == 12.0
+    assert chest["week_primary_sets"] == 8.0
+    assert chest["week_secondary_sets"] == 8.0
+    assert chest["week_target_min"] == 8.0 and chest["week_target_max"] == 16.0
+    assert chest["week_status"] == "within_target"
+    assert chest["month_sets"] == 30.0
+    assert chest["month_target_min"] == 32.0 and chest["month_target_max"] == 64.0
+    assert chest["month_status"] == "below_target"
+    assert chest["recovery_pct"] == 74.5
+    assert context["cardio"]["minutes_7d"] == 40.0
+    assert context["cardio"]["minutes_28d"] == 100.0
+    assert context["cardio"]["status"] == "below_target"
 
 
 @pytest.mark.asyncio
@@ -783,6 +804,7 @@ def test_stored_verdict_is_read_back_out_of_the_json_column():
     assert stored["positives"] == ["Объём вырос"]
     assert stored["mistakes"] == ["Спина отработала меньше"]
     assert stored["comparison_analysis"] == "Жим лёжа вырос относительно прошлой тренировки"
+    assert stored["load_balance"] is None
     assert stored["recommendations"] == [{"title": "Тяга", "text": "Добавь 3 подхода"}]
     assert stored["intensity_conclusions"] == "Тренировка шла тяжело"
     assert stored["balance_analysis"] == "Кроссовер в грудь, спина отстаёт"
@@ -821,6 +843,17 @@ async def test_writing_a_verdict_stamps_the_analysis_and_the_weekly_cooldown(mon
             "intensity_conclusions": "Тяжело, но ровно",
             "balance_analysis": "Перекос в грудь",
             "next_workout_focus": ["Добавить тягу"],
+            "load_balance": {
+                "goal_key": "hypertrophy",
+                "goal_label": "набор мышц (гипертрофия)",
+                "groups": [{
+                    "muscle_group": "Грудь",
+                    "week_sets": 10.0,
+                    "week_target_min": 8.0,
+                    "week_target_max": 16.0,
+                    "week_status": "within_target",
+                }],
+            },
         },
     )
 
@@ -829,6 +862,10 @@ async def test_writing_a_verdict_stamps_the_analysis_and_the_weekly_cooldown(mon
     assert json.loads(session.ai_recommendations_json)["intensity_conclusions"] == "Тяжело, но ровно"
     assert json.loads(session.ai_recommendations_json)["balance_analysis"] == "Перекос в грудь"
     assert json.loads(session.ai_recommendations_json)["next_workout_focus"] == ["Добавить тягу"]
+    stored_load = json.loads(session.ai_recommendations_json)["load_balance"]
+    assert stored_load["goal_key"] == "hypertrophy"
+    assert stored_load["groups"][0]["muscle_group"] == "Грудь"
+    assert stored_load["groups"][0]["week_sets"] == 10.0
     # The cooldown reads this column, so a Free user who got a verdict cannot ask
     # again until the week is out.
     assert user.last_workout_ai_analysis_at == session.analyzed_at

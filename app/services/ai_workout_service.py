@@ -975,6 +975,8 @@ async def load_training_load_context(
         "mapping_coverage": 0.0,
         "context_note": " ".join(goal_parts),
         "group_lines": [],
+        "groups": [],
+        "cardio": None,
     }
 
     try:
@@ -993,6 +995,7 @@ async def load_training_load_context(
     mapping_coverage = float(overall.get("mapping_coverage") or 0.0)
     groups = map_data.get("groups") or {}
     lines: List[str] = []
+    load_groups: List[Dict[str, Any]] = []
 
     for group_key in BODY_MUSCLE_GROUPS:
         metrics = groups.get(group_key) or {}
@@ -1008,8 +1011,10 @@ async def load_training_load_context(
             "min": round(week_target["min"] * 4.0, 1),
             "max": round(week_target["max"] * 4.0, 1),
         }
-        week_status = LOAD_STATUS_LABELS.get(range_status(week_sets, week_target), "")
-        month_status = LOAD_STATUS_LABELS.get(range_status(month_sets, month_target), "")
+        week_status_key = range_status(week_sets, week_target)
+        month_status_key = range_status(month_sets, month_target)
+        week_status = LOAD_STATUS_LABELS.get(week_status_key, "")
+        month_status = LOAD_STATUS_LABELS.get(month_status_key, "")
         recovery = float(metrics.get("recovery_pct") or 0.0)
         label = _translate_muscle_group(group_key)
         lines.append(
@@ -1019,15 +1024,43 @@ async def load_training_load_context(
             f"28 дней — {month_sets:g} (цель {_format_target_range(month_target)} — {month_status}); "
             f"восстановление {recovery:g}%."
         )
+        load_groups.append({
+            "muscle_group": label,
+            "muscle_key": group_key,
+            "week_sets": round(week_sets, 1),
+            "week_primary_sets": round(primary_sets, 1),
+            "week_secondary_sets": round(secondary_sets, 1),
+            "week_target_min": week_target["min"],
+            "week_target_max": week_target["max"],
+            "week_status": week_status_key,
+            "month_sets": month_sets,
+            "month_target_min": month_target["min"],
+            "month_target_max": month_target["max"],
+            "month_status": month_status_key,
+            "recovery_pct": round(recovery, 1),
+        })
 
     cardio = map_data.get("cardio") or {}
+    cardio_entry = None
     if cardio.get("minutes_7d") is not None:
         cardio_target = cardio.get("target_weekly") or {}
-        cardio_status = LOAD_STATUS_LABELS.get(str(cardio.get("volume_status") or ""), "")
+        cardio_status_key = str(cardio.get("volume_status") or "")
+        cardio_status = LOAD_STATUS_LABELS.get(cardio_status_key, "")
+        baseline_cardio = float(cardio.get("baseline_weekly_minutes") or 0.0)
+        minutes_7d = float(cardio.get("minutes_7d") or 0.0)
+        minutes_28d = round(minutes_7d + baseline_cardio * 3.0, 1)
         lines.append(
-            f"- Кардио: 7 дней — {float(cardio.get('minutes_7d') or 0):g} мин "
-            f"(цель {_format_target_range(cardio_target)} мин/нед — {cardio_status})."
+            f"- Кардио: 7 дней — {minutes_7d:g} мин "
+            f"(цель {_format_target_range(cardio_target)} мин/нед — {cardio_status}); "
+            f"28 дней — {minutes_28d:g} мин."
         )
+        cardio_entry = {
+            "minutes_7d": round(minutes_7d, 1),
+            "minutes_28d": minutes_28d,
+            "target_min": cardio_target.get("min"),
+            "target_max": cardio_target.get("max"),
+            "status": cardio_status_key,
+        }
 
     confidence_note = (
         f"Достоверность недельной и месячной статистики: "
@@ -1049,6 +1082,8 @@ async def load_training_load_context(
         "mapping_coverage": mapping_coverage,
         "context_note": " ".join(goal_parts),
         "group_lines": lines,
+        "groups": load_groups,
+        "cardio": cardio_entry,
     })
     return context
 
@@ -1749,6 +1784,7 @@ def load_stored_analysis(session: WorkoutSession) -> Optional[Dict[str, Any]]:
         "intensity_conclusions": breakdown.get("intensity_conclusions"),
         "balance_analysis": breakdown.get("balance_analysis"),
         "next_workout_focus": breakdown.get("next_workout_focus") or [],
+        "load_balance": breakdown.get("load_balance"),
     }
 
 
@@ -1778,6 +1814,7 @@ async def store_workout_analysis(
             "intensity_conclusions": payload.get("intensity_conclusions"),
             "balance_analysis": payload.get("balance_analysis"),
             "next_workout_focus": payload.get("next_workout_focus") or [],
+            "load_balance": payload.get("load_balance"),
         },
         ensure_ascii=False,
         default=_json_default,
@@ -1844,6 +1881,7 @@ async def build_summary_payload(
         "intensity_conclusions": stored.get("intensity_conclusions"),
         "balance_analysis": stored.get("balance_analysis"),
         "next_workout_focus": stored.get("next_workout_focus") or [],
+        "load_balance": stored.get("load_balance"),
         "ai_persona": getattr(session, "ai_persona", None),
         "analyzed_at": session.analyzed_at,
         "generated": generated,
@@ -2008,6 +2046,19 @@ async def analyze_workout_session(
             limit=decision,
         )
 
+    if load_context.get("groups"):
+        payload["load_balance"] = {
+            "goal_key": load_context.get("goal_key"),
+            "goal_label": load_context.get("goal_label"),
+            "confidence": load_context.get("confidence"),
+            "history_days": load_context.get("history_days"),
+            "mapping_coverage": load_context.get("mapping_coverage"),
+            "program_name": load_context.get("program_name"),
+            "program_goal": load_context.get("program_goal"),
+            "split_type": load_context.get("split_type"),
+            "groups": load_context.get("groups") or [],
+            "cardio": load_context.get("cardio"),
+        }
     await store_workout_analysis(db, user, session, payload)
     logger.info(
         f"[AI Workout Summary] Session {session.id} analysed for user {user.id}, "

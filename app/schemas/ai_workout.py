@@ -115,6 +115,47 @@ class AIWorkoutRecommendation(BaseModel):
     text: str
 
 
+class AIWorkoutLoadGroup(BaseModel):
+    """Weekly/monthly stimulus sets of one muscle group vs its reference range."""
+
+    muscle_group: str
+    muscle_key: Optional[str] = None
+    week_sets: float = 0.0
+    week_primary_sets: Optional[float] = None
+    week_secondary_sets: Optional[float] = None
+    week_target_min: Optional[float] = None
+    week_target_max: Optional[float] = None
+    week_status: Optional[str] = None
+    month_sets: float = 0.0
+    month_target_min: Optional[float] = None
+    month_target_max: Optional[float] = None
+    month_status: Optional[str] = None
+    recovery_pct: Optional[float] = None
+
+
+class AIWorkoutLoadCardio(BaseModel):
+    minutes_7d: float = 0.0
+    minutes_28d: Optional[float] = None
+    target_min: Optional[float] = None
+    target_max: Optional[float] = None
+    status: Optional[str] = None
+
+
+class AIWorkoutLoadBalance(BaseModel):
+    """Snapshot of the goal-adjusted weekly/monthly norms used for the report."""
+
+    goal_key: Optional[str] = None
+    goal_label: Optional[str] = None
+    confidence: Optional[str] = None
+    history_days: Optional[float] = None
+    mapping_coverage: Optional[float] = None
+    program_name: Optional[str] = None
+    program_goal: Optional[str] = None
+    split_type: Optional[str] = None
+    groups: List[AIWorkoutLoadGroup] = []
+    cardio: Optional[AIWorkoutLoadCardio] = None
+
+
 class AIWorkoutSummaryResponse(BaseModel):
     """The coach's verdict on one session, or the reason there is none.
 
@@ -150,6 +191,7 @@ class AIWorkoutSummaryResponse(BaseModel):
     intensity_conclusions: Optional[str] = None
     balance_analysis: Optional[str] = None
     next_workout_focus: List[str] = []
+    load_balance: Optional[AIWorkoutLoadBalance] = None
     ai_persona: Optional[str] = None
     analyzed_at: Optional[UtcDateTime] = None
     generated: bool = False
@@ -192,6 +234,9 @@ __all__ = [
     "AIWorkoutSummaryResponse",
     "AIWorkoutMuscleVolume",
     "AIWorkoutRecommendation",
+    "AIWorkoutLoadGroup",
+    "AIWorkoutLoadCardio",
+    "AIWorkoutLoadBalance",
     "WorkoutCompletionResponse",
     "WorkoutCompletionRequest",
 ]
