@@ -250,7 +250,7 @@ export const homeMethods = {
             .map(record => this.normalizePersonalRecord(record))
             .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
         const freshRecord = this.findFreshRecord(recent, records);
-        const exerciseProgress = this.computeExerciseProgress(completed);
+        const exerciseProgress = this.computeExerciseProgress(completed, period);
         const comparison = this.buildTonnageComparison(periodTonnage, period, this.summaryCompareMode);
 
         data.lastSession = lastSession;

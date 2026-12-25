@@ -499,92 +499,117 @@ export const progressMethods = {
 
     renderProgressComparison(comparison, { mode = 'groups', period = 'week', interactive = true } = {}) {
         if (!comparison) return '';
+        const e = (value) => this.escapeHtml(value == null ? '' : String(value));
         const rows = Array.isArray(comparison.rows) ? comparison.rows : [];
         const activeMode = comparison.mode || mode;
+        const periodLabel = PERIOD_LABELS[period] || PERIOD_LABELS.week;
         const modeButton = (key, label) => `
             <button type="button" data-summary-compare="${key}" aria-pressed="${activeMode === key}"
                     class="workouts-compare__mode ${activeMode === key ? 'is-active' : ''}">${label}</button>
         `;
+        const deltaBadge = (value, isNewLabel = 'новое') => {
+            if (value === null || value === undefined) {
+                return `<span class="progress-delta is-new">${isNewLabel}</span>`;
+            }
+            const number = Number(value);
+            const tone = number > 0 ? 'is-up' : number < 0 ? 'is-down' : 'is-flat';
+            const text = `${number > 0 ? '+' : ''}${String(Math.round(number * 10) / 10).replace('.', ',')}%`;
+            return `<span class="progress-delta ${tone}">${text}</span>`;
+        };
+
         let body = '';
         if (activeMode === 'workouts' && comparison.latest) {
             const latest = comparison.latest;
             const delta = comparison.delta;
             const hasLatestLoad = Number(latest.tonnage_kg || 0) > 0;
             const safeDelta = !hasLatestLoad && delta === -100 ? null : delta;
-            const deltaHtml = safeDelta === null || safeDelta === undefined
-                ? '<span class="workouts-compare__delta is-new">—</span>'
-                : `<span class="workouts-compare__delta ${safeDelta > 0 ? 'is-up' : safeDelta < 0 ? 'is-down' : 'is-flat'}">${safeDelta > 0 ? '+' : ''}${safeDelta}%</span>`;
             const meta = [
                 Utils.formatRelativeDate(latest.timestamp),
                 latest.sets_count ? `${latest.sets_count} ${Utils.pluralize(latest.sets_count, 'подход', 'подхода', 'подходов')}` : '',
                 latest.duration_seconds ? Utils.formatDurationHuman(latest.duration_seconds) : '',
             ].filter(Boolean).join(' · ');
             body += `
-                <div class="workouts-compare__latest">
-                    <div class="min-w-0">
-                        <p class="workouts-compare__latest-name">${this.escapeHtml(latest.name || 'Тренировка')}</p>
-                        <p class="workouts-compare__latest-meta">${this.escapeHtml(meta)}</p>
+                <div class="progress-latest">
+                    <div class="progress-latest__main">
+                        <p class="progress-latest__name">${e(latest.name || 'Тренировка')}</p>
+                        <p class="progress-latest__meta">${e(meta)}</p>
                     </div>
-                    <div class="workouts-compare__latest-side">
-                        <span class="workouts-compare__latest-value tabular-nums">${Utils.formatTonnage(latest.tonnage_kg)}</span>
-                        ${deltaHtml}
+                    <div class="progress-latest__side">
+                        <strong class="progress-latest__value">${Utils.formatTonnage(latest.tonnage_kg)}</strong>
+                        ${deltaBadge(safeDelta)}
                     </div>
                 </div>
-                ${comparison.previous ? `
-                    <p class="workouts-compare__previous">
-                        Предыдущая: ${this.escapeHtml(comparison.previous.name || 'Тренировка')} · ${Utils.formatTonnage(comparison.previous.tonnage_kg)}
-                    </p>
-                ` : ''}
+                ${comparison.previous ? `<p class="progress-balance__caption">Предыдущая: ${e(comparison.previous.name || 'Тренировка')} · ${Utils.formatTonnage(comparison.previous.tonnage_kg)}</p>` : ''}
             `;
+            if (rows.length) {
+                body += `
+                    <div class="progress-balance__rows progress-balance__rows--workouts">
+                        ${rows.map(row => {
+                            const hasCurrent = Number(row.current) > 0;
+                            const valueText = row.previous > 0
+                                ? (hasCurrent
+                                    ? `${Utils.formatTonnage(row.previous)} → ${Utils.formatTonnage(row.current)}`
+                                    : `было ${Utils.formatTonnage(row.previous)}`)
+                                : Utils.formatTonnage(row.current);
+                            return `
+                                <div class="progress-balance__row progress-balance__row--compact">
+                                    <div class="progress-balance__row-head">
+                                        <span class="progress-balance__name">${e(row.label)}</span>
+                                        <span class="progress-balance__value">${valueText}${deltaBadge(row.delta, 'новое')}</span>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            }
         }
-        if (rows.length) {
+
+        if (activeMode === 'groups' && rows.length) {
+            const maxShare = Math.max(0.01, ...rows.map(row => Number(row.share) || 0));
             body += `
-                <div class="workouts-compare__rows">
-                    ${rows.map((row) => {
-                        const hasCurrent = Number(row.current) > 0;
-                        const valueHtml = row.previous > 0
-                            ? (hasCurrent
-                                ? `${Utils.formatTonnage(row.previous)} → ${Utils.formatTonnage(row.current)}`
-                                : `было ${Utils.formatTonnage(row.previous)}`)
-                            : Utils.formatTonnage(row.current);
-                        let badge;
-                        if (activeMode === 'groups' && period === 'all') {
-                            badge = `<span class="workouts-compare__delta is-new">${Math.round((row.share || 0) * 100)}%</span>`;
-                        } else if (!hasCurrent && row.previous > 0) {
-                            badge = '<span class="workouts-compare__delta is-new">нет</span>';
-                        } else if (row.delta === null || row.delta === undefined) {
-                            badge = '<span class="workouts-compare__delta is-new">новое</span>';
-                        } else {
-                            badge = `<span class="workouts-compare__delta ${row.delta > 0 ? 'is-up' : row.delta < 0 ? 'is-down' : 'is-flat'}">${row.delta > 0 ? '+' : ''}${row.delta}%</span>`;
-                        }
-                        const clickable = interactive && row.key && row.key !== 'other';
-                        const tag = clickable ? 'button' : 'div';
-                        const attrs = clickable
-                            ? `type="button" data-summary-group="${this.escapeHtml(row.key)}" title="Фильтр по группе"`
-                            : '';
+                <div class="progress-balance__rows">
+                    ${rows.map(row => {
+                        const current = Number(row.current) || 0;
+                        const previous = Number(row.previous) || 0;
+                        const share = Number(row.share) || 0;
+                        const width = Math.max(8, Math.round((share / maxShare) * 100));
+                        const badge = period === 'all'
+                            ? `<span class="progress-delta is-new">${Math.round(share * 100)}%</span>`
+                            : deltaBadge(row.delta, previous > 0 ? '0%' : 'новое');
                         return `
-                            <${tag} class="workouts-compare__row" ${attrs}>
-                                <span class="workouts-compare__name">${this.escapeHtml(row.label)}</span>
-                                <span class="workouts-compare__values tabular-nums">${valueHtml}</span>
-                                ${badge}
-                            </${tag}>
+                            <div class="progress-balance__row">
+                                <div class="progress-balance__row-head">
+                                    <span class="progress-balance__name">${e(row.label)}</span>
+                                    <span class="progress-balance__value">${Utils.formatTonnage(current)}${badge}</span>
+                                </div>
+                                <div class="progress-balance__bar"><span style="width: ${width}%"></span></div>
+                                ${previous > 0 && period !== 'all' ? `<span class="progress-balance__was">было ${Utils.formatTonnage(previous)}</span>` : ''}
+                            </div>
                         `;
                     }).join('')}
                 </div>
             `;
         }
+
         if (!body) return '';
+        const title = activeMode === 'groups' ? 'Баланс нагрузки' : 'Последняя тренировка';
+        const subtitle = activeMode === 'groups'
+            ? `${periodLabel}${period === 'all' ? ' · доля в объёме' : ' · к предыдущему периоду'}`
+            : (comparison.caption || 'с предыдущей тренировкой');
         return `
-            <section class="glass workouts-compare" aria-labelledby="home-compare-title">
-                <div class="workouts-compare__head">
-                    <h3 id="home-compare-title" class="workouts-chart-card__title">${this.escapeHtml(comparison.title || 'Сравнение')}</h3>
+            <section class="glass progress-card progress-balance" aria-labelledby="home-compare-title">
+                <div class="progress-card__head">
+                    <div class="min-w-0">
+                        <h3 id="home-compare-title" class="progress-card__title">${title}</h3>
+                        <p class="progress-card__sub">${e(subtitle)}</p>
+                    </div>
                     <div class="workouts-compare__modes" role="group" aria-label="Вид сравнения">
                         ${modeButton('groups', 'Мышцы')}
                         ${modeButton('workouts', 'Тренировка')}
                     </div>
                 </div>
                 ${body}
-                ${comparison.caption ? `<p class="workouts-compare__caption">${this.escapeHtml(comparison.caption)}</p>` : ''}
             </section>
         `;
     },
@@ -663,7 +688,7 @@ export const progressMethods = {
         const records = (rawRecords || [])
             .map(record => this.normalizePersonalRecord(record))
             .filter(record => record.e1rm > 0 && record.weight_kg > 0 && record.reps > 0);
-        const exerciseProgress = this.computeExerciseProgress(completed);
+        const exerciseProgress = this.computeExerciseProgress(completed, period);
 
         this._progressDetailsData = {
             period,
@@ -683,28 +708,206 @@ export const progressMethods = {
         this.renderProgressDetailsContent(host, body, app);
     },
 
+    progressDetailsTab: 'overview',
+
+    formatProgressKg(value) {
+        const number = Number(value) || 0;
+        return (Math.round(number * 10) / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+    },
+
     renderProgressDetailsContent(host, body, app) {
         const data = this._progressDetailsData;
         if (!host || !data) return;
         const period = data.period;
+        const tab = ['overview', 'exercises', 'records'].includes(this.progressDetailsTab)
+            ? this.progressDetailsTab
+            : 'overview';
+        this.progressDetailsTab = tab;
         const comparison = this.buildTonnageComparison(data.tonnage, period, this.summaryCompareMode);
         data.comparison = comparison;
+
+        const tabButton = (key, label) => `
+            <button type="button" role="tab" data-progress-tab="${key}"
+                    aria-selected="${tab === key ? 'true' : 'false'}"
+                    class="progress-tab ${tab === key ? 'is-active' : ''}">${label}</button>
+        `;
+        const tabsHtml = `
+            <div class="progress-tabs" role="tablist" aria-label="Разделы прогресса">
+                ${tabButton('overview', 'Обзор')}
+                ${tabButton('exercises', 'Упражнения')}
+                ${tabButton('records', 'Рекорды')}
+            </div>
+        `;
+        let content = '';
+        if (tab === 'overview') {
+            content = this.renderProgressOverview(data, comparison, period);
+        } else if (tab === 'exercises') {
+            content = this.renderProgressExercisesTab(data.exerciseProgress, period);
+        } else {
+            content = this.renderProgressRecordsTab(data.records);
+        }
+
+        host.innerHTML = `
+            ${tab === 'records' ? '' : `<div class="progress-details__toolbar">${this.renderPeriodTabs(period)}</div>`}
+            ${tabsHtml}
+            <div class="progress-tab-panel">${content}</div>
+        `;
+        this.bindProgressDetailsEvents(host, body, app);
+    },
+
+    renderProgressOverview(data, comparison, period) {
+        const e = (value) => this.escapeHtml(value == null ? '' : String(value));
+        const periodLabel = PERIOD_LABELS[period] || PERIOD_LABELS.week;
+        const periodPhrase = period === 'week' ? 'за 7 дней' : period === 'month' ? 'за 30 дней' : 'за всё время';
+        const best = data.summary?.best_set && Number(data.summary.best_set.weight_kg) > 0
+            ? data.summary.best_set
+            : null;
+        const exercises = Array.isArray(data.exerciseProgress) ? data.exerciseProgress : [];
+        const records = Array.isArray(data.records) ? data.records : [];
+
+        const spotlightHtml = best ? `
+            <section class="glass progress-card progress-spotlight">
+                <div class="progress-spotlight__main">
+                    <span class="progress-spotlight__eyebrow">Лучший подход · ${e(periodLabel)}</span>
+                    <strong class="progress-spotlight__value">${e(this.formatProgressKg(best.weight_kg))} кг <span>× ${e(best.reps)}</span></strong>
+                    <p class="progress-spotlight__name" title="${e(best.exercise_name)}">${e(best.exercise_name)}</p>
+                </div>
+                ${Number(best.e1rm) > 0 ? `
+                    <div class="progress-spotlight__side">
+                        <strong>≈${Math.round(Number(best.e1rm))} кг</strong>
+                        <span>на 1 повтор</span>
+                    </div>
+                ` : ''}
+            </section>
+        ` : '';
+
+        const exercisesHtml = exercises.length ? `
+            <section class="progress-block">
+                <div class="progress-block__head">
+                    <div class="min-w-0">
+                        <h3 class="progress-block__title">Прогресс упражнений</h3>
+                        <p class="progress-block__sub">Изменение силы ${e(periodPhrase)}</p>
+                    </div>
+                    <button type="button" class="progress-block__link" data-progress-tab-jump="exercises">Все →</button>
+                </div>
+                <div class="glass progress-list-card">
+                    ${this.renderProgressExerciseRows(exercises, { limit: 3 })}
+                </div>
+            </section>
+        ` : '';
+
+        const recordsHtml = records.length ? `
+            <section class="progress-block">
+                <div class="progress-block__head">
+                    <div class="min-w-0">
+                        <h3 class="progress-block__title">Личные рекорды</h3>
+                        <p class="progress-block__sub">Лучшие подходы за всё время</p>
+                    </div>
+                    <button type="button" class="progress-block__link" data-progress-tab-jump="records">Все →</button>
+                </div>
+                <div class="glass progress-list-card">
+                    ${this.renderProgressRecordRows(records, { limit: 3 })}
+                </div>
+            </section>
+        ` : '';
+
         const comparisonHtml = this.renderProgressComparison(comparison, {
             mode: this.summaryCompareMode,
             period,
             interactive: false,
         });
-        host.innerHTML = `
-            <div class="progress-details__toolbar">
-                ${this.renderPeriodTabs(period)}
+        const empty = !spotlightHtml && !comparisonHtml && !exercisesHtml && !recordsHtml;
+        if (empty) {
+            return '<div class="glass progress-empty">За этот период пока нет данных для прогресса.</div>';
+        }
+        return `${spotlightHtml}${comparisonHtml}${exercisesHtml}${recordsHtml}`;
+    },
+
+    renderProgressExercisesTab(rows, period) {
+        const list = Array.isArray(rows) ? rows : [];
+        const periodPhrase = period === 'week' ? 'за 7 дней' : period === 'month' ? 'за 30 дней' : 'за всё время';
+        return `
+            <div class="progress-section-head">
+                <div class="min-w-0">
+                    <h3 class="progress-section-title">Прогресс упражнений</h3>
+                    <p class="progress-section-sub">Изменение ≈1 ПМ ${this.escapeHtml(periodPhrase)} · нажмите для графика</p>
+                </div>
+                <span class="progress-section-count">${list.length}</span>
             </div>
-            ${comparisonHtml}
-            ${this.renderExerciseProgressList(data.exerciseProgress)}
-            ${this.renderProgressRecords(data.records, { limit: 0, showAll: false })}
+            ${list.length
+                ? `<div class="glass progress-list-card">${this.renderProgressExerciseRows(list)}</div>`
+                : '<div class="glass progress-empty">Нужно хотя бы две тренировки с одним упражнением.</div>'}
         `;
-        this.bindProgressDetailsEvents(host, body, app);
-        const chart = host.querySelector('[data-role="tonnage-chart"]');
-        if (chart) this.bindTonnageChart?.(chart);
+    },
+
+    renderProgressRecordsTab(records) {
+        const list = Array.isArray(records) ? records : [];
+        return `
+            <div class="progress-section-head">
+                <div class="min-w-0">
+                    <h3 class="progress-section-title">Личные рекорды</h3>
+                    <p class="progress-section-sub">Лучшие подходы за всё время</p>
+                </div>
+                <span class="progress-section-count">${list.length}</span>
+            </div>
+            ${list.length
+                ? `<div class="glass progress-list-card">${this.renderProgressRecordRows(list)}</div>`
+                : '<div class="glass progress-empty">Рекорды появятся после тренировок с весами.</div>'}
+        `;
+    },
+
+    renderProgressExerciseRows(rows, { limit = 0 } = {}) {
+        const list = Array.isArray(rows) ? rows : [];
+        const visible = limit > 0 ? list.slice(0, limit) : list;
+        if (!visible.length) return '';
+        return visible.map(row => {
+            const deltaKg = Number(row.deltaKg) || 0;
+            const tone = deltaKg > 0.05 ? 'is-up' : deltaKg < -0.05 ? 'is-down' : 'is-flat';
+            const absKg = this.formatProgressKg(Math.abs(deltaKg));
+            const deltaLabel = Math.abs(deltaKg) > 0.05
+                ? `${deltaKg > 0 ? '↑ +' : '↓ '}${absKg} кг`
+                : 'без изменений';
+            const current = Number(row.current) || 0;
+            const count = Number(row.count) || (Array.isArray(row.points) ? row.points.length : 0);
+            const countText = count > 0
+                ? `${count} ${Utils.pluralize(count, 'тренировка', 'тренировки', 'тренировок')}`
+                : '';
+            const meta = [`≈${this.formatProgressKg(current)} кг`, countText].filter(Boolean).join(' · ');
+            return `
+                <button type="button" class="progress-exercise" data-progress-exercise data-exercise-name="${this.escapeHtml(row.name)}">
+                    <span class="progress-exercise__main">
+                        <span class="progress-exercise__name" title="${this.escapeHtml(row.name)}">${this.escapeHtml(row.name)}</span>
+                        <span class="progress-exercise__meta">${this.escapeHtml(meta)}</span>
+                    </span>
+                    <span class="progress-exercise__spark ${tone}">${this.renderMiniSpark(row.points)}</span>
+                    <span class="progress-exercise__delta ${tone}">${this.escapeHtml(deltaLabel)}</span>
+                </button>
+            `;
+        }).join('');
+    },
+
+    renderProgressRecordRows(records, { limit = 0 } = {}) {
+        const list = Array.isArray(records) ? records : [];
+        const visible = limit > 0 ? list.slice(0, limit) : list;
+        if (!visible.length) return '';
+        return visible.map(record => {
+            const meta = [
+                `${this.formatProgressKg(record.weight_kg)} кг × ${record.reps}`,
+                record.date ? Utils.formatRelativeDate(record.date) : '',
+            ].filter(Boolean).join(' · ');
+            return `
+                <div class="progress-record">
+                    <div class="progress-record__main">
+                        <span class="progress-record__name" title="${this.escapeHtml(record.name)}">${this.escapeHtml(record.name)}</span>
+                        <span class="progress-record__meta">${this.escapeHtml(meta)}</span>
+                    </div>
+                    <div class="progress-record__side">
+                        <strong class="progress-record__e1rm">≈${Math.round(Number(record.e1rm) || 0)} кг</strong>
+                        <span class="progress-record__hint">на 1 повтор</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
     },
 
     bindProgressDetailsEvents(host, body, app) {
@@ -715,6 +918,17 @@ export const progressMethods = {
                 if (!PERIOD_LABELS[next] || next === this.progressPeriod) return;
                 this.progressPeriod = next;
                 this.loadProgressDetails(body, app);
+            });
+        });
+        host.querySelectorAll('[data-progress-tab], [data-progress-tab-jump]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const next = btn.dataset.progressTab || btn.dataset.progressTabJump;
+                if (!['overview', 'exercises', 'records'].includes(next) || next === this.progressDetailsTab) return;
+                this.progressDetailsTab = next;
+                this.renderProgressDetailsContent(host, body, app);
+                const scroller = body.closest('#page-content');
+                if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
             });
         });
         host.querySelectorAll('[data-summary-compare]').forEach(btn => {
@@ -743,10 +957,17 @@ export const progressMethods = {
         });
     },
 
-    computeExerciseProgress(sessions) {
+    computeExerciseProgress(sessions, period = 'all') {
         const byExercise = new Map();
+        const windowDays = period === 'week' ? 7 : period === 'month' ? 30 : null;
+        const cutoff = windowDays ? Date.now() - windowDays * 86400000 : null;
         [...(sessions || [])]
             .filter(session => session.status === 'completed' || !session.status)
+            .filter(session => {
+                if (!cutoff) return true;
+                const stamp = new Date(session.completed_at || session.started_at).getTime();
+                return Number.isFinite(stamp) && stamp >= cutoff;
+            })
             .sort((a, b) => new Date(a.completed_at || a.started_at) - new Date(b.completed_at || b.started_at))
             .forEach(session => {
                 (session.exercises || []).forEach(exercise => {
@@ -770,14 +991,29 @@ export const progressMethods = {
         return [...byExercise.values()]
             .filter(entry => entry.points.length >= 2)
             .map(entry => {
-                const points = entry.points.slice(-8);
+                const allPoints = entry.points;
+                const points = allPoints.slice(-12);
                 const first = points[0].value;
                 const last = points[points.length - 1].value;
-                const delta = first > 0 ? Math.round(((last - first) / first) * 100) : 0;
-                return { name: entry.name, points, delta };
+                const deltaKg = Math.round((last - first) * 10) / 10;
+                const deltaPercent = first > 0 ? Math.round((deltaKg / first) * 100) : 0;
+                return {
+                    name: entry.name,
+                    points,
+                    count: allPoints.length,
+                    current: Math.round(last * 10) / 10,
+                    deltaKg,
+                    deltaPercent,
+                    delta: deltaPercent,
+                    lastTimestamp: points[points.length - 1].timestamp || null,
+                };
             })
-            .sort((a, b) => b.points.length - a.points.length)
-            .slice(0, 5);
+            .sort((a, b) => {
+                const timeDiff = new Date(b.lastTimestamp || 0) - new Date(a.lastTimestamp || 0);
+                if (timeDiff !== 0) return timeDiff;
+                return b.count - a.count;
+            })
+            .slice(0, 24);
     },
 
     renderMiniSpark(points) {
