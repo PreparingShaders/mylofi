@@ -227,6 +227,7 @@ export const feedbackMethods = {
         panel.setAttribute('aria-labelledby', 'admin-feedback-modal-title');
 
         panel.innerHTML = `
+            <span class="admin-sheet__grabber" aria-hidden="true"></span>
             <div class="admin-sheet__head">
                 <div class="flex items-start gap-3 min-w-0">
                     <span class="admin-avatar admin-avatar--admin" style="width:42px;height:42px;flex-basis:42px">
@@ -234,7 +235,7 @@ export const feedbackMethods = {
                     </span>
                     <div class="min-w-0">
                         <h2 id="admin-feedback-modal-title" class="admin-sheet__title">Обращение #${feedback.id}</h2>
-                        <p class="admin-sheet__subtitle truncate">${escapeHtml(emailLabel(feedback))}</p>
+                        <p class="admin-sheet__subtitle">${escapeHtml(emailLabel(feedback))}</p>
                         <div class="admin-mobile-card__badges" style="margin-top:7px">
                             <span data-status-badge>${statusBadge(feedback.status)}</span>
                             <span class="admin-badge admin-badge--muted">${escapeHtml(categoryLabel(feedback.category))}</span>

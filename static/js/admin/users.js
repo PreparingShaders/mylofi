@@ -30,6 +30,9 @@ const initials = (name, email) => {
 
 const displayName = (user) => user.full_name?.trim() || user.email;
 const secondaryLine = (user) => user.full_name?.trim() ? user.email : `ID ${user.id}`;
+// Long emails have no spaces; let the browser break them after "@" and "."
+// instead of cutting a random word in the middle inside the modal header.
+const breakableEmail = (value) => escapeHtml(value || '').replace(/@/g, '@<wbr>').replace(/\./g, '.<wbr>');
 
 const statusBadge = (user, { short = false } = {}) => user.is_active
     ? `<span class="admin-badge admin-badge--ok">${short ? 'Активен' : 'Активен'}</span>`
@@ -46,6 +49,27 @@ const premiumLabel = (user) => {
     if (!user.premium_expires_at) return 'Бессрочно';
     return `до ${shortDate(user.premium_expires_at)}`;
 };
+
+const statTile = (label, value, { accent = false } = {}) => `
+    <div class="admin-stat-tile ${accent ? 'admin-stat-tile--accent' : ''}">
+        <span class="admin-stat-tile__label">${escapeHtml(label)}</span>
+        <span class="admin-stat-tile__value">${escapeHtml(String(value))}</span>
+    </div>
+`;
+
+const factCard = (label, value, { wide = false } = {}) => `
+    <div class="admin-fact-card ${wide ? 'admin-fact-card--wide' : ''}">
+        <span class="admin-fact-card__label">${escapeHtml(label)}</span>
+        <span class="admin-fact-card__value">${escapeHtml(String(value))}</span>
+    </div>
+`;
+
+const compactFact = (label, value) => `
+    <div class="admin-fact">
+        <span class="admin-fact__label">${escapeHtml(label)}</span>
+        <span class="admin-fact__value">${escapeHtml(String(value))}</span>
+    </div>
+`;
 
 export const userMethods = {
     async loadUsers() {
@@ -161,13 +185,24 @@ export const userMethods = {
                         <p class="admin-user-cell__email" title="${escapeHtml(secondary)}">${escapeHtml(secondary)}</p>
                     </div>
                     <button type="button" data-action="view-user" data-user-id="${user.id}"
-                            class="admin-icon-btn" aria-label="Открыть карточку ${escapeHtml(name)}">
+                            class="admin-icon-btn admin-icon-btn--sm" aria-label="Открыть карточку ${escapeHtml(name)}">
                         ${AdminIcons.chevron}
                     </button>
                 </div>
                 <div class="admin-mobile-card__badges">${userBadges(user)}</div>
-                <div class="admin-mobile-card__meta">
-                    ${user.created_workouts_count} тренировок · ${user.total_meals_count} приёмов пищи · был(а) ${escapeHtml(shortDate(user.last_seen_at))}
+                <div class="admin-mobile-stats">
+                    <div class="admin-mobile-stat">
+                        <span class="admin-mobile-stat__label">Тренировки</span>
+                        <span class="admin-mobile-stat__value">${Number(user.completed_workouts_count || 0)}</span>
+                    </div>
+                    <div class="admin-mobile-stat">
+                        <span class="admin-mobile-stat__label">Приёмы пищи</span>
+                        <span class="admin-mobile-stat__value">${Number(user.total_meals_count || 0)}</span>
+                    </div>
+                    <div class="admin-mobile-stat">
+                        <span class="admin-mobile-stat__label">Был(а)</span>
+                        <span class="admin-mobile-stat__value" title="${escapeHtml(fullDate(user.last_seen_at))}">${escapeHtml(shortDate(user.last_seen_at))}</span>
+                    </div>
                 </div>
             </div>
         `;
@@ -208,14 +243,15 @@ export const userMethods = {
         const defaultEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
         panel.innerHTML = `
+            <span class="admin-sheet__grabber" aria-hidden="true"></span>
             <div class="admin-sheet__head">
                 <div class="flex items-start gap-3 min-w-0">
-                    <span class="admin-avatar admin-avatar--admin" style="width:42px;height:42px;flex-basis:42px">
-                        ${AdminIcons.users}
+                    <span class="admin-avatar ${user.is_admin ? 'admin-avatar--admin' : ''}" style="width:44px;height:44px;flex-basis:44px;border-radius:14px;font-size:13px">
+                        ${escapeHtml(initials(user.full_name, user.email))}
                     </span>
                     <div class="min-w-0">
-                        <h2 id="admin-user-modal-title" class="admin-sheet__title truncate">${escapeHtml(displayName(user))}</h2>
-                        <p class="admin-sheet__subtitle truncate">${escapeHtml(user.full_name?.trim() ? user.email : `ID ${user.id}`)}</p>
+                        <h2 id="admin-user-modal-title" class="admin-sheet__title">${user.full_name?.trim() ? escapeHtml(displayName(user)) : breakableEmail(user.email)}</h2>
+                        <p class="admin-sheet__subtitle">${user.full_name?.trim() ? breakableEmail(user.email) : `ID ${user.id}`}</p>
                         <div class="admin-mobile-card__badges" style="margin-top:7px">${userBadges(user)}</div>
                     </div>
                 </div>
@@ -226,29 +262,33 @@ export const userMethods = {
 
             <div class="admin-sheet__body">
                 <section class="admin-sheet-section">
-                    <h3 class="admin-sheet-section__title">Аккаунт</h3>
-                    <div class="admin-facts">
-                        <div class="admin-fact"><span class="admin-fact__label">ID</span><span class="admin-fact__value">${user.id}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Роль</span><span class="admin-fact__value">${roleLabel(user)}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Статус</span><span class="admin-fact__value">${user.is_active ? 'Активен' : 'Заблокирован'}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">PRO</span><span class="admin-fact__value">${escapeHtml(premiumLabel(user))}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Квота ИИ сегодня</span><span class="admin-fact__value">${user.meal_ai_daily_count}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Последняя активность</span><span class="admin-fact__value">${escapeHtml(fullDate(user.last_seen_at))}</span></div>
+                    <h3 class="admin-sheet-section__title">Использование</h3>
+                    <div class="admin-stat-tiles">
+                        ${statTile('Приёмов пищи', user.total_meals_count || 0)}
+                        ${statTile('Тренировок', user.completed_workouts_count || 0)}
+                        ${statTile('AI-запросов', user.total_ai_requests || 0, { accent: Number(user.total_ai_requests || 0) > 0 })}
+                        ${statTile('Квота ИИ сегодня', user.meal_ai_daily_count || 0)}
+                    </div>
+                    <div class="admin-facts admin-facts--compact">
+                        ${compactFact('Создано тренировок', user.created_workouts_count || 0)}
+                        ${compactFact('Последний AI-приём', shortDate(user.last_meal_ai_date))}
+                        ${compactFact('Последний AI-разбор тренировки', shortDate(user.last_workout_ai_analysis_at))}
+                        ${compactFact('Последний AI-разбор питания', shortDate(user.last_nutrition_ai_analysis_at))}
                     </div>
                 </section>
 
                 <section class="admin-sheet-section">
-                    <h3 class="admin-sheet-section__title">Использование</h3>
-                    <div class="admin-facts">
-                        <div class="admin-fact"><span class="admin-fact__label">Приёмов пищи</span><span class="admin-fact__value">${user.total_meals_count || 0}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Завершено тренировок</span><span class="admin-fact__value">${user.completed_workouts_count || 0}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Создано тренировок</span><span class="admin-fact__value">${user.created_workouts_count || 0}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">AI-запросов всего</span><span class="admin-fact__value">${user.total_ai_requests || 0}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-приём</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_meal_ai_date))}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-разбор тренировки</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_workout_ai_analysis_at))}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Последний AI-разбор питания</span><span class="admin-fact__value">${escapeHtml(shortDate(user.last_nutrition_ai_analysis_at))}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Создан</span><span class="admin-fact__value">${escapeHtml(fullDate(user.created_at))}</span></div>
-                        <div class="admin-fact"><span class="admin-fact__label">Обновлён</span><span class="admin-fact__value">${escapeHtml(fullDate(user.updated_at))}</span></div>
+                    <h3 class="admin-sheet-section__title">Аккаунт</h3>
+                    <div class="admin-fact-grid">
+                        ${factCard('ID', user.id)}
+                        ${factCard('Роль', roleLabel(user))}
+                        ${factCard('Статус', user.is_active ? 'Активен' : 'Заблокирован')}
+                        ${factCard('PRO', premiumLabel(user))}
+                        ${factCard('Последняя активность', fullDate(user.last_seen_at), { wide: true })}
+                    </div>
+                    <div class="admin-facts admin-facts--compact">
+                        ${compactFact('Создан', fullDate(user.created_at))}
+                        ${compactFact('Обновлён', fullDate(user.updated_at))}
                     </div>
                 </section>
 
@@ -267,7 +307,7 @@ export const userMethods = {
                     </div>
                     <button type="button" data-action="modal-reset-quota" data-user-id="${user.id}"
                             class="admin-btn admin-btn--soft justify-center mt-2">
-                        Сбросить ИИ-квоту
+                        ${AdminIcons.rotate} Сбросить ИИ-квоту
                     </button>
                 </section>
 
@@ -298,7 +338,7 @@ export const userMethods = {
                 </section>
                 ` : `
                 <section class="admin-sheet-section">
-                    <p class="admin-muted text-xs">Это ваш аккаунт. Управление доступом и подпиской для него недоступно.</p>
+                    <p class="admin-muted text-xs" style="margin:0">Это ваш аккаунт. Управление доступом и подпиской для него недоступно.</p>
                 </section>
                 `}
             </div>

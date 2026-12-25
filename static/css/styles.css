@@ -9832,6 +9832,26 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     background: var(--a-soft);
 }
 
+.admin-back-btn svg,
+.admin-icon-btn svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+}
+
+.admin-icon-btn--sm {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 12px;
+}
+
+.admin-icon-btn--sm svg {
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+}
+
 .admin-back-btn:active,
 .admin-icon-btn:active,
 .admin-btn:active,
@@ -10632,8 +10652,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 .admin-mobile-card {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 13px 14px;
+    gap: 10px;
+    padding: 14px;
     border-bottom: 1px solid var(--a-line-soft);
 }
 
@@ -10641,13 +10661,65 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 .admin-mobile-card__top {
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    align-items: center;
+    gap: 11px;
 }
 
 .admin-mobile-card__body { flex: 1 1 auto; min-width: 0; }
 .admin-mobile-card__meta { color: var(--a-muted); font-size: 11px; line-height: 1.45; }
-.admin-mobile-card__badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.admin-mobile-card__badges { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.admin-mobile-card .admin-user-cell__name,
+.admin-mobile-card .admin-user-cell__email { max-width: 100%; }
+.admin-mobile-card .admin-user-cell__name { font-size: 13.5px; }
+.admin-mobile-card .admin-user-cell__email { font-size: 11.5px; }
+
+.admin-mobile-card .admin-avatar {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+    border-radius: 13px;
+    font-size: 12px;
+}
+
+.admin-mobile-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.admin-mobile-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 7px 9px;
+    border-radius: 11px;
+    background: var(--a-soft);
+}
+
+.admin-mobile-stat__label {
+    overflow: hidden;
+    color: var(--a-muted);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .05em;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.admin-mobile-stat__value {
+    overflow: hidden;
+    color: var(--a-ink);
+    font-size: 12.5px;
+    font-weight: 800;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
 .admin-mobile-actions {
     display: flex;
@@ -11598,6 +11670,10 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     backdrop-filter: blur(6px);
     opacity: 0;
     transition: opacity .18s ease;
+    /* #modals is pointer-events:none; the overlay must opt back in or taps
+       and scrolls pass through to the page behind it and nothing can close. */
+    pointer-events: auto;
+    overscroll-behavior: contain;
 }
 
 .dark .admin-modal-backdrop { background: rgba(0, 0, 0, 0.68); }
@@ -11634,18 +11710,21 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     --a-shadow-pop: 0 30px 80px -30px rgba(0, 0, 0, 0.45);
     width: 100%;
     max-width: 560px;
-    max-height: 92dvh;
+    max-height: min(90vh, 920px);
+    max-height: min(90dvh, 920px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
     border: 1px solid var(--a-line);
     border-bottom: 0;
-    border-radius: 24px 24px 0 0;
+    border-radius: 26px 26px 0 0;
     background: var(--a-card);
     color: var(--a-ink);
     box-shadow: var(--a-shadow-pop);
     transform: translateY(18px);
     transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: auto;
+    overscroll-behavior: contain;
 }
 
 .dark .admin-sheet {
@@ -11696,12 +11775,27 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     outline-offset: 2px;
 }
 
+.admin-sheet__grabber {
+    display: none;
+    width: 40px;
+    height: 4px;
+    flex: 0 0 4px;
+    margin: 8px auto 0;
+    border-radius: 999px;
+    background: var(--a-line-strong, rgba(113, 113, 122, 0.4));
+}
+
+@media (max-width: 639px) {
+    .admin-sheet__grabber { display: block; }
+}
+
 .admin-sheet__head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
-    padding: 18px 18px 14px;
+    flex: 0 0 auto;
+    padding: 16px 18px 13px;
     border-bottom: 1px solid var(--a-line, rgba(24, 24, 27, 0.08));
 }
 
@@ -11712,6 +11806,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     font-weight: 800;
     letter-spacing: -.02em;
     line-height: 1.25;
+    overflow-wrap: anywhere;
 }
 
 .admin-sheet__subtitle {
@@ -11719,6 +11814,7 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     color: var(--a-muted, #71717a);
     font-size: 12px;
     line-height: 1.35;
+    overflow-wrap: anywhere;
 }
 
 .admin-sheet__close {
@@ -11738,8 +11834,11 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 .admin-sheet__body {
     flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
-    padding: 16px 18px;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 14px 18px;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -11801,6 +11900,99 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
 
 .admin-fact__label { color: var(--a-muted, #71717a); }
 .admin-fact__value { color: var(--a-ink, #18181b); font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+
+.admin-facts--compact { gap: 0; }
+
+.admin-facts--compact .admin-fact {
+    padding: 7px 0;
+    border-bottom: 1px solid var(--a-line-soft, rgba(24, 24, 27, 0.055));
+    border-radius: 0;
+    background: transparent;
+    font-size: 11.5px;
+}
+
+.admin-facts--compact .admin-fact:first-child { padding-top: 0; }
+.admin-facts--compact .admin-fact:last-child { padding-bottom: 0; border-bottom: 0; }
+
+.admin-stat-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (min-width: 480px) {
+    .admin-stat-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.admin-stat-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 11px;
+    border: 1px solid var(--a-line-soft, rgba(24, 24, 27, 0.055));
+    border-radius: 14px;
+    background: var(--a-soft, #f4f4f5);
+}
+
+.admin-stat-tile__label {
+    color: var(--a-muted, #71717a);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    line-height: 1.25;
+    text-transform: uppercase;
+}
+
+.admin-stat-tile__value {
+    color: var(--a-ink, #18181b);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-stat-tile--accent {
+    border-color: var(--a-accent-line, rgba(132, 204, 22, 0.42));
+    background: var(--a-accent-soft, rgba(132, 204, 22, 0.14));
+}
+
+.admin-stat-tile--accent .admin-stat-tile__value { color: var(--a-accent, #3f6212); }
+
+.admin-fact-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+
+.admin-fact-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid var(--a-line-soft, rgba(24, 24, 27, 0.055));
+    border-radius: 12px;
+    background: var(--a-soft, #f4f4f5);
+}
+
+.admin-fact-card--wide { grid-column: 1 / -1; }
+
+.admin-fact-card__label {
+    color: var(--a-muted, #71717a);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.admin-fact-card__value {
+    color: var(--a-ink, #18181b);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
 
 .admin-input,
 .admin-textarea {
@@ -11927,6 +12119,8 @@ html:not(.dark) #workout-container .exercise-track-circle.add:hover {
     background: rgba(9, 9, 11, 0.92);
     opacity: 0;
     transition: opacity .18s ease;
+    pointer-events: auto;
+    overscroll-behavior: contain;
 }
 
 .admin-lightbox.is-open { opacity: 1; }
