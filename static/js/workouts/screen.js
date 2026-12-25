@@ -1294,13 +1294,16 @@ ${allCards.join('')}
         return `<span class="workout-card__muscle" title="${this.escapeHtml(title)}">${thumb}</span>`;
     },
 
-    getExerciseMetaLine(exercise) {
+    getExerciseMetaParts(exercise) {
         const meta = this.catalogMeta || {};
         const catalogRow = this.getExerciseCatalogRow(exercise);
         const equipmentKey = exercise?.equipment || catalogRow?.equipment || '';
         const equipmentLabel = meta.equipment?.[equipmentKey] || equipmentKey || '';
         if (isCardioExercise(exercise)) {
-            return ['Кардио', equipmentLabel].filter(Boolean).join(' · ');
+            return {
+                role: '',
+                parts: ['Кардио', equipmentLabel].filter(Boolean),
+            };
         }
         const targets = this.getExerciseTargets(exercise);
         const primaryTargets = targets.filter((t) => (t?.role || 'primary') === 'primary');
@@ -1310,9 +1313,52 @@ ${allCards.join('')}
         const groupLabel = meta.muscle_groups?.[groupKey] || groupKey || '';
         const extraPrimary = primaryTargets.length > 1 ? ` +${primaryTargets.length - 1}` : '';
         const roleLabel = first && first.role === 'secondary' ? 'Вспомогательная' : 'Основная';
-        return [roleLabel, `${groupLabel}${extraPrimary}`.trim(), equipmentLabel]
-            .filter(Boolean)
-            .join(' · ');
+        return {
+            role: roleLabel,
+            parts: [`${groupLabel}${extraPrimary}`.trim(), equipmentLabel].filter(Boolean),
+        };
+    },
+
+    getExerciseMetaLine(exercise) {
+        const { role, parts } = this.getExerciseMetaParts(exercise);
+        return [role, ...parts].filter(Boolean).join(' · ');
+    },
+
+    getExerciseMetaHtml(exercise) {
+        const { role, parts } = this.getExerciseMetaParts(exercise);
+        const chunks = [];
+        if (role) {
+            const roleClass = role === 'Вспомогательная'
+                ? 'workout-card__meta-role workout-card__meta-role--secondary'
+                : 'workout-card__meta-role';
+            chunks.push(`<span class="${roleClass}">${this.escapeHtml(role)}</span>`);
+        }
+        parts.forEach((part) => {
+            chunks.push(`<span>${this.escapeHtml(part)}</span>`);
+        });
+        return chunks.join('<span class="workout-card__meta-sep" aria-hidden="true">·</span>');
+    },
+
+    getExerciseLegendHtml(exercise, secondaryLabels = []) {
+        const primaryLabels = [...new Set(
+            this.getExerciseTargets(exercise)
+                .filter((t) => (t?.role || 'primary') === 'primary')
+                .map((t) => this.getTargetLabel(t))
+                .filter(Boolean)
+        )];
+        const hasSecondary = secondaryLabels.length > 0;
+        return `
+            <div class="ep-zone-legend workout-card__legend">
+                <span class="ep-zone-legend__item" title="Основные: ${this.escapeHtml(primaryLabels.join(', ') || '—')}">
+                    <span class="ep-zone-legend__dot ep-zone-legend__dot--primary"></span>Основные
+                </span>
+                ${hasSecondary ? `
+                    <span class="ep-zone-legend__item" title="Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}">
+                        <span class="ep-zone-legend__dot ep-zone-legend__dot--secondary"></span>Синергисты
+                    </span>
+                ` : ''}
+            </div>
+        `;
     },
 
     formatKgValue(value) {
@@ -1403,9 +1449,15 @@ ${allCards.join('')}
                 .map((t) => this.getTargetLabel(t))
                 .filter(Boolean)
         )];
-        const secondaryLine = secondaryLabels.length
-            ? `<div class="workout-card__synergists" title="Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}">Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}</div>`
-            : '';
+        const muscleThumb = this.getExerciseMuscleThumbHtml(ex);
+        // Same visual language as the exercise picker: the dot legend belongs
+        // to the muscle illustration. Without an illustration (no catalog
+        // meta yet) fall back to the plain synergist line so the info is kept.
+        const legendHtml = muscleThumb
+            ? this.getExerciseLegendHtml(ex, secondaryLabels)
+            : (secondaryLabels.length
+                ? `<div class="workout-card__synergists" title="Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}">Синергисты: ${this.escapeHtml(secondaryLabels.join(', '))}</div>`
+                : '');
         const sets = ex.sets || [];
         const setsHtml = sets.map((set, setIndex, setsArr) => {
             const prevText = this.computePrevText(ex, setIndex, completedHistorySessions);
@@ -1417,16 +1469,15 @@ ${allCards.join('')}
                  ${comboGroup ? `data-superset-group="${comboGroup}"` : ''}
                  data-has-history="${(rec?.sparkline || []).length > 0 ? 'true' : 'false'}">
                 <div class="workout-card__head">
-                    ${this.getExerciseMuscleThumbHtml(ex)}
+                    ${muscleThumb}
                     <div class="workout-card__title-block">
                         <h3 class="workout-card__title" data-exercise-name title="${this.escapeHtml(ex.name)}">${this.escapeHtml(ex.name)}</h3>
-                        <div class="workout-card__meta">${this.escapeHtml(this.getExerciseMetaLine(ex))}</div>
-                        ${secondaryLine}
+                        <div class="workout-card__meta">${this.getExerciseMetaHtml(ex)}</div>
+                        ${legendHtml}
                     </div>
                     <button type="button" data-action="open-exercise-menu" data-ex-id="${ex.id}"
                             class="workout-card__tool" aria-label="Настройки упражнения" title="Настройки упражнения">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.54V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.54 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.54-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6H9a1.7 1.7 0 0 0 1-1.54V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.54 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.05a1.7 1.7 0 0 0 1.54 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
-                        <span>Настройки</span>
                     </button>
                 </div>
                 ${comboInfo ? `<div class="workout-card__combo-badge combo--${this.escapeHtml(comboInfo.group)}">СУПЕР-СЕТ ${this.escapeHtml(comboInfo.group)} · круг ${comboInfo.round} из ${comboInfo.totalRounds}</div>` : ''}

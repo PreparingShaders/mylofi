@@ -27407,3 +27407,211 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
         transition: none;
     }
 }
+
+/* ============================================================================
+   Active workout: exercise card header in the exercise-picker visual language
+   ----------------------------------------------------------------------------
+   The muscle illustration floats on a soft halo instead of sitting in the old
+   framed tile, keeps the primary + synergist highlights visible at a readable
+   size, and the metadata repeats the picker's lime role accent and dot legend.
+   The settings control collapses to a round icon button so the larger figure
+   fits the card on a phone.
+   ========================================================================== */
+#workout-container .workout-card__head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+}
+
+#workout-container .workout-card__muscle {
+    position: relative;
+    flex: 0 0 auto;
+    width: 96px;
+    height: 126px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+#workout-container .workout-card__muscle::before {
+    content: '';
+    position: absolute;
+    inset: 4% -10%;
+    border-radius: 999px;
+    background: radial-gradient(50% 50% at 50% 48%, rgba(132, 204, 22, 0.16), transparent 72%);
+    pointer-events: none;
+}
+
+.dark #workout-container .workout-card__muscle::before {
+    background: radial-gradient(50% 50% at 50% 48%, rgba(163, 230, 53, 0.15), transparent 72%);
+}
+
+#workout-container .workout-card__muscle--svg,
+.dark #workout-container .workout-card__muscle--svg {
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+}
+
+#workout-container .workout-card__muscle .muscle-zone-thumb,
+.dark #workout-container .workout-card__muscle .muscle-zone-thumb {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+}
+
+/* Inline zone SVG: the viewBox only frames the highlighted muscles, while the
+   full body silhouette continues below it. Clipping at the SVG box and fading
+   the bottom edge keeps the figure inside the header instead of painting over
+   the set table. */
+#workout-container .workout-card__muscle--svg > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+}
+
+#workout-container .workout-card__muscle .muscle-zone-thumb > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+#workout-container .workout-card__muscle .mz-primary-path,
+#workout-container .workout-card__muscle .mz-primary-group path {
+    fill: #c6f76b !important;
+    stroke: #f4ffd9 !important;
+    stroke-opacity: 0.78 !important;
+    stroke-width: 0.65 !important;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 2px rgba(214, 250, 140, 0.85))
+            drop-shadow(0 0 8px rgba(132, 204, 22, 0.42));
+}
+
+#workout-container .workout-card__muscle .mz-secondary-path,
+#workout-container .workout-card__muscle .mz-secondary-group path {
+    fill: rgba(132, 204, 22, 0.32) !important;
+    stroke: rgba(190, 242, 100, 0.48) !important;
+    stroke-opacity: 0.7 !important;
+    stroke-width: 0.5 !important;
+    filter: none !important;
+}
+
+#workout-container .workout-card__title-block {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+#workout-container .workout-card__title {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.2;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+#workout-container .workout-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 5px;
+    font-size: 10px;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--ws-muted);
+}
+
+#workout-container .workout-card__meta-role {
+    color: #4d7c0f;
+    font-weight: 700;
+}
+
+.dark #workout-container .workout-card__meta-role {
+    color: #bef264;
+}
+
+#workout-container .workout-card__meta-role--secondary {
+    color: #0369a1;
+}
+
+.dark #workout-container .workout-card__meta-role--secondary {
+    color: #7dd3fc;
+}
+
+#workout-container .workout-card__meta-sep {
+    opacity: 0.55;
+}
+
+#workout-container .workout-card__legend {
+    margin-top: 1px;
+    gap: 3px 9px;
+    font-size: 9.5px;
+    line-height: 1.25;
+}
+
+#workout-container .workout-card__legend .ep-zone-legend__dot {
+    width: 7px;
+    height: 7px;
+}
+
+#workout-container .workout-card__tool {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--ws-line);
+    background: transparent;
+    color: var(--ws-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dark #workout-container .workout-card__tool {
+    background: transparent;
+}
+
+#workout-container .workout-card__tool svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 359px) {
+    #workout-container .workout-card__muscle {
+        width: 84px;
+        height: 112px;
+    }
+}
+
+@media (min-width: 480px) {
+    #workout-container .workout-card__muscle {
+        width: 104px;
+        height: 138px;
+    }
+}
