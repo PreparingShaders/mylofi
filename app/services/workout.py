@@ -3380,6 +3380,7 @@ async def get_workout_session_detail(
                 WorkoutSessionExercise.name.label("name"),
                 func.coalesce(func.sum(WorkoutSet.weight_kg * WorkoutSet.reps), 0).label("tonnage"),
                 func.max(WorkoutSet.weight_kg * (1 + WorkoutSet.reps / 30.0)).label("e1rm"),
+                func.max(WorkoutSet.weight_kg).label("max_weight"),
             )
             .select_from(WorkoutSessionExercise)
             .join(WorkoutSet, WorkoutSet.exercise_id == WorkoutSessionExercise.id)
@@ -3399,6 +3400,7 @@ async def get_workout_session_detail(
             per_session.setdefault(trend_row.session_id, {})[trend_key] = {
                 "tonnage_kg": float(trend_row.tonnage or 0),
                 "e1rm": float(trend_row.e1rm or 0),
+                "max_weight": float(trend_row.max_weight or 0),
             }
 
     history_chronological: List[dict] = sorted(
@@ -3462,6 +3464,8 @@ async def get_workout_session_detail(
         completed = 0
         total = 0
         best_e1rm = 0.0
+        working_weight = 0.0
+        working_weight_reps = 0
         volume_reps = 0
         cardio_duration = 0
         cardio_distance = 0.0
@@ -3477,9 +3481,18 @@ async def get_workout_session_detail(
             cardio_duration += workout_set.duration_seconds or 0
             cardio_distance += workout_set.distance_m or 0.0
             best_e1rm = max(best_e1rm, estimate_one_rep_max(workout_set.weight_kg, workout_set.reps))
+            set_weight = float(workout_set.weight_kg or 0)
+            set_reps = int(workout_set.reps or 0)
+            if set_weight > 0 and (
+                set_weight > working_weight
+                or (set_weight == working_weight and set_reps > working_weight_reps)
+            ):
+                working_weight = set_weight
+                working_weight_reps = set_reps
 
         tonnage_series = []
         e1rm_series = []
+        weight_series = []
         for history_entry in history_chronological:
             exercise_entry = per_session.get(history_entry["id"], {}).get(exercise_key)
             if not exercise_entry:
@@ -3488,6 +3501,8 @@ async def get_workout_session_detail(
             ts_iso = ts.isoformat() if ts else None
             tonnage_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["tonnage_kg"], 1), "timestamp": ts_iso})
             e1rm_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["e1rm"], 1), "timestamp": ts_iso})
+            if float(exercise_entry.get("max_weight") or 0) > 0:
+                weight_series.append({"session_id": history_entry["id"], "value": round(exercise_entry["max_weight"], 1), "timestamp": ts_iso})
 
         target_info = session_muscle_load["exercise_targets"].get(exercise.id) or {}
         exercise_details.append(
@@ -3516,6 +3531,8 @@ async def get_workout_session_detail(
                 "reps": volume_reps,
                 "tonnage_kg": round(tonnage, 1),
                 "best_e1rm": round(best_e1rm, 1),
+                "working_weight_kg": round(working_weight, 1),
+                "working_weight_reps": working_weight_reps,
                 "cardio_duration_seconds": cardio_duration,
                 "cardio_distance_m": round(cardio_distance, 1),
                 "best_set": _session_best_set([exercise]),
@@ -3540,6 +3557,7 @@ async def get_workout_session_detail(
                 ],
                 "tonnage_series": tonnage_series,
                 "e1rm_series": e1rm_series,
+                "weight_series": weight_series,
             }
         )
 
@@ -3718,6 +3736,7 @@ async def get_exercise_progress(
 
     # Build progress data points
     e1rm_points = []
+    weight_points = []
     volume_points = []
     best_sets = []
     weekly_volume = {}  # iso_week_key -> volume_kg
@@ -3752,6 +3771,8 @@ async def get_exercise_progress(
         session_best_weight = 0
         session_best_reps = 0
         session_best_rpe = None
+        session_max_weight = 0
+        session_max_weight_reps = 0
         session_volume = 0
 
         for s in completed_sets:
@@ -3761,6 +3782,11 @@ async def get_exercise_progress(
                 session_best_weight = s.weight_kg
                 session_best_reps = s.reps
                 session_best_rpe = s.rpe
+            if s.weight_kg > session_max_weight or (
+                s.weight_kg == session_max_weight and (s.reps or 0) > session_max_weight_reps
+            ):
+                session_max_weight = s.weight_kg
+                session_max_weight_reps = s.reps or 0
             session_volume += s.weight_kg * s.reps
 
         # Add to trend points (with session date)
@@ -3768,6 +3794,13 @@ async def get_exercise_progress(
         e1rm_points.append({
             "session_id": session.id,
             "value": round(session_best_e1rm, 1),
+            "timestamp": ts_iso,
+            "date": session_date.strftime("%d.%m"),
+        })
+        weight_points.append({
+            "session_id": session.id,
+            "value": round(session_max_weight, 1),
+            "reps": session_max_weight_reps,
             "timestamp": ts_iso,
             "date": session_date.strftime("%d.%m"),
         })
@@ -3837,10 +3870,13 @@ async def get_exercise_progress(
         "total_sessions": len(sessions),
         "sessions_with_weight": len(e1rm_points),
         "e1rm_series": e1rm_points[-limit_sessions:],
+        "weight_series": weight_points[-limit_sessions:],
         "volume_series": volume_points[-limit_sessions:],
         "best_sets": top_best_sets,
         "weekly_volume": weekly_volume_series,
         "current_1rm": round(e1rm_points[-1]["value"], 1) if e1rm_points else 0,
+        "current_weight": round(weight_points[-1]["value"], 1) if weight_points else 0,
+        "current_weight_reps": weight_points[-1]["reps"] if weight_points else 0,
         "progression_alert": progression_alert,
         "suggested_next": suggested_next,
     }

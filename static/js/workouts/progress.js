@@ -671,9 +671,12 @@ export const progressMethods = {
 
     async renderExerciseProgress(container, app, exerciseName) {
         this.app = app;
+        const backView = this.route?.backView || 'home';
+        const backId = this.route?.backId ?? null;
         const body = this.renderWorkoutsSubscreen(container, app, {
             title: 'Прогресс упражнения',
-            backView: this.route?.backView || 'home',
+            backView,
+            backId,
             body: `<div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>`,
         });
         if (!body) return;
@@ -699,9 +702,27 @@ export const progressMethods = {
         if (titleEl) titleEl.textContent = data.exercise_name || exerciseName;
 
         const e1rmSeries = data.e1rm_series || [];
+        const weightSeries = data.weight_series || [];
         const volumeSeries = data.volume_series || [];
         const best = (data.best_sets || [])[0] || null;
         const alert = data.progression_alert;
+        const currentWeight = Number(data.current_weight) || 0;
+        const fmtKg = (value) => {
+            const number = Number(value) || 0;
+            const rounded = Math.round(number * 10) / 10;
+            return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
+        };
+        let weightDeltaHtml = '';
+        if (weightSeries.length >= 2) {
+            const last = Number(weightSeries[weightSeries.length - 1]?.value) || 0;
+            const prev = Number(weightSeries[weightSeries.length - 2]?.value) || 0;
+            const diff = Math.round((last - prev) * 10) / 10;
+            if (prev > 0 && diff !== 0) {
+                weightDeltaHtml = `<span class="progress-exercise__delta ${diff > 0 ? 'is-up' : 'is-down'}">${diff > 0 ? '↑ +' : '↓ '}${fmtKg(diff)} кг к прошлой</span>`;
+            } else if (prev > 0) {
+                weightDeltaHtml = '<span class="progress-exercise__delta is-flat">без изменений</span>';
+            }
+        }
 
         body.innerHTML = `
             <div class="glass rounded-2xl p-4">
@@ -711,24 +732,30 @@ export const progressMethods = {
                 </p>
                 <div class="mt-3 grid grid-cols-2 gap-2">
                     <div class="workout-kpi-card">
-                        <div class="workout-kpi-card__value">${Math.round(data.current_1rm || 0)} кг</div>
-                        <div class="workout-kpi-card__label">текущий 1ПМ</div>
+                        <div class="workout-kpi-card__value">${currentWeight > 0 ? `${fmtKg(currentWeight)} кг` : '—'}</div>
+                        <div class="workout-kpi-card__label">рабочий вес${data.current_weight_reps ? ` · ${data.current_weight_reps} повт.` : ''}</div>
                     </div>
                     <div class="workout-kpi-card">
-                        <div class="workout-kpi-card__value">${best ? `${best.weight_kg} × ${best.reps}` : '—'}</div>
-                        <div class="workout-kpi-card__label">лучший подход</div>
+                        <div class="workout-kpi-card__value">${Math.round(data.current_1rm || 0)} кг</div>
+                        <div class="workout-kpi-card__label">≈1 ПМ</div>
                     </div>
                 </div>
+                ${weightDeltaHtml ? `<div class="mt-2">${weightDeltaHtml}</div>` : ''}
+                ${best ? `<p class="mt-2 text-xs text-surface-500 dark:text-surface-400">Лучший подход: <span class="font-semibold text-surface-900 dark:text-surface-100">${this.escapeHtml(String(best.weight_kg))} кг × ${this.escapeHtml(String(best.reps))}</span></p>` : ''}
                 ${alert?.message ? `<p class="mt-3 rounded-xl px-3 py-2 text-xs font-semibold ${alert.type === 'progress' ? 'bg-lime-500/10 text-lime-700 dark:text-lime-300' : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'}">${this.escapeHtml(alert.message)}</p>` : ''}
-                ${data.suggested_next ? `
-                    <p class="mt-3 text-xs text-surface-500 dark:text-surface-400">Следующий вес: <span class="font-semibold text-surface-900 dark:text-surface-100">${data.suggested_next.weight_kg} кг × ${data.suggested_next.reps}</span></p>
-                ` : ''}
+            </div>
+            <div class="glass mt-3 rounded-2xl p-4">
+                <div class="mb-1">
+                    <h3 class="text-sm font-bold">Рабочий вес</h3>
+                    <p class="mt-0.5 text-[11px] text-surface-500 dark:text-surface-400">Максимальный вес рабочего подхода на каждой тренировке</p>
+                </div>
+                ${Components.exerciseTrendChart(weightSeries, { unit: 'кг', height: 104 })}
             </div>
             <div class="glass mt-3 rounded-2xl p-4">
                 ${Components.sparkline(e1rmSeries, 64, 'Оценка 1ПМ (кг)')}
             </div>
             <div class="glass mt-3 rounded-2xl p-4">
-                ${Components.sparkline(volumeSeries, 64, 'Тоннаж по упражнению (кг)')}
+                ${Components.sparkline(volumeSeries, 64, 'Объём по упражнению (кг)')}
             </div>
         `;
         return body;

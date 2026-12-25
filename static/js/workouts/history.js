@@ -560,11 +560,27 @@ export const historyMethods = {
                     ? `${completed}/${total} подх.`
                     : `${completed} ${Utils.pluralize(completed, 'подход', 'подхода', 'подходов')}`;
                 const cardio = cardioTotals(session.exercises);
-                const loadLabel = metrics.tonnage > 0
-                    ? `${Math.round(metrics.tonnage).toLocaleString('ru-RU')} кг`
+                // Real progress is the heaviest working set, not summed tonnage:
+                // 70 kg -> 75 kg on the bench is the number that matters.
+                let bestWorkingSet = null;
+                (session.exercises || []).forEach(ex => {
+                    (ex.sets || []).forEach(set => {
+                        if (!set.is_completed || set.set_type === 'warmup') return;
+                        const weight = Number(set.weight_kg) || 0;
+                        const reps = Number(set.reps) || 0;
+                        if (weight <= 0 || reps <= 0) return;
+                        if (!bestWorkingSet
+                            || weight > bestWorkingSet.weight
+                            || (weight === bestWorkingSet.weight && reps > bestWorkingSet.reps)) {
+                            bestWorkingSet = { weight, reps };
+                        }
+                    });
+                });
+                const loadLabel = bestWorkingSet
+                    ? `${fmtNumber(bestWorkingSet.weight)} кг × ${bestWorkingSet.reps}`
                     : (cardio.seconds || cardio.meters
                         ? [cardio.seconds ? formatClock(cardio.seconds) : '', cardio.meters ? formatKm(cardio.meters) : ''].filter(Boolean).join(' · ')
-                        : '—');
+                        : (metrics.tonnage > 0 ? `${Math.round(metrics.tonnage).toLocaleString('ru-RU')} кг` : '—'));
                 const analyzable = (session.status === 'completed' || !session.status)
                     && completed > 0
                     && !isNaN(parseInt(session.id))
@@ -780,7 +796,6 @@ export const historyMethods = {
         const gender = resolveBodyMapGender(app);
 
         const metrics = detail.metrics || {};
-        const deltaPercent = detail.delta?.percent;
         const statusLabel = detail.status === 'completed' ? 'Завершена' : detail.status === 'cancelled' ? 'Отменена' : 'Активна';
         const statusClass = detail.status === 'cancelled' ? 'is-cancelled' : detail.status === 'active' ? 'is-active' : 'is-done';
 
@@ -805,12 +820,6 @@ export const historyMethods = {
             const e1rm = Math.round(exercise.best_e1rm || 0);
             return e1rm > 0 ? `${e1rm} кг` : '—';
         };
-        const formatTonnage = (exercise) => {
-            if (isBodyweight(exercise)) return '—';
-            const tonnage = Math.round(exercise.tonnage_kg || 0);
-            return tonnage > 0 ? `${tonnage.toLocaleString('ru-RU')} кг` : '—';
-        };
-
         // ── Muscle load hero ────────────────────────────────────────────────
         const muscleLoad = detail.muscle_load || { groups: {}, regions: {} };
         const loadedGroups = Object.entries(muscleLoad.groups || {})
@@ -818,10 +827,17 @@ export const historyMethods = {
             .sort((a, b) => Number(b[1].stimulus_sets) - Number(a[1].stimulus_sets));
         const groupLabel = (group) => meta.muscle_groups?.[group] || group || '';
         const regionLabel = (region) => meta.muscle_regions?.[region]?.label || region || '';
+        const stimulusLabel = (value) => {
+            const number = Number(value) || 0;
+            const unit = Math.abs(number - Math.round(number)) > 0.01
+                ? 'стимул-подхода'
+                : Utils.pluralize(Math.round(number), 'стимул-подход', 'стимул-подхода', 'стимул-подходов');
+            return `${fmtNumber(number)} ${unit}`;
+        };
         const groupChips = loadedGroups.map(([group, data]) => `
-            <button type="button" class="history-hero__chip" data-history-muscle-group="${this.escapeHtml(group)}" aria-pressed="false">
+            <button type="button" class="history-hero__chip" data-history-muscle-group="${this.escapeHtml(group)}" aria-pressed="true" aria-expanded="false">
                 <span>${this.escapeHtml(groupLabel(group))}</span>
-                <em>${fmtNumber(data.stimulus_sets)} подх.</em>
+                <em>${stimulusLabel(data.stimulus_sets)}</em>
             </button>
         `).join('');
 
@@ -829,11 +845,12 @@ export const historyMethods = {
         const tonnageLabel = tonnageKg >= 1000
             ? Utils.formatTonnage(tonnageKg, { forceTons: true })
             : `${Math.round(tonnageKg).toLocaleString('ru-RU')} кг`;
-        const tonnageDeltaHtml = deltaPercent === null || deltaPercent === undefined || !Number.isFinite(Number(deltaPercent))
-            ? ''
-            : (Number(deltaPercent) === 0
-                ? `<span class="history-hero__delta is-neutral">0% <em>к прошлой</em></span>`
-                : `<span class="history-hero__delta ${Number(deltaPercent) > 0 ? 'is-up' : 'is-down'}">${Number(deltaPercent) > 0 ? '▲' : '▼'} ${fmtSignedPercent(deltaPercent)} <em>к прошлой</em></span>`);
+        const bestSet = detail.best_set || null;
+        const bestSetLabel = bestSet && Number(bestSet.weight_kg) > 0
+            ? `${fmtNumber(bestSet.weight_kg)} кг${bestSet.reps ? ` × ${bestSet.reps}` : ''}`
+            : '—';
+        const focusGroup = loadedGroups[0]?.[0] || null;
+        const focusGroupData = focusGroup ? (muscleLoad.groups?.[focusGroup] || {}) : null;
 
         const durationLabel = Utils.formatDurationHuman(metrics.duration_seconds || 0);
         const setsDone = Number(metrics.completed_sets) || 0;
@@ -846,12 +863,15 @@ export const historyMethods = {
 
         const muscleLegend = `
             <div class="history-hero__legend" aria-label="Шкала стимула за тренировку">
-                <span class="history-hero__legend-title">Стимул</span>
-                <span class="history-hero__legend-item"><i style="background: var(--bm-level-0-color)"></i>нет</span>
-                <span class="history-hero__legend-item" title="до 4 подходов стимула"><i style="background: var(--bm-level-1-color)"></i>≤4</span>
-                <span class="history-hero__legend-item" title="до 8 подходов стимула"><i style="background: var(--bm-level-2-color)"></i>≤8</span>
-                <span class="history-hero__legend-item" title="до 12 подходов стимула"><i style="background: var(--bm-level-3-color)"></i>≤12</span>
-                <span class="history-hero__legend-item" title="больше 12 подходов стимула"><i style="background: var(--bm-level-4-color)"></i>12+</span>
+                <div class="history-hero__legend-row">
+                    <span class="history-hero__legend-title">Стимул-подходы</span>
+                    <span class="history-hero__legend-item"><i style="background: var(--bm-level-0-color)"></i>0</span>
+                    <span class="history-hero__legend-item" title="1–4 стимул-подхода"><i style="background: var(--bm-level-1-color)"></i>1–4</span>
+                    <span class="history-hero__legend-item" title="5–8 стимул-подходов"><i style="background: var(--bm-level-2-color)"></i>5–8</span>
+                    <span class="history-hero__legend-item" title="9–12 стимул-подходов"><i style="background: var(--bm-level-3-color)"></i>9–12</span>
+                    <span class="history-hero__legend-item" title="13 и больше стимул-подходов"><i style="background: var(--bm-level-4-color)"></i>13+</span>
+                </div>
+                <p class="history-hero__legend-hint">1 рабочий подход в целевой мышце = 1 стимул-подход, синергист = 0,5</p>
             </div>
         `;
 
@@ -940,6 +960,9 @@ export const historyMethods = {
                     ? `<div class="history-exercise-card__note">Замена оставшихся подходов: «${this.escapeHtml(substitutedFor.name)}»</div>`
                     : '');
 
+            const workingWeight = Number(exercise.working_weight_kg) || Number(exercise.best_set?.weight_kg) || 0;
+            const workingReps = Number(exercise.working_weight_reps) || Number(exercise.best_set?.reps) || 0;
+
             const metricCells = cardio
                 ? [
                     ['Подходы', `${exercise.completed_sets || 0}/${exercise.total_sets || 0}`],
@@ -948,20 +971,25 @@ export const historyMethods = {
                 ]
                 : [
                     ['Подходы', `${exercise.completed_sets || 0}/${exercise.total_sets || 0}`],
-                    ['Повторений', exercise.reps || 0],
+                    ['Повторы', exercise.reps || 0],
                     ['≈1 ПМ', formatE1RM(exercise)],
                 ];
 
             let trendHtml = '';
+            let weightDeltaHtml = '';
             if (!cardio && !bw) {
-                const tonnageTrend = trendSummary(exercise.tonnage_series, 'кг');
+                const weightTrend = trendSummary(exercise.weight_series, 'кг');
                 const e1rmTrend = trendSummary(exercise.e1rm_series, 'кг');
-                const e1rmHasChart = e1rmTrend.points.length >= 2;
-                const tonnageHasChart = tonnageTrend.points.length >= 2;
-                const bothHaveChart = e1rmHasChart && tonnageHasChart;
-                const hasAnySeries = e1rmTrend.points.length > 0 || tonnageTrend.points.length > 0;
-                let defaultKind = e1rmHasChart ? 'e1rm' : (tonnageHasChart ? 'tonnage' : (e1rmTrend.points.length ? 'e1rm' : 'tonnage'));
-                if (!hasAnySeries) {
+                const tonnageTrend = trendSummary(exercise.tonnage_series, 'кг');
+                const trends = { weight: weightTrend, e1rm: e1rmTrend, tonnage: tonnageTrend };
+                const trendLabels = { weight: 'Рабочий вес', e1rm: '≈1 ПМ', tonnage: 'Тоннаж' };
+                const seriesKinds = ['weight', 'e1rm', 'tonnage'].filter(kind => trends[kind].points.length > 0);
+                const chartKinds = seriesKinds.filter(kind => trends[kind].points.length >= 2);
+                const defaultKind = chartKinds.includes('weight')
+                    ? 'weight'
+                    : (chartKinds[0] || seriesKinds[0] || 'weight');
+
+                if (!seriesKinds.length) {
                     trendHtml = `
                         <div class="history-exercise-trend history-exercise-trend--empty">
                             <div class="history-exercise-trend__foot">
@@ -972,8 +1000,12 @@ export const historyMethods = {
                         </div>
                     `;
                 } else {
-                    const activeTrend = defaultKind === 'e1rm' ? e1rmTrend : tonnageTrend;
-                    const tabData = (kind, trend) => {
+                    const activeTrend = trends[defaultKind];
+                    const deltaClass = activeTrend.deltaDir === 'up' ? 'is-up' : activeTrend.deltaDir === 'down' ? 'is-down' : 'is-flat';
+                    if (weightTrend.current) {
+                        weightDeltaHtml = `<span class="history-exercise-card__focus-delta ${deltaClass}">${this.escapeHtml(weightTrend.deltaText)}</span>`;
+                    }
+                    const tabData = (trend) => {
                         const foot = [
                             trend.count ? `${trend.count} ${Utils.pluralize(trend.count, 'тренировка', 'тренировки', 'тренировок')}` : '',
                             trend.range,
@@ -983,17 +1015,15 @@ export const historyMethods = {
                                 data-delta-dir="${this.escapeHtml(trend.deltaDir)}"
                                 data-trend-foot="${this.escapeHtml(foot)}"`;
                     };
-                    const tabsHtml = bothHaveChart
+                    const tabsHtml = seriesKinds.length >= 2
                         ? `<div class="history-exercise-trend__tabs" role="tablist" aria-label="Показатель динамики">
-                                <button type="button" role="tab" data-exercise-trend-tab="e1rm"
-                                        class="${defaultKind === 'e1rm' ? 'is-active' : ''}"
-                                        aria-selected="${defaultKind === 'e1rm' ? 'true' : 'false'}" ${tabData('e1rm', e1rmTrend)}>≈1 ПМ</button>
-                                <button type="button" role="tab" data-exercise-trend-tab="tonnage"
-                                        class="${defaultKind === 'tonnage' ? 'is-active' : ''}"
-                                        aria-selected="${defaultKind === 'tonnage' ? 'true' : 'false'}" ${tabData('tonnage', tonnageTrend)}>Тоннаж</button>
+                                ${seriesKinds.map(kind => `
+                                    <button type="button" role="tab" data-exercise-trend-tab="${kind}"
+                                            class="${defaultKind === kind ? 'is-active' : ''}"
+                                            aria-selected="${defaultKind === kind ? 'true' : 'false'}" ${tabData(trends[kind])}>${trendLabels[kind]}</button>
+                                `).join('')}
                            </div>`
-                        : `<span class="history-exercise-trend__title">${defaultKind === 'e1rm' ? '≈1 ПМ' : 'Тоннаж'}</span>`;
-                    const deltaClass = activeTrend.deltaDir === 'up' ? 'is-up' : activeTrend.deltaDir === 'down' ? 'is-down' : 'is-flat';
+                        : `<span class="history-exercise-trend__title">${trendLabels[defaultKind]}</span>`;
                     const footText = [
                         activeTrend.count ? `${activeTrend.count} ${Utils.pluralize(activeTrend.count, 'тренировка', 'тренировки', 'тренировок')}` : '',
                         activeTrend.range,
@@ -1008,8 +1038,9 @@ export const historyMethods = {
                                 </div>
                             </div>
                             <div class="history-exercise-trend__panels">
-                                <div data-exercise-trend-panel="e1rm" ${defaultKind === 'e1rm' ? '' : 'hidden'}>${e1rmTrend.chart}</div>
-                                <div data-exercise-trend-panel="tonnage" ${defaultKind === 'tonnage' ? '' : 'hidden'}>${tonnageTrend.chart}</div>
+                                ${seriesKinds.map(kind => `
+                                    <div data-exercise-trend-panel="${kind}" ${defaultKind === kind ? '' : 'hidden'}>${trends[kind].chart}</div>
+                                `).join('')}
                             </div>
                             <div class="history-exercise-trend__foot">
                                 <span class="history-exercise-trend__foot-text" data-exercise-trend-foot>${this.escapeHtml(footText)}</span>
@@ -1019,6 +1050,28 @@ export const historyMethods = {
                         </div>
                     `;
                 }
+            }
+
+            let focusHtml = '';
+            if (cardio) {
+                focusHtml = `
+                    <span class="history-exercise-card__focus-label">Кардио</span>
+                    <strong class="history-exercise-card__focus-value">${this.escapeHtml(cardioHead)}</strong>
+                `;
+            } else if (bw) {
+                focusHtml = `
+                    <span class="history-exercise-card__focus-label">Своим весом</span>
+                    <strong class="history-exercise-card__focus-value">${this.escapeHtml(String(exercise.reps || 0))} повт.</strong>
+                `;
+            } else {
+                focusHtml = `
+                    <span class="history-exercise-card__focus-label">Рабочий вес</span>
+                    <span class="history-exercise-card__focus-line">
+                        <strong class="history-exercise-card__focus-value">${workingWeight > 0 ? `${fmtNumber(workingWeight)} кг` : '—'}</strong>
+                        ${workingWeight > 0 && workingReps ? `<span class="history-exercise-card__focus-reps">× ${workingReps}</span>` : ''}
+                        ${weightDeltaHtml}
+                    </span>
+                `;
             }
 
             const setRows = [...(exercise.sets || [])]
@@ -1045,13 +1098,15 @@ export const historyMethods = {
 
             return `
                 <article class="glass history-exercise-card">
-                    <div class="history-exercise-card__head">
+                    <div class="history-exercise-card__hero">
                         ${zoneHtml ? `<div class="history-exercise-card__zone">${zoneHtml}</div>` : ''}
-                        <div class="history-exercise-card__title-wrap">
-                            <h4 class="history-exercise-card__title" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
-                            ${muscleSub ? `<p class="history-exercise-card__muscles" title="${this.escapeHtml(muscleSub)}">${this.escapeHtml(muscleSub)}</p>` : ''}
+                        <div class="history-exercise-card__summary">
+                            <div class="history-exercise-card__title-wrap">
+                                <h4 class="history-exercise-card__title" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
+                                ${muscleSub ? `<p class="history-exercise-card__muscles" title="${this.escapeHtml(muscleSub)}">${this.escapeHtml(muscleSub)}</p>` : ''}
+                            </div>
+                            <div class="history-exercise-card__focus">${focusHtml}</div>
                         </div>
-                        <span class="history-exercise-card__total ${cardio ? 'is-cardio' : ''}">${cardio ? cardioHead : formatTonnage(exercise)}</span>
                     </div>
                     ${substitutionNote}
 
@@ -1077,7 +1132,11 @@ export const historyMethods = {
         const deleteButton = deletable
             ? `<button type="button" data-action="delete-session" data-session-id="${detail.id}"
                     class="history-delete-btn"
-                    aria-label="Удалить тренировку" title="Удалить тренировку">🗑️</button>`
+                    aria-label="Удалить тренировку" title="Удалить тренировку">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6L6 18"/>
+                    </svg>
+               </button>`
             : '';
         if (subscreen) {
             const shell = container.closest('.workouts-page');
@@ -1116,34 +1175,49 @@ export const historyMethods = {
                         </div>
                     </div>
 
-                    <div class="history-hero__grid">
-                        <div class="history-hero__map-col">
-                            <div id="session-muscle-map" class="history-hero__map"></div>
-                            ${hasStrengthLoad ? '' : `<p class="history-hero__map-note">${hasCardio ? 'Силовой нагрузки на мышцы нет — это кардио.' : 'Мышцы для этой тренировки не определены.'}</p>`}
+                    <div class="history-hero__stage">
+                        <div id="session-muscle-map" class="history-hero__map"></div>
+                        ${hasStrengthLoad ? '' : `<p class="history-hero__map-note">${hasCardio ? 'Силовой нагрузки на мышцы нет — это кардио.' : 'Мышцы для этой тренировки не определены.'}</p>`}
+                    </div>
+
+                    ${hasStrengthLoad && focusGroup ? `
+                    <button type="button" class="history-hero__focus" data-history-focus-toggle aria-expanded="false" aria-controls="session-muscle-selection">
+                        <span class="history-hero__focus-dot" aria-hidden="true"></span>
+                        <span class="history-hero__focus-body">
+                            <span class="history-hero__focus-eyebrow">Фокус тренировки</span>
+                            <span class="history-hero__focus-line">
+                                <strong class="history-hero__focus-title" data-history-focus-title>${this.escapeHtml(groupLabel(focusGroup))}</strong>
+                                <span class="history-hero__focus-value" data-history-focus-value>${this.escapeHtml(stimulusLabel(focusGroupData?.stimulus_sets))}</span>
+                            </span>
+                        </span>
+                        <span class="history-hero__focus-more" data-history-focus-more>Разбор</span>
+                    </button>` : ''}
+
+                    <div class="history-hero__stats">
+                        ${bestSet ? `
+                        <div class="history-hero__stat history-hero__stat--best">
+                            <span class="history-hero__stat-label">Лучший подход</span>
+                            <strong class="history-hero__stat-value">${this.escapeHtml(bestSetLabel)}</strong>
+                        </div>` : ''}
+                        <div class="history-hero__stat">
+                            <span class="history-hero__stat-label">Подходы</span>
+                            <strong class="history-hero__stat-value">${setsDone}<small>/${setsTotal}</small></strong>
+                            <div class="history-hero__progress"><span style="width: ${completion}%"></span></div>
                         </div>
-                        <div class="history-hero__stats">
-                            <div class="history-hero__stat history-hero__stat--main">
-                                <span class="history-hero__stat-label">Тоннаж</span>
-                                <strong class="history-hero__stat-value">${tonnageLabel}</strong>
-                                ${tonnageDeltaHtml}
-                            </div>
-                            <div class="history-hero__stat">
-                                <span class="history-hero__stat-label">Время</span>
-                                <strong class="history-hero__stat-value ${durationLabel.length > 6 ? 'is-compact' : ''}">${durationLabel}</strong>
-                            </div>
-                            <div class="history-hero__stat">
-                                <span class="history-hero__stat-label">Подходы</span>
-                                <strong class="history-hero__stat-value">${setsDone}<small>/${setsTotal}</small></strong>
-                                <div class="history-hero__progress"><span style="width: ${completion}%"></span></div>
-                                <span class="history-hero__stat-hint">${completion}% выполнено</span>
-                            </div>
-                            ${hasCardio ? `
-                            <div class="history-hero__stat history-hero__stat--cardio">
-                                <span class="history-hero__stat-label">Кардио</span>
-                                <strong class="history-hero__stat-value">${cardioSeconds ? formatClock(cardioSeconds) : '—'}${cardioMeters ? ` · ${formatKm(cardioMeters)}` : ''}</strong>
-                                <span class="history-hero__stat-hint">${metrics.cardio_exercises_count || 0} упр.</span>
-                            </div>` : ''}
+                        <div class="history-hero__stat">
+                            <span class="history-hero__stat-label">Время</span>
+                            <strong class="history-hero__stat-value">${this.escapeHtml(durationLabel)}</strong>
                         </div>
+                        ${tonnageKg > 0 ? `
+                        <div class="history-hero__stat history-hero__stat--muted">
+                            <span class="history-hero__stat-label">Тоннаж</span>
+                            <strong class="history-hero__stat-value">${this.escapeHtml(tonnageLabel)}</strong>
+                        </div>` : ''}
+                        ${hasCardio ? `
+                        <div class="history-hero__stat history-hero__stat--cardio">
+                            <span class="history-hero__stat-label">Кардио</span>
+                            <strong class="history-hero__stat-value">${cardioSeconds ? formatClock(cardioSeconds) : '—'}${cardioMeters ? ` · ${formatKm(cardioMeters)}` : ''}</strong>
+                        </div>` : ''}
                     </div>
 
                     ${muscleLegend}
@@ -1166,15 +1240,21 @@ export const historyMethods = {
         // ── Wire up the body map, chips and selection panel ─────────────────
         const mapHost = container.querySelector('#session-muscle-map');
         const selectionEl = container.querySelector('#session-muscle-selection');
+        const focusToggle = container.querySelector('[data-history-focus-toggle]');
+        const focusTitleEl = container.querySelector('[data-history-focus-title]');
+        const focusValueEl = container.querySelector('[data-history-focus-value]');
+        const focusMoreEl = container.querySelector('[data-history-focus-more]');
         const chipButtons = [...container.querySelectorAll('[data-history-muscle-group]')];
         const viewButtons = [...container.querySelectorAll('[data-history-muscle-view]')];
-        let selected = { group: null, region: null };
+        let selected = { group: focusGroup || null, region: null };
+        let detailsOpen = false;
 
         const syncChips = () => {
             chipButtons.forEach(chip => {
-                const active = chip.dataset.historyMuscleGroup === selected.group && !selected.region;
+                const active = chip.dataset.historyMuscleGroup === selected.group;
                 chip.classList.toggle('is-active', active);
                 chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+                chip.setAttribute('aria-expanded', active && detailsOpen ? 'true' : 'false');
             });
         };
 
@@ -1187,22 +1267,44 @@ export const historyMethods = {
             });
         };
 
-        const hideSelection = () => {
-            selected = { group: null, region: null };
-            syncChips();
+        const syncFocusBar = () => {
+            let title = '';
+            let data = null;
+            if (selected.group) {
+                if (selected.region) {
+                    const regionData = muscleLoad.regions?.[selected.region] || {};
+                    const groupData = muscleLoad.groups?.[selected.group] || {};
+                    title = regionLabel(selected.region);
+                    data = Number(regionData.stimulus_sets) > 0 ? regionData : groupData;
+                } else {
+                    title = groupLabel(selected.group);
+                    data = muscleLoad.groups?.[selected.group] || {};
+                }
+            }
+            if (focusTitleEl) focusTitleEl.textContent = title || 'Выберите мышцу';
+            if (focusValueEl) focusValueEl.textContent = data ? stimulusLabel(data.stimulus_sets) : '';
+            if (focusMoreEl) focusMoreEl.textContent = detailsOpen ? 'Скрыть' : 'Разбор';
+            focusToggle?.classList.toggle('is-open', detailsOpen);
+            focusToggle?.setAttribute('aria-expanded', detailsOpen ? 'true' : 'false');
+        };
+
+        const hideSelectionPanel = () => {
+            detailsOpen = false;
             if (selectionEl) {
                 selectionEl.hidden = true;
                 selectionEl.innerHTML = '';
             }
+            syncChips();
+            syncFocusBar();
         };
 
         const roleBreakdown = (acc) => {
             const primary = Number(acc?.primary_sets) || 0;
             const secondary = Number(acc?.secondary_sets) || 0;
-            const parts = [];
-            if (primary > 0) parts.push(`${fmtNumber(primary)} осн.`);
-            if (secondary > 0) parts.push(`${fmtNumber(secondary)} всп.`);
-            return parts.join(' + ');
+            if (primary > 0 && secondary > 0) return `Основа: ${fmtNumber(primary)} · Синергисты: ${fmtNumber(secondary)}`;
+            if (primary > 0) return `Основа: ${fmtNumber(primary)}`;
+            if (secondary > 0) return `Синергисты: ${fmtNumber(secondary)}`;
+            return '';
         };
 
         const showSelection = (group, region = null) => {
@@ -1217,12 +1319,12 @@ export const historyMethods = {
             if (region) {
                 title = regionLabel(region);
                 if (Number(regionData?.stimulus_sets) > 0) {
-                    badge = `${fmtNumber(regionData.stimulus_sets)} подх. стимула`;
+                    badge = stimulusLabel(regionData.stimulus_sets);
                     metaLine = roleBreakdown(regionData);
                     contributing = groupData.exercises || [];
                 } else if (Number(groupData.stimulus_sets) > 0) {
                     badge = 'Нет прямой нагрузки';
-                    metaLine = `Область отдельно не указана; группа «${groupLabel(group)}»: ${fmtNumber(groupData.stimulus_sets)} подх. стимула`;
+                    metaLine = `Область отдельно не указана; группа «${groupLabel(group)}»: ${stimulusLabel(groupData.stimulus_sets)}`;
                     contributing = groupData.exercises || [];
                 } else {
                     badge = 'Не нагружалась';
@@ -1230,7 +1332,7 @@ export const historyMethods = {
                 }
             } else {
                 if (Number(groupData.stimulus_sets) > 0) {
-                    badge = `${fmtNumber(groupData.stimulus_sets)} подх. стимула`;
+                    badge = stimulusLabel(groupData.stimulus_sets);
                     metaLine = roleBreakdown(groupData);
                     contributing = groupData.exercises || [];
                 } else {
@@ -1239,10 +1341,14 @@ export const historyMethods = {
                 }
             }
 
+            detailsOpen = true;
             selectionEl.hidden = false;
             selectionEl.innerHTML = `
                 <div class="history-hero__selection-head">
-                    <strong class="history-hero__selection-title">${this.escapeHtml(title)}</strong>
+                    <div class="min-w-0">
+                        <span class="history-hero__selection-kicker">${region ? 'Область мышцы' : 'Группа мышц'}</span>
+                        <strong class="history-hero__selection-title">${this.escapeHtml(title)}</strong>
+                    </div>
                     <span class="history-hero__selection-badge">${this.escapeHtml(badge)}</span>
                 </div>
                 ${metaLine ? `<p class="history-hero__selection-meta">${this.escapeHtml(metaLine)}</p>` : ''}
@@ -1251,12 +1357,31 @@ export const historyMethods = {
                         ${contributing.map(ex => `
                             <span class="history-hero__selection-ex">
                                 ${this.escapeHtml(ex.name)}
-                                <em>${fmtNumber(ex.sets)} подх.${ex.role === 'secondary' ? ' · вспом.' : ''}</em>
+                                <em>${fmtNumber(ex.sets)} подх.${ex.role === 'secondary' ? ' · синергист' : ''}</em>
                             </span>
                         `).join('')}
                     </div>` : ''}
             `;
+            syncChips();
+            syncFocusBar();
         };
+
+        syncChips();
+        syncFocusBar();
+
+        focusToggle?.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!selected.group) return;
+            if (detailsOpen) {
+                hideSelectionPanel();
+                return;
+            }
+            showSelection(selected.group, selected.region);
+            if (this._historyDetailMap && !selected.region) {
+                await this._historyDetailMap.select({ group: selected.group });
+                syncViewButtons();
+            }
+        });
 
         const bindChipEvents = () => {
             chipButtons.forEach(chip => {
@@ -1265,12 +1390,18 @@ export const historyMethods = {
                     const group = chip.dataset.historyMuscleGroup;
                     if (!group) return;
                     if (selected.group === group && !selected.region) {
-                        hideSelection();
-                        await this._historyDetailMap?.select?.({ group: null, region: null });
+                        if (detailsOpen) {
+                            hideSelectionPanel();
+                            return;
+                        }
+                        showSelection(group, null);
+                        if (this._historyDetailMap) {
+                            await this._historyDetailMap.select({ group });
+                            syncViewButtons();
+                        }
                         return;
                     }
                     selected = { group, region: null };
-                    syncChips();
                     showSelection(group, null);
                     if (this._historyDetailMap) {
                         await this._historyDetailMap.select({ group });
@@ -1291,7 +1422,6 @@ export const historyMethods = {
                 onSelect: (payload) => {
                     if (!payload?.group) return;
                     selected = { group: payload.group || null, region: payload.region || null };
-                    syncChips();
                     showSelection(selected.group, selected.region);
                 },
             });
@@ -1303,13 +1433,16 @@ export const historyMethods = {
             );
             map.setMetrics(muscleLoad.groups || {}, mapRegions, muscleLoad.cardio || {});
             this._historyDetailMap = map;
+            if (focusGroup) {
+                map.select({ group: focusGroup }).catch(() => {});
+            }
 
             viewButtons.forEach(btn => {
                 btn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     const next = btn.dataset.historyMuscleView === 'back' ? 'back' : 'front';
                     if (map.getView() === next) return;
-                    hideSelection();
+                    hideSelectionPanel();
                     await map.setView(next);
                     await map.select({ group: null, region: null });
                     syncViewButtons();
@@ -1369,7 +1502,14 @@ export const historyMethods = {
                 const exerciseName = e.currentTarget.dataset.exerciseName;
                 this.destroyHistoryDetailMap?.();
                 if (app.openWorkoutRoute) {
-                    app.openWorkoutRoute({ view: 'exercise', exercise: exerciseName });
+                    // Remember the session we came from so "back" returns to
+                    // this workout instead of the workouts home page.
+                    app.openWorkoutRoute({
+                        view: 'exercise',
+                        exercise: exerciseName,
+                        backView: 'history-detail',
+                        backId: detail.id,
+                    });
                     return;
                 }
                 this.renderExerciseProgress(container, app, exerciseName);
@@ -1485,6 +1625,7 @@ export const historyMethods = {
                 reanalyzeLabel: 'Пересчитать ИИ',
                 busy,
             });
+            Components.bindAiWorkoutCard?.(host);
             const trigger = host.querySelector('[data-action="analyze-workout-ai"]');
             trigger?.addEventListener('click', async (e) => {
                 e.stopPropagation();

@@ -461,10 +461,15 @@ export const uiMethods = {
             || String(next.exercise ?? '') !== String(current.exercise ?? '');
         this._pendingWorkoutScroll = route.scrollTo || null;
         // A hashchange caused by our own updateHash() re-parses the URL without
-        // the in-memory backView; keep it while we stay on the same view so the
-        // back button returns to where the user came from in one step.
+        // the in-memory backView/backId; keep them while we stay on the same
+        // view so the back button returns to where the user came from in one
+        // step.
         const routeToSet = (!route.backView && !changed && current.backView)
-            ? { ...route, backView: current.backView }
+            ? {
+                ...route,
+                backView: current.backView,
+                backId: route.backId != null ? route.backId : current.backId,
+            }
             : route;
         Workouts.setRoute(routeToSet);
         this.state.currentPage = 'workouts';

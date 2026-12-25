@@ -876,7 +876,7 @@ export const mealComponents = {
         const text = typeof payload.ai_summary === 'string' ? payload.ai_summary.trim() : '';
         const score = Number(payload.overall_score);
         const hasScore = Number.isFinite(score) && score > 0;
-        const scoreText = hasScore ? score.toFixed(1) : null;
+        const scoreText = hasScore ? score.toFixed(1).replace('.', ',') : null;
 
         const limit = payload?.limit || null;
         const quotaLine = limit && limit.allowed === false && typeof limit.message === 'string' && limit.message.trim()
@@ -889,12 +889,14 @@ export const mealComponents = {
                     <svg class="ai-workout__icon ai-shimmer" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5z"/></svg>
                     ${escapeHtml(title)}
                 </span>
-                ${available && scoreText
-                    ? `<span class="ai-workout__score ai-shimmer ai-shimmer--text inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium"><span class="opacity-60">ИИ</span> ${scoreText}<span class="opacity-60">/10</span></span>`
-                    : ''}
-                ${payload?.analyzed_at
-                    ? `<span class="ai-workout__date">${escapeHtml(Utils.formatDate(payload.analyzed_at))}</span>`
-                    : ''}
+                <span class="ai-workout__meta">
+                    ${payload?.analyzed_at
+                        ? `<span class="ai-workout__date">${escapeHtml(Utils.formatDate(payload.analyzed_at))}</span>`
+                        : ''}
+                    ${available && scoreText
+                        ? `<span class="ai-workout__score ai-shimmer ai-shimmer--text"><span class="ai-workout__score-prefix">ИИ</span><span class="ai-workout__score-value">${scoreText}</span><span class="ai-workout__score-max">/10</span></span>`
+                        : ''}
+                </span>
             </div>
         `;
 
@@ -919,21 +921,46 @@ export const mealComponents = {
             `;
         }
 
-        const groups = Array.isArray(payload.muscle_groups) ? payload.muscle_groups.filter(g => g && g.muscle_group) : [];
-        const groupPills = groups.map((g) => {
-            const tonnage = Number(g.tonnage_kg) || 0;
-            const sets = Number(g.sets_count) || 0;
-            return `
-                <span class="ai-workout__pill" title="${escapeHtml(g.muscle_group)}">
-                    <span class="ai-workout__pill-name">${escapeHtml(g.muscle_group)}</span>
-                    <span class="ai-workout__pill-value">${Math.round(tonnage)} кг · ${sets} подх.</span>
-                </span>
-            `;
-        }).join('');
-
         const textValue = (value) => (typeof value === 'string' ? value.trim() : '');
         const listValue = (value) => (Array.isArray(value) ? value.filter(Boolean) : []);
-        const sectionLabel = (label) => (label ? `<span class="ai-workout__focus-label">${escapeHtml(label)}</span>` : '');
+
+        // Split the coach verdict into a lead sentence and a supporting
+        // paragraph, and bold measurements so the key numbers are scannable
+        // without reading a wall of gray text.
+        const verdictParagraphs = (() => {
+            const raw = String(text || '').trim();
+            if (!raw) return [];
+            const explicit = raw.split(/\n{2,}/).map(part => part.replace(/\s+/g, ' ').trim()).filter(Boolean);
+            if (explicit.length > 1) return explicit;
+            const flat = raw.replace(/\s+/g, ' ').trim();
+            const sentences = flat.split(/(?<=[.!?…])\s+(?=[А-ЯЁA-Z«"0-9])/u);
+            if (sentences.length <= 2) return [flat];
+            return [sentences[0], sentences.slice(1).join(' ')];
+        })();
+        const formatCopy = (value) => escapeHtml(
+            String(value ?? '').replace(
+                /(\d+)\.(\d+)(?=\s?(?:кг|мин|сек|%|повтор|подход|раз))/gi,
+                '$1,$2',
+            ),
+        );
+        const emphasizeMeasurements = (value) => {
+            let safe = escapeHtml(value);
+            safe = safe.replace(
+                /\b(\d+)\.(\d+)(?=\s?(?:кг|мин|сек|%|повтор|подход))/gi,
+                '$1,$2',
+            );
+            return safe.replace(
+                /(\d+(?:[.,]\d+)?(?:\s?[–-]\s?\d+(?:[.,]\d+)?)?\s?(?:кг|мин|сек|%|повтор[а-яё]*|подход[а-яё]*|тренировк[а-яё]*))/gi,
+                '<strong class="ai-workout__metric">$1</strong>',
+            );
+        };
+        const verdictHtml = verdictParagraphs.length
+            ? `<div class="ai-workout__verdict">${verdictParagraphs.map((paragraph, index) => `
+                    <p class="${index === 0 ? 'ai-workout__lead' : 'ai-workout__para'}">${emphasizeMeasurements(paragraph)}</p>
+                `).join('')}</div>`
+            : '';
+
+        const sectionLabel = (label) => (label ? `<h4 class="ai-workout__section-label">${escapeHtml(label)}</h4>` : '');
         const pointList = (items, kind) => `
             <ul class="ai-workout__points ai-workout__points--${kind}">
                 ${items.map(item => `
@@ -943,16 +970,13 @@ export const mealComponents = {
                             : kind === 'neutral'
                                 ? '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg>'
                                 : '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'}</span>
-                        <span class="ai-workout__point-text">${escapeHtml(item)}</span>
+                        <span class="ai-workout__point-text">${formatCopy(item)}</span>
                     </li>
                 `).join('')}
             </ul>
         `;
         const pointsBlock = (label, items, kind) => (items.length
-            ? `<div class="ai-workout__section">${sectionLabel(label)}${pointList(items, kind)}</div>`
-            : '');
-        const calloutBlock = (label, value, tone) => (value
-            ? `<div class="ai-workout__callout ai-workout__callout--${tone}">${sectionLabel(label)}<p>${escapeHtml(value)}</p></div>`
+            ? `<section class="ai-workout__section ai-workout__section--${kind}">${sectionLabel(label)}${pointList(items, kind)}</section>`
             : '');
 
         const positives = listValue(payload.positives);
@@ -968,7 +992,7 @@ export const mealComponents = {
             if (!Number.isFinite(number)) return '—';
             return Math.abs(number - Math.round(number)) < 0.05
                 ? String(Math.round(number))
-                : String(Math.round(number * 10) / 10);
+                : String(Math.round(number * 10) / 10).replace('.', ',');
         };
         const formatLoadRange = (min, max) => (
             min != null && max != null
@@ -981,6 +1005,14 @@ export const mealComponents = {
             if (status === 'above_target') return 'is-above';
             return '';
         };
+        const deriveLoadStatus = (actual, min, max) => {
+            const value = Number(actual) || 0;
+            const low = Number(min) || 0;
+            const high = Number(max) || 0;
+            if (value < low) return 'is-below';
+            if (high > 0 && value > high) return 'is-above';
+            return 'is-within';
+        };
         const loadBalance = payload.load_balance && Array.isArray(payload.load_balance.groups) && payload.load_balance.groups.length
             ? payload.load_balance
             : null;
@@ -992,122 +1024,190 @@ export const mealComponents = {
                 metaBits.push(`Достоверность: ${escapeHtml(confidenceRu)}`);
             }
             if (loadBalance.program_name) metaBits.push(`Программа: ${escapeHtml(loadBalance.program_name)}`);
-            const rows = loadBalance.groups.map(group => `
-                <div class="ai-load-row" role="row">
-                    <span class="ai-load-row__group" role="cell">${escapeHtml(group.muscle_group)}</span>
-                    <span class="ai-load-row__metric ${loadStatusClass(group.week_status)}" role="cell" title="Факт / цель за 7 дней">
-                        <strong>${formatLoadNumber(group.week_sets)}</strong>
-                        <span class="ai-load-row__target">/ ${formatLoadRange(group.week_target_min, group.week_target_max)}</span>
-                    </span>
-                    <span class="ai-load-row__metric ${loadStatusClass(group.month_status)}" role="cell" title="Факт / цель за 28 дней">
-                        <strong>${formatLoadNumber(group.month_sets)}</strong>
-                        <span class="ai-load-row__target">/ ${formatLoadRange(group.month_target_min, group.month_target_max)}</span>
-                    </span>
-                </div>
-            `).join('');
-            const cardio = loadBalance.cardio && loadBalance.cardio.minutes_7d != null
-                ? `<div class="ai-load-row ai-load-row--cardio" role="row">
-                        <span class="ai-load-row__group" role="cell">Кардио</span>
-                        <span class="ai-load-row__metric ${loadStatusClass(loadBalance.cardio.status)}" role="cell">
-                            <strong>${formatLoadNumber(loadBalance.cardio.minutes_7d)}</strong>
-                            <span class="ai-load-row__target">/ ${formatLoadRange(loadBalance.cardio.target_min, loadBalance.cardio.target_max)} мин</span>
+            const loadRow = ({ label, actual, min, max, statusClass, unit = '' }) => {
+                const value = Number(actual) || 0;
+                const maxTarget = Number(max) || 0;
+                const width = maxTarget > 0
+                    ? Math.max(4, Math.min(100, Math.round((value / maxTarget) * 100)))
+                    : 4;
+                return `
+                    <div class="ai-load-row ${statusClass}">
+                        <span class="ai-load-row__group">${escapeHtml(label)}</span>
+                        <span class="ai-load-row__bar" aria-hidden="true"><span style="width: ${width}%"></span></span>
+                        <span class="ai-load-row__value">
+                            <strong>${formatLoadNumber(actual)}</strong>
+                            <span class="ai-load-row__target">/ ${formatLoadRange(min, max)}${escapeHtml(unit)}</span>
                         </span>
-                        <span class="ai-load-row__metric" role="cell">
-                            <strong>${formatLoadNumber(loadBalance.cardio.minutes_28d)}</strong>
-                            <span class="ai-load-row__target">мин за 28 дн</span>
-                        </span>
-                    </div>`
-                : '';
-            return `
-                <div class="ai-workout__section ai-load">
-                    <span class="ai-workout__focus-label">Нагрузка за неделю и 28 дней · стимул-подходы</span>
-                    ${metaBits.length ? `<p class="ai-load__meta">${metaBits.join(' · ')}</p>` : ''}
-                    <div class="ai-load__table" role="table" aria-label="Фактическая и целевая нагрузка по мышечным группам">
-                        <div class="ai-load-row ai-load-row--head" role="row">
-                            <span class="ai-load-row__group" role="columnheader">Группа</span>
-                            <span class="ai-load-row__metric" role="columnheader">7 дней / цель</span>
-                            <span class="ai-load-row__metric" role="columnheader">28 дней / цель</span>
-                        </div>
-                        ${rows}
-                        ${cardio}
                     </div>
-                    <p class="ai-load__hint">Стимул-подходы: основная мышца 1.0, синергист 0.5. Цели скорректированы под цель, за 28 дней — недельный диапазон × 4.</p>
-                </div>
+                `;
+            };
+            const weekRows = loadBalance.groups.map(group => loadRow({
+                label: group.muscle_group,
+                actual: group.week_sets,
+                min: group.week_target_min,
+                max: group.week_target_max,
+                statusClass: loadStatusClass(group.week_status) || deriveLoadStatus(group.week_sets, group.week_target_min, group.week_target_max),
+            })).join('');
+            const monthRows = loadBalance.groups.map(group => loadRow({
+                label: group.muscle_group,
+                actual: group.month_sets,
+                min: group.month_target_min,
+                max: group.month_target_max,
+                statusClass: loadStatusClass(group.month_status) || deriveLoadStatus(group.month_sets, group.month_target_min, group.month_target_max),
+            })).join('');
+            let weekCardio = '';
+            let monthCardio = '';
+            if (loadBalance.cardio && loadBalance.cardio.minutes_7d != null) {
+                const cardio = loadBalance.cardio;
+                const weekMin = Number(cardio.target_min) || 0;
+                const weekMax = Number(cardio.target_max) || 0;
+                weekCardio = loadRow({
+                    label: 'Кардио',
+                    actual: cardio.minutes_7d,
+                    min: cardio.target_min,
+                    max: cardio.target_max,
+                    statusClass: loadStatusClass(cardio.status) || deriveLoadStatus(cardio.minutes_7d, weekMin, weekMax),
+                    unit: ' мин',
+                });
+                const monthMin = weekMin * 4;
+                const monthMax = weekMax * 4;
+                monthCardio = loadRow({
+                    label: 'Кардио',
+                    actual: cardio.minutes_28d,
+                    min: monthMin,
+                    max: monthMax,
+                    statusClass: deriveLoadStatus(cardio.minutes_28d, monthMin, monthMax),
+                    unit: ' мин',
+                });
+            }
+            return `
+                <section class="ai-workout__section ai-load" aria-label="Нагрузка по мышечным группам">
+                    <div class="ai-load__head">
+                        <div class="min-w-0">
+                            ${sectionLabel('Нагрузка по мышцам')}
+                            ${metaBits.length ? `<p class="ai-load__meta">${metaBits.join(' · ')}</p>` : ''}
+                        </div>
+                        <div class="ai-load__switch" role="tablist" aria-label="Период нагрузки">
+                            <button type="button" role="tab" data-ai-load-period="week" class="is-active" aria-selected="true">7 дней</button>
+                            <button type="button" role="tab" data-ai-load-period="month" aria-selected="false">28 дней</button>
+                        </div>
+                    </div>
+                    <div class="ai-load__panel" data-ai-load-panel="week" role="tabpanel">
+                        ${weekRows}
+                        ${weekCardio}
+                    </div>
+                    <div class="ai-load__panel" data-ai-load-panel="month" role="tabpanel" hidden>
+                        ${monthRows}
+                        ${monthCardio}
+                    </div>
+                    <div class="ai-load__foot">
+                        <span class="ai-load__legend">
+                            <i class="is-within"></i>в норме
+                            <i class="is-below"></i>ниже
+                            <i class="is-above"></i>выше
+                        </span>
+                        <span class="ai-load__hint">Стимул-подходы: целевая мышца 1, синергист 0,5</span>
+                    </div>
+                </section>
             `;
         })() : '';
 
         const positivesBlock = positives.length
-            ? pointsBlock('Плюсы', positives, 'good')
-            : (legacyHighlights.length ? pointsBlock('Ключевые наблюдения', legacyHighlights, 'neutral') : '');
-        const mistakesBlock = pointsBlock('Просчёты', mistakes, 'bad');
-        const comparisonBlock = calloutBlock('Сравнение с прошлыми тренировками', comparison, 'blue');
-        const intensityBlock = calloutBlock('Интенсивность и темп', intensity, 'amber');
-        const balanceBlock = calloutBlock('Баланс нагрузки', balance, 'indigo');
-        const recoveryBlock = calloutBlock('Восстановление', recovery, 'lime');
+            ? pointsBlock('Получилось', positives, 'good')
+            : (legacyHighlights.length ? pointsBlock('Главное', legacyHighlights, 'neutral') : '');
+        const mistakesBlock = pointsBlock('Что улучшить', mistakes, 'bad');
+
+        const insights = [
+            ['Сравнение', comparison, 'blue'],
+            ['Темп и интенсивность', intensity, 'amber'],
+            ['Баланс нагрузки', balance, 'violet'],
+            ['Восстановление', recovery, 'lime'],
+        ].filter(([, value]) => value);
+        const insightsBlock = insights.length ? `
+            <section class="ai-workout__section ai-insights">
+                ${sectionLabel('Что важно знать')}
+                <ul class="ai-insights__list">
+                    ${insights.map(([label, value, tone]) => `
+                        <li class="ai-insights__item ai-insights__item--${tone}">
+                            <span class="ai-insights__label">${escapeHtml(label)}</span>
+                            <p class="ai-insights__text">${formatCopy(value)}</p>
+                        </li>
+                    `).join('')}
+                </ul>
+            </section>
+        ` : '';
 
         const recommendations = (Array.isArray(payload.recommendations) ? payload.recommendations : [])
-            .filter(r => r && r.title && r.text)
-            .map(r => `
-                <li class="ai-workout__checklist-item">
-                    <span class="ai-workout__checklist-marker" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                    </span>
-                    <span class="ai-workout__checklist-body">
-                        <span class="ai-workout__checklist-title">${escapeHtml(r.title)}</span>
-                        <span class="ai-workout__checklist-text">${escapeHtml(r.text)}</span>
-                    </span>
-                </li>
-            `).join('');
+            .filter(r => r && r.title && r.text);
+        const recommendationsBlock = recommendations.length ? `
+            <section class="ai-workout__advice">
+                <h4 class="ai-workout__section-label ai-workout__section-label--accent">Совет тренера</h4>
+                <ul class="ai-workout__advice-list">
+                    ${recommendations.map(r => `
+                        <li class="ai-workout__advice-item">
+                            <span class="ai-workout__advice-icon" aria-hidden="true">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                            </span>
+                            <span class="ai-workout__advice-body">
+                                <strong class="ai-workout__advice-title">${formatCopy(r.title)}</strong>
+                                <span class="ai-workout__advice-text">${formatCopy(r.text)}</span>
+                            </span>
+                        </li>
+                    `).join('')}
+                </ul>
+            </section>
+        ` : '';
 
         const focus = listValue(payload.next_workout_focus);
-        const focusBlock = focus.length
-            ? `<div class="ai-workout__focus-wrap">${sectionLabel('Фокус на следующей тренировке')}<ul class="ai-workout__checklist">${focus.map(f => `
-                    <li class="ai-workout__checklist-item">
-                        <span class="ai-workout__checklist-marker" aria-hidden="true">
-                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                        </span>
-                        <span class="ai-workout__checklist-text">${escapeHtml(f)}</span>
-                    </li>
-                `).join('')}</ul></div>`
-            : '';
+        const focusBlock = focus.length ? `
+            <section class="ai-workout__section ai-workout__focus-wrap">
+                ${sectionLabel('Фокус на следующей тренировке')}
+                <ul class="ai-workout__focus-list">
+                    ${focus.map(item => `
+                        <li class="ai-workout__focus-item">
+                            <span class="ai-workout__focus-check" aria-hidden="true">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                            </span>
+                            <span>${formatCopy(item)}</span>
+                        </li>
+                    `).join('')}
+                </ul>
+            </section>
+        ` : '';
 
-        const recommendationsBlock = recommendations
-            ? `<div class="ai-workout__checklist-wrap">${sectionLabel('Рекомендации')}<ul class="ai-workout__checklist">${recommendations}</ul></div>`
-            : '';
-
-        const tonnagePillsBlock = groupPills
-            ? `<div class="ai-workout__pills"><span class="ai-workout__focus-label">Тоннаж этой тренировки по группам</span>${groupPills}</div>`
-            : '';
-
-        // The main card is a short coach's advice: summary, what went well,
-        // what to fix and the next step. The metric table, comparison and
-        // supporting analysis stay one tap away so the card does not turn into
+        // The main card is a short coach's advice: verdict, what went well,
+        // what to fix and the next step. The load table, supporting notes and
+        // next-workout focus stay one tap away so the card does not turn into
         // a wall of numbers.
         const mainAdviceBlock = recommendationsBlock || focusBlock;
-        const secondaryAdviceBlock = recommendationsBlock ? focusBlock : '';
+        const detailsFocusBlock = recommendationsBlock ? focusBlock : '';
         const detailsParts = [
             loadBalanceBlock,
-            tonnagePillsBlock,
-            comparisonBlock,
-            intensityBlock,
-            balanceBlock,
-            recoveryBlock,
-            secondaryAdviceBlock,
+            insightsBlock,
+            detailsFocusBlock,
         ].filter(Boolean);
         const detailsBlock = detailsParts.length ? `
             <details class="ai-workout__details">
                 <summary class="ai-workout__details-summary">
-                    <span class="ai-workout__details-title">Подробная статистика и разбор</span>
-                    <span class="ai-workout__details-hint">нормы, сравнение, восстановление</span>
+                    <span class="ai-workout__details-icon" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V5m0 10l5-4 4 3 7-6"/><path stroke-linecap="round" stroke-width="2" d="M4 19h16"/></svg>
+                    </span>
+                    <span class="ai-workout__details-copy">
+                        <span class="ai-workout__details-title">Подробная статистика</span>
+                        <span class="ai-workout__details-hint">нагрузка по мышцам, сравнение, восстановление</span>
+                    </span>
+                    <span class="ai-workout__details-chevron" aria-hidden="true">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 9l6 6 6-6"/></svg>
+                    </span>
                 </summary>
                 <div class="ai-workout__details-body">${detailsParts.join('')}</div>
             </details>
         ` : '';
 
-        const mainBody = positivesBlock || mistakesBlock || mainAdviceBlock ? `
+        const hasFeedback = positivesBlock || mistakesBlock;
+        const mainBody = hasFeedback || mainAdviceBlock ? `
             <div class="ai-workout__body ai-workout__body--main">
-                ${positivesBlock}
-                ${mistakesBlock}
+                ${hasFeedback ? `<div class="ai-workout__feedback">${positivesBlock}${mistakesBlock}</div>` : ''}
                 ${mainAdviceBlock}
             </div>
         ` : '';
@@ -1115,12 +1215,37 @@ export const mealComponents = {
         return `
             <section class="ai-workout glass rounded-3xl" aria-label="${escapeHtml(title)}">
                 ${head}
-                <p class="ai-workout__text">${escapeHtml(text)}</p>
+                ${verdictHtml}
                 ${mainBody}
                 ${detailsBlock}
                 ${trigger}
             </section>
         `;
+    },
+
+    /**
+     * Wire the small interactions inside an AI workout card (currently the
+     * 7 / 28 day switch of the load table). Call once after the card is
+     * inserted; re-calling on the same host is harmless.
+     */
+    bindAiWorkoutCard(root) {
+        const card = root?.classList?.contains('ai-workout') ? root : root?.querySelector?.('.ai-workout');
+        if (!card || card._aiWorkoutBound) return;
+        card._aiWorkoutBound = true;
+        card.querySelectorAll('[data-ai-load-period]').forEach(btn => {
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const period = btn.dataset.aiLoadPeriod === 'month' ? 'month' : 'week';
+                card.querySelectorAll('[data-ai-load-period]').forEach(item => {
+                    const active = item.dataset.aiLoadPeriod === period;
+                    item.classList.toggle('is-active', active);
+                    item.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                card.querySelectorAll('[data-ai-load-panel]').forEach(panel => {
+                    panel.hidden = panel.dataset.aiLoadPanel !== period;
+                });
+            });
+        });
     },
 
     /**

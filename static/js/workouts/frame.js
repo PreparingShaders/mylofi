@@ -9,7 +9,7 @@
 const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'history-stats', 'progress-details', 'records', 'exercise', 'program'];
 
 export const frameMethods = {
-    route: { view: 'home', id: null, exercise: null, scrollTo: null },
+    route: { view: 'home', id: null, exercise: null, backView: null, backId: null, scrollTo: null },
 
     normalizeRoute(route = {}) {
         let view = route.view;
@@ -55,12 +55,16 @@ export const frameMethods = {
         const backView = route.backView && ROUTE_VIEWS.includes(route.backView)
             ? route.backView
             : null;
+        const backId = backView && route.backId != null && route.backId !== ''
+            ? route.backId
+            : null;
 
         return {
             view,
             id,
             exercise,
             backView,
+            backId,
             scrollTo: route.scrollTo || null,
         };
     },

@@ -22868,3 +22868,714 @@ html.is-telegram-miniapp #bottom-nav {
     margin-top: 4px;
     padding-top: 4px;
 }
+
+/* ============================================================================
+   Session detail redesign: hero map first, real working weight, compact stats
+   ============================================================================ */
+
+/* The delete action is a red cross, not a trash emoji. */
+.history-delete-btn {
+    color: #e11d48;
+    background: rgba(244, 63, 94, 0.10);
+    border: 1px solid rgba(244, 63, 94, 0.24);
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.dark .history-delete-btn {
+    color: #fb7185;
+    background: rgba(244, 63, 94, 0.14);
+    border-color: rgba(244, 63, 94, 0.28);
+}
+.history-delete-btn:hover {
+    background: rgba(244, 63, 94, 0.18);
+    border-color: rgba(244, 63, 94, 0.45);
+}
+.history-delete-btn:active { transform: scale(0.94); }
+.history-delete-btn svg { width: 17px; height: 17px; display: block; }
+
+/* Muscle hero: the body map is the main visual, the stats strip is a quiet
+   one-row summary underneath it. */
+.history-hero {
+    padding: 14px 12px 12px;
+    border-radius: 22px;
+}
+.history-hero__top { align-items: center; margin-bottom: 2px; }
+.history-hero__title { font-size: 17px; }
+.history-hero__stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 300px;
+    margin: 2px -4px 6px;
+    padding: 4px 0;
+    border-radius: 18px;
+    overflow: hidden;
+    background: radial-gradient(42% 48% at 50% 46%, rgba(132, 204, 22, 0.12), transparent 72%);
+}
+.dark .history-hero__stage {
+    background: radial-gradient(42% 48% at 50% 46%, rgba(132, 204, 22, 0.10), transparent 72%);
+}
+.history-hero__stage::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    width: 48%;
+    height: 24px;
+    transform: translateX(-50%);
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(24, 24, 27, 0.10), transparent);
+    pointer-events: none;
+}
+.dark .history-hero__stage::before {
+    background: radial-gradient(closest-side, rgba(163, 230, 53, 0.14), transparent);
+}
+.history-hero__map {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    min-height: 0;
+}
+.history-hero__map.body-map-svg-host svg {
+    display: block;
+    width: auto;
+    height: clamp(270px, 43dvh, 350px);
+    max-width: 100%;
+    aspect-ratio: 600 / 1000;
+    filter: drop-shadow(0 14px 22px rgba(9, 9, 11, 0.18));
+}
+.dark .history-hero__map.body-map-svg-host svg {
+    filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.42));
+}
+.history-hero__map-note { max-width: 220px; margin: 0 auto; font-size: 10.5px; }
+
+.history-hero__focus {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 0 0 8px;
+    padding: 9px 10px;
+    border-radius: 15px;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: linear-gradient(120deg, rgba(132, 204, 22, 0.12), rgba(132, 204, 22, 0.03));
+    border: 1px solid rgba(132, 204, 22, 0.22);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.dark .history-hero__focus {
+    background: linear-gradient(120deg, rgba(132, 204, 22, 0.10), rgba(132, 204, 22, 0.02));
+    border-color: rgba(163, 230, 53, 0.18);
+}
+.history-hero__focus.is-open { border-color: rgba(132, 204, 22, 0.45); }
+.history-hero__focus-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #84cc16;
+    box-shadow: 0 0 0 4px rgba(132, 204, 22, 0.16), 0 0 12px rgba(132, 204, 22, 0.6);
+}
+.dark .history-hero__focus-dot {
+    background: #bef264;
+    box-shadow: 0 0 0 4px rgba(163, 230, 53, 0.14), 0 0 14px rgba(163, 230, 53, 0.55);
+}
+.history-hero__focus-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.history-hero__focus-eyebrow {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.history-hero__focus-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.history-hero__focus-title { font-size: 14px; font-weight: 750; letter-spacing: -0.01em; color: var(--w-ink); }
+.history-hero__focus-value { font-size: 10.5px; font-weight: 600; color: #4d7c0f; font-variant-numeric: tabular-nums; }
+.dark .history-hero__focus-value { color: #bef264; }
+.history-hero__focus-more {
+    flex-shrink: 0;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #3f6212;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .history-hero__focus-more { color: #d9f99d; background: rgba(163, 230, 53, 0.13); }
+
+.history-hero__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    margin-top: 2px;
+    padding: 9px 0;
+    border-top: 1px solid var(--w-line-soft);
+    border-bottom: 1px solid var(--w-line-soft);
+}
+.dark .history-hero__stats { border-color: rgba(255, 255, 255, 0.06); }
+.history-hero__stat {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 64px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+.dark .history-hero__stat { background: none; border-color: transparent; }
+.history-hero__stat + .history-hero__stat { border-left: 1px solid var(--w-line-soft); }
+.dark .history-hero__stat + .history-hero__stat { border-left-color: rgba(255, 255, 255, 0.06); }
+.history-hero__stat-label {
+    display: block;
+    font-size: 8px;
+    font-weight: 650;
+    color: var(--w-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.history-hero__stat-value {
+    display: block;
+    margin-top: 0;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.history-hero__stat--best .history-hero__stat-value { color: #3f6212; }
+.dark .history-hero__stat--best .history-hero__stat-value { color: #bef264; }
+.history-hero__stat--muted .history-hero__stat-value { font-size: 11.5px; font-weight: 700; color: var(--w-muted); }
+.history-hero__stat--cardio { flex-basis: 100%; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; padding-top: 7px; margin-top: 7px; border-top: 1px solid var(--w-line-soft); border-left: 0 !important; }
+.history-hero__stat-value small { font-size: 10px; font-weight: 600; color: var(--w-muted); }
+.history-hero__progress { height: 3px; margin-top: 3px; }
+.history-hero__stat-hint { display: none; }
+
+.history-hero__legend {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 0;
+    font-size: 9px;
+}
+.history-hero__legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.history-hero__legend-title { font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--w-muted); }
+.history-hero__legend-hint { margin: 0; font-size: 8.5px; line-height: 1.35; color: var(--w-muted); opacity: 0.85; }
+.history-hero__chips { gap: 6px; margin-top: 8px; }
+.history-hero__chip { min-height: 30px; padding: 0 10px; gap: 5px; font-size: 9.5px; }
+.history-hero__chip em { font-size: 8.5px; }
+.history-hero__selection { margin-top: 8px; padding: 10px 11px; border-radius: 14px; }
+.history-hero__selection-kicker {
+    display: block;
+    margin-bottom: 1px;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.history-hero__selection-title { font-size: 13px; }
+.history-hero__selection-badge { font-size: 9.5px; padding: 3px 8px; }
+.history-hero__selection-meta { margin-top: 4px; font-size: 10px; }
+.history-hero__selection-ex { font-size: 10px; padding: 4px 8px; }
+.history-hero__selection-ex em { font-size: 9px; }
+
+@media (max-width: 359px) {
+    .history-hero__map.body-map-svg-host svg { height: 240px; }
+    .history-hero__stat { flex-basis: 42%; }
+    .history-hero__stat--cardio { flex-basis: 100%; }
+}
+@media (min-width: 640px) {
+    .history-hero__map.body-map-svg-host svg { height: 360px; }
+}
+
+/* Exercise cards: a large muscle map anchors the card, working weight is the
+   headline metric and the supporting stats become compact inline chips. */
+.history-exercise-list { gap: 12px; }
+.history-exercise-card {
+    padding: 12px;
+    border-radius: 20px;
+    background:
+        radial-gradient(120% 80% at 0% 0%, rgba(132, 204, 22, 0.07), transparent 55%),
+        linear-gradient(150deg, var(--w-glass-a), var(--w-glass-b));
+}
+.history-exercise-card__hero {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+}
+.history-exercise-card__zone {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    width: 92px;
+    height: 124px;
+    padding: 6px;
+    border-radius: 18px;
+    background:
+        radial-gradient(80% 70% at 50% 38%, rgba(132, 204, 22, 0.16), transparent 70%),
+        rgba(24, 24, 27, 0.045);
+    border: 1px solid rgba(132, 204, 22, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.dark .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    background:
+        radial-gradient(80% 70% at 50% 38%, rgba(163, 230, 53, 0.14), transparent 70%),
+        rgba(255, 255, 255, 0.035);
+    border-color: rgba(163, 230, 53, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb > svg { width: 100%; height: 100%; }
+.history-exercise-card__summary {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 7px;
+}
+.history-exercise-card__title-wrap { min-width: 0; }
+.history-exercise-card__title {
+    font-size: 14.5px;
+    font-weight: 750;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--w-ink);
+}
+.history-exercise-card__muscles {
+    margin-top: 3px;
+    font-size: 10px;
+    line-height: 1.35;
+    color: var(--w-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.history-exercise-card__focus {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--w-line-soft);
+}
+.dark .history-exercise-card__focus { border-top-color: rgba(255, 255, 255, 0.08); }
+.history-exercise-card__focus-label {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.history-exercise-card__focus-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; }
+.history-exercise-card__focus-value {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    color: #3f6212;
+    font-variant-numeric: tabular-nums;
+}
+.dark .history-exercise-card__focus-value { color: #bef264; }
+.history-exercise-card__focus-reps { font-size: 12px; font-weight: 700; color: var(--w-ink); font-variant-numeric: tabular-nums; }
+.history-exercise-card__focus-delta { flex-basis: 100%; font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.history-exercise-card__focus-delta.is-up { color: #4d7c0f; }
+.dark .history-exercise-card__focus-delta.is-up { color: #bef264; }
+.history-exercise-card__focus-delta.is-down { color: #be123c; }
+.dark .history-exercise-card__focus-delta.is-down { color: #fda4af; }
+.history-exercise-card__focus-delta.is-flat { color: var(--w-muted); }
+
+.history-exercise-card__metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 10px;
+}
+.history-exercise-metric {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 4px;
+    width: auto;
+    min-width: 0;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.04);
+    border: 1px solid var(--w-line-soft);
+    white-space: nowrap;
+    overflow: visible;
+}
+.dark .history-exercise-metric { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.06); }
+.history-exercise-metric__label { display: inline; font-size: 8.5px; font-weight: 600; color: var(--w-muted); }
+.history-exercise-metric__value { display: inline; margin-top: 0; font-size: 11px; font-weight: 750; color: var(--w-ink); }
+.history-exercise-sets { margin-top: 9px; padding-top: 6px; }
+.history-exercise-trend {
+    margin-top: 9px;
+    padding: 9px 9px 7px;
+    border-radius: 14px;
+}
+.history-exercise-trend__tabs button { min-height: 26px; padding: 0 8px; font-size: 9px; }
+.history-exercise-trend__title { font-size: 9px; }
+.history-exercise-trend__value { font-size: 12.5px; }
+.history-exercise-trend__link { font-size: 10px; }
+@media (max-width: 359px) {
+    .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb { width: 76px; height: 104px; }
+    .history-exercise-card__focus-value { font-size: 18px; }
+}
+
+/* ============================================================================
+   AI workout card: clearer typography, calmer sections, progressive detail
+   ============================================================================ */
+.ai-workout.glass {
+    position: relative;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 14px 14px 13px;
+    border-radius: 22px;
+    background:
+        radial-gradient(120% 70% at 100% 0%, rgba(139, 92, 246, 0.10), transparent 55%),
+        linear-gradient(155deg, var(--w-glass-a), var(--w-glass-b));
+    overflow: hidden;
+}
+.ai-workout__head { gap: 8px; align-items: center; }
+.ai-workout__title {
+    font-size: 10.5px;
+    font-weight: 750;
+    letter-spacing: 0.09em;
+    color: #6d28d9;
+}
+.dark .ai-workout__title { color: #c4b5fd; }
+.ai-workout__icon { width: 13px; height: 13px; }
+.ai-workout__meta { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.ai-workout__date { font-size: 10px; font-weight: 600; color: var(--w-muted); }
+.ai-workout__score {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    margin-left: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: #6d28d9;
+    background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(139, 92, 246, 0.24);
+    box-shadow: 0 0 14px rgba(139, 92, 246, 0.16);
+}
+.dark .ai-workout__score {
+    color: #e9d5ff;
+    background: rgba(168, 85, 247, 0.18);
+    border-color: rgba(192, 132, 252, 0.32);
+    box-shadow: 0 0 16px rgba(192, 132, 252, 0.22);
+}
+.ai-workout__score-prefix,
+.ai-workout__score-max { font-size: 8.5px; font-weight: 650; opacity: 0.65; }
+.ai-workout__score-value { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+.ai-workout__verdict { display: flex; flex-direction: column; gap: 6px; }
+.ai-workout__lead {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+    color: var(--w-ink);
+}
+.dark .ai-workout__lead { color: #f4f4f5; }
+.ai-workout__para { margin: 0; font-size: 12.5px; line-height: 1.55; color: #52525b; }
+.dark .ai-workout__para { color: #c4c4cc; }
+.ai-workout__metric {
+    font-weight: 750;
+    color: #3f6212;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.dark .ai-workout__metric { color: #bef264; }
+
+.ai-workout__body--main { gap: 10px; }
+.ai-workout__feedback { display: flex; flex-direction: column; gap: 8px; }
+.ai-workout__feedback .ai-workout__section {
+    margin: 0;
+    padding: 10px 11px;
+    border-radius: 14px;
+    background: rgba(24, 24, 27, 0.03);
+    border: 1px solid var(--w-line-soft);
+}
+.dark .ai-workout__feedback .ai-workout__section {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+.ai-workout__section-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 7px;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.ai-workout__feedback .ai-workout__section--good .ai-workout__section-label { color: #4d7c0f; }
+.dark .ai-workout__feedback .ai-workout__section--good .ai-workout__section-label { color: #bef264; }
+.ai-workout__feedback .ai-workout__section--bad .ai-workout__section-label { color: #b45309; }
+.dark .ai-workout__feedback .ai-workout__section--bad .ai-workout__section-label { color: #fcd34d; }
+.ai-workout__points { gap: 6px; }
+.ai-workout__point { gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--w-ink); }
+.dark .ai-workout__point { color: #e4e4e7; }
+.ai-workout__point-marker { width: 17px; height: 17px; margin-top: 1px; }
+
+.ai-workout__advice {
+    padding: 11px 12px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(132, 204, 22, 0.10), rgba(132, 204, 22, 0.02));
+    border: 1px solid rgba(132, 204, 22, 0.22);
+}
+.dark .ai-workout__advice {
+    background: linear-gradient(135deg, rgba(163, 230, 53, 0.09), rgba(163, 230, 53, 0.015));
+    border-color: rgba(163, 230, 53, 0.18);
+}
+.ai-workout__section-label--accent { color: #3f6212; }
+.dark .ai-workout__section-label--accent { color: #bef264; }
+.ai-workout__advice-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ai-workout__advice-item { display: flex; align-items: flex-start; gap: 9px; }
+.ai-workout__advice-icon {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    color: #1a2e05;
+    background: linear-gradient(135deg, #d9f99d, #a3e635);
+    box-shadow: 0 4px 10px -6px rgba(101, 163, 13, 0.7);
+}
+.ai-workout__advice-icon svg { width: 12px; height: 12px; }
+.ai-workout__advice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-workout__advice-title { font-size: 12.5px; font-weight: 750; line-height: 1.35; color: var(--w-ink); }
+.dark .ai-workout__advice-title { color: #fafafa; }
+.ai-workout__advice-text { font-size: 12px; line-height: 1.45; color: #52525b; }
+.dark .ai-workout__advice-text { color: #c4c4cc; }
+
+.ai-workout__focus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-workout__focus-item { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; line-height: 1.4; color: var(--w-ink); }
+.dark .ai-workout__focus-item { color: #e4e4e7; }
+.ai-workout__focus-check {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    color: #3f6212;
+    background: rgba(132, 204, 22, 0.14);
+}
+.dark .ai-workout__focus-check { color: #bef264; background: rgba(163, 230, 53, 0.14); }
+.ai-workout__focus-check svg { width: 9px; height: 9px; }
+
+.ai-workout__details {
+    margin-top: 2px;
+    border-radius: 16px;
+    border: 1px solid var(--w-line-soft);
+    background: rgba(24, 24, 27, 0.025);
+}
+.dark .ai-workout__details { border-color: rgba(255, 255, 255, 0.07); background: rgba(255, 255, 255, 0.025); }
+.ai-workout__details-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 9px;
+    padding: 10px 11px;
+    list-style: none;
+    cursor: pointer;
+}
+.ai-workout__details-icon {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    color: #6d28d9;
+    background: rgba(139, 92, 246, 0.1);
+}
+.dark .ai-workout__details-icon { color: #c4b5fd; background: rgba(168, 85, 247, 0.15); }
+.ai-workout__details-icon svg { width: 14px; height: 14px; }
+.ai-workout__details-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.ai-workout__details-title { font-size: 11.5px; font-weight: 750; color: var(--w-ink); }
+.ai-workout__details-title::before { content: none; display: none; }
+.ai-workout__details-hint { font-size: 9.5px; font-weight: 500; color: var(--w-muted); }
+.ai-workout__details-chevron { flex-shrink: 0; color: var(--w-muted); transition: transform 0.18s ease; }
+.ai-workout__details-chevron svg { width: 16px; height: 16px; display: block; }
+.ai-workout__details[open] .ai-workout__details-chevron { transform: rotate(180deg); }
+.ai-workout__details[open] .ai-workout__details-summary { border-bottom: 1px solid var(--w-line-soft); }
+.dark .ai-workout__details[open] .ai-workout__details-summary { border-color: rgba(255, 255, 255, 0.07); }
+.ai-workout__details-body { display: flex; flex-direction: column; gap: 13px; padding: 11px 11px 12px; }
+.ai-workout__details-body .ai-workout__section { margin: 0; }
+
+/* Simplified load table: one period at a time with a progress bar per muscle. */
+.ai-load__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.ai-load__head .ai-workout__section-label { margin-bottom: 2px; }
+.ai-load__meta { margin: 0; font-size: 9.5px; line-height: 1.35; color: var(--w-muted); }
+.ai-load__switch {
+    flex-shrink: 0;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.055);
+}
+.dark .ai-load__switch { background: rgba(255, 255, 255, 0.065); }
+.ai-load__switch button {
+    min-height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--w-muted);
+    background: transparent;
+}
+.ai-load__switch button.is-active {
+    color: #1a2e05;
+    background: linear-gradient(135deg, #d9f99d, #a3e635 55%, #84cc16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.ai-load__panel { display: flex; flex-direction: column; }
+.ai-load__panel[hidden] { display: none; }
+.ai-load-row {
+    display: grid;
+    grid-template-columns: minmax(72px, 0.85fr) minmax(0, 1.3fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 2px;
+    border-top: 1px solid var(--w-line-soft);
+    background: transparent;
+    font-size: 10.5px;
+    line-height: 1.2;
+}
+.dark .ai-load-row { border-color: rgba(255, 255, 255, 0.055); }
+.ai-load-row:first-child { border-top: 0; }
+.ai-load-row__group { font-weight: 650; color: var(--w-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-load-row__bar { height: 4px; border-radius: 999px; background: rgba(24, 24, 27, 0.07); overflow: hidden; }
+.dark .ai-load-row__bar { background: rgba(255, 255, 255, 0.08); }
+.ai-load-row__bar span { display: block; height: 100%; border-radius: inherit; background: #94a3b8; }
+.ai-load-row.is-within .ai-load-row__bar span { background: linear-gradient(90deg, #84cc16, #bef264); }
+.ai-load-row.is-below .ai-load-row__bar span { background: linear-gradient(90deg, #f59e0b, #fcd34d); }
+.ai-load-row.is-above .ai-load-row__bar span { background: linear-gradient(90deg, #f43f5e, #fda4af); }
+.ai-load-row__value {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 3px;
+    min-width: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-ink);
+}
+.ai-load-row__value strong { font-size: 11px; font-weight: 750; }
+.ai-load-row.is-within .ai-load-row__value strong { color: #4d7c0f; }
+.dark .ai-load-row.is-within .ai-load-row__value strong { color: #bef264; }
+.ai-load-row.is-below .ai-load-row__value strong { color: #b45309; }
+.dark .ai-load-row.is-below .ai-load-row__value strong { color: #fcd34d; }
+.ai-load-row.is-above .ai-load-row__value strong { color: #be123c; }
+.dark .ai-load-row.is-above .ai-load-row__value strong { color: #fda4af; }
+.ai-load-row__target { font-size: 9px; font-weight: 500; color: var(--w-muted); }
+.ai-load__foot {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px solid var(--w-line-soft);
+}
+.dark .ai-load__foot { border-color: rgba(255, 255, 255, 0.055); }
+.ai-load__legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--w-muted);
+}
+.ai-load__legend i { display: inline-block; width: 7px; height: 7px; border-radius: 999px; margin-right: 1px; }
+.ai-load__legend i.is-within { background: #84cc16; }
+.ai-load__legend i.is-below { background: #f59e0b; }
+.ai-load__legend i.is-above { background: #f43f5e; }
+.ai-load__hint { margin: 0; font-size: 8.5px; line-height: 1.35; color: var(--w-muted); opacity: 0.85; }
+
+.ai-insights__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.ai-insights__item { position: relative; padding-left: 11px; }
+.ai-insights__item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 4px;
+    width: 3px;
+    height: 12px;
+    border-radius: 999px;
+    background: #94a3b8;
+}
+.ai-insights__item--blue::before { background: #38bdf8; }
+.ai-insights__item--amber::before { background: #f59e0b; }
+.ai-insights__item--violet::before { background: #a78bfa; }
+.ai-insights__item--lime::before { background: #84cc16; }
+.ai-insights__label {
+    display: block;
+    margin-bottom: 1px;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--w-muted);
+}
+.ai-insights__text { margin: 0; font-size: 12px; line-height: 1.45; color: #52525b; }
+.dark .ai-insights__text { color: #c4c4cc; }
+
+.ai-workout__analyze {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 650;
+}
+.ai-workout__empty { font-size: 12.5px; line-height: 1.45; }
+
+/* Exercise progress screen: working weight delta chip. */
+.progress-exercise__delta {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.progress-exercise__delta.is-up { color: #3f6212; background: rgba(132, 204, 22, 0.14); }
+.dark .progress-exercise__delta.is-up { color: #bef264; background: rgba(163, 230, 53, 0.13); }
+.progress-exercise__delta.is-down { color: #be123c; background: rgba(244, 63, 94, 0.12); }
+.dark .progress-exercise__delta.is-down { color: #fda4af; }
+.progress-exercise__delta.is-flat { color: var(--w-muted); background: rgba(24, 24, 27, 0.05); }
+.dark .progress-exercise__delta.is-flat { background: rgba(255, 255, 255, 0.06); }

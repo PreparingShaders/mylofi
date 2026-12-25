@@ -588,6 +588,7 @@ export const aiMethods = {
                 </div>
             </div>
         `;
+        Components.bindAiWorkoutCard?.(modal);
         const panel = modal.querySelector('[data-ai-summary-panel]');
 
         let settled = false;
