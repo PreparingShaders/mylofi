@@ -24,6 +24,9 @@ export const dashboardMethods = {
             case 'history-stats':
                 this.destroyHome?.();
                 return this.renderHistory(container, app);
+            case 'progress-details':
+                this.destroyHome?.();
+                return this.renderProgressDetails(container, app);
             case 'records':
                 this.destroyHome?.();
                 return this.renderPersonalRecords(container, app);

@@ -435,9 +435,19 @@ class TestNavigation:
         assert await page.locator('#page-content [data-week-strip]').count() == 0
         assert await page.locator('#page-content #muscle-group-list').count() == 0
         assert await page.locator('#page-content .muscle-hero__view-switch').count() == 1
-        assert await page.locator('#page-content .workouts-compare').count() == 1
+        assert await page.locator('#page-content .workouts-compare').count() == 0
         titles = await page.locator('#page-content .workouts-section__title').all_text_contents()
-        assert titles == ["Шаблоны", "История", "Сводка", "Прогресс по упражнениям", "Личные рекорды"]
+        assert titles == ["Шаблоны", "История", "Сводка"]
+
+        details_btn = page.locator('#page-content [data-summary-details]')
+        if await details_btn.count():
+            # Deep progress analytics live on the "Прогресс" subscreen.
+            await details_btn.click()
+            await page.wait_for_selector('#page-content .progress-details', timeout=10000)
+            assert await page.locator('#page-content [data-subscreen-title]').inner_text() == "Прогресс"
+        else:
+            # A fresh account sees the compact empty summary instead of 0% charts.
+            assert await page.locator('#page-content .workouts-empty--summary').count() == 1
 
     async def test_workouts_muscle_overlay_toggles_on_repeat_tap(self, page: Page):
         """Tapping a muscle shows the in-map info overlay; second tap clears it."""

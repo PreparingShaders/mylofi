@@ -146,6 +146,8 @@ export const uiMethods = {
                 return 'workouts/history/stats';
             case 'history-detail':
                 return `workouts/history/${encodeURIComponent(normalized.id ?? '')}`;
+            case 'progress-details':
+                return 'workouts/progress/details';
             case 'records':
                 return 'workouts/records';
             case 'exercise':
@@ -183,6 +185,9 @@ export const uiMethods = {
             return { route: { view: 'exercise', exercise: name } };
         }
         if (section === 'progress') {
+            if (a === 'details') {
+                return { route: { view: 'progress-details' } };
+            }
             if (a === 'muscles') {
                 return { route: { view: 'home' }, redirect: 'workouts', fromLegacyRedirect: true };
             }
