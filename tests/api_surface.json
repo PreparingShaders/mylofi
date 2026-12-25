@@ -3,8 +3,18 @@
     "/": {
       "get": "serve_index__get"
     },
+    "/api/v1/admin/ai-metrics": {
+      "get": "get_admin_ai_metrics_api_v1_admin_ai_metrics_get"
+    },
     "/api/v1/admin/analytics": {
       "get": "get_admin_analytics_api_v1_admin_analytics_get"
+    },
+    "/api/v1/admin/errors": {
+      "delete": "clear_errors_api_v1_admin_errors_delete",
+      "get": "list_errors_api_v1_admin_errors_get"
+    },
+    "/api/v1/admin/errors/{error_id}": {
+      "delete": "delete_error_api_v1_admin_errors__error_id__delete"
     },
     "/api/v1/admin/features": {
       "get": "get_admin_features_api_v1_admin_features_get"
@@ -89,6 +99,9 @@
     },
     "/api/v1/auth/verify-reset-code": {
       "post": "verify_reset_code_api_v1_auth_verify_reset_code_post"
+    },
+    "/api/v1/errors/client": {
+      "post": "report_client_error_api_v1_errors_client_post"
     },
     "/api/v1/features": {
       "get": "get_features_api_v1_features_get"
@@ -293,9 +306,17 @@
     "AIWorkoutSummaryRequest",
     "AIWorkoutSummaryResponse",
     "AddExerciseToSessionRequest",
+    "AdminAIDailyPoint",
+    "AdminAIMetrics",
+    "AdminAIModelMetric",
+    "AdminAIRecentCall",
+    "AdminAITaskMetric",
     "AdminAnalytics",
     "AdminCountBucket",
     "AdminDailyPoint",
+    "AdminDeleteResponse",
+    "AdminErrorItem",
+    "AdminErrorListResponse",
     "AdminFeedbackItem",
     "AdminFeedbackListResponse",
     "AdminFeedbackReply",
@@ -317,6 +338,8 @@
     "Body_login_api_v1_auth_login_post",
     "Body_upload_meal_photo_api_v1_nutrition_photos_post",
     "BuildWorkoutSessionRequest",
+    "ClientErrorAck",
+    "ClientErrorReport",
     "CreateSetRequest",
     "DailySummaryResponse",
     "DailySummaryTotals",

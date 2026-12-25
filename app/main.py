@@ -3,6 +3,7 @@ import mimetypes
 import os
 import asyncio
 import logging
+import traceback
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -23,6 +24,7 @@ from app.services.nutrition import fail_stale_meals
 from app.services.ai_workout_program_service import fail_stale_workout_programs
 from app.services.ai_workout_service import fail_stale_workout_plans
 from app.services.job_queue import background_job_worker, reset_running_jobs
+from app.services.error_log import record_error_best_effort
 from app.services.workout import seed_exercise_catalog
 from app.api.v1.routes import router as api_router
 from app.api.v1.admin import router as admin_router
@@ -191,6 +193,36 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": jsonable_encoder(_json_safe(exc.errors()))},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Record unexpected server errors in the admin error log.
+
+    The response stays a generic 500 so internals never leak to the client;
+    the full traceback is kept in ``error_logs`` for the admin panel and in
+    the regular application log.
+    """
+    logging.getLogger(__name__).exception(
+        "[Server] Unhandled error on %s %s", request.method, request.url.path
+    )
+    await record_error_best_effort(
+        source="server",
+        kind="unhandled_exception",
+        message=f"{type(exc).__name__}: {exc}",
+        path=request.url.path,
+        method=request.method,
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        user_agent=request.headers.get("user-agent"),
+        details={
+            "traceback": traceback.format_exc()[-6000:],
+            "query": str(request.url.query)[:500],
+        },
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error"},
     )
 
 

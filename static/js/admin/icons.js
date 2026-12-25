@@ -30,6 +30,18 @@ export const AdminIcons = {
     check: icon('<path d="M5 13l4 4L19 7"/>'),
     rotate: icon('<path d="M4 4v5h.6M20 20v-5h-.6"/><path d="M20 9A8 8 0 006 5.3L4 9M4 15a8 8 0 0014 3.7l2-3.7"/>'),
     plus: icon('<path d="M12 5v14M5 12h14"/>'),
+    bolt: icon('<path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/>'),
+    timer: icon('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.6 1.6M9 2h6"/>'),
+    bug: icon('<rect x="8" y="6" width="8" height="14" rx="4"/><path d="M8 10H4M8 14H4M8 18l-3 2M16 10h4M16 14h4M16 18l3 2M9 6L7 4M15 6l2-2M12 10v6"/>'),
+    server: icon('<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/>'),
+    globe: icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>'),
+    copy: icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h8"/>'),
+    trash: icon('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'),
+    chevronDown: icon('<path d="M6 9l6 6 6-6"/>'),
+    cpu: icon('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2M10 10h4v4h-4z"/>'),
+    activity: icon('<path d="M3 12h4l2.5-7 4 14L16 12h5"/>'),
+    filter: icon('<path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/>'),
+    layers: icon('<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>'),
 };
 
 /**

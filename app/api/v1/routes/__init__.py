@@ -13,14 +13,14 @@ from app.api.deps import (  # noqa: F401 - re-exported for existing callers
     get_optional_current_user,
 )
 
-from . import ai, auth, feedback, features, nutrition, programs, sessions, telegram, users, workouts, ws
+from . import ai, auth, errors, feedback, features, nutrition, programs, sessions, telegram, users, workouts, ws
 from ._common import _enforce_rate_limit  # noqa: F401 - used by tests
 from .feedback import create_feedback  # noqa: F401 - used by tests
 from .users import _user_me  # noqa: F401 - used by tests
 
 router = APIRouter()
 
-for _module in (auth, telegram, users, features, feedback, nutrition, workouts, programs, sessions, ai, ws):
+for _module in (auth, telegram, users, features, feedback, errors, nutrition, workouts, programs, sessions, ai, ws):
     router.include_router(_module.router)
 
 __all__ = [

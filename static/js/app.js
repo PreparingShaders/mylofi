@@ -10,6 +10,7 @@ import { Telegram } from './telegram.js';
 import { Theme } from './theme.js';
 import { NewYear } from './newyear.js';
 import { Workouts } from './workouts.js';
+import { initErrorReporter } from './errorReporter.js';
 import { realtimeMethods } from './app/realtime.js';
 import { sessionMethods } from './app/session.js';
 import { workoutMethods } from './app/workout.js';
@@ -361,6 +362,10 @@ const App = {
 };
 
 Object.assign(App, realtimeMethods, sessionMethods, workoutMethods, syncMethods, uiMethods, actionMethods);
+
+// Install window.onerror / unhandledrejection hooks as early as possible so
+// boot-time errors reach the admin error log too.
+initErrorReporter();
 
 document.addEventListener('DOMContentLoaded', () => App.init());
 window.App = App;

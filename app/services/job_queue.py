@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import async_session_maker
 from app.models import BackgroundJob
+from app.services.error_log import record_error_best_effort
 
 logger = logging.getLogger(__name__)
 
@@ -153,18 +154,32 @@ async def run_job(job_id: int) -> None:
         await _dispatch(kind, payload)
     except Exception as exc:
         logger.exception("[JobQueue] Job %s (%s) failed: %s", job_id, kind, exc)
+        attempts_used = int(claimed["attempts"] or 0)
+        final_failure = attempts_used >= MAX_ATTEMPTS
         async with async_session_maker() as db:
             job = await db.get(BackgroundJob, job_id)
             if job is not None:
-                if int(claimed["attempts"] or 0) >= MAX_ATTEMPTS:
+                if final_failure:
                     job.status = "failed"
                     job.error = str(exc)[:1000]
                 else:
                     job.status = "pending"
                     job.error = str(exc)[:1000]
-                    job.run_after = _utcnow() + timedelta(seconds=10 * int(claimed["attempts"] or 1))
+                    job.run_after = _utcnow() + timedelta(seconds=10 * attempts_used)
                 job.updated_at = _utcnow()
                 await db.commit()
+        if final_failure:
+            await record_error_best_effort(
+                source="server",
+                kind="background_job_failed",
+                message=f"Фоновая задача {kind} упала после {attempts_used} попыток: {type(exc).__name__}: {exc}",
+                details={
+                    "job_id": job_id,
+                    "job_kind": kind,
+                    "attempts": attempts_used,
+                    "exception": type(exc).__name__,
+                },
+            )
         return
 
     async with async_session_maker() as db:

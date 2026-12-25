@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated, Literal, Optional, List
+from typing import Annotated, Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, ConfigDict, PlainSerializer, model_validator
 from pydantic.functional_validators import BeforeValidator
 from typing_extensions import Annotated as TypingAnnotated
@@ -537,6 +537,12 @@ class AdminStats(BaseModel):
     feedback_new: int = 0
     feedback_unresolved: int = 0
     feedback_pro_requests: int = 0
+    # AI telemetry highlights (from ai_call_logs) and error log count.
+    meal_top_model: Optional[str] = None
+    meal_avg_wait_seconds: float = 0
+    ai_calls_today: int = 0
+    errors_today: int = 0
+    errors_total: int = 0
     series: List[AdminDailyPoint] = Field(default_factory=list)
 
 
@@ -633,6 +639,137 @@ class AdminFeedbackUpdate(BaseModel):
 
 class AdminFeedbackReply(BaseModel):
     reply_text: str = Field(min_length=1, max_length=5000)
+
+
+# ===== Admin AI telemetry =====
+class AdminAITaskMetric(BaseModel):
+    """Per-task AI health: which model answers, how often and how fast.
+
+    ``calls`` counts completed cascade walks (one final attempt row each),
+    ``attempts`` counts every upstream model request including fallbacks.
+    ``avg_total_ms`` is the end-to-end wait of a cascade walk (the number the
+    user feels); ``avg_attempt_ms`` is the average single model response.
+    """
+
+    task: str
+    calls: int = 0
+    successes: int = 0
+    failures: int = 0
+    attempts: int = 0
+    success_rate: float = 0
+    avg_total_ms: int = 0
+    avg_attempt_ms: int = 0
+    top_model: Optional[str] = None
+    top_model_share: float = 0
+
+
+class AdminAIModelMetric(BaseModel):
+    model: str
+    provider: str = "gemini"
+    attempts: int = 0
+    successes: int = 0
+    failures: int = 0
+    success_rate: float = 0
+    avg_ms: int = 0
+    # Share of all successful model answers in the period.
+    share: float = 0
+    # Attempts per task key, e.g. {"meal": 12, "daily_summary": 3}.
+    tasks: Dict[str, int] = Field(default_factory=dict)
+    last_used_at: Optional[UtcDateTime] = None
+
+
+class AdminAIDailyPoint(BaseModel):
+    date: date
+    calls: int = 0
+    failures: int = 0
+    avg_wait_ms: int = 0
+
+
+class AdminAIRecentCall(BaseModel):
+    id: int
+    trace_id: str
+    task: str
+    model: str
+    provider: str = "gemini"
+    attempt: int = 1
+    success: bool = False
+    duration_ms: int = 0
+    total_ms: Optional[int] = None
+    attempts_count: Optional[int] = None
+    error_type: Optional[str] = None
+    error_message: Optional[str] = None
+    status_code: Optional[int] = None
+    created_at: UtcDateTime
+
+
+class AdminAIMetrics(BaseModel):
+    period_days: int
+    generated_at: UtcDateTime
+    calls: int = 0
+    attempts: int = 0
+    successes: int = 0
+    failures: int = 0
+    success_rate: float = 0
+    avg_total_ms: int = 0
+    avg_attempt_ms: int = 0
+    by_task: List[AdminAITaskMetric] = Field(default_factory=list)
+    by_model: List[AdminAIModelMetric] = Field(default_factory=list)
+    daily: List[AdminAIDailyPoint] = Field(default_factory=list)
+    recent: List[AdminAIRecentCall] = Field(default_factory=list)
+
+
+# ===== Client-reported errors & admin error log =====
+class ClientErrorReport(BaseModel):
+    """A browser-side error (network, timeout, JS exception) sent for the log."""
+
+    kind: str = Field(default="other", max_length=40)
+    message: str = Field(min_length=1, max_length=2000)
+    stack: Optional[str] = Field(default=None, max_length=8000)
+    path: Optional[str] = Field(default=None, max_length=255)
+    url: Optional[str] = Field(default=None, max_length=500)
+    method: Optional[str] = Field(default=None, max_length=10)
+    status_code: Optional[int] = Field(default=None, ge=0, le=599)
+    user_agent: Optional[str] = Field(default=None, max_length=255)
+    context: Optional[Dict[str, Any]] = None
+
+
+class ClientErrorAck(BaseModel):
+    ok: bool = True
+    id: Optional[int] = None
+
+
+class AdminErrorItem(BaseModel):
+    id: int
+    source: str
+    level: str = "error"
+    kind: str
+    message: str
+    details: Optional[str] = None
+    fingerprint: str
+    path: Optional[str] = None
+    method: Optional[str] = None
+    status_code: Optional[int] = None
+    user_id: Optional[int] = None
+    user_email: Optional[str] = None
+    user_agent: Optional[str] = None
+    # How many rows share this fingerprint in the whole log.
+    occurrences: int = 1
+    created_at: UtcDateTime
+
+
+class AdminErrorListResponse(BaseModel):
+    items: List[AdminErrorItem]
+    total: int
+    page: int
+    page_size: int
+    by_source: List[AdminCountBucket] = Field(default_factory=list)
+    by_kind: List[AdminCountBucket] = Field(default_factory=list)
+    last_24h: int = 0
+    total_all: int = 0
+
+
+class AdminDeleteResponse(BaseModel):
+    deleted: int = 0
 
 
 class AnthropometricsResponse(BaseModel):
