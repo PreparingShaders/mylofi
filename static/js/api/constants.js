@@ -26,6 +26,10 @@ export const UPLOAD_TIMEOUT_MS = 30000;
 // The AI preview endpoint runs a background generation that the server allows
 // up to ~45s, so give the frontend a roomier budget than the default 10s.
 export const AI_PREVIEW_TIMEOUT_MS = 60000;
+// Workout summary runs the full model cascade on the server (up to 90s).
+// The default 10s request timeout aborted the POST while the coach was still
+// answering, which surfaced as a fake "network unavailable" error.
+export const AI_SUMMARY_TIMEOUT_MS = 100000;
 
 export const READ_CACHE_PREFIX = 'offline_read_cache:';
 export const READ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;

@@ -7,4 +7,4 @@
 import { APIClient } from './api/client.js';
 
 export const API = new APIClient();
-export { AI_PREVIEW_TIMEOUT_MS } from './api/constants.js';
+export { AI_PREVIEW_TIMEOUT_MS, AI_SUMMARY_TIMEOUT_MS } from './api/constants.js';

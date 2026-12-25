@@ -418,7 +418,7 @@ export class APIClient {
             let normalized;
             if (error?.name === 'AbortError') {
                 normalized = new Error(
-                    `Сеть недоступна (таймаут ${method} ${endpoint}). Проверьте подключение к интернету.`
+                    `Сервер не ответил вовремя (таймаут ${method} ${endpoint}). Попробуйте ещё раз.`
                 );
                 normalized.status = 0;
                 normalized.isNetworkError = true;
