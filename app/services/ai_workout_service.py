@@ -40,6 +40,7 @@ from app.db.session import async_session_maker
 from app.models import (
     ExerciseCatalog,
     User,
+    WorkoutProgram,
     WorkoutSession,
     WorkoutSessionExercise,
     WorkoutSessionStatus,
@@ -72,6 +73,13 @@ from app.services.ai_vision import (
     strip_emojis,
 )
 from app.services.limits import LimitDecision, can_run_workout_ai
+from app.services.muscle_balance import (
+    goal_target_multiplier,
+    range_status,
+    target_range_for_goal,
+)
+from app.services.muscle_load import build_muscle_map
+from app.services.muscle_map import BODY_MUSCLE_GROUPS
 from app.services.nutrition import utcnow
 from app.services.workout import (
     WORKOUT_GOAL_SETTINGS,
@@ -844,6 +852,207 @@ def _current_exercise_lines(session: Any) -> List[str]:
     return lines
 
 
+TRAINING_GOAL_LABELS = {
+    "strength": "сила",
+    "hypertrophy": "набор мышц (гипертрофия)",
+    "fat_loss": "похудение и тонус",
+    "endurance": "выносливость",
+    "general": "общая форма и тонус",
+}
+
+USER_GOAL_TO_TRAINING_GOAL = {
+    "gain": "hypertrophy",
+    "lose": "fat_loss",
+    "maintain": "general",
+}
+
+SPLIT_TYPE_LABELS = {
+    "full_body": "всё тело",
+    "upper_lower": "верх / низ",
+    "ppl": "тяни / толкай / ноги",
+    "bro": "сплит",
+    "custom": "свой набор дней",
+}
+
+LOAD_STATUS_LABELS = {
+    "below_target": "ниже цели",
+    "within_target": "в пределах цели",
+    "above_target": "выше цели",
+    "insufficient_data": "недостаточно данных",
+    "no_data": "нет данных",
+}
+
+LOAD_CONFIDENCE_LABELS = {
+    "high": "высокая",
+    "medium": "средняя",
+    "low": "низкая",
+}
+
+
+def _format_target_range(target: Optional[Dict[str, Any]]) -> str:
+    if not target:
+        return "—"
+    return f"{float(target['min']):g}–{float(target['max']):g}"
+
+
+async def load_training_load_context(
+    db: AsyncSession,
+    user: User,
+    *,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Weekly/monthly muscle stimulus vs reference norms and the user's goal.
+
+    The coach must not judge balance by one session: a split day naturally
+    targets two or three groups. This context turns the same muscle-map
+    aggregation the body map uses (primary set = 1, synergist = 0.5 stimulus
+    sets) into 7-day and 28-day numbers per body group, compares them with the
+    goal-adjusted weekly/monthly reference ranges and records the active
+    program's split so a push/pull/legs day is read as planned work.
+
+    Best-effort: a failed read returns an explicit "no statistics" note rather
+    than breaking the verdict, and tests with stubbed DB sessions keep working.
+    """
+    moment = as_utc(now) if now is not None else utcnow()
+    profile_goal = str(getattr(user, "goal", None) or "").strip().lower()
+    goal_key = USER_GOAL_TO_TRAINING_GOAL.get(profile_goal, "general")
+    program = None
+    try:
+        program_result = await db.execute(
+            select(WorkoutProgram)
+            .where(
+                WorkoutProgram.user_id == user.id,
+                WorkoutProgram.status == "active",
+            )
+            .limit(1)
+        )
+        program = program_result.scalar_one_or_none()
+    except Exception as exc:  # pragma: no cover - defensive against stub/legacy db
+        logger.warning("[AI Workout Summary] Active program read failed: %s", exc)
+        program = None
+
+    program_goal = str(getattr(program, "goal", None) or "").strip().lower() if program else ""
+    if program_goal in TRAINING_GOAL_LABELS and program_goal != "general":
+        goal_key = program_goal
+    goal_label = TRAINING_GOAL_LABELS.get(goal_key, goal_key)
+    factor = goal_target_multiplier(goal_key)
+
+    goal_parts = [
+        f"Цель пользователя для оценки нагрузки: {goal_label} (ключ: {goal_key}); "
+        f"цель профиля по телу: {profile_goal or 'не указана'}."
+    ]
+    if program is not None:
+        split_key = str(getattr(program, "split_type", None) or "custom").strip().lower()
+        goal_parts.append(
+            "Активная программа: "
+            f"«{_flatten(getattr(program, 'name', ''), 100)}», "
+            f"цель программы: {TRAINING_GOAL_LABELS.get(program_goal, program_goal or 'не указана')}, "
+            f"сплит: {SPLIT_TYPE_LABELS.get(split_key, split_key)}, "
+            f"тренировок в неделю: {getattr(program, 'days_per_week', None) or '?'}."
+        )
+    else:
+        goal_parts.append("Активная программа не выбрана; ориентируйся на цель профиля и фактические данные.")
+
+    goal_parts.append(
+        "Нормы нагрузки даны в стимул-подходах: основная мышца получает 1.0 за подход, "
+        "синергист — 0.5. Базовые недельные диапазоны: крупные мышцы (грудь, спина, квадрицепсы) — "
+        "8–16, средние (бицепс бедра, ягодицы, плечи, бицепсы, трицепсы, икры) — 6–12, "
+        "пресс и предплечья — 4–10 стимул-подходов в неделю. "
+        f"Диапазоны скорректированы под цель (коэффициент {factor:g}); цель за 28 дней — "
+        "недельный диапазон × 4. Это ориентир для оценки, а не медицинская норма."
+    )
+
+    context: Dict[str, Any] = {
+        "available": False,
+        "goal_key": goal_key,
+        "goal_label": goal_label,
+        "goal_factor": factor,
+        "program_name": getattr(program, "name", None) if program else None,
+        "program_goal": program_goal or None,
+        "split_type": getattr(program, "split_type", None) if program else None,
+        "confidence": "low",
+        "history_days": 0.0,
+        "mapping_coverage": 0.0,
+        "context_note": " ".join(goal_parts),
+        "group_lines": [],
+    }
+
+    try:
+        map_data = await build_muscle_map(db, user.id, now=moment)
+    except Exception as exc:
+        logger.warning("[AI Workout Summary] Muscle load context read failed: %s", exc)
+        context["context_note"] = " ".join(goal_parts) + (
+            " Недельная и месячная статистика по мышечным группам недоступна: "
+            "не делай выводов о перекосе по группам."
+        )
+        return context
+
+    overall = map_data.get("overall") or {}
+    confidence = str(overall.get("confidence") or "low")
+    history_days = float(overall.get("history_days") or 0.0)
+    mapping_coverage = float(overall.get("mapping_coverage") or 0.0)
+    groups = map_data.get("groups") or {}
+    lines: List[str] = []
+
+    for group_key in BODY_MUSCLE_GROUPS:
+        metrics = groups.get(group_key) or {}
+        week_target = target_range_for_goal(group_key, goal_key)
+        if not week_target:
+            continue
+        week_sets = float(metrics.get("stimulus_sets_7d") or 0.0)
+        primary_sets = float(metrics.get("primary_sets_7d") or 0.0)
+        secondary_sets = float(metrics.get("secondary_sets_7d") or 0.0)
+        baseline_weekly = float(metrics.get("baseline_weekly_stimulus_sets") or 0.0)
+        month_sets = round(week_sets + baseline_weekly * 3.0, 1)
+        month_target = {
+            "min": round(week_target["min"] * 4.0, 1),
+            "max": round(week_target["max"] * 4.0, 1),
+        }
+        week_status = LOAD_STATUS_LABELS.get(range_status(week_sets, week_target), "")
+        month_status = LOAD_STATUS_LABELS.get(range_status(month_sets, month_target), "")
+        recovery = float(metrics.get("recovery_pct") or 0.0)
+        label = _translate_muscle_group(group_key)
+        lines.append(
+            f"- {label}: 7 дней — {week_sets:g} стимул-подходов "
+            f"(основных {primary_sets:g}, синергистских {secondary_sets:g}; "
+            f"цель {_format_target_range(week_target)} — {week_status}); "
+            f"28 дней — {month_sets:g} (цель {_format_target_range(month_target)} — {month_status}); "
+            f"восстановление {recovery:g}%."
+        )
+
+    cardio = map_data.get("cardio") or {}
+    if cardio.get("minutes_7d") is not None:
+        cardio_target = cardio.get("target_weekly") or {}
+        cardio_status = LOAD_STATUS_LABELS.get(str(cardio.get("volume_status") or ""), "")
+        lines.append(
+            f"- Кардио: 7 дней — {float(cardio.get('minutes_7d') or 0):g} мин "
+            f"(цель {_format_target_range(cardio_target)} мин/нед — {cardio_status})."
+        )
+
+    confidence_note = (
+        f"Достоверность недельной и месячной статистики: "
+        f"{LOAD_CONFIDENCE_LABELS.get(confidence, confidence)} "
+        f"(история {history_days:g} дн., покрытие сопоставления упражнений "
+        f"{round(mapping_coverage * 100)}%)."
+    )
+    if confidence == "low":
+        confidence_note += (
+            " При низкой достоверности не делай выводов о перекосе по группам — "
+            "сообщи, что данных для такого вывода недостаточно."
+        )
+    goal_parts.append(confidence_note)
+
+    context.update({
+        "available": bool(lines),
+        "confidence": confidence,
+        "history_days": history_days,
+        "mapping_coverage": mapping_coverage,
+        "context_note": " ".join(goal_parts),
+        "group_lines": lines,
+    })
+    return context
+
+
 # ===== preview =================================================================
 
 PREVIEW_REQUIRED_FIELDS = ["recommendations"]
@@ -1456,6 +1665,8 @@ async def generate_workout_summary_payload(
     muscle_lines: Sequence[str],
     performance_lines: Sequence[str] = (),
     exercise_lines: Sequence[str] = (),
+    load_balance_lines: Sequence[str] = (),
+    load_context_note: str = "",
     notes: Optional[str] = None,
     goal: Optional[str] = None,
     user: User,
@@ -1469,6 +1680,8 @@ async def generate_workout_summary_payload(
         muscle_lines=muscle_lines,
         performance_lines=performance_lines,
         exercise_lines=exercise_lines,
+        load_balance_lines=load_balance_lines,
+        load_context_note=load_context_note,
         notes=notes,
         goal=goal,
         athlete_line=_athlete_line(user),
@@ -1758,6 +1971,15 @@ async def analyze_workout_session(
     muscle_lines = [_muscle_line(entry) for entry in await load_muscle_volume(db, session.id, user.id)]
     rest_stats = await load_rest_stats(db, session.id)
     exercise_lines = _current_exercise_lines(session)
+    # Anchor the weekly/monthly window to the session being reviewed: a
+    # re-analysis of an old workout must see the load around that workout, not
+    # the load of today.
+    analysis_moment = (
+        getattr(session, "completed_at", None)
+        or getattr(session, "started_at", None)
+        or utcnow()
+    )
+    load_context = await load_training_load_context(db, user, now=analysis_moment)
 
     try:
         payload = await generate_workout_summary_payload(
@@ -1766,8 +1988,10 @@ async def analyze_workout_session(
             muscle_lines=muscle_lines,
             performance_lines=performance_lines,
             exercise_lines=exercise_lines,
+            load_balance_lines=load_context.get("group_lines") or (),
+            load_context_note=load_context.get("context_note") or "",
             notes=notes,
-            goal=None,
+            goal=load_context.get("goal_key"),
             user=user,
             rest_stats=rest_stats,
         )
@@ -1813,6 +2037,7 @@ __all__ = [
     "MAX_RECOMMENDATIONS",
     "MAX_POSITIVES",
     "MAX_MISTAKES",
+    "load_training_load_context",
     "OTHER_MUSCLE_GROUP",
     "AI_PLAN_STATUS_PENDING",
     "AI_PLAN_STATUS_AVAILABLE",

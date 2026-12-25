@@ -285,6 +285,8 @@ def test_summary_prompt_carries_the_rules_for_every_persona(persona):
     assert "positives" in prompt and "mistakes" in prompt
     assert "comparison_analysis" in prompt
     assert "ОЦЕНКА overall_score" in prompt
+    assert "НЕДЕЛЬНАЯ И МЕСЯЧНАЯ НОРМА" in prompt
+    assert "стимул-подходах" in prompt
     assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
     assert _persona(prompt, "Персона")
     # The coach answers in its own voice, not the nutritionist's.
@@ -347,6 +349,127 @@ def test_summary_prompt_does_not_let_the_model_invent_rest_without_data():
 
     assert "Данных об интервалах отдыха между подходами нет" in prompt
     assert "не упоминай отдых" in prompt
+
+
+def test_summary_prompt_carries_weekly_and_monthly_load_norms():
+    prompt = _summary_prompt(
+        load_context_note="Цель пользователя: набор мышц; активная программа: PPL; нормы в стимул-подходах.",
+        load_balance_lines=["- Грудь: 7 дней — 12 стимул-подходов (цель 8–16 — в пределах цели); 28 дней — 30 (цель 32–64 — ниже цели)."],
+    )
+
+    assert "Цель пользователя: набор мышц" in prompt
+    assert "Нагрузка по мышечным группам за неделю и месяц" in prompt
+    assert "- Грудь: 7 дней — 12 стимул-подходов" in prompt
+    assert "НЕ используй для вывода о перекосе" in prompt
+
+
+@pytest.mark.asyncio
+async def test_training_load_context_uses_goal_program_and_weekly_monthly_norms(monkeypatch):
+    import app.services.ai_workout_service as service
+
+    program = SimpleNamespace(
+        name="PPL 6 дней", goal="hypertrophy", split_type="ppl", days_per_week=6,
+    )
+
+    class _ProgramDB:
+        async def execute(self, statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: program)
+
+    groups = {
+        group: {
+            "stimulus_sets_7d": 0.0,
+            "primary_sets_7d": 0.0,
+            "secondary_sets_7d": 0.0,
+            "baseline_weekly_stimulus_sets": 0.0,
+            "recovery_pct": 100.0,
+        }
+        for group in service.BODY_MUSCLE_GROUPS
+    }
+    groups["chest"].update({
+        "stimulus_sets_7d": 12.0,
+        "primary_sets_7d": 8.0,
+        "secondary_sets_7d": 8.0,
+        "baseline_weekly_stimulus_sets": 6.0,
+        "recovery_pct": 74.5,
+    })
+    groups["back"].update({
+        "stimulus_sets_7d": 2.0,
+        "primary_sets_7d": 2.0,
+        "secondary_sets_7d": 0.0,
+        "baseline_weekly_stimulus_sets": 4.0,
+        "recovery_pct": 92.0,
+    })
+
+    async def _fake_map(db, user_id, now=None):
+        return {
+            "groups": groups,
+            "regions": {},
+            "cardio": {
+                "minutes_7d": 40.0,
+                "volume_status": "below_target",
+                "target_weekly": {"min": 120.0, "max": 180.0},
+            },
+            "overall": {"confidence": "high", "history_days": 45.0, "mapping_coverage": 1.0},
+        }
+
+    monkeypatch.setattr(service, "build_muscle_map", _fake_map)
+    user = _user(goal="gain")
+
+    context = await service.load_training_load_context(_ProgramDB(), user)
+
+    assert context["available"] is True
+    assert context["goal_key"] == "hypertrophy"
+    assert context["program_name"] == "PPL 6 дней"
+    assert "сплит: тяни / толкай / ноги" in context["context_note"]
+    assert "синергист — 0.5" in context["context_note"]
+    assert "крупные мышцы" in context["context_note"]
+    assert "Достоверность недельной и месячной статистики: высокая" in context["context_note"]
+    chest_line = next(line for line in context["group_lines"] if line.startswith("- Грудь:"))
+    assert "7 дней — 12 стимул-подходов" in chest_line
+    assert "основных 8, синергистских 8" in chest_line
+    assert "цель 8–16 — в пределах цели" in chest_line
+    assert "28 дней — 30" in chest_line
+    assert "цель 32–64 — ниже цели" in chest_line
+    back_line = next(line for line in context["group_lines"] if line.startswith("- Спина:"))
+    assert "7 дней — 2 стимул-подходов" in back_line
+    assert "ниже цели" in back_line
+    assert any("Кардио: 7 дней — 40 мин" in line for line in context["group_lines"])
+
+
+@pytest.mark.asyncio
+async def test_training_load_context_marks_low_confidence_as_insufficient(monkeypatch):
+    import app.services.ai_workout_service as service
+
+    class _EmptyDB:
+        async def execute(self, statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+    async def _fake_map(db, user_id, now=None):
+        return {
+            "groups": {},
+            "regions": {},
+            "cardio": {},
+            "overall": {"confidence": "low", "history_days": 2.0, "mapping_coverage": 0.3},
+        }
+
+    monkeypatch.setattr(service, "build_muscle_map", _fake_map)
+    context = await service.load_training_load_context(_EmptyDB(), _user(goal="maintain"))
+
+    assert context["confidence"] == "low"
+    assert "данных для такого вывода недостаточно" in context["context_note"]
+    assert "Активная программа не выбрана" in context["context_note"]
+
+
+def test_goal_target_ranges_scale_the_reference_by_training_goal():
+    from app.services.muscle_balance import target_range_for_goal
+
+    assert target_range_for_goal("chest", "hypertrophy") == {"min": 8.0, "max": 16.0}
+    assert target_range_for_goal("chest", "strength") == {"min": 6.8, "max": 13.6}
+    assert target_range_for_goal("chest", "endurance") == {"min": 6.0, "max": 12.0}
+    assert target_range_for_goal("chest", "general") == {"min": 6.8, "max": 13.6}
+    assert target_range_for_goal("chest", None) == {"min": 8.0, "max": 16.0}
+    assert target_range_for_goal("unknown", "hypertrophy") is None
+    assert target_range_for_goal("deltoid_anterior", "hypertrophy") == {"min": 4.0, "max": 10.0}
 
 
 def test_current_exercise_lines_describe_working_sets_and_skip_warmups():
@@ -723,6 +846,23 @@ def _fake_cascade(payload):
     return _run
 
 
+def _stub_load_context(monkeypatch):
+    """Keep analyze_workout_session tests focused on their own query sequence."""
+    async def _empty(db, user, **kwargs):
+        return {
+            "goal_key": "hypertrophy",
+            "goal_label": "набор мышц (гипертрофия)",
+            "goal_factor": 1.0,
+            "context_note": "",
+            "group_lines": [],
+            "confidence": "low",
+            "history_days": 0.0,
+            "mapping_coverage": 0.0,
+        }
+    import app.services.ai_workout_service as service
+    monkeypatch.setattr(service, "load_training_load_context", _empty)
+
+
 # --- the answer paths ---------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -797,6 +937,8 @@ async def test_a_session_without_weighted_sets_is_an_empty_state(monkeypatch):
 async def test_a_failed_model_keeps_the_last_verdict(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
+
     async def _boom(*args, **kwargs):
         raise RuntimeError("all attempted models failed")
 
@@ -822,6 +964,7 @@ async def test_a_failed_model_keeps_the_last_verdict(monkeypatch):
 async def test_a_first_verdict_is_generated_and_stored(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service,
         "run_text_cascade",
@@ -863,6 +1006,7 @@ async def test_a_first_verdict_is_generated_and_stored(monkeypatch):
 async def test_reanalysing_is_flagged_as_a_rewrite(monkeypatch):
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service,
         "run_text_cascade",
@@ -1099,6 +1243,7 @@ async def test_the_history_of_the_judged_session_is_left_out(monkeypatch):
     """
     import app.services.ai_workout_service as service
 
+    _stub_load_context(monkeypatch)
     monkeypatch.setattr(
         service, "run_text_cascade", _fake_cascade({"ai_summary": GOOD_SUMMARY, "overall_score": 8.0, "highlights": ["Объём вырос"]})
     )
