@@ -102,6 +102,13 @@ def test_task_from_prefix_maps_every_cascade_caller():
 
 @pytest.mark.asyncio
 async def test_ai_metrics_reports_models_tasks_and_wait_times(db_session, admin_user):
+    from sqlalchemy import delete
+
+    # These assertions describe the exact payload for the rows below, so the
+    # shared dev database must not contribute rows from real app usage. The
+    # deletes stay inside the fixture transaction and are rolled back.
+    await db_session.execute(delete(AICallLog))
+    await db_session.execute(delete(ErrorLog))
     now = datetime.now(timezone.utc)
     db_session.add_all(
         [
@@ -224,6 +231,11 @@ async def test_ai_metrics_reports_models_tasks_and_wait_times(db_session, admin_
 
 @pytest.mark.asyncio
 async def test_ai_metrics_endpoint_and_stats_highlights(db_session, admin_user):
+    from sqlalchemy import delete
+
+    # Isolated read-only check: hidden deletes are rolled back with the fixture.
+    await db_session.execute(delete(AICallLog))
+    await db_session.execute(delete(ErrorLog))
     now = datetime.now(timezone.utc)
     db_session.add_all(
         [
