@@ -636,7 +636,7 @@ export const homeMethods = {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const id = parseInt(btn.dataset.templateId, 10);
-                if (!isNaN(id)) this.openWorkoutView(app, 'template', { id });
+                if (!isNaN(id)) this.openWorkoutView(app, 'template', { id, backView: 'home' });
             });
         });
         container.querySelectorAll('[data-diary-template-start]').forEach(btn => {
@@ -675,26 +675,33 @@ export const homeMethods = {
                     ${list.map(session => {
                         const metrics = this.getWorkoutMetrics(session);
                         const stamp = session.completed_at || session.started_at;
+                        const stampDate = new Date(stamp);
+                        const hasDate = !isNaN(stampDate.getTime());
+                        const day = hasDate ? String(stampDate.getDate()).padStart(2, '0') : '—';
+                        const month = hasDate
+                            ? stampDate.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')
+                            : '';
                         const cardioLoad = formatCardioLoad(metrics);
                         const loadLabel = metrics.tonnage > 0 || !cardioLoad
                             ? Utils.formatTonnage(metrics.tonnage)
                             : cardioLoad;
                         return `
-                            <div class="workouts-history-row">
-                                <button type="button" class="workouts-history-row__main" data-diary-session-open data-session-id="${session.id}">
-                                    <span class="workouts-history-row__date">${Utils.formatRelativeDate(stamp)}</span>
-                                    <span class="workouts-history-row__body">
-                                        <span class="workouts-history-row__name">${this.escapeHtml(session.name || 'Тренировка')}</span>
-                                        <span class="workouts-history-row__meta">
-                                            ${Utils.formatDurationHuman(session.duration_seconds || 0)} · ${metrics.completed} ${Utils.pluralize(metrics.completed, 'подход', 'подхода', 'подходов')}
-                                        </span>
+                            <button type="button" class="workouts-history-row" data-diary-session-open data-session-id="${session.id}">
+                                <span class="workouts-history-row__date" aria-hidden="true">
+                                    <span class="workouts-history-row__day">${day}</span>
+                                    <span class="workouts-history-row__month">${month}</span>
+                                </span>
+                                <span class="workouts-history-row__body">
+                                    <span class="workouts-history-row__name">${this.escapeHtml(session.name || 'Тренировка')}</span>
+                                    <span class="workouts-history-row__meta">
+                                        ${Utils.formatDurationHuman(session.duration_seconds || 0)} · ${metrics.completed} ${Utils.pluralize(metrics.completed, 'подход', 'подхода', 'подходов')}
                                     </span>
+                                </span>
+                                <span class="workouts-history-row__side">
                                     <span class="workouts-history-row__load">${loadLabel}</span>
-                                </button>
-                                <button type="button" data-diary-session-repeat data-session-id="${session.id}" class="workouts-history-row__repeat" aria-label="Повторить ${this.escapeHtml(session.name || 'тренировку')}" title="Повторить">
-                                    ↻
-                                </button>
-                            </div>
+                                    <span class="workouts-history-row__chevron" aria-hidden="true">›</span>
+                                </span>
+                            </button>
                         `;
                     }).join('')}
                 </div>
@@ -713,15 +720,7 @@ export const homeMethods = {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const id = parseInt(btn.dataset.sessionId, 10);
-                if (!isNaN(id)) this.openWorkoutView(app, 'history-detail', { id });
-            });
-        });
-        container.querySelectorAll('[data-diary-session-repeat]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const id = parseInt(btn.dataset.sessionId, 10);
-                const session = (data?.recent || []).find(item => Number(item.id) === id);
-                if (session) this.repeatSession(app, session);
+                if (!isNaN(id)) this.openWorkoutView(app, 'history-detail', { id, backView: 'home' });
             });
         });
     },

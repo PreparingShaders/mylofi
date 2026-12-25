@@ -197,7 +197,7 @@ export const historyMethods = {
     async renderHistoryDetailScreen(container, app, sessionId) {
         const body = this.renderWorkoutsSubscreen(container, app, {
             title: 'Тренировка',
-            backView: 'history',
+            backView: this.route?.backView || 'history',
             body: Components.loadingSpinner(),
         });
         if (!body) return;
