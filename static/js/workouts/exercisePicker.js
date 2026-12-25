@@ -15,7 +15,7 @@ import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import { filterExercisesByTarget, getMatchedTarget } from './exerciseTargets.js';
-import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, fitZonePreviewSvgs, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
 const ALL_GROUPS = '__all__';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -903,6 +903,7 @@ export const ExercisePicker = {
             }
 
             listEl.innerHTML = html;
+            fitZonePreviewSvgs(listEl);
             updateFooter();
             renderModeChrome();
 

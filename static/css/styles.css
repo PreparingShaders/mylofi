@@ -23579,3 +23579,451 @@ html.is-telegram-miniapp #bottom-nav {
 .dark .progress-exercise__delta.is-down { color: #fda4af; }
 .progress-exercise__delta.is-flat { color: var(--w-muted); background: rgba(24, 24, 27, 0.05); }
 .dark .progress-exercise__delta.is-flat { background: rgba(255, 255, 255, 0.06); }
+
+/* ============================================================================
+   SVG polish: body-map selection, zone highlights and exercise card layout
+   ============================================================================ */
+
+/* Selection on the interactive body map: a thin light rim with a soft glow
+   instead of the heavy white outline. Other muscles step back while a group
+   is selected so the chosen area reads immediately. */
+.body-map .body-map__group path {
+    transition: fill 0.22s ease, opacity 0.2s ease, filter 0.2s ease, stroke-width 0.15s ease;
+}
+.body-map .body-map__group path.is-selected,
+.body-map .body-map__group path[data-selected="true"] {
+    stroke: var(--bm-select-color, #a3e635);
+    stroke-opacity: 0.92;
+    stroke-width: 0.95;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 3px rgba(24, 24, 27, 0.25));
+}
+.dark .body-map .body-map__group path.is-selected,
+.dark .body-map .body-map__group path[data-selected="true"] {
+    stroke: #f7fee7;
+    filter: drop-shadow(0 0 3px rgba(247, 254, 231, 0.55))
+            drop-shadow(0 0 9px rgba(163, 230, 53, 0.35))
+            brightness(1.06);
+}
+.body-map-svg-host svg:has(.body-map__group[data-selected="true"]) .body-map__group:not([data-selected="true"]) path {
+    opacity: 0.46;
+}
+.body-map-svg-host svg:has(.body-map__group[data-selected="true"]) .body-map__group:not([data-selected="true"]):hover path {
+    opacity: 0.72;
+}
+
+/* Zone preview highlights (exercise picker, active workout, history cards):
+   primary muscle is a warm lime glow with a thin rim, synergists stay a quiet
+   translucent green instead of competing outlines. */
+.mz-primary-path,
+.mz-primary-group path {
+    fill: #c6f76b !important;
+    stroke: #f4ffd9 !important;
+    stroke-opacity: 0.78 !important;
+    stroke-width: 0.65 !important;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 2px rgba(214, 250, 140, 0.85))
+            drop-shadow(0 0 8px rgba(132, 204, 22, 0.42));
+}
+.mz-secondary-path,
+.mz-secondary-group path {
+    fill: rgba(132, 204, 22, 0.32) !important;
+    stroke: rgba(190, 242, 100, 0.48) !important;
+    stroke-opacity: 0.7 !important;
+    stroke-width: 0.5 !important;
+    filter: none !important;
+}
+#workout-container .workout-card__muscle .mz-primary-path {
+    fill: #c6f76b !important;
+    stroke: #f4ffd9 !important;
+    stroke-opacity: 0.78 !important;
+    stroke-width: 0.65 !important;
+    filter: drop-shadow(0 0 2px rgba(214, 250, 140, 0.85))
+            drop-shadow(0 0 8px rgba(132, 204, 22, 0.42));
+}
+#workout-container .workout-card__muscle .mz-secondary-path {
+    fill: rgba(132, 204, 22, 0.32) !important;
+    stroke: rgba(190, 242, 100, 0.48) !important;
+    stroke-opacity: 0.7 !important;
+    stroke-width: 0.5 !important;
+    filter: none !important;
+}
+
+/* Exercise card: framed tile is gone; the figure floats on a soft ambient halo
+   that fades out at the bottom instead of ending on a hard crop line. */
+.history-exercise-card {
+    padding: 14px 14px 12px;
+    border-radius: 22px;
+}
+.history-exercise-card__hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+}
+.history-exercise-card__zone {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-width: 104px;
+}
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    position: relative;
+    z-index: 1;
+    width: 108px;
+    height: 146px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+}
+.history-exercise-card__zone::before {
+    content: '';
+    position: absolute;
+    inset: 8% -14% 10%;
+    border-radius: 999px;
+    background: radial-gradient(50% 50% at 50% 46%, rgba(132, 204, 22, 0.17), transparent 72%);
+    pointer-events: none;
+}
+.dark .history-exercise-card__zone::before {
+    background: radial-gradient(50% 50% at 50% 46%, rgba(163, 230, 53, 0.15), transparent 72%);
+}
+.history-exercise-card__zone-preview .muscle-zone-thumb > svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.history-exercise-card__summary {
+    gap: 7px;
+}
+.history-exercise-card__title { font-size: 15px; }
+.history-exercise-card__muscles { margin-top: 2px; font-size: 10px; }
+
+.history-exercise-card__focus {
+    padding-top: 7px;
+    border-top: 1px dashed var(--w-line-soft);
+}
+.history-exercise-card__focus-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1px 8px;
+    min-width: 0;
+}
+.history-exercise-card__focus-line {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: nowrap;
+}
+.history-exercise-card__focus-delta {
+    flex-basis: auto;
+    margin-left: auto;
+    font-size: 9.5px;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+/* Supporting stats become one aligned three-column strip inside the summary,
+   so they span the card instead of leaving the right side empty. */
+.history-exercise-card__metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    width: 100%;
+    margin-top: 0;
+    padding-top: 7px;
+    border-top: 1px dashed var(--w-line-soft);
+}
+.dark .history-exercise-card__metrics { border-top-color: rgba(255, 255, 255, 0.075); }
+.history-exercise-metric {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.history-exercise-metric:first-child { padding-left: 0; }
+.history-exercise-metric + .history-exercise-metric { border-left: 1px solid var(--w-line-soft); }
+.dark .history-exercise-metric + .history-exercise-metric { border-left-color: rgba(255, 255, 255, 0.07); }
+.history-exercise-metric__label {
+    display: block;
+    max-width: 100%;
+    font-size: 8px;
+    font-weight: 650;
+    color: var(--w-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.history-exercise-metric__value {
+    display: block;
+    margin-top: 0;
+    max-width: 100%;
+    font-size: 11.5px;
+    font-weight: 750;
+    color: var(--w-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Chart first, set breakdown below: progress is the headline, sets are the
+   supporting detail. Both stay full-width and compact. */
+.history-exercise-trend {
+    margin-top: 11px;
+    padding: 9px 10px 7px;
+    border-radius: 14px;
+}
+.history-exercise-sets {
+    margin-top: 9px;
+    padding-top: 7px;
+    border-top: 1px solid var(--w-line-soft);
+}
+.history-set-row {
+    min-height: 23px;
+    padding: 1px 2px;
+    border-radius: 7px;
+}
+.history-set-row__load { font-size: 10px; }
+.history-set-row__num { width: 17px; height: 17px; }
+
+@media (max-width: 359px) {
+    .history-exercise-card__hero { gap: 9px; }
+    .history-exercise-card__zone { min-width: 84px; }
+    .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+        width: 84px;
+        height: 118px;
+    }
+    .history-exercise-card__focus-value { font-size: 18px; }
+    .history-exercise-card__focus-delta { margin-left: 0; }
+}
+@media (min-width: 560px) {
+    .history-exercise-card__hero { gap: 16px; }
+    .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+        width: 120px;
+        height: 160px;
+    }
+    .history-exercise-card__zone { min-width: 120px; }
+    .history-exercise-card__title { font-size: 16px; }
+    .history-exercise-card__muscles { font-size: 10.5px; }
+    .history-exercise-card__focus-value { font-size: 22px; }
+    .history-exercise-metric { padding: 0 11px; }
+    .history-exercise-metric__label { font-size: 8.5px; }
+    .history-exercise-metric__value { font-size: 12.5px; }
+}
+
+.dark .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+@media (max-width: 359px) {
+    .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb { width: 84px; height: 118px; }
+}
+@media (min-width: 560px) {
+    .history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb { width: 120px; height: 160px; }
+}
+
+/* Set rows: keep the RPE and rest columns aligned even when a row has no rest
+   measurement (the final set) or no RPE. Both slots stay reserved. */
+.history-set-row__meta {
+    display: grid;
+    grid-template-columns: 48px 56px;
+    align-items: center;
+    justify-content: end;
+    gap: 5px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.history-set-row__rpe-slot,
+.history-set-row__rest-slot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 0;
+    min-height: 18px;
+}
+.history-set-row__rpe,
+.history-set-row__rest {
+    margin-left: 0;
+    justify-content: center;
+    max-width: 100%;
+    white-space: nowrap;
+}
+.history-set-row__rpe { min-width: 40px; }
+.history-set-row__rest { min-width: 56px; }
+@media (max-width: 359px) {
+    .history-set-row__meta { grid-template-columns: 44px 54px; gap: 4px; }
+    .history-set-row__rest { min-width: 54px; }
+}
+
+/* Keep the bottom fade below the highlighted muscles so synergists are never
+   dimmed out of the zone preview. */
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 90%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 90%, transparent 100%);
+}
+
+/* Zone preview: full-height figure (no vertical crop, no bottom fade). */
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+
+/* Set breakdown as a tidy grid of compact set cards: the number, load, RPE and
+   rest live in one bounded cell, so a missing rest/RPE never leaves a hole or
+   shifts a chip across the whole row. */
+.history-exercise-sets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--w-line-soft);
+}
+.dark .history-exercise-sets { border-top-color: rgba(255, 255, 255, 0.06); }
+.history-set-row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    grid-template-areas:
+        "num load"
+        "meta meta";
+    align-items: center;
+    gap: 4px 7px;
+    min-height: 0;
+    padding: 7px 9px 6px;
+    border-radius: 12px;
+    font-size: 10.5px;
+    color: var(--w-ink);
+    background: rgba(24, 24, 27, 0.035);
+    border: 1px solid var(--w-line-soft);
+}
+.dark .history-set-row {
+    background: rgba(255, 255, 255, 0.035);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+.history-set-row.is-skipped { opacity: 0.55; }
+.history-set-row__num {
+    grid-area: num;
+    width: 19px;
+    height: 19px;
+    border-radius: 7px;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--w-muted);
+    background: rgba(24, 24, 27, 0.06);
+    text-decoration: none;
+}
+.dark .history-set-row__num { background: rgba(255, 255, 255, 0.07); }
+.history-set-row__load {
+    grid-area: load;
+    min-width: 0;
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+    color: var(--w-ink);
+}
+.history-set-row__meta {
+    grid-area: meta;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    min-height: 18px;
+    margin-left: 0;
+}
+.history-set-row__meta:empty { display: none; }
+.history-set-row__rpe,
+.history-set-row__rest {
+    margin-left: 0;
+    min-width: 0;
+    padding: 1px 6px;
+    font-size: 8.5px;
+    line-height: 1.35;
+}
+.history-set-row__rest { margin-left: auto; }
+@media (max-width: 359px) {
+    .history-exercise-sets { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 5px; }
+    .history-set-row { padding: 6px 7px 5px; }
+}
+
+/* Zoomed zone preview: fade only the bottom crop edge; padding keeps every
+   highlighted muscle (target + synergists) above the fade. */
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 90%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 90%, transparent 100%);
+}
+
+/* Zoomed zone preview: soft fade on the cropped top/bottom edges only; the
+   horizontal frame always includes the full silhouette (arms included). */
+.history-exercise-card .history-exercise-card__zone-preview .muscle-zone-thumb {
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+}
+
+/* Exercise picker thumbnails: same visual language as the session cards —
+   no framed tile, zoomed target + synergist SVG, soft ambient halo, slightly
+   larger figure so it stays readable in the list. */
+.ep-exercise-zone {
+    position: relative;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.ep-exercise-zone::before {
+    content: '';
+    position: absolute;
+    inset: 4% -8%;
+    border-radius: 999px;
+    background: radial-gradient(50% 50% at 50% 48%, rgba(132, 204, 22, 0.16), transparent 72%);
+    pointer-events: none;
+}
+.dark .ep-exercise-zone::before {
+    background: radial-gradient(50% 50% at 50% 48%, rgba(163, 230, 53, 0.15), transparent 72%);
+}
+.ep-exercise-card .ep-exercise-zone .muscle-zone-thumb,
+.dark .ep-exercise-card .ep-exercise-zone .muscle-zone-thumb,
+#ep-list .ep-exercise-card .ep-exercise-zone .muscle-zone-thumb {
+    position: relative;
+    z-index: 1;
+    width: 108px !important;
+    height: 146px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    overflow: visible;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 4%, #000 88%, transparent 100%);
+}
+.ep-exercise-card .ep-exercise-zone .muscle-zone-thumb > svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+@media (max-width: 359px) {
+    #ep-list .ep-exercise-card .ep-exercise-zone .muscle-zone-thumb {
+        width: 92px !important;
+        height: 128px !important;
+    }
+}

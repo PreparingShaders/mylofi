@@ -9,7 +9,7 @@
 import { API } from '../api.js';
 import { Components, escapeHtml } from '../components.js';
 import { ExercisePicker } from './exercisePicker.js';
-import { decorateZoneSvg, exerciseZonePreviewHtml, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
+import { decorateZoneSvg, exerciseZonePreviewHtml, fitZonePreviewSvgs, muscleZoneThumbHtml, zoneEntryForExercise } from './muscleIcon.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import {
     buildRestPlan,
@@ -1264,6 +1264,7 @@ ${allCards.join('')}
                 });
             });
         });
+        fitZonePreviewSvgs(container);
     },
 
     getExerciseMuscleThumbHtml(exercise, { inlineSvg = true } = {}) {

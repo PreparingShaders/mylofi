@@ -14,7 +14,7 @@ import { ExercisePicker } from './exercisePicker.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
-import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, fitZonePreviewSvg, preloadMuscleZoneSvgs } from './muscleIcon.js';
 import {
     computeDraftMuscleLoad,
     draftExerciseGroupLabels,
@@ -612,6 +612,7 @@ export const builderMethods = {
                     gender,
                     className: 'builder-ex-zone',
                 });
+                fitZonePreviewSvg(host.querySelector('svg'));
             });
         };
 

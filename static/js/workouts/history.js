@@ -13,7 +13,7 @@ import { Utils } from '../utils.js';
 import { LOCAL_SESSION_KEY } from './constants.js';
 import { createBodyMap } from './bodyMap.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
-import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
+import { exerciseZonePreviewHtml, fitZonePreviewSvgs, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
 const isCardioExercise = (exercise) => (exercise?.exercise_type || 'weight_reps') !== 'weight_reps';
 
@@ -813,7 +813,7 @@ export const historyMethods = {
             if (isCardioExercise(exercise)) return cardioSetLine(set);
             const w = Number(set.weight_kg) || 0;
             const r = set.reps ?? '—';
-            return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
+            return w > 0 ? `${fmtNumber(w)} кг × ${r}` : `${r} повт.`;
         };
         const formatE1RM = (exercise) => {
             if (isBodyweight(exercise)) return '—';
@@ -1056,21 +1056,31 @@ export const historyMethods = {
             if (cardio) {
                 focusHtml = `
                     <span class="history-exercise-card__focus-label">Кардио</span>
-                    <strong class="history-exercise-card__focus-value">${this.escapeHtml(cardioHead)}</strong>
+                    <div class="history-exercise-card__focus-main">
+                        <span class="history-exercise-card__focus-line">
+                            <strong class="history-exercise-card__focus-value">${this.escapeHtml(cardioHead)}</strong>
+                        </span>
+                    </div>
                 `;
             } else if (bw) {
                 focusHtml = `
                     <span class="history-exercise-card__focus-label">Своим весом</span>
-                    <strong class="history-exercise-card__focus-value">${this.escapeHtml(String(exercise.reps || 0))} повт.</strong>
+                    <div class="history-exercise-card__focus-main">
+                        <span class="history-exercise-card__focus-line">
+                            <strong class="history-exercise-card__focus-value">${this.escapeHtml(String(exercise.reps || 0))} повт.</strong>
+                        </span>
+                    </div>
                 `;
             } else {
                 focusHtml = `
                     <span class="history-exercise-card__focus-label">Рабочий вес</span>
-                    <span class="history-exercise-card__focus-line">
-                        <strong class="history-exercise-card__focus-value">${workingWeight > 0 ? `${fmtNumber(workingWeight)} кг` : '—'}</strong>
-                        ${workingWeight > 0 && workingReps ? `<span class="history-exercise-card__focus-reps">× ${workingReps}</span>` : ''}
+                    <div class="history-exercise-card__focus-main">
+                        <span class="history-exercise-card__focus-line">
+                            <strong class="history-exercise-card__focus-value">${workingWeight > 0 ? `${fmtNumber(workingWeight)} кг` : '—'}</strong>
+                            ${workingWeight > 0 && workingReps ? `<span class="history-exercise-card__focus-reps">× ${workingReps}</span>` : ''}
+                        </span>
                         ${weightDeltaHtml}
-                    </span>
+                    </div>
                 `;
             }
 
@@ -1106,22 +1116,21 @@ export const historyMethods = {
                                 ${muscleSub ? `<p class="history-exercise-card__muscles" title="${this.escapeHtml(muscleSub)}">${this.escapeHtml(muscleSub)}</p>` : ''}
                             </div>
                             <div class="history-exercise-card__focus">${focusHtml}</div>
+                            <div class="history-exercise-card__metrics">
+                                ${metricCells.map(([label, value]) => `
+                                    <div class="history-exercise-metric">
+                                        <span class="history-exercise-metric__label">${label}</span>
+                                        <strong class="history-exercise-metric__value">${this.escapeHtml(String(value))}</strong>
+                                    </div>
+                                `).join('')}
+                            </div>
                         </div>
                     </div>
                     ${substitutionNote}
 
-                    <div class="history-exercise-card__metrics">
-                        ${metricCells.map(([label, value]) => `
-                            <div class="history-exercise-metric">
-                                <span class="history-exercise-metric__label">${label}</span>
-                                <strong class="history-exercise-metric__value">${this.escapeHtml(String(value))}</strong>
-                            </div>
-                        `).join('')}
-                    </div>
-
-                    ${setRows ? `<div class="history-exercise-sets">${setRows}</div>` : ''}
-
                     ${trendHtml}
+
+                    ${setRows ? `<div class="history-exercise-sets" aria-label="Подходы">${setRows}</div>` : ''}
                 </article>
             `;
         };
@@ -1236,6 +1245,7 @@ export const historyMethods = {
                     : `<div class="history-exercise-list">${exerciseBlocks}</div>`}
             </div>
         `;
+        fitZonePreviewSvgs(container);
 
         // ── Wire up the body map, chips and selection panel ─────────────────
         const mapHost = container.querySelector('#session-muscle-map');
