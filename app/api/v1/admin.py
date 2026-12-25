@@ -3,7 +3,7 @@ import logging
 from collections import defaultdict
 from datetime import date, datetime, timedelta, time, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy import Date
@@ -21,6 +21,8 @@ from app.models import (
 )
 from app.schemas import (
     AdminAnalytics,
+    FeatureFlags,
+    NewYearFeatureUpdate,
     AdminCountBucket,
     AdminDailyPoint,
     AdminFeedbackItem,
@@ -39,6 +41,7 @@ from app.schemas import (
 )
 from app.api.deps import get_current_admin_user
 from app.services.email import send_feedback_reply_email
+from app.services.features import get_feature_flags, set_new_year_enabled
 from app.services.limits import is_premium_active
 
 router = APIRouter()
@@ -1074,3 +1077,28 @@ async def reply_feedback(
     await db.refresh(feedback)
 
     return await _build_feedback_item(db, feedback)
+
+
+@router.get("/features", response_model=FeatureFlags)
+async def get_admin_features(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Return global presentation switches for the admin panel."""
+    response.headers["Cache-Control"] = "no-store"
+    flags = await get_feature_flags(db)
+    return FeatureFlags(**flags)
+
+
+@router.patch("/features/new-year", response_model=FeatureFlags)
+async def update_new_year_feature(
+    payload: NewYearFeatureUpdate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Enable or disable the seasonal New Year layer for every user."""
+    response.headers["Cache-Control"] = "no-store"
+    flags = await set_new_year_enabled(db, payload.enabled)
+    return FeatureFlags(**flags)

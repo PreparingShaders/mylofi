@@ -8,6 +8,7 @@ import { Profile } from './profile.js';
 import { SyncEngine } from './sync.js';
 import { Telegram } from './telegram.js';
 import { Theme } from './theme.js';
+import { NewYear } from './newyear.js';
 import { Workouts } from './workouts.js';
 import { realtimeMethods } from './app/realtime.js';
 import { sessionMethods } from './app/session.js';
@@ -193,6 +194,7 @@ const App = {
         const isTelegramMiniApp = Telegram.isTelegramMiniApp();
         if (isTelegramMiniApp) Telegram.init();
         Theme.init();
+        NewYear.init();
         this.cacheElements();
         this.Components = Components; // Expose Components for auth modal handling
         this.Auth = Auth; // Expose Auth for components
@@ -317,6 +319,7 @@ const App = {
         this.disconnectRealtime();
         
         // Clean up modules
+        NewYear.destroy();
         if (typeof Nutrition?.destroy === 'function') Nutrition.destroy();
         if (typeof Workouts?.destroy === 'function') Workouts.destroy();
         

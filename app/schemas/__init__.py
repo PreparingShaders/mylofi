@@ -565,6 +565,16 @@ class AdminAnalytics(BaseModel):
     feedback_by_status: List[AdminCountBucket] = Field(default_factory=list)
 
 
+class FeatureFlags(BaseModel):
+    """Global presentation flags exposed to clients and the admin panel."""
+
+    new_year_enabled: bool = True
+
+
+class NewYearFeatureUpdate(BaseModel):
+    enabled: bool
+
+
 # Feedback schemas
 class FeedbackCategory(str, Enum):
     PRO_REQUEST = "pro_request"
@@ -1527,4 +1537,6 @@ __all__ = [
     "AdminFeedbackListResponse",
     "AdminFeedbackUpdate",
     "AdminFeedbackReply",
+    "FeatureFlags",
+    "NewYearFeatureUpdate",
 ]

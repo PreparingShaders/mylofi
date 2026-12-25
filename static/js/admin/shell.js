@@ -23,9 +23,10 @@ export const shellMethods = {
         this.state.analyticsDays = 14;
         this.state.analytics = null;
         this.state.stats = null;
+        this.state.features = null;
 
         container.innerHTML = this.renderShell();
-        await Promise.all([this.loadStats(), this.loadTabData()]);
+        await Promise.all([this.loadStats(), this.loadFeatureFlags(), this.loadTabData()]);
     },
 
     renderShell() {
@@ -54,6 +55,7 @@ export const shellMethods = {
                 </header>
 
                 <div id="admin-stats"></div>
+                <div id="admin-feature-flag"></div>
 
                 <nav class="admin-tabs" role="tablist" aria-label="Разделы админ-панели">
                     <button type="button" data-action="admin-tab" data-tab="users"
@@ -159,7 +161,7 @@ export const shellMethods = {
     },
 
     async refreshAll() {
-        await Promise.all([this.loadStats(), this.loadTabData()]);
+        await Promise.all([this.loadStats(), this.loadFeatureFlags(), this.loadTabData()]);
         this.setUpdatedLabel();
     },
 

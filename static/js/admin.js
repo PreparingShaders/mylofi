@@ -7,6 +7,7 @@ import { analyticsMethods } from './admin/analytics.js';
 import { userMethods } from './admin/users.js';
 import { feedbackMethods } from './admin/feedback.js';
 import { imageMethods } from './admin/images.js';
+import { featureMethods } from './admin/features.js';
 
 const Admin = {
     app: null,
@@ -33,11 +34,12 @@ const Admin = {
         analyticsDays: 14,
         analytics: null,
         stats: null,
+        features: null,
     },
 
 };
 
-Object.assign(Admin, shellMethods, filterMethods, tabMethods, statsMethods, analyticsMethods, userMethods, feedbackMethods, imageMethods);
+Object.assign(Admin, shellMethods, filterMethods, tabMethods, statsMethods, analyticsMethods, userMethods, feedbackMethods, imageMethods, featureMethods);
 
 document.addEventListener('click', async (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action;
@@ -56,6 +58,10 @@ document.addEventListener('click', async (e) => {
     }
     if (action === 'admin-refresh') {
         Admin.refreshAll();
+        return;
+    }
+    if (action === 'toggle-new-year') {
+        Admin.toggleNewYear();
         return;
     }
     if (action === 'admin-search-clear') {

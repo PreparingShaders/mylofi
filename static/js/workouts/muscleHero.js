@@ -10,6 +10,7 @@ import { API } from '../api.js';
 import { Utils } from '../utils.js';
 import { ExerciseCatalogStore } from './exerciseCatalogStore.js';
 import { createBodyMap } from './bodyMap.js';
+import { NEW_YEAR_GARLAND_HTML, NEW_YEAR_SANTA_HAT_HTML } from '../newyear.js';
 import { resolveBodyMapGender } from './bodyMapGender.js';
 import { ExercisePicker } from './exercisePicker.js';
 import { filterExercisesByTarget } from './exerciseTargets.js';
@@ -246,6 +247,7 @@ export const muscleHeroMethods = {
 
         host.innerHTML = `
             <div class="muscle-explorer muscle-hero glass" data-muscle-hero>
+                ${NEW_YEAR_GARLAND_HTML}
                 <div class="muscle-hero__controls">
                     <div class="muscle-hero__mode-row">
                         <div class="workout-period-tabs" role="tablist" aria-label="Показатель">
@@ -271,6 +273,7 @@ export const muscleHeroMethods = {
                         <span class="muscle-hero__cardio-value" data-cardio-value>0 мин</span>
                     </button>
                     <div id="muscle-map-host" class="muscle-hero__map"></div>
+                    <div class="ny-santa-layer">${NEW_YEAR_SANTA_HAT_HTML}</div>
                     <div id="muscle-hero-empty" class="muscle-hero__empty" hidden>
                         <p class="muscle-hero__empty-title">Пока нет данных о нагрузке мышц</p>
                         <p class="muscle-hero__empty-hint">Начните тренировку — или ИИ составит план</p>
@@ -614,6 +617,7 @@ export const muscleHeroMethods = {
         const positionPopover = (panel, options = {}) => {
             const animate = options.animate === true;
             const mapHost = root.querySelector('#muscle-map-host');
+            const santaLayer = root.querySelector('.ny-santa-layer');
             const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || !mapHost || !mapcol || panel.hidden) return;
 
@@ -623,6 +627,12 @@ export const muscleHeroMethods = {
             // transitions never skew the silhouette bounds.
             mapHost.style.transition = 'none';
             mapHost.style.transform = 'none';
+            // The New Year hat lives in a sibling layer; mirror the map's
+            // park/scale transform so it stays glued to the head.
+            if (santaLayer) {
+                santaLayer.style.transition = 'none';
+                santaLayer.style.transform = 'none';
+            }
 
             const colRect = mapcol.getBoundingClientRect();
             const mapRect = mapHost.getBoundingClientRect();
@@ -656,10 +666,16 @@ export const muscleHeroMethods = {
                     void mapHost.offsetWidth;
                     mapHost.style.transition = '';
                     mapHost.style.transform = transform;
+                    if (santaLayer) {
+                        santaLayer.style.transition = '';
+                        santaLayer.style.transform = transform;
+                    }
                 } else {
                     mapHost.style.transform = transform;
+                    if (santaLayer) santaLayer.style.transform = transform;
                     void mapHost.offsetWidth;
                     mapHost.style.transition = '';
+                    if (santaLayer) santaLayer.style.transition = '';
                 }
             };
 
@@ -753,12 +769,17 @@ export const muscleHeroMethods = {
         const hidePopover = () => {
             const panel = root.querySelector('#muscle-hero-popover');
             const mapHost = root.querySelector('#muscle-map-host');
+            const santaLayer = root.querySelector('.ny-santa-layer');
             const mapcol = root.querySelector('.muscle-hero__mapcol');
             if (!panel || panel.hidden) return;
             clearTimeout(state.closeTimer);
             panel.classList.remove('is-open');
             mapcol?.classList.remove('is-popover-open', 'is-cardio-open');
             if (mapHost) mapHost.style.transform = '';
+            if (santaLayer) {
+                santaLayer.style.transition = '';
+                santaLayer.style.transform = '';
+            }
             state.closeTimer = setTimeout(() => {
                 if (panel.classList.contains('is-open')) return;
                 panel.hidden = true;

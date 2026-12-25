@@ -6,6 +6,12 @@
     "/api/v1/admin/analytics": {
       "get": "get_admin_analytics_api_v1_admin_analytics_get"
     },
+    "/api/v1/admin/features": {
+      "get": "get_admin_features_api_v1_admin_features_get"
+    },
+    "/api/v1/admin/features/new-year": {
+      "patch": "update_new_year_feature_api_v1_admin_features_new_year_patch"
+    },
     "/api/v1/admin/feedback": {
       "get": "list_feedback_api_v1_admin_feedback_get"
     },
@@ -83,6 +89,9 @@
     },
     "/api/v1/auth/verify-reset-code": {
       "post": "verify_reset_code_api_v1_auth_verify_reset_code_post"
+    },
+    "/api/v1/features": {
+      "get": "get_features_api_v1_features_get"
     },
     "/api/v1/feedback": {
       "post": "create_feedback_api_v1_feedback_post"
@@ -317,6 +326,7 @@
     "ExerciseModeResponse",
     "ExerciseMuscleTargetIn",
     "ExerciseMuscleTargetResponse",
+    "FeatureFlags",
     "FeedbackCategory",
     "FeedbackResponse",
     "FeedbackStatus",
@@ -336,6 +346,7 @@
     "MuscleMapTargetRange",
     "MuscleMapUnmapped",
     "MuscleMapWindow",
+    "NewYearFeatureUpdate",
     "OfflineSessionSyncRequest",
     "PasswordResetConfirm",
     "PhotoUploadResponse",

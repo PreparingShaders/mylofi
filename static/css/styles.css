@@ -25350,34 +25350,34 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     opacity: 1;
 }
 .nutrition-page[data-nutrition-tone="good"] {
-    --nut-page-glow: rgba(34, 197, 94, 0.15);
-    --nut-page-glow-soft: rgba(132, 204, 22, 0.07);
-    --nut-ring-aura: rgba(34, 197, 94, 0.20);
+    --nut-page-glow: rgba(34, 197, 94, 0.13);
+    --nut-page-glow-soft: rgba(132, 204, 22, 0.06);
+    --nut-ring-aura: rgba(34, 197, 94, 0.175);
 }
 .nutrition-page[data-nutrition-tone="warn"] {
-    --nut-page-glow: rgba(245, 158, 11, 0.13);
-    --nut-page-glow-soft: rgba(251, 191, 36, 0.06);
-    --nut-ring-aura: rgba(245, 158, 11, 0.18);
+    --nut-page-glow: rgba(245, 158, 11, 0.113);
+    --nut-page-glow-soft: rgba(251, 191, 36, 0.052);
+    --nut-ring-aura: rgba(245, 158, 11, 0.157);
 }
 .nutrition-page[data-nutrition-tone="over"] {
-    --nut-page-glow: rgba(244, 63, 94, 0.16);
-    --nut-page-glow-soft: rgba(251, 113, 133, 0.08);
-    --nut-ring-aura: rgba(244, 63, 94, 0.22);
+    --nut-page-glow: rgba(244, 63, 94, 0.14);
+    --nut-page-glow-soft: rgba(251, 113, 133, 0.07);
+    --nut-ring-aura: rgba(244, 63, 94, 0.193);
 }
 .dark .nutrition-page[data-nutrition-tone="good"] {
-    --nut-page-glow: rgba(52, 211, 153, 0.14);
-    --nut-page-glow-soft: rgba(163, 230, 53, 0.06);
-    --nut-ring-aura: rgba(52, 211, 153, 0.22);
+    --nut-page-glow: rgba(52, 211, 153, 0.122);
+    --nut-page-glow-soft: rgba(163, 230, 53, 0.052);
+    --nut-ring-aura: rgba(52, 211, 153, 0.193);
 }
 .dark .nutrition-page[data-nutrition-tone="warn"] {
-    --nut-page-glow: rgba(251, 191, 36, 0.11);
-    --nut-page-glow-soft: rgba(245, 158, 11, 0.055);
-    --nut-ring-aura: rgba(251, 191, 36, 0.18);
+    --nut-page-glow: rgba(251, 191, 36, 0.096);
+    --nut-page-glow-soft: rgba(245, 158, 11, 0.048);
+    --nut-ring-aura: rgba(251, 191, 36, 0.157);
 }
 .dark .nutrition-page[data-nutrition-tone="over"] {
-    --nut-page-glow: rgba(248, 113, 113, 0.14);
-    --nut-page-glow-soft: rgba(244, 63, 94, 0.07);
-    --nut-ring-aura: rgba(248, 113, 113, 0.23);
+    --nut-page-glow: rgba(248, 113, 113, 0.122);
+    --nut-page-glow-soft: rgba(244, 63, 94, 0.061);
+    --nut-ring-aura: rgba(248, 113, 113, 0.20);
 }
 .nutrition-ring__aura {
     background: radial-gradient(circle at 50% 50%, var(--nut-ring-aura, rgba(168, 85, 247, 0.16)), transparent 68%);
@@ -25388,7 +25388,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .nutrition-page .nutrition-dashboard::before {
     inset: -18px -4px -10px;
-    opacity: 0.5;
+    opacity: 0.44;
     filter: blur(16px);
 }
 
@@ -26000,5 +26000,272 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     .new-meal__submit:hover:not(:disabled),
     .new-meal__submit:active:not(:disabled) {
         transform: none;
+    }
+}
+
+/* ============================================================================
+   New Year layer. Controlled globally by the admin switch through the
+   `ny-enabled` class on <html>; snow lives in a fixed canvas above the page
+   content but below navigation, sheets and modals.
+   ============================================================================ */
+#ny-snow {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 35;
+    display: block;
+    pointer-events: none;
+}
+
+/* Garland draped across the top edge of the workouts hero map card. */
+.ny-garland {
+    display: none;
+    position: absolute;
+    top: 4px;
+    left: 10px;
+    right: 10px;
+    height: 21px;
+    z-index: 4;
+    color: #52525b;
+    pointer-events: none;
+}
+.dark .ny-garland {
+    color: #a1a1aa;
+}
+.ny-enabled .ny-garland {
+    display: block;
+}
+.ny-garland__wire {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+    opacity: 0.72;
+}
+.dark .ny-garland__wire {
+    opacity: 0.52;
+}
+.ny-bulb {
+    --ny-bulb: #f87171;
+    --ny-glow: rgba(248, 113, 113, 0.75);
+    position: absolute;
+    top: 11px;
+    width: 8px;
+    height: 10px;
+    margin-left: -4px;
+    border-radius: 50% 50% 46% 46%;
+    background: var(--ny-bulb);
+    box-shadow:
+        inset 2px 2px 2px rgba(255, 255, 255, 0.55),
+        0 0 7px 1px var(--ny-glow);
+    animation: ny-bulb-pulse 2.8s ease-in-out infinite;
+    animation-delay: calc(var(--ny-i, 0) * -0.35s);
+}
+.ny-bulb::before {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    margin-left: -2px;
+    border-radius: 1.5px;
+    background: #3f3f46;
+}
+.dark .ny-bulb::before {
+    background: #d4d4d8;
+}
+.ny-bulb--1 { --ny-bulb: #fb7185; --ny-glow: rgba(251, 113, 133, 0.78); }
+.ny-bulb--2 { --ny-bulb: #fbbf24; --ny-glow: rgba(251, 191, 36, 0.78); }
+.ny-bulb--3 { --ny-bulb: #4ade80; --ny-glow: rgba(74, 222, 128, 0.72); }
+.ny-bulb--4 { --ny-bulb: #38bdf8; --ny-glow: rgba(56, 189, 248, 0.72); }
+.ny-bulb--5 { --ny-bulb: #c084fc; --ny-glow: rgba(192, 132, 252, 0.75); }
+.ny-bulb--6 { --ny-bulb: #f472b6; --ny-glow: rgba(244, 114, 182, 0.75); }
+@keyframes ny-bulb-pulse {
+    0%, 100% { opacity: 0.78; filter: brightness(0.92); }
+    50% { opacity: 1; filter: brightness(1.18); }
+}
+.ny-enabled .muscle-hero {
+    position: relative;
+    padding-top: 24px;
+}
+@media (min-width: 1024px) {
+    .ny-enabled .muscle-hero {
+        padding-top: 27px;
+    }
+}
+
+/* Santa hat perched on the body-map figure inside the hero map. The layer
+   mirrors the map host's park/scale transform when a tooltip opens, so the
+   hat stays glued to the head even as the silhouette moves aside. */
+.ny-santa-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--mh-map-h);
+    z-index: 4;
+    transform-origin: 50% 50%;
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+    will-change: transform;
+}
+.ny-santa-hat {
+    display: none;
+    position: absolute;
+    top: calc(var(--mh-map-h) * -0.004);
+    left: 50%;
+    width: clamp(72px, calc(var(--mh-map-h) * 0.19), 108px);
+    z-index: 4;
+    transform: translateX(-46.8%) rotate(1deg);
+    transform-origin: 55% 90%;
+    pointer-events: none;
+    filter: drop-shadow(0 5px 7px rgba(24, 24, 27, 0.28));
+}
+.ny-enabled .ny-santa-hat {
+    display: block;
+    animation: ny-hat-sway 5.6s ease-in-out infinite alternate;
+}
+.ny-santa-hat svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+@keyframes ny-hat-sway {
+    from { transform: translateX(-46.8%) rotate(-0.5deg); }
+    to { transform: translateX(-46.8%) rotate(2.5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #ny-snow, .ny-garland, .ny-santa-hat {
+        display: none !important;
+    }
+    .ny-bulb, .ny-enabled .ny-santa-hat {
+        animation: none !important;
+    }
+}
+
+/* ============================================================================
+   Admin: global New Year feature switch
+   ============================================================================ */
+.admin-feature-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 62px;
+    padding: 11px 13px;
+    border: 1px solid var(--a-line);
+    border-radius: 16px;
+    background: var(--a-card);
+    box-shadow: var(--a-shadow);
+}
+.admin-feature-card__icon {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 12px;
+    background: var(--a-accent-soft);
+    color: var(--a-accent);
+}
+.admin-feature-card__icon svg {
+    width: 20px;
+    height: 20px;
+}
+.admin-feature-card__body {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.admin-feature-card__title {
+    margin: 0;
+    color: var(--a-ink);
+    font-size: 12.5px;
+    font-weight: 800;
+    line-height: 1.25;
+}
+.admin-feature-card__hint {
+    margin: 3px 0 0;
+    color: var(--a-muted);
+    font-size: 10.5px;
+    line-height: 1.35;
+}
+.admin-feature-card__control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+.admin-feature-card__state {
+    color: var(--a-muted);
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.admin-feature-card__state.is-on {
+    color: var(--a-accent);
+}
+.admin-switch {
+    position: relative;
+    width: 46px;
+    height: 28px;
+    flex: 0 0 46px;
+    padding: 0;
+    border: 1px solid var(--a-line);
+    border-radius: 999px;
+    background: var(--a-soft);
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, opacity 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.admin-switch:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+.admin-switch__thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 5px rgba(24, 24, 27, 0.28);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+.admin-switch[aria-checked="true"] {
+    border-color: var(--a-accent-line);
+    background: var(--a-accent-fill);
+}
+.admin-switch[aria-checked="true"] .admin-switch__thumb {
+    transform: translateX(18px);
+    background: #ffffff;
+}
+.admin-switch:focus-visible {
+    outline: 2px solid var(--a-accent-fill);
+    outline-offset: 2px;
+}
+.admin-feature-card__icon-skeleton {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 12px;
+}
+@media (max-width: 480px) {
+    .admin-feature-card__state {
+        display: none;
+    }
+    .admin-feature-card__hint {
+        font-size: 10px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .admin-switch,
+    .admin-switch__thumb {
+        transition: none;
     }
 }

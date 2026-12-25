@@ -1035,6 +1035,23 @@ class RotatedRefreshToken(Base):
     )
 
 
+class AppSetting(Base):
+    """Global key/value settings controlled from the admin panel.
+
+    A tiny table on purpose: settings such as the seasonal New Year decoration
+    switch apply to every user and must survive restarts, while the rest of the
+    app remains schema-driven by user rows. Unknown keys are simply absent.
+    """
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 __all__ = [
     "User",
     "RefreshToken",
@@ -1061,4 +1078,5 @@ __all__ = [
     "Feedback",
     "FeedbackStatus",
     "FeedbackCategory",
+    "AppSetting",
 ]
