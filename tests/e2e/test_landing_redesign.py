@@ -55,6 +55,24 @@ async def js_click(page: Page, selector: str) -> None:
     )
 
 
+async def swipe(page: Page, locator, dx: float) -> None:
+    """Drag a phone swipe track horizontally (works for touch and mouse pointers)."""
+    await locator.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    await page.wait_for_timeout(300)
+    box = await locator.bounding_box()
+    assert box, "Swipe viewport has no layout box"
+    cx = box["x"] + box["width"] / 2
+    cy = box["y"] + box["height"] / 2
+    steps = 10
+    await page.mouse.move(cx, cy)
+    await page.mouse.down()
+    for step in range(1, steps + 1):
+        await page.mouse.move(cx + dx * step / steps, cy + 1)
+        await page.wait_for_timeout(12)
+    await page.mouse.up()
+    await page.wait_for_timeout(700)
+
+
 async def close_auth_modal(page: Page) -> None:
     await js_click(page, '.auth-modal button[data-action="close-auth-modal"]')
     await page.wait_for_selector(".auth-modal", state="detached", timeout=5000)
@@ -144,71 +162,109 @@ async def test_theme_switcher_updates_class_controls_and_screenshot_theme(browse
 
         await page.click('[data-landing-theme-btn][data-theme="dark"]')
         await page.wait_for_function("() => document.documentElement.classList.contains('dark')")
-        hero_src = await page.locator("img[data-hero-image]").get_attribute("src")
+        hero_src = await page.locator('img[data-hero-slide="0"]').get_attribute("src")
         slide_src = await page.locator('img.landing-showcase-screen[data-chapter="0"][data-slide="0"]').get_attribute("src")
         assert "/static/images/Black/" in hero_src
         assert "/static/images/Black/" in slide_src
+        hero_srcs = await page.evaluate(
+            "() => Array.from(document.querySelectorAll('#landing-hero img[data-hero-slide]')).map(img => img.getAttribute('src'))"
+        )
+        assert hero_srcs and all("/static/images/Black/" in src for src in hero_srcs)
         dark_btn = page.locator('[data-landing-theme-btn][data-theme="dark"]').first
         assert await dark_btn.get_attribute("aria-pressed") == "true"
 
         await page.click('[data-landing-theme-btn][data-theme="light"]')
         await page.wait_for_function("() => !document.documentElement.classList.contains('dark')")
-        hero_src = await page.locator("img[data-hero-image]").get_attribute("src")
+        hero_src = await page.locator('img[data-hero-slide="0"]').get_attribute("src")
         slide_src = await page.locator('img.landing-showcase-screen[data-chapter="0"][data-slide="0"]').get_attribute("src")
         assert "/static/images/White/" in hero_src
         assert "/static/images/White/" in slide_src
+        all_srcs = await page.evaluate(
+            """() => Array.from(document.querySelectorAll('#screen-landing img[data-hero-slide], #screen-landing img[data-chapter]'))
+                .map(img => img.getAttribute('src'))"""
+        )
+        assert all_srcs and all("/static/images/White/" in src for src in all_srcs)
         light_btn = page.locator('[data-landing-theme-btn][data-theme="light"]').first
         assert await light_btn.get_attribute("aria-pressed") == "true"
         assert await page.evaluate("() => document.querySelectorAll('#landing-theme [data-landing-theme-btn]').length") == 3
+        assert await page.evaluate("() => document.querySelectorAll('#landing-theme-mobile [data-landing-theme-btn]').length") == 3
     finally:
         await context.close()
 
 
 @pytest.mark.asyncio
-async def test_carousel_switches_slides_dots_counter_and_clamps_at_edges(page: Page):
+async def test_phones_swipe_slides_dots_counter_and_clamp_at_edges(page: Page):
     await wait_for_landing(page)
 
-    def chapter_selector(chapter: int, kind: str) -> str:
-        return f'.landing-carousel-arrow[data-action="chapter-carousel-{kind}"][data-chapter="{chapter}"]'
+    # Arrow buttons are gone: phones switch only by swiping (or dots/keyboard).
+    assert await page.locator(".landing-carousel-arrow").count() == 0
+    assert await page.locator('#screen-landing [data-action="chapter-carousel-prev"]').count() == 0
+    assert await page.locator('#screen-landing [data-action="chapter-carousel-next"]').count() == 0
 
-    prev0 = page.locator(chapter_selector(0, "prev"))
-    next0 = page.locator(chapter_selector(0, "next"))
-    await expect(prev0).to_be_disabled()
-    await expect(next0).to_be_enabled()
-    assert (await page.locator('[data-carousel-counter="0"]').inner_text()).strip() == "1 / 3"
+    # Hero phone: three best screens, swiped left and right.
+    hero_viewport = page.locator("#landing-hero [data-swipe-viewport]")
+    hero_counter = page.locator('[data-swipe-counter="hero"]')
+    assert (await hero_counter.inner_text()).strip() == "1 / 3"
+    await swipe(page, hero_viewport, -110)
+    assert (await hero_counter.inner_text()).strip() == "2 / 3"
+    assert await page.locator('#landing-hero img[data-hero-slide="1"]').get_attribute("aria-hidden") is None
+    assert await page.locator('#landing-hero img[data-hero-slide="0"]').get_attribute("aria-hidden") == "true"
+    assert await page.locator('.landing-carousel-dot[data-action="hero-slide-dot"][data-slide="1"]').get_attribute("aria-pressed") == "true"
+    await swipe(page, hero_viewport, 110)
+    assert (await hero_counter.inner_text()).strip() == "1 / 3"
+    # Clamps at the first slide.
+    await swipe(page, hero_viewport, 110)
+    assert (await hero_counter.inner_text()).strip() == "1 / 3"
 
-    await js_click(page, chapter_selector(0, "next"))
-    await page.wait_for_timeout(150)
-    assert (await page.locator('[data-carousel-counter="0"]').inner_text()).strip() == "2 / 3"
+    # Nutrition chapter: 3 slides.
+    nutrition_viewport = page.locator("#landing-nutrition [data-swipe-viewport]")
+    counter0 = page.locator('[data-carousel-counter="0"]')
+    assert (await counter0.inner_text()).strip() == "1 / 3"
+    await swipe(page, nutrition_viewport, -110)
+    assert (await counter0.inner_text()).strip() == "2 / 3"
     assert await page.locator('img[data-chapter="0"][data-slide="1"]').get_attribute("aria-hidden") is None
     assert await page.locator('img[data-chapter="0"][data-slide="0"]').get_attribute("aria-hidden") == "true"
     assert await page.locator('.landing-carousel-dot[data-chapter="0"][data-slide="1"]').get_attribute("aria-pressed") == "true"
-    await expect(prev0).to_be_enabled()
-    await expect(next0).to_be_enabled()
-
-    await js_click(page, chapter_selector(0, "next"))
-    await page.wait_for_timeout(150)
-    assert (await page.locator('[data-carousel-counter="0"]').inner_text()).strip() == "3 / 3"
-    await expect(next0).to_be_disabled()
+    await swipe(page, nutrition_viewport, -110)
+    assert (await counter0.inner_text()).strip() == "3 / 3"
     assert await page.locator('img[data-chapter="0"][data-slide="2"]').get_attribute("aria-hidden") is None
+    # Clamps at the last slide.
+    await swipe(page, nutrition_viewport, -110)
+    assert (await counter0.inner_text()).strip() == "3 / 3"
 
+    # Dots still jump straight to a slide.
     await js_click(page, '.landing-carousel-dot[data-chapter="0"][data-slide="0"]')
-    await page.wait_for_timeout(150)
-    assert (await page.locator('[data-carousel-counter="0"]').inner_text()).strip() == "1 / 3"
-    await expect(prev0).to_be_disabled()
+    await page.wait_for_timeout(180)
+    assert (await counter0.inner_text()).strip() == "1 / 3"
 
-    # Workout chapter has four slides.
-    assert (await page.locator('[data-carousel-counter="1"]').inner_text()).strip() == "1 / 4"
-    for _ in range(3):
-        await js_click(page, chapter_selector(1, "next"))
-        await page.wait_for_timeout(120)
-    assert (await page.locator('[data-carousel-counter="1"]').inner_text()).strip() == "4 / 4"
-    await expect(page.locator(chapter_selector(1, "next"))).to_be_disabled()
-    assert await page.locator('img[data-chapter="1"][data-slide="3"]').get_attribute("aria-hidden") is None
+    # Workout chapter has five slides (hero map, active workout, templates, progress, AI).
+    workout_viewport = page.locator("#landing-workouts [data-swipe-viewport]")
+    counter1 = page.locator('[data-carousel-counter="1"]')
+    assert (await counter1.inner_text()).strip() == "1 / 5"
+    for expected in ("2 / 5", "3 / 5", "4 / 5", "5 / 5"):
+        await swipe(page, workout_viewport, -110)
+        assert (await counter1.inner_text()).strip() == expected
+    assert await page.locator('img[data-chapter="1"][data-slide="4"]').get_attribute("aria-hidden") is None
+    # Clamps at the last slide.
+    await swipe(page, workout_viewport, -110)
+    assert (await counter1.inner_text()).strip() == "5 / 5"
+    # Swipe back to the right.
+    await swipe(page, workout_viewport, 110)
+    assert (await counter1.inner_text()).strip() == "4 / 5"
+
+    # Keyboard arrows work on a focused phone too.
+    await workout_viewport.focus()
+    await page.keyboard.press("ArrowRight")
+    await page.wait_for_timeout(180)
+    assert (await counter1.inner_text()).strip() == "5 / 5"
+
+    # Synergy chapter: 3 slides.
+    assert (await page.locator('[data-carousel-counter="2"]').inner_text()).strip() == "1 / 3"
 
     assert await page.locator('img.landing-showcase-screen[data-chapter="0"]').count() == 3
-    assert await page.locator('img.landing-showcase-screen[data-chapter="1"]').count() == 4
+    assert await page.locator('img.landing-showcase-screen[data-chapter="1"]').count() == 5
     assert await page.locator('img.landing-showcase-screen[data-chapter="2"]').count() == 3
+    assert await page.locator("#landing-hero img[data-hero-slide]").count() == 3
 
 
 @pytest.mark.asyncio
@@ -216,10 +272,10 @@ async def test_showcase_images_exist_for_both_themes_and_have_alts(page: Page, c
     await wait_for_landing(page)
 
     images = await page.evaluate(
-        """() => Array.from(document.querySelectorAll('#screen-landing img[data-chapter][data-slide], #screen-landing img[data-hero-image]'))
+        """() => Array.from(document.querySelectorAll('#screen-landing img[data-chapter][data-slide], #screen-landing img[data-hero-slide]'))
             .map(img => ({ src: img.getAttribute('src'), alt: img.getAttribute('alt') || '' }))"""
     )
-    assert len(images) == 11  # 10 slides + hero phone
+    assert len(images) == 14  # 11 showcase slides + 3 hero phone slides
     for image in images:
         assert image["alt"].strip(), f"Missing alt for {image['src']}"
         paths = {image["src"]}
@@ -233,56 +289,65 @@ async def test_showcase_images_exist_for_both_themes_and_have_alts(page: Page, c
 
 
 @pytest.mark.asyncio
-async def test_mobile_menu_navigation_and_focus_management(page: Page):
+async def test_mobile_header_is_expanded_navigation_and_anchor_scrolling(page: Page):
     await wait_for_landing(page)
 
-    toggle = page.locator('[data-action="toggle-landing-menu"]')
-    await toggle.click()
-    await page.wait_for_selector("[data-landing-menu-panel].is-open", state="visible", timeout=3000)
-    assert await toggle.get_attribute("aria-expanded") == "true"
+    # No collapsed burger menu: the header stays expanded on phones.
+    assert await page.locator('[data-action="toggle-landing-menu"]').count() == 0
+    assert await page.locator("#landing-menu-panel").count() == 0
 
+    mobile_head = page.locator("[data-landing-mobile-head]")
+    await expect(mobile_head).to_be_visible()
     for href in ("#landing-nutrition", "#landing-workouts", "#landing-ai-synergy", "#landing-pricing"):
-        assert await page.locator(f'#landing-menu-panel a[href="{href}"]').count() == 1
-    assert await page.locator('#landing-menu-panel button[data-action="show-register"]').count() == 1
-    assert await page.locator('#landing-menu-panel [data-landing-theme-btn]').count() == 3
+        assert await mobile_head.locator(f'a[href="{href}"]').count() == 1
+    assert await mobile_head.locator('button[data-action="show-register"]').count() == 1
+    assert await mobile_head.locator('button[data-action="show-auth"]').count() == 1
+    assert await mobile_head.locator('button[data-action="open-feedback-modal"]').count() == 1
+    assert await mobile_head.locator("[data-landing-theme-btn]").count() == 3
+    assert await page.locator("#landing-theme-mobile [data-landing-theme-btn]").count() == 3
 
-    await page.click('#landing-menu-panel a[href="#landing-pricing"]')
-    await page.wait_for_function(
-        "() => document.querySelector('[data-action=\"toggle-landing-menu\"]').getAttribute('aria-expanded') === 'false'"
-    )
+    # The desktop row and its duplicate theme switcher are hidden on mobile.
+    assert not await page.locator(".landing-desktop-head").is_visible()
+
+    # Header is sticky and tall enough to fit all three rows.
+    head_box = await mobile_head.bounding_box()
+    assert head_box and head_box["height"] >= 100
+
+    # Header links jump to sections and keep the section clear of the sticky header.
+    await page.click('.landing-mobile-nav a[href="#landing-pricing"]')
     await page.wait_for_function(
         """() => {
             const scroller = document.querySelector('.landing-page');
             const section = document.querySelector('#landing-pricing');
             const top = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-            return top >= 20 && top <= 200;
+            return top >= 40 && top <= 220;
         }""",
-        timeout=5000,
+        timeout=6000,
     )
     assert await page.evaluate("() => location.hash") == "#landing-pricing"
     offsets = await page.evaluate(
         """() => {
             const scroller = document.querySelector('.landing-page');
             const section = document.querySelector('#landing-pricing');
+            const header = document.querySelector('[data-landing-header]');
             return {
                 scrollTop: scroller.scrollTop,
                 sectionTop: section.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+                headerTop: header.getBoundingClientRect().top,
             };
         }"""
     )
     assert offsets["scrollTop"] > 100
-    assert 20 <= offsets["sectionTop"] <= 200
+    assert 40 <= offsets["sectionTop"] <= 220
+    assert -1 <= offsets["headerTop"] <= 1
 
-    await toggle.click()
-    await page.wait_for_selector("[data-landing-menu-panel].is-open", state="visible", timeout=3000)
-    await page.keyboard.press("Escape")
-    await page.wait_for_function(
-        "() => document.querySelector('[data-action=\"toggle-landing-menu\"]').getAttribute('aria-expanded') === 'false'"
-    )
-    await page.wait_for_timeout(120)
-    assert await page.evaluate(
-        "() => document.activeElement === document.querySelector('[data-action=\"toggle-landing-menu\"]')"
-    )
+    # Header CTAs still open the auth modal on mobile.
+    await page.click('[data-landing-mobile-head] button[data-action="show-auth"]')
+    await page.wait_for_selector("#login-form", state="visible", timeout=5000)
+    await close_auth_modal(page)
+    await page.click('[data-landing-mobile-head] button[data-action="show-register"]')
+    await page.wait_for_selector("#register-form", state="visible", timeout=5000)
+    await close_auth_modal(page)
 
 
 @pytest.mark.asyncio

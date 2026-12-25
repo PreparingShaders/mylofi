@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Seed a deterministic demo profile used for the landing screenshots.
 
 Creates/updates a test PRO user (default: premium_user@mylofi.test /
@@ -63,146 +63,146 @@ LOCAL_TZ = datetime.now().astimezone().tzinfo
 UPLOAD_DIR = ROOT / "uploads"
 THUMB_DIR = UPLOAD_DIR / "thumbnails"
 
-# Source food photos already present in local uploads (test fixtures). We copy
-# them under deterministic `landing-demo-*` names so the demo account does not
-# reference another user's media rows; if a file is missing (fresh checkout
-# without uploads), a simple placeholder is drawn instead.
+# Real food photos already present in the local uploads folder (test
+# fixtures). They are copied under deterministic `landing-demo-*` names so the
+# demo account does not reference another user's media rows; if a file is
+# missing (fresh checkout without uploads), a simple placeholder is drawn.
 DEMO_PHOTOS = {
-    "salmon": {
-        "source": "04a459585f1b4fdaaf65cb24aeaaf5e4.webp",
-        "colors": ((250, 226, 190), (214, 140, 70)),
+    "eggs_toast": {
+        "source": "61abef72aa5d48e89dc448cbd65624ca.webp",
+        "colors": ((250, 242, 228), (214, 160, 86)),
     },
-    "bowl": {
-        "source": "1f68ee30997e4e96aa3ac17e70633957.webp",
-        "colors": ((212, 232, 176), (92, 126, 52)),
+    "chicken_rice": {
+        "source": "85b25a55feb147b5a177507d0415d747.webp",
+        "colors": ((244, 238, 222), (176, 132, 82)),
     },
-    "omelette": {
-        "source": "a778395a9ed3462db9e78d353e38b10a.webp",
-        "colors": ((255, 226, 130), (196, 132, 42)),
+    "chicken_salad": {
+        "source": "742c27d741fc4913ace502161b4d80eb.webp",
+        "colors": ((236, 244, 226), (104, 148, 78)),
     },
-    "buckwheat": {
-        "source": "c34ec4d7d4b249deb2fe73cdcc03bd9d.webp",
-        "colors": ((235, 222, 196), (126, 112, 86)),
+    "plov": {
+        "source": "5862232e5ab547cd9f094653821276de.webp",
+        "colors": ((250, 238, 214), (196, 120, 56)),
     },
-    "cutlet": {
-        "source": "a0f7d9610021422cb3b1d08404b303af.webp",
-        "colors": ((246, 222, 188), (170, 104, 60)),
+    "chicken_pumpkin": {
+        "source": "86c472f9c2c64ae0a872a08c44e59145.webp",
+        "colors": ((252, 240, 220), (232, 152, 48)),
     },
-    "pizza": {
-        "source": "817c142b70e34cc2ba5d918a737e33b7.webp",
-        "colors": ((252, 218, 180), (198, 62, 48)),
+    "breakfast_bowl": {
+        "source": "78e08211cf344ab4a365dcfdfab44d96.webp",
+        "colors": ((248, 242, 232), (206, 128, 96)),
     },
 }
 
 DISHES = {
-    "salmon": {
-        "name": "Яичница с лососем и сыром",
-        "photo": "salmon",
-        "calories": 560,
-        "protein": 36,
-        "fat": 28,
-        "carbs": 40,
-        "fiber": 4,
-        "sugar": 5,
-        "sodium": 450,
+    "eggs_toast": {
+        "name": "Яйца с авокадо на тостах",
+        "photo": "eggs_toast",
+        "calories": 520,
+        "protein": 26,
+        "fat": 30,
+        "carbs": 38,
+        "fiber": 8,
+        "sugar": 3,
+        "sodium": 520,
         "score": 9,
-        "tags": ["завтрак", "яйца", "лосось", "сыр", "белок"],
-        "summary": "Отличный белковый старт: лосось даёт омега-3, а яйца и сыр — полноценный белок для восстановления.",
-        "description": "Порция выглядит сбалансированной: около 36 г белка, умеренная калорийность и немного сложных углеводов.",
+        "tags": ["завтрак", "яйца", "авокадо", "тост", "белок"],
+        "summary": "Плотный белковый старт: яйца и авокадо надолго насыщают, а цельнозерновой тост даёт энергию до обеда.",
+        "description": "Порция выглядит сбалансированной: около 26 г белка, полезные жиры авокадо и умеренная калорийность.",
         "recommendation": "К такому завтраку хорошо добавить горсть зелени или огурец — это прибавит клетчатки без лишних калорий.",
     },
-    "omelette": {
-        "name": "Омлет с лавашом и зеленью",
-        "photo": "omelette",
-        "calories": 470,
-        "protein": 28,
+    "chicken_rice": {
+        "name": "Куриная грудка с рисом и овощным салатом",
+        "photo": "chicken_rice",
+        "calories": 580,
+        "protein": 46,
         "fat": 18,
-        "carbs": 49,
-        "fiber": 3,
-        "sugar": 4,
-        "sodium": 350,
-        "score": 8,
-        "tags": ["завтрак", "перекус", "яйца", "лаваш", "зелень"],
-        "summary": "Лёгкий и сытный вариант: белок из яиц хорошо насыщает, а лаваш даёт углеводы для энергии.",
-        "description": "Блюдо подходит для завтрака или перекуса: средняя калорийность, понятный состав и достаточный белок.",
-        "recommendation": "Можно добавить помидоры или болгарский перец, чтобы увеличить объём порции и клетчатку.",
-    },
-    "bowl": {
-        "name": "Боул с курицей, киноа и овощами",
-        "photo": "bowl",
-        "calories": 520,
-        "protein": 28,
-        "fat": 21,
-        "carbs": 54,
-        "fiber": 9,
-        "sugar": 7,
-        "sodium": 350,
-        "score": 8,
-        "tags": ["обед", "курица", "киноа", "овощи", "клетчатка"],
-        "summary": "Сбалансированный обед: курица и киноа дают белок и медленные углеводы, а овощи — клетчатку.",
-        "description": "В порции около 28 г белка, много овощей и зелени; заправка выглядит умеренной.",
+        "carbs": 60,
+        "fiber": 6,
+        "sugar": 5,
+        "sodium": 480,
+        "score": 9,
+        "tags": ["обед", "курица", "рис", "салат", "белок"],
+        "summary": "Сбалансированный обед: куриная грудка и рис дают белок и медленные углеводы, а свежий салат — клетчатку.",
+        "description": "В порции около 46 г белка, много овощей и зелени; заправка выглядит умеренной.",
         "recommendation": "Отличный выбор для дня с тренировкой — при желании можно добавить ещё 30–40 г курицы для белка.",
     },
-    "cutlet": {
-        "name": "Котлета из индейки с рисом и салатом",
-        "photo": "cutlet",
-        "calories": 690,
-        "protein": 44,
-        "fat": 22,
-        "carbs": 79,
-        "fiber": 7,
-        "sugar": 5,
+    "chicken_salad": {
+        "name": "Куриное филе с зелёным салатом",
+        "photo": "chicken_salad",
+        "calories": 380,
+        "protein": 40,
+        "fat": 16,
+        "carbs": 14,
+        "fiber": 4,
+        "sugar": 3,
+        "sodium": 360,
+        "score": 9,
+        "tags": ["перекус", "курица", "салат", "белок"],
+        "summary": "Лёгкий белковый перекус: филе на гриле и зелёный салат не перегружают желудок перед тренировкой.",
+        "description": "Блюдо подходит для перекуса или лёгкого ужина: 40 г белка, минимум углеводов и понятный состав.",
+        "recommendation": "Можно добавить помидоры или болгарский перец, чтобы увеличить объём порции и клетчатку.",
+    },
+    "plov": {
+        "name": "Плов с курицей и свежими овощами",
+        "photo": "plov",
+        "calories": 780,
+        "protein": 32,
+        "fat": 24,
+        "carbs": 104,
+        "fiber": 6,
+        "sugar": 6,
+        "sodium": 560,
+        "score": 8,
+        "tags": ["ужин", "курица", "рис", "овощи"],
+        "summary": "Сытный ужин после тренировки: рис с курицей восполняют углеводы, а свежие овощи добавляют клетчатки.",
+        "description": "Порция крупная, но сбалансированная: 32 г белка, умеренное количество жиров и овощи рядом.",
+        "recommendation": "Если цель — небольшой дефицит, оставьте рис в порции до половины и добавьте больше овощей.",
+    },
+    "chicken_pumpkin": {
+        "name": "Куриное филе с тыквой и огурцом",
+        "photo": "chicken_pumpkin",
+        "calories": 480,
+        "protein": 42,
+        "fat": 14,
+        "carbs": 42,
+        "fiber": 6,
+        "sugar": 6,
         "sodium": 420,
         "score": 9,
-        "tags": ["обед", "ужин", "индейка", "рис", "салат"],
-        "summary": "Плотный приём пищи с высоким белком: индейка и рис хорошо закрывают потребность после нагрузок.",
-        "description": "Порция крупная, но сбалансированная: 44 г белка, умеренное количество жиров и овощной салат рядом.",
-        "recommendation": "Если цель — небольшой дефицит, оставьте рис в порции до половины и добавьте больше салата.",
+        "tags": ["обед", "ужин", "курица", "тыква", "овощи"],
+        "summary": "Лёгкое и сытное блюдо: куриное филе даёт белок, а тыква — клетчатку и витамины.",
+        "description": "Сбалансированная порция с высоким белком и минимумом лишних жиров; овощи приготовлены без панировки.",
+        "recommendation": "Хорошо сочетается с цельнозерновым гарниром, если день получился с высокой нагрузкой.",
     },
-    "buckwheat": {
-        "name": "Гречка с омлетом и овощным супом",
-        "photo": "buckwheat",
-        "calories": 780,
-        "protein": 44,
-        "fat": 24,
-        "carbs": 92,
-        "fiber": 10,
-        "sugar": 8,
-        "sodium": 410,
-        "score": 8,
-        "tags": ["ужин", "гречка", "омлет", "суп", "овощи"],
-        "summary": "Сытный ужин: гречка и суп дают энергию и клетчатку, омлет добавляет полноценный белок.",
-        "description": "Хороший вариант для восстановления после тренировки: 44 г белка, сложные углеводы и овощная клетчатка.",
-        "recommendation": "Ужин плотный — если он поздний, можно уменьшить порцию гречки на треть и оставить белок без изменений.",
-    },
-    "pizza": {
-        "name": "Пицца с овощами и моцареллой",
-        "photo": "pizza",
-        "calories": 700,
-        "protein": 30,
+    "breakfast_bowl": {
+        "name": "Завтрак-боул с авокадо, яйцом и тостами",
+        "photo": "breakfast_bowl",
+        "calories": 520,
+        "protein": 22,
         "fat": 26,
-        "carbs": 86,
-        "fiber": 6,
-        "sugar": 7,
-        "sodium": 620,
-        "score": 7,
-        "tags": ["ужин", "пицца", "моцарелла", "овощи"],
-        "summary": "Вкусный и довольно сбалансированный выбор: овощи и сыр добавляют белок, но порция калорийная.",
-        "description": "В порции около 30 г белка и много углеводов; соль чуть выше привычного уровня для дня.",
-        "recommendation": "Хорошо сочетается с лёгким овощным салатом и водой вместо сладкого напитка.",
+        "carbs": 48,
+        "fiber": 9,
+        "sugar": 12,
+        "sodium": 380,
+        "score": 9,
+        "tags": ["завтрак", "авокадо", "яйцо", "тост", "клетчатка"],
+        "summary": "Красивый и сбалансированный завтрак: яйцо и авокадо дают белок и полезные жиры, а тост — энергию.",
+        "description": "В порции много клетчатки, витаминов и умеренное количество белка; отличный вариант для спокойного утра.",
+        "recommendation": "Чтобы усилить белковую часть, можно добавить к боулу порцию творога или ещё одно яйцо.",
     },
 }
 
-# Four meals per day, rotated to keep the average around 2300 kcal and 135+ g
+# Four meals per day, rotated to keep the average around 2300 kcal and 140 g
 # of protein. Today's set matches the landing hero copy:
-# breakfast salmon (560 kcal), lunch bowl 520 kcal / 28 g protein, snack
-# omelette (470 kcal), dinner buckwheat (780 kcal) => 2330 kcal / 136 g protein.
+# breakfast eggs_toast (520 kcal), lunch chicken_rice (580 kcal / 46 g protein),
+# snack chicken_salad (380 kcal), dinner plov (780 kcal) => 2260 kcal / 144 g protein.
 DAY_ROTATION = [
-    ("salmon", "bowl", "omelette", "buckwheat"),
-    ("salmon", "cutlet", "omelette", "bowl"),
-    ("salmon", "pizza", "omelette", "buckwheat"),
-    ("omelette", "bowl", "omelette", "pizza"),
-    ("salmon", "cutlet", "bowl", "buckwheat"),
+    ("eggs_toast", "chicken_rice", "chicken_salad", "plov"),
+    ("eggs_toast", "chicken_pumpkin", "chicken_salad", "chicken_rice"),
+    ("breakfast_bowl", "chicken_pumpkin", "chicken_salad", "plov"),
+    ("breakfast_bowl", "chicken_rice", "chicken_salad", "chicken_pumpkin"),
+    ("eggs_toast", "plov", "chicken_salad", "chicken_rice"),
 ]
 
 MEAL_TIMES = [
@@ -315,7 +315,7 @@ async def seed_meals(db, user, local_today: date, photo_files: dict[str, str]) -
         day = local_today - timedelta(days=day_offset)
         rotation = DAY_ROTATION[day_offset % len(DAY_ROTATION)]
         if day_offset == 0:
-            rotation = ("salmon", "bowl", "omelette", "buckwheat")
+            rotation = ("eggs_toast", "chicken_rice", "chicken_salad", "plov")
         for idx, dish_key in enumerate(rotation):
             dish = DISHES[dish_key]
             hour, minute, meal_time_label = MEAL_TIMES[idx]
