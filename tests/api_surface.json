@@ -228,6 +228,9 @@
     "/api/v1/workouts/sessions/{session_id}/exercises": {
       "post": "add_exercise_to_session_endpoint_api_v1_workouts_sessions__session_id__exercises_post"
     },
+    "/api/v1/workouts/sessions/{session_id}/exercises/{exercise_id}": {
+      "delete": "delete_session_exercise_endpoint_api_v1_workouts_sessions__session_id__exercises__exercise_id__delete"
+    },
     "/api/v1/workouts/sessions/{session_id}/exercises/{exercise_id}/replace": {
       "post": "replace_session_exercise_endpoint_api_v1_workouts_sessions__session_id__exercises__exercise_id__replace_post"
     },
@@ -308,6 +311,7 @@
     "ExerciseCatalogCreate",
     "ExerciseCatalogResponse",
     "ExerciseCatalogUpdate",
+    "ExerciseModeResponse",
     "ExerciseMuscleTargetIn",
     "ExerciseMuscleTargetResponse",
     "FeedbackCategory",

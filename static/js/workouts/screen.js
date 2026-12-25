@@ -25,6 +25,7 @@ import { buildSessionRecommendations, computeRecommendation, pickTargetReps } fr
 import {
     addToCombo,
     COMBO_GROUPS,
+    deleteExerciseFromSession,
     getComboGroupMembers,
     normalizeComboOrder,
     removeFromCombo,
@@ -35,6 +36,7 @@ import { openReorderSheet } from './active/reorderSheet.js';
 import { formatChangesList } from './active/changes.js';
 import {
     AI_START_ICON,
+    applyDrumWeightDeltaTenths,
     CAROUSEL_GAP_PX,
     DRUM_ITEM_HEIGHT,
     DRUM_PRESETS,
@@ -42,6 +44,7 @@ import {
     DRUM_TENTHS,
     DRUM_WEIGHT_MAX,
     DRUM_WEIGHT_MAX_TENTHS,
+    formatDrumPresetLabel,
     LOCK_ICON,
     SET_ADVANCE_DELAY_MS,
     SET_DIM,
@@ -477,6 +480,15 @@ export const screenMethods = {
                         }
                         startedByThisToggle = Boolean(this.startRestTimerForSet(session, found.exercise, found.set));
                         this.scheduleCarouselAdvance(session, row, found.exercise, found.set);
+                        if (startedByThisToggle) {
+                            const nextIncomplete = (found.exercise.sets || []).find(
+                                (candidate) => !candidate.is_completed && String(candidate.id) !== String(setId)
+                            );
+                            const nextRow = nextIncomplete
+                                ? document.querySelector(`.set-row[data-set-id="${nextIncomplete.id}"]`)
+                                : null;
+                            if (nextRow) this.revealAboveRestBar(nextRow);
+                        }
                     }
                 } else if (session) {
                     const sessionSet = this.findSetInSession(session, setId);
@@ -794,6 +806,7 @@ export const screenMethods = {
         rowEl.offsetHeight;
         requestAnimationFrame(() => {
             rowEl.classList.add('active');
+            this.revealAboveRestBar(rowEl);
         });
         // bindSetRowEvents attaches drum picker, persistence, and toggle handlers
         this.bindSetRowEvents(rowEl, this.currentSession, exercise, this.app);
@@ -877,7 +890,9 @@ export const screenMethods = {
                 ]);
             } catch (error) {
                 console.error('[Workouts] Session/History load error:', error);
-                session = this.getActiveLocalSession();
+                // Mid-workout network drop: fall back to the session auto-saved
+                // after the last local edit before giving up on the screen.
+                session = this.restoreSessionFromLocalStorage(sessionId) || this.getActiveLocalSession();
                 if (!session) {
                     app.showToast('Ошибка загрузки данных', 'error');
                     return;
@@ -1215,18 +1230,16 @@ ${allCards.join('')}
         const targetElements = (svg, target) => {
             if (!target) return [];
             if (target.region) {
+                // Region ids are view-specific (e.g. deltoid_anterior exists
+                // only on the front view). Never fall back to the whole group:
+                // on the back view that would light the posterior deltoid
+                // instead of silently skipping the front head.
                 const svgRegions = meta.muscle_regions?.[target.region]?.svg_regions
                     || [target.region];
                 const result = [];
                 svgRegions.forEach((regionId) => {
                     svg.querySelectorAll(`[data-region="${safeAttr(regionId)}"]`).forEach((el) => result.push(el));
                 });
-                if (!result.length) {
-                    // Fallback to the parent group when the chosen view only
-                    // contains the group-level geometry.
-                    svg.querySelectorAll(`[data-muscle="${safeAttr(target.muscle_group)}"] path`)
-                        .forEach((el) => result.push(el));
-                }
                 return result;
             }
             return [...svg.querySelectorAll(`[data-muscle="${safeAttr(target.muscle_group)}"] path`)];
@@ -1246,6 +1259,7 @@ ${allCards.join('')}
             secondary.forEach((target) => {
                 targetElements(svg, target).forEach((el) => {
                     if (el.closest?.('.muscle-zone__target')) return;
+                    if (el.classList.contains('mz-primary-path')) return;
                     el.classList.add('mz-secondary-path');
                 });
             });
@@ -1986,6 +2000,7 @@ ${allCards.join('')}
                     ${isCardio ? '' : (exercise.superset_group
                         ? '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-remove">Убрать из супер-сета</button>'
                         : '<button type="button" class="exercise-menu-sheet__item" data-ex-menu-action="combo-add">Добавить в супер-сет</button>')}
+                    <button type="button" class="exercise-menu-sheet__item exercise-menu-sheet__item--danger" data-ex-menu-action="delete">Удалить упражнение</button>
                 </div>
             </div>
         `;
@@ -2009,8 +2024,154 @@ ${allCards.join('')}
             else if (action === 'reorder') this.showReorderExercisesModal(app, session, session.isLocal ? session.key : session.id);
             else if (action === 'combo-remove') await this.applyComboAction(app, session, exercise.id, () => removeFromCombo(session, exercise.id), `Убрано из супер-сета: ${exercise.name}`);
             else if (action === 'combo-add') this.openComboPicker(app, session, exercise);
+            else if (action === 'delete') await this.confirmDeleteExercise(app, session, exercise);
         });
         (document.getElementById('modals') || document.body).appendChild(sheet);
+    },
+
+    async confirmDeleteExercise(app, session, exercise) {
+        if (!session || !exercise) return;
+        const sets = Array.isArray(exercise.sets) ? exercise.sets : [];
+        const completed = sets.filter((set) => set.is_completed).length;
+        const pluralSets = (count) => {
+            const mod10 = count % 10;
+            const mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) return 'подход';
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'подхода';
+            return 'подходов';
+        };
+        const removedSummary = sets.length === 1
+            ? 'Его единственный подход будет удалён'
+            : `Все его ${sets.length} ${pluralSets(sets.length)} будут удалены`;
+        const details = sets.length
+            ? (completed > 0
+                ? `${removedSummary}, включая ${completed} ${pluralSets(completed)} с результатами.`
+                : `${removedSummary}.`)
+            : 'Упражнение будет удалено из тренировки.';
+        const confirmed = await Components.confirmModal({
+            title: 'Удалить упражнение?',
+            message: `${details} Это действие нельзя отменить.`,
+            confirmText: 'Удалить',
+            confirmClass: 'bg-red-600 hover:bg-red-700 text-white font-semibold shadow-md',
+            cancelText: 'Отмена',
+            instantClose: true,
+        });
+        if (!confirmed) return;
+        document.querySelector('.modal-container')?.remove();
+        await this.deleteExercise(app, session, exercise);
+    },
+
+    async deleteExercise(app, session, exercise) {
+        if (!session || !exercise) return;
+        const isLocal = this.isLocalSession(session);
+        const token = app?.state?.tokens?.access;
+        const exerciseId = exercise.id;
+        const setIds = new Set((exercise.sets || []).map((set) => String(set.id)));
+        const sessionKey = isLocal ? session.key : session.id;
+        const snapshot = JSON.parse(JSON.stringify(session.exercises || []));
+
+        // Stop a rest timer that belongs to the exercise being removed.
+        const timerStore = this.ensureRestTimerStore();
+        const timerState = timerStore.getState();
+        if (timerState && (
+            String(timerState.ownerExerciseId) === String(exerciseId)
+            || String(timerState.nextExerciseId) === String(exerciseId)
+        )) {
+            timerStore.cancel();
+        }
+
+        const removed = deleteExerciseFromSession(session, exerciseId);
+        if (!removed) return;
+        this.recommendations.delete(String(exerciseId));
+        let queuedOffline = false;
+
+        if (isLocal) {
+            // Drop queued edits for the removed sets (the sets no longer exist
+            // in the local payload that will be synced).
+            const stored = this.getLocalSession();
+            if (stored && stored.key === session.key && Array.isArray(stored.pendingPatches)) {
+                stored.pendingPatches = stored.pendingPatches.filter(
+                    (item) => !setIds.has(String(item.setId))
+                );
+                if (stored.setIdMap) {
+                    setIds.forEach((id) => { delete stored.setIdMap[String(id)]; });
+                }
+                this.saveLocalSession(stored);
+            }
+            this.persistLocalSession(session);
+            this.autoSaveSession(session);
+        } else {
+            try {
+                await app?.ensureFreshToken?.();
+                await API.delete(`/workouts/sessions/${session.id}/exercises/${exerciseId}`, token);
+            } catch (error) {
+                if (error?.offlineQueued) {
+                    queuedOffline = true;
+                } else {
+                    // Restore the previous exercise order and state on failure.
+                    session.exercises = snapshot;
+                    app?.showToast?.(error?.message || 'Не удалось удалить упражнение', 'error');
+                    return;
+                }
+            }
+            this.autoSaveSession(session);
+            if (queuedOffline) {
+                app?.showToast?.('Упражнение удалено. Изменение синхронизируется при появлении связи', 'info');
+            }
+        }
+
+        const remaining = session.exercises || [];
+        if (remaining.length === 0) {
+            // Keep the tracker's template-recovery path from re-adding the
+            // exercises the user just deleted.
+            session.template_id = null;
+            if (isLocal) {
+                const stored = this.getLocalSession();
+                if (stored && stored.key === session.key) {
+                    stored.template_id = null;
+                    stored.exercises = [];
+                    this.saveLocalSession(stored);
+                }
+            }
+        }
+        const nextExercise = remaining.find((ex) => (ex.sets || []).some((set) => !set.is_completed))
+            || remaining[0]
+            || null;
+        this._pendingActiveExerciseId = nextExercise ? nextExercise.id : null;
+        if (!nextExercise) {
+            this.saveActiveExerciseId(session, null);
+        }
+        if (isLocal || remaining.length === 0 || app?.state?.isOnline !== false) {
+            app?.showToast?.(
+                queuedOffline
+                    ? 'Упражнение удалено. Изменение синхронизируется при появлении связи'
+                    : 'Упражнение удалено',
+                queuedOffline ? 'info' : 'success',
+            );
+            await this.renderWorkoutScreen(app.elements.pageContent, app, sessionKey);
+        } else {
+            // Offline server-session fallback: update the visible DOM without a
+            // network reload (the queued DELETE will sync later).
+            this.removeExerciseCardFromDom(session, exerciseId, nextExercise?.id ?? null);
+            app?.showToast?.('Упражнение удалено. Изменение синхронизируется при появлении связи', 'info');
+        }
+    },
+
+    removeExerciseCardFromDom(session, exerciseId, nextExerciseId = null) {
+        const card = this.findExerciseCard(exerciseId);
+        card?.remove();
+        this.updateWorkoutMetricsUI(session);
+        this.updateExerciseTrack(session, { rebuild: true });
+        if (nextExerciseId != null) {
+            this.setActiveExercise(nextExerciseId, session);
+            this.scrollToExerciseCardById(nextExerciseId, { smooth: false });
+        } else {
+            const finish = document.querySelector('.workout-finish-card');
+            if (finish) {
+                this.setActiveExercise(null, session);
+                finish.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+        }
     },
 
     openComboPicker(app, session, exercise) {
@@ -2195,7 +2356,11 @@ ${allCards.join('')}
             await app.ensureFreshToken?.();
             const updatedSession = await API.post(
                 `/workouts/sessions/${session.id}/exercises/${exercise.id}/replace`,
-                { catalog_id: catalogEx.id, client_request_id: clientRequestId },
+                {
+                    catalog_id: catalogEx.id,
+                    client_request_id: clientRequestId,
+                    exercise_type: catalogEx.selected_exercise_type || catalogEx.exercise_type,
+                },
                 token,
             );
             const newExercise = updatedSession?.exercises?.find((ex) => (
@@ -2801,6 +2966,10 @@ ${allCards.join('')}
     // Drum picker bottom sheet: whole weight (0-300), tenths (.0-.9) and reps (1-50).
     openDrumPicker(input, { app } = {}) {
         if (!input) return;
+        if (this._drumPickerCleanup) {
+            this._drumPickerCleanup();
+            this._drumPickerCleanup = null;
+        }
         document.getElementById('drumPickerModal')?.remove();
         if (DRUM_KEYDOWN_HANDLER) {
             document.removeEventListener('keydown', DRUM_KEYDOWN_HANDLER);
@@ -2822,6 +2991,41 @@ ${allCards.join('')}
         let weightTenths = drumWeightToTenths(startWeight);
         let reps = startReps;
 
+        // Lock the real scroll container (#page-content) and body while the
+        // sheet is open. Setting only body overflow did not stop iOS from
+        // scrolling the page behind the fixed sheet when a touch landed above
+        // the drums; restore the exact prior inline values on close.
+        const pageContent = document.getElementById('page-content');
+        const scrollLock = {
+            bodyOverflow: document.body.style.overflow,
+            bodyTouchAction: document.body.style.touchAction,
+            pageOverflow: pageContent ? pageContent.style.overflow : null,
+            pageOverscroll: pageContent ? pageContent.style.overscrollBehavior : null,
+            pageTouchAction: pageContent ? pageContent.style.touchAction : null,
+        };
+        let scrollLockReleased = false;
+        const applyScrollLock = () => {
+            document.body.style.overflow = 'hidden';
+            document.body.style.touchAction = 'none';
+            if (pageContent) {
+                pageContent.style.overflow = 'hidden';
+                pageContent.style.overscrollBehavior = 'contain';
+                pageContent.style.touchAction = 'none';
+            }
+        };
+        const releaseScrollLock = () => {
+            if (scrollLockReleased) return;
+            scrollLockReleased = true;
+            document.body.style.overflow = scrollLock.bodyOverflow;
+            document.body.style.touchAction = scrollLock.bodyTouchAction;
+            if (pageContent) {
+                pageContent.style.overflow = scrollLock.pageOverflow;
+                pageContent.style.overscrollBehavior = scrollLock.pageOverscroll;
+                pageContent.style.touchAction = scrollLock.pageTouchAction;
+            }
+        };
+        applyScrollLock();
+
         const modal = document.createElement('div');
         modal.id = 'drumPickerModal';
         modal.className = 'drum-sheet fixed inset-0 z-[60] pointer-events-auto';
@@ -2838,12 +3042,20 @@ ${allCards.join('')}
                 </div>
 
                 <div class="px-4 drum-sheet-presets ${field === 'reps' ? 'hidden' : ''}" data-role="drum-presets">
-                    <div class="flex flex-wrap gap-2">
-                        ${DRUM_PRESETS.map(delta => `
-                            <button type="button" data-preset="${delta}" class="drum-preset-btn flex-1 min-w-0 whitespace-nowrap py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-white/5 dark:border-white/10 dark:text-zinc-200 text-sm font-semibold btn-press">
-                                +${String(delta).replace('.', ',')} кг
-                            </button>
-                        `).join('')}
+                    <div class="flex gap-1.5">
+                        ${DRUM_PRESETS.map(delta => {
+                            const label = formatDrumPresetLabel(delta);
+                            const abs = String(Math.abs(delta)).replace('.', ',');
+                            const verb = delta > 0 ? 'Увеличить' : 'Уменьшить';
+                            return `
+                                <button type="button" data-preset="${delta}"
+                                        aria-label="${verb} вес на ${abs} кг"
+                                        title="${verb} на ${abs} кг"
+                                        class="drum-preset-btn flex-1 min-w-0 whitespace-nowrap py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-white/5 dark:border-white/10 dark:text-zinc-200 text-[12px] font-semibold btn-press disabled:opacity-35 disabled:cursor-not-allowed">
+                                    ${label}
+                                </button>
+                            `;
+                        }).join('')}
                     </div>
                 </div>
 
@@ -2873,15 +3085,50 @@ ${allCards.join('')}
             </div>
         `;
 
+        // While a preset smooth-scroll is animating, scroll events report the
+        // intermediate drum position. Treat `weightTenths` as the source of
+        // truth until the animation settles (or the user grabs the drum), so
+        // rapid +5 / −1 taps accumulate from the intended target instead of
+        // overwriting it with a half-finished scroll index.
+        let presetScrollActive = false;
+        let presetSettleTimer = null;
+        let closed = false;
+        const stopPresetScroll = () => {
+            presetScrollActive = false;
+            if (presetSettleTimer) {
+                clearTimeout(presetSettleTimer);
+                presetSettleTimer = null;
+            }
+        };
+        const holdPresetScroll = () => {
+            presetScrollActive = true;
+            if (presetSettleTimer) clearTimeout(presetSettleTimer);
+            presetSettleTimer = setTimeout(() => {
+                presetSettleTimer = null;
+                presetScrollActive = false;
+            }, 450);
+        };
+
         const onKeydown = (e) => {
             if (e.key === 'Escape') close();
         };
 
         const close = () => {
+            if (closed) return;
+            closed = true;
+            stopPresetScroll();
             if (DRUM_KEYDOWN_HANDLER) document.removeEventListener('keydown', DRUM_KEYDOWN_HANDLER);
             DRUM_KEYDOWN_HANDLER = null;
             input.classList.remove('drum-source-active');
             modal.remove();
+            releaseScrollLock();
+            this._drumPickerCleanup = null;
+        };
+        // Workouts.destroy() can run while the sheet is open (logout / screen
+        // teardown); it must release the scroll lock and timers too.
+        this._drumPickerCleanup = () => {
+            stopPresetScroll();
+            releaseScrollLock();
         };
 
         const fillDrum = (name, values, formatter) => {
@@ -2936,9 +3183,39 @@ ${allCards.join('')}
             return index;
         };
 
-        const syncFromDrums = () => {
-            weightTenths = drumClampTenths(getIndex(wholeDrum) * 10 + getIndex(tenthsDrum));
-            reps = getIndex(repsDrum) + 1;
+        const readWeightTenthsFromDrums = () => drumClampTenths(
+            getIndex(wholeDrum) * 10 + getIndex(tenthsDrum)
+        );
+        const readRepsFromDrum = () => {
+            const count = repsDrum?.children.length || 0;
+            return count ? Math.min(DRUM_REPS_MAX, Math.max(1, getIndex(repsDrum) + 1)) : reps;
+        };
+        const updatePresetButtons = () => {
+            if (!modal.isConnected) return;
+            modal.querySelectorAll('[data-preset]').forEach((btn) => {
+                const delta = parseFloat(btn.dataset.preset);
+                if (!Number.isFinite(delta)) return;
+                const atLimit = delta < 0
+                    ? weightTenths <= 0
+                    : weightTenths >= DRUM_WEIGHT_MAX_TENTHS;
+                btn.disabled = atLimit;
+            });
+        };
+        const syncWeightFromDrums = () => {
+            weightTenths = readWeightTenthsFromDrums();
+            updatePresetButtons();
+            return weightTenths;
+        };
+        const syncRepsFromDrum = () => {
+            reps = readRepsFromDrum();
+            return reps;
+        };
+        const syncFromDrums = ({ forceWeight = false } = {}) => {
+            if (forceWeight || !presetScrollActive) {
+                weightTenths = readWeightTenthsFromDrums();
+            }
+            reps = readRepsFromDrum();
+            updatePresetButtons();
             return weightTenths;
         };
 
@@ -2947,7 +3224,14 @@ ${allCards.join('')}
             drum._drumRaf = requestAnimationFrame(() => {
                 drum._drumRaf = null;
                 refreshDrum(drum);
-                syncFromDrums();
+                if (drum === repsDrum) {
+                    // Scrolling repetitions never changes the weight target.
+                    syncRepsFromDrum();
+                    return;
+                }
+                if (!presetScrollActive) {
+                    syncWeightFromDrums();
+                }
             });
         };
 
@@ -2956,17 +3240,43 @@ ${allCards.join('')}
             drum.addEventListener('scroll', () => onScroll(drum), { passive: true });
         });
 
+        // A real touch/wheel on the weight columns cancels pending preset
+        // motion so the user's drag wins immediately.
+        const onWeightInteract = () => {
+            if (presetScrollActive) stopPresetScroll();
+        };
+        [wholeDrum, tenthsDrum].forEach((drum) => {
+            if (!drum) return;
+            drum.addEventListener('touchstart', onWeightInteract, { passive: true });
+            drum.addEventListener('pointerdown', onWeightInteract);
+            drum.addEventListener('wheel', onWeightInteract, { passive: true });
+        });
+
         // Presets move the weight in tenths, carrying into the next whole kg
-        // automatically (e.g. 9.7 + 5 -> 14.7).
+        // automatically (e.g. 9.7 + 5 -> 14.7). Negative deltas mirror them.
         const applyPreset = (delta) => {
-            const nextTenths = drumClampTenths(weightTenths + drumWeightToTenths(delta));
-            scrollToIndex(wholeDrum, drumWholeFromTenths(nextTenths));
-            scrollToIndex(tenthsDrum, drumTenthsFromTenths(nextTenths));
-            syncFromDrums();
+            const step = Number(delta);
+            if (!Number.isFinite(step) || step === 0) return;
+            // Do not round-trip through the drum scroll position here: smooth
+            // scrolling is asynchronous and a rapid second tap would read a
+            // half-way index (the old +5 +5 -> wrong weight bug).
+            const nextTenths = applyDrumWeightDeltaTenths(weightTenths, step);
+            if (nextTenths === weightTenths) {
+                updatePresetButtons();
+                return;
+            }
+            weightTenths = nextTenths;
+            holdPresetScroll();
+            scrollToIndex(wholeDrum, drumWholeFromTenths(nextTenths), true);
+            scrollToIndex(tenthsDrum, drumTenthsFromTenths(nextTenths), true);
+            updatePresetButtons();
         };
 
         const save = async () => {
-            syncFromDrums();
+            // While the preset animation is running `weightTenths` is already
+            // the final value; otherwise commit whatever the user scrolled to.
+            if (!presetScrollActive) weightTenths = readWeightTenthsFromDrums();
+            reps = readRepsFromDrum();
             const weight = drumTenthsToWeight(weightTenths);
             const setId = row?.dataset.setId ? parseInt(row.dataset.setId, 10) : null;
             if (field === 'weight' && weightInput) this.setInputValue(weightInput, this.formatDrumWeight(weight));
@@ -2990,7 +3300,7 @@ ${allCards.join('')}
             if (action === 'drum-picker-close') close();
             if (action === 'drum-picker-save') save();
             const preset = e.target.closest('[data-preset]')?.dataset.preset;
-            if (preset) applyPreset(parseFloat(preset));
+            if (preset != null) applyPreset(parseFloat(preset));
         });
         DRUM_KEYDOWN_HANDLER = onKeydown;
         document.addEventListener('keydown', onKeydown);
@@ -3001,20 +3311,30 @@ ${allCards.join('')}
         // Position drums on the current values without animation, then paint.
         // Double rAF so the sheet has been laid out before clientHeight is read.
         requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (closed) return;
             const startTenths = drumWeightToTenths(startWeight);
             scrollToIndex(wholeDrum, drumWholeFromTenths(startTenths), false);
             scrollToIndex(tenthsDrum, drumTenthsFromTenths(startTenths), false);
             scrollToIndex(repsDrum, startReps - 1, false);
             [wholeDrum, tenthsDrum, repsDrum].forEach(refreshDrum);
-            syncFromDrums();
+            syncFromDrums({ forceWeight: true });
         }));
     },
 
-    // Remove the drum picker's global keydown listener on teardown.
+    // Remove the drum picker's global keydown listener (and release any open
+    // sheet state such as the page scroll lock / preset timer) on teardown.
     cleanupDrumPicker() {
         if (DRUM_KEYDOWN_HANDLER) {
             document.removeEventListener('keydown', DRUM_KEYDOWN_HANDLER);
             DRUM_KEYDOWN_HANDLER = null;
         }
+        if (this._drumPickerCleanup) {
+            this._drumPickerCleanup();
+            this._drumPickerCleanup = null;
+        }
+        document.getElementById('drumPickerModal')?.remove();
+        document.querySelectorAll('.drum-source-active').forEach((el) => {
+            el.classList.remove('drum-source-active');
+        });
     },
 };

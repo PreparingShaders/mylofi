@@ -208,7 +208,13 @@ export const offlineMethods = {
 
             const storedType = exercise.exercise_type || 'weight_reps';
             const catalogType = meta.exercise_type || 'weight_reps';
-            if (storedType === 'weight_reps' && catalogType !== 'weight_reps') {
+            const allowedTypes = Array.isArray(meta.exercise_types) && meta.exercise_types.length
+                ? meta.exercise_types
+                : [catalogType];
+            // Only upgrade the stale pre-cardio weight_reps default; a hybrid
+            // row (e.g. Гребной тренажёр logged as strength) lists weight_reps
+            // among its allowed modes and must keep the chosen mode.
+            if (storedType === 'weight_reps' && catalogType !== 'weight_reps' && !allowedTypes.includes('weight_reps')) {
                 exercise.exercise_type = catalogType;
                 for (const set of exercise.sets || []) {
                     set.weight_kg = null;
@@ -226,11 +232,20 @@ export const offlineMethods = {
                 exercise.catalog_id = meta.id;
                 changed = true;
             }
+            const effectiveType = exercise.exercise_type || 'weight_reps';
             const hasTargets = (Array.isArray(exercise.muscle_targets) && exercise.muscle_targets.length > 0)
                 || Boolean(exercise.muscle_targets_json);
-            if (!hasTargets && Array.isArray(meta.muscle_targets) && meta.muscle_targets.length) {
-                exercise.muscle_targets = meta.muscle_targets;
-                changed = true;
+            if (!hasTargets && effectiveType === 'weight_reps') {
+                const modes = Array.isArray(meta.load_modes) ? meta.load_modes : [];
+                const mode = modes.find((entry) => (entry?.exercise_type || 'weight_reps') === effectiveType);
+                const modeTargets = Array.isArray(mode?.muscle_targets) ? mode.muscle_targets : [];
+                if (modeTargets.length) {
+                    exercise.muscle_targets = modeTargets;
+                    changed = true;
+                } else if (Array.isArray(meta.muscle_targets) && meta.muscle_targets.length) {
+                    exercise.muscle_targets = meta.muscle_targets;
+                    changed = true;
+                }
             }
             const cardio = (exercise.exercise_type || 'weight_reps') !== 'weight_reps';
             if (exercise.rest_seconds == null && !cardio) {

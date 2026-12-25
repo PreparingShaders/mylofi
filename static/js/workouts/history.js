@@ -1,7 +1,8 @@
 /**
- * History screens: period summary, the session list (including sessions that
- * only exist locally until the queue syncs them) and the session detail with
- * the AI breakdown card.
+ * History screens: the session list (including sessions that only exist
+ * locally until the queue syncs them), the separate statistics tab and the
+ * session detail with the muscle load map, AI breakdown card and per-exercise
+ * progression charts.
  *
  * Methods are mixed into the `Workouts` singleton, so `this` and every shared
  * helper resolve exactly as before.
@@ -10,8 +11,14 @@ import { API } from '../api.js';
 import { Components } from '../components.js';
 import { Utils } from '../utils.js';
 import { LOCAL_SESSION_KEY } from './constants.js';
+import { createBodyMap } from './bodyMap.js';
+import { resolveBodyMapGender } from './bodyMapGender.js';
+import { exerciseZonePreviewHtml, preloadMuscleZoneSvgs } from './muscleIcon.js';
 
 const isCardioExercise = (exercise) => (exercise?.exercise_type || 'weight_reps') !== 'weight_reps';
+
+const PERIOD_LABELS = { week: 'Неделя', month: 'Месяц', all: 'Всё время' };
+const PERIOD_ORDER = ['all', 'month', 'week'];
 
 const formatClock = (seconds) => {
     const total = Math.max(0, Math.round(Number(seconds) || 0));
@@ -57,7 +64,49 @@ const cardioTotals = (exercises) => {
     return { seconds, meters };
 };
 
+const fmtNumber = (value) => {
+    const number = Number(value || 0);
+    if (!Number.isFinite(number)) return '0';
+    const rounded = Math.round(number * 10) / 10;
+    return rounded.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+};
+
+const fmtSignedPercent = (value) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '';
+    return `${number >= 0 ? '+' : ''}${String(number).replace('.', ',')}%`;
+};
+
+const fmtShortDate = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
+};
+
+const fmtLongDate = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '');
+};
+
 export const historyMethods = {
+    _historyDetailMap: null,
+    _historyStatsRun: 0,
+    historyStatsPeriod: 'all',
+
+    destroyHistoryDetailMap() {
+        if (this._historyDetailMap) {
+            try {
+                this._historyDetailMap.destroy();
+            } catch (error) {
+                console.warn('[Workouts] Failed to destroy history body map:', error);
+            }
+            this._historyDetailMap = null;
+        }
+    },
+
     renderHistorySkeleton() {
         return `
             <div class="space-y-3">
@@ -67,71 +116,57 @@ export const historyMethods = {
         `;
     },
 
-    async renderHistorySummary(container, app, period = 'all') {
-        let stats = null;
-        try {
-            const response = await API.get(`/workouts/history/stats?period=${period}`, app.state.tokens.access);
-            stats = response;
-        } catch (error) {
-            console.error('[Workouts] History stats load error:', error);
-        }
-
-        const formatTonnage = (kg) => {
-            if (kg >= 1000) return `${(kg / 1000).toFixed(1)} т`;
-            return `${Math.round(kg)} кг`;
-        };
-
-        const periodLabels = { week: 'Неделя', month: 'Месяц', all: 'Всё время' };
-
+    renderHistoryStatsSkeleton() {
         return `
-            <div class="history-summary-panel mb-4" data-period="${period}">
-                <h3 class="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-3">Сводка за ${periodLabels[period] || periodLabels.all}</h3>
-                <div class="grid grid-cols-2 gap-3">
-                    <div class="glass rounded-2xl p-3">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Тренировок</div>
-                        <div class="text-2xl font-bold text-primary-600 dark:text-primary-400 tabular-nums">${stats?.total_workouts ?? 0}</div>
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Тоннаж</div>
-                        <div class="text-2xl font-bold text-lime-600 dark:text-lime-400 tabular-nums">${formatTonnage(stats?.total_tonnage_kg ?? 0)}</div>
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Общее время</div>
-                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${Utils.formatDurationHuman(stats?.total_duration_seconds ?? 0)}</div>
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Ср. длительность</div>
-                        <div class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${Utils.formatDurationHuman(stats?.avg_duration_seconds ?? 0)}</div>
-                    </div>
-                    <div class="glass rounded-2xl p-3 col-span-2">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Подходы</div>
-                        <div class="flex items-baseline gap-2">
-                            <span class="text-2xl font-bold text-surface-700 dark:text-surface-300 tabular-nums">${stats?.completed_sets ?? 0}</span>
-                            <span class="text-surface-400">/</span>
-                            <span class="text-2xl font-bold text-surface-500 dark:text-surface-400 tabular-nums">${stats?.total_sets ?? 0}</span>
-                            <span class="text-xs text-surface-400 ml-auto">завершено / всего</span>
-                        </div>
-                    </div>
-                    ${(stats?.total_cardio_seconds || stats?.total_distance_m) ? `
-                    <div class="glass rounded-2xl p-3 col-span-2">
-                        <div class="text-[10px] font-medium text-surface-500 dark:text-surface-400 uppercase tracking-wider mb-1">Кардио</div>
-                        <div class="flex items-baseline gap-2">
-                            <span class="text-2xl font-bold text-sky-600 dark:text-sky-300 tabular-nums">${formatClock(stats.total_cardio_seconds || 0)}</span>
-                            ${stats.total_distance_m ? `<span class="text-sm font-semibold text-sky-600/80 dark:text-sky-300/80">· ${formatKm(stats.total_distance_m)}</span>` : ''}
-                        </div>
-                    </div>` : ''}
-                </div>
+            <div class="space-y-3" aria-hidden="true">
+                <div class="h-9 rounded-xl bg-surface-100 dark:bg-white/5"></div>
+                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
+                <div class="glass rounded-2xl p-4">${this.workoutSkeleton(4)}</div>
             </div>
         `;
     },
 
+    renderHistoryTabs(activeTab = 'list') {
+        const tabs = [
+            ['list', 'Тренировки'],
+            ['stats', 'Статистика'],
+        ];
+        return `
+            <div class="history-tabs" role="tablist" aria-label="Разделы истории">
+                ${tabs.map(([key, label]) => `
+                    <button type="button" role="tab" data-history-tab="${key}"
+                            aria-selected="${key === activeTab ? 'true' : 'false'}"
+                            class="history-tabs__btn ${key === activeTab ? 'is-active' : ''}">${label}</button>
+                `).join('')}
+            </div>
+        `;
+    },
+
+    bindHistoryTabs(container, app, activeTab = 'list') {
+        container.querySelectorAll('[data-history-tab]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const tab = btn.dataset.historyTab === 'stats' ? 'stats' : 'list';
+                if (tab === activeTab) return;
+                if (app?.openWorkoutRoute) {
+                    app.openWorkoutRoute({ view: tab === 'stats' ? 'history-stats' : 'history' });
+                    return;
+                }
+                if (tab === 'stats') this.renderHistoryStatsScreen(container, app);
+                else this.renderHistory(container, app);
+            });
+        });
+    },
+
     /**
      * Public history entry point. Renders the shared sub-screen frame with a
-     * back button and fills its body with the list or a session detail.
+     * back button and fills its body with the list, the statistics tab or a
+     * session detail.
      */
     async renderHistory(container, app, opts = {}) {
         this.app = app;
         this.stopWorkoutTimer();
+        this.destroyHistoryDetailMap?.();
         const { embedded = false, detailId = null } = opts;
 
         if (embedded) {
@@ -141,6 +176,9 @@ export const historyMethods = {
 
         if (this.route?.view === 'history-detail') {
             return this.renderHistoryDetailScreen(container, app, this.route.id);
+        }
+        if (this.route?.view === 'history-stats') {
+            return this.renderHistoryStatsScreen(container, app);
         }
 
         const body = this.renderWorkoutsSubscreen(container, app, {
@@ -153,7 +191,6 @@ export const historyMethods = {
             ...opts,
             embedded: true,
             inSubscreen: true,
-            showSummary: opts.showSummary !== false,
         });
     },
 
@@ -167,17 +204,207 @@ export const historyMethods = {
         return this.renderHistoryDetail(body, app, sessionId, { subscreen: true });
     },
 
-    // Chronological history: newest first, grouped by month, with a
-    // "load more" page that keeps the sessions already on screen.
-    async renderHistoryBody(container, app, { limit = 20, append = false, embedded = false, inSubscreen = false, showSummary = null } = {}) {
+    // ── Statistics tab ─────────────────────────────────────────────────────
+
+    async renderHistoryStatsScreen(container, app) {
         this.app = app;
         this.stopWorkoutTimer();
-        if (showSummary == null) showSummary = !embedded;
+        this.destroyHistoryDetailMap?.();
+        const body = this.renderWorkoutsSubscreen(container, app, {
+            title: 'История',
+            backView: 'home',
+            body: '',
+        });
+        if (!body) return;
+        body.innerHTML = `
+            ${this.renderHistoryTabs('stats')}
+            <div id="history-stats-content" class="history-stats-host">
+                ${this.renderHistoryStatsSkeleton()}
+            </div>
+        `;
+        this.bindHistoryTabs(body, app, 'stats');
+        return this.loadHistoryStats(body, app, this.historyStatsPeriod || 'all');
+    },
 
-        const historyState = this.historyState || { 
-            limit: limit, 
-            total: 0, 
-            sessions: [], 
+    async loadHistoryStats(host, app, period = 'all') {
+        const nextPeriod = PERIOD_LABELS[period] ? period : 'all';
+        this.historyStatsPeriod = nextPeriod;
+        const content = host?.querySelector?.('#history-stats-content');
+        if (!content) return;
+        const run = (this._historyStatsRun = (this._historyStatsRun || 0) + 1);
+        content.innerHTML = this.renderHistoryStatsSkeleton();
+
+        const token = app?.state?.tokens?.access;
+        const [statsResult, tonnageResult] = await Promise.allSettled([
+            API.get(`/workouts/history/stats?period=${encodeURIComponent(nextPeriod)}`, token),
+            API.get(`/workouts/tonnage?period=${encodeURIComponent(nextPeriod)}`, token),
+        ]);
+        if (run !== this._historyStatsRun || !content.isConnected) return;
+
+        const stats = statsResult.status === 'fulfilled' ? statsResult.value : null;
+        const tonnage = tonnageResult.status === 'fulfilled' ? tonnageResult.value : null;
+        content.innerHTML = this.renderHistoryStatsContent({ stats, tonnage, period: nextPeriod });
+        this.bindHistoryStatsEvents(content, app, host);
+    },
+
+    bindHistoryStatsEvents(content, app, host) {
+        content.querySelectorAll('[data-history-stats-period]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const next = btn.dataset.historyStatsPeriod;
+                if (!PERIOD_LABELS[next] || next === this.historyStatsPeriod) return;
+                this.loadHistoryStats(host, app, next);
+            });
+        });
+        content.querySelectorAll('[data-history-stats-retry]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.loadHistoryStats(host, app, this.historyStatsPeriod || 'all');
+            });
+        });
+        content.querySelectorAll('[data-role="tonnage-chart"]').forEach(chart => {
+            this.bindTonnageChart?.(chart);
+        });
+    },
+
+    renderHistoryStatsContent({ stats = null, tonnage = null, period = 'all' } = {}) {
+        const periodLabel = PERIOD_LABELS[period] || PERIOD_LABELS.all;
+        const failed = !stats && !tonnage;
+        if (failed) {
+            return `
+                <div class="history-stats">
+                    ${this.renderHistoryStatsPeriodTabs(period)}
+                    ${Components.errorState('Не удалось загрузить статистику')}
+                    <button type="button" data-history-stats-retry class="history-stats__retry">Повторить</button>
+                </div>
+            `;
+        }
+
+        const totalWorkouts = Number(stats?.total_workouts ?? tonnage?.workouts_count ?? 0);
+        const totalTonnage = Number(stats?.total_tonnage_kg ?? tonnage?.total_tonnage_kg ?? 0);
+        const totalTime = Number(stats?.total_duration_seconds ?? tonnage?.duration_seconds ?? 0);
+        const avgTime = Number(stats?.avg_duration_seconds ?? tonnage?.avg_duration_seconds ?? 0);
+        const completedSets = Number(stats?.completed_sets ?? tonnage?.sets_count ?? 0);
+        const totalSets = Number(stats?.total_sets ?? completedSets);
+        const setsPercent = totalSets > 0 ? Math.min(100, Math.round((completedSets / totalSets) * 100)) : 0;
+        const cardioSeconds = Number(stats?.total_cardio_seconds ?? 0);
+        const cardioMeters = Number(stats?.total_distance_m ?? 0);
+        const rawDelta = tonnage?.delta_percent;
+        const hasDelta = rawDelta !== null && rawDelta !== undefined && Number.isFinite(Number(rawDelta));
+        const delta = hasDelta ? Number(rawDelta) : null;
+        const deltaHtml = !hasDelta
+            ? '<span class="history-stats-hero__delta is-neutral">Нет сравнения</span>'
+            : (delta === 0
+                ? '<span class="history-stats-hero__delta is-neutral">0% к прошлому</span>'
+                : `<span class="history-stats-hero__delta ${delta > 0 ? 'is-up' : 'is-down'}">${delta > 0 ? '▲' : '▼'} ${fmtSignedPercent(delta)}</span>`);
+
+        const breakdown = (tonnage?.breakdown || [])
+            .filter(item => Number(item?.tonnage_kg) > 0)
+            .slice(0, 6);
+        const breakdownMax = Math.max(1, ...breakdown.map(item => Number(item.tonnage_kg) || 0));
+        const breakdownHtml = breakdown.length ? `
+            <section class="glass history-stats-breakdown" aria-labelledby="history-stats-breakdown-title">
+                <div class="history-stats-section__head">
+                    <h3 id="history-stats-breakdown-title" class="history-stats-section__title">По группам мышц</h3>
+                    <span class="history-stats-section__caption">${periodLabel}</span>
+                </div>
+                <div class="history-stats-breakdown__rows">
+                    ${breakdown.map(item => {
+                        const value = Number(item.tonnage_kg) || 0;
+                        const width = Math.max(4, Math.round((value / breakdownMax) * 100));
+                        return `
+                            <div class="history-stats-breakdown__row">
+                                <div class="history-stats-breakdown__line">
+                                    <span class="history-stats-breakdown__label">${this.escapeHtml(item.label || item.key || '')}</span>
+                                    <span class="history-stats-breakdown__value">${Utils.formatTonnage(value)}</span>
+                                </div>
+                                <div class="history-stats-breakdown__bar"><span style="width: ${width}%"></span></div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </section>
+        ` : '';
+
+        return `
+            <div class="history-stats">
+                ${this.renderHistoryStatsPeriodTabs(period)}
+                <section class="glass history-stats-hero" aria-labelledby="history-stats-hero-title">
+                    <div class="history-stats-hero__top">
+                        <div class="min-w-0">
+                            <p id="history-stats-hero-title" class="history-stats-hero__eyebrow">Тоннаж · ${periodLabel}</p>
+                            <p class="history-stats-hero__value">${Utils.formatTonnage(totalTonnage, { forceTons: totalTonnage >= 1000 })}</p>
+                        </div>
+                        ${deltaHtml}
+                    </div>
+                    <div class="history-stats-grid">
+                        <div class="history-stat">
+                            <span class="history-stat__label">Тренировок</span>
+                            <strong class="history-stat__value">${totalWorkouts}</strong>
+                        </div>
+                        <div class="history-stat">
+                            <span class="history-stat__label">Общее время</span>
+                            <strong class="history-stat__value">${Utils.formatDurationHuman(totalTime)}</strong>
+                        </div>
+                        <div class="history-stat">
+                            <span class="history-stat__label">В среднем</span>
+                            <strong class="history-stat__value">${Utils.formatDurationHuman(avgTime)}</strong>
+                        </div>
+                        <div class="history-stat">
+                            <span class="history-stat__label">Подходы</span>
+                            <strong class="history-stat__value">${completedSets}<small>/${totalSets}</small></strong>
+                            <div class="history-stat__bar"><span style="width: ${setsPercent}%"></span></div>
+                        </div>
+                    </div>
+                    ${(cardioSeconds || cardioMeters) ? `
+                        <div class="history-stats-cardio">
+                            <span class="history-stats-cardio__icon" aria-hidden="true">♥</span>
+                            <div class="min-w-0">
+                                <span class="history-stats-cardio__label">Кардио за период</span>
+                                <strong class="history-stats-cardio__value">${cardioSeconds ? formatClock(cardioSeconds) : '—'}${cardioMeters ? ` · ${formatKm(cardioMeters)}` : ''}</strong>
+                            </div>
+                        </div>
+                    ` : ''}
+                </section>
+
+                <section class="glass workouts-chart-card history-stats-chart" aria-labelledby="history-stats-chart-title">
+                    <div class="history-stats-section__head">
+                        <h3 id="history-stats-chart-title" class="history-stats-section__title">${period === 'all' ? 'Тоннаж по месяцам' : 'Тоннаж по дням'}</h3>
+                        <span class="history-stats-section__caption">${periodLabel}</span>
+                    </div>
+                    <div class="mt-3">
+                        ${Components.tonnageLineChart(tonnage?.series || [], { emptyText: 'Нет данных за период' })}
+                    </div>
+                </section>
+
+                ${breakdownHtml}
+            </div>
+        `;
+    },
+
+    renderHistoryStatsPeriodTabs(period = 'all') {
+        return `
+            <div class="history-stats__periods workout-period-tabs" role="tablist" aria-label="Период статистики">
+                ${PERIOD_ORDER.map(key => `
+                    <button type="button" role="tab" data-history-stats-period="${key}"
+                            aria-selected="${key === period ? 'true' : 'false'}"
+                            class="workout-period-tab ${key === period ? 'is-active' : ''}">${PERIOD_LABELS[key]}</button>
+                `).join('')}
+            </div>
+        `;
+    },
+
+    // ── Session list ───────────────────────────────────────────────────────
+
+    async renderHistoryBody(container, app, { limit = 20, append = false, embedded = false, inSubscreen = false } = {}) {
+        this.app = app;
+        this.stopWorkoutTimer();
+        this.destroyHistoryDetailMap?.();
+
+        const historyState = this.historyState || {
+            limit,
+            total: 0,
+            sessions: [],
             period: 'all',
             searchQuery: '',
         };
@@ -187,7 +414,6 @@ export const historyMethods = {
             historyState.searchQuery = historyState.searchQuery || '';
         }
         historyState.embedded = embedded || inSubscreen;
-        historyState.showSummary = showSummary;
         this.historyState = historyState;
 
         let data;
@@ -205,22 +431,15 @@ export const historyMethods = {
             return;
         }
 
-        // Get local completed sessions that haven't synced yet
+        // Merge server sessions with local completed sessions waiting for sync.
         const localSessions = this.getLocalCompletedSessions();
-
-        // Merge server sessions with local sessions (local first, newest first)
         const serverSessions = (data?.sessions || []).slice();
-
-        // DEDUPLICATION: Create a Set of server session IDs for O(1) lookup
         const serverSessionIds = new Set(serverSessions.map(s => String(s.id)));
-
-        // Filter out local sessions that already exist on the server (by ID)
         const uniqueLocalSessions = localSessions.filter(local => {
             const localId = String(local.id || local.key || '');
             return localId && !serverSessionIds.has(localId);
         });
 
-        // Combine: unique local sessions first, then all server sessions
         const allSessions = [...uniqueLocalSessions, ...serverSessions]
             .sort((a, b) => new Date(b.completed_at || b.started_at) - new Date(a.completed_at || a.started_at));
 
@@ -228,18 +447,13 @@ export const historyMethods = {
         historyState.total = (data?.total || 0) + uniqueLocalSessions.length;
         historyState.hasLocalSessions = uniqueLocalSessions.length > 0;
 
-        // Fetch stats for the current period
-        const summaryHtml = showSummary ? await this.renderHistorySummary(container, app, historyState.period) : '';
-
-        // Render full history with summary, search/filter, and list
-        this.renderHistoryList(container, app, historyState, false, summaryHtml, historyState.embedded === true);
+        this.renderHistoryList(container, app, historyState, false);
     },
 
-    // New helper: Get locally completed sessions from localStorage
+    // Get locally completed sessions from localStorage
     getLocalCompletedSessions() {
         const sessions = [];
         try {
-            // Check completed_session_* keys
             const keys = Object.keys(localStorage).filter(k => k.startsWith('completed_session_'));
             keys.forEach(key => {
                 const session = JSON.parse(localStorage.getItem(key));
@@ -249,7 +463,6 @@ export const historyMethods = {
                 }
             });
 
-            // Check offline_local_session
             const localSessionRaw = localStorage.getItem(LOCAL_SESSION_KEY);
             if (localSessionRaw) {
                 const localSession = JSON.parse(localSessionRaw);
@@ -264,56 +477,58 @@ export const historyMethods = {
         return sessions;
     },
 
-renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedded = false) {
+    renderHistoryList(container, app, historyState, failed = false) {
+        const activeEl = document.activeElement;
+        const searchInputId = 'history-search-input';
+        const searchWasFocused = Boolean(activeEl && activeEl.id === searchInputId && container.contains(activeEl));
+        const searchCaret = searchWasFocused ? activeEl.selectionStart : null;
+
         const allSessions = historyState.sessions || [];
         const period = historyState.period || 'all';
-        const searchQuery = (historyState.searchQuery || '').toLowerCase().trim();
+        const searchQuery = (historyState.searchQuery || '').trim();
+        const searchNeedle = searchQuery.toLowerCase();
 
         // Filter sessions by period
         const now = new Date();
         let periodStart = null;
         if (period === 'week') {
-            // ISO week: Monday to Sunday of the current week
             const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const dayOfWeek = today.getDay(); // 0 = Sunday, 1 = Monday, ...
-            const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; // Monday = 0
+            const dayOfWeek = today.getDay();
+            const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
             const weekStart = new Date(today);
             weekStart.setDate(today.getDate() + mondayOffset);
             weekStart.setHours(0, 0, 0, 0);
             periodStart = weekStart;
         } else if (period === 'month') {
-            // Calendar month
             periodStart = new Date(now.getFullYear(), now.getMonth(), 1);
         }
 
         const filteredSessions = allSessions.filter(session => {
             const stamp = new Date(session.completed_at || session.started_at);
             if (periodStart && stamp < periodStart) return false;
-            if (searchQuery) {
-                const nameMatch = (session.name || '').toLowerCase().includes(searchQuery);
-                const exerciseMatch = (session.exercises || []).some(ex => 
-                    (ex.name || '').toLowerCase().includes(searchQuery)
+            if (searchNeedle) {
+                const nameMatch = (session.name || '').toLowerCase().includes(searchNeedle);
+                const exerciseMatch = (session.exercises || []).some(ex =>
+                    (ex.name || '').toLowerCase().includes(searchNeedle)
                 );
                 if (!nameMatch && !exerciseMatch) return false;
             }
             return true;
         });
 
-        // "Показать ещё" depends on whether the server has more pages, not on
-        // how many loaded sessions survived the client-side filter/search.
         const hasMore = allSessions.length < (historyState.total || 0);
         this.recentSessions = filteredSessions.filter(s => s.status === 'completed');
 
-        // Group by month, then by week within month
+        // Group by month, newest first (the merged list is already sorted).
         const monthGroups = new Map();
         filteredSessions.forEach(session => {
             const stamp = new Date(session.completed_at || session.started_at);
-            if (isNaN(stamp.getTime())) {
-                if (!monthGroups.has('Без даты')) monthGroups.set('Без даты', []);
-                monthGroups.get('Без даты').push(session);
-                return;
+            let monthLabel = 'Без даты';
+            if (!isNaN(stamp.getTime())) {
+                monthLabel = stamp
+                    .toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
+                    .replace(/\s*г\.$/, '');
             }
-            const monthLabel = stamp.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
             if (!monthGroups.has(monthLabel)) monthGroups.set(monthLabel, []);
             monthGroups.get(monthLabel).push(session);
         });
@@ -323,216 +538,175 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             return status === 'completed' ? 'Завершена' : status === 'cancelled' ? 'Отменена' : 'Активна';
         };
 
-        // Build exercise preview for a session
         const buildExercisePreview = (session) => {
-            const exercises = session.exercises || [];
-            if (exercises.length === 0) return '';
-            const topExercises = exercises.slice(0, 3);
-            const previewLines = topExercises.map(ex => {
-                const completedSets = (ex.sets || []).filter(s => s.is_completed);
-                if (completedSets.length === 0) return null;
-                const cardio = isCardioExercise(ex);
-                const setStrs = completedSets.map(s => {
-                    if (cardio) return cardioSetLine(s);
-                    const w = Number(s.weight_kg) || 0;
-                    const r = s.reps ?? '?';
-                    return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
-                }).join(', ');
-                return `${this.escapeHtml(ex.name)}: ${setStrs} (${completedSets.length} подх.)`;
-            }).filter(Boolean);
-            if (previewLines.length === 0) return '';
-            const more = exercises.length > 3 ? ` +${exercises.length - 3} упр.` : '';
-            return `<div class="mt-2 text-[11px] text-surface-500 dark:text-surface-400 line-clamp-2 whitespace-pre-line">${previewLines.join('\n')}${more}</div>`;
-        };
-
-        // Group sessions by week within each month
-        const getWeekLabel = (date) => {
-            const startOfWeek = new Date(date);
-            const weekdayOffset = (startOfWeek.getDay() + 6) % 7; // Monday = 0
-            startOfWeek.setDate(startOfWeek.getDate() - weekdayOffset);
-            const endOfWeek = new Date(startOfWeek);
-            endOfWeek.setDate(startOfWeek.getDate() + 6);
-            return `${startOfWeek.getDate()}.${String(startOfWeek.getMonth() + 1).padStart(2, '0')}–${endOfWeek.getDate()}.${String(endOfWeek.getMonth() + 1).padStart(2, '0')}`;
+            const names = [...new Set((session.exercises || []).map(ex => (ex.name || '').trim()).filter(Boolean))];
+            if (!names.length) return 'Без упражнений';
+            const shown = names.slice(0, 3);
+            const more = names.length > 3 ? ` + ещё ${names.length - 3}` : '';
+            return `${shown.join(' · ')}${more}`;
         };
 
         const monthBlocks = [...monthGroups.entries()].map(([monthLabel, items]) => {
-            // Sort items by date descending
             items.sort((a, b) => new Date(b.completed_at || b.started_at) - new Date(a.completed_at || a.started_at));
-            
-            // Group by week
-            const weekGroups = new Map();
-            items.forEach(session => {
+            const count = items.length;
+            const cards = items.map(session => {
+                const metrics = this.getWorkoutMetrics(session);
                 const stamp = new Date(session.completed_at || session.started_at);
-                if (isNaN(stamp.getTime())) {
-                    if (!weekGroups.has('Без даты')) weekGroups.set('Без даты', []);
-                    weekGroups.get('Без даты').push(session);
-                    return;
-                }
-                const weekLabel = getWeekLabel(stamp);
-                if (!weekGroups.has(weekLabel)) weekGroups.set(weekLabel, []);
-                weekGroups.get(weekLabel).push(session);
-            });
+                const hasValidDate = !isNaN(stamp.getTime());
+                const isLocalOnly = session._localOnly === true;
+                const completed = Number(metrics.completed) || 0;
+                const total = Number(metrics.total) || 0;
+                const setsLabel = total > 0 && completed !== total
+                    ? `${completed}/${total} подх.`
+                    : `${completed} ${Utils.pluralize(completed, 'подход', 'подхода', 'подходов')}`;
+                const cardio = cardioTotals(session.exercises);
+                const loadLabel = metrics.tonnage > 0
+                    ? `${Math.round(metrics.tonnage).toLocaleString('ru-RU')} кг`
+                    : (cardio.seconds || cardio.meters
+                        ? [cardio.seconds ? formatClock(cardio.seconds) : '', cardio.meters ? formatKm(cardio.meters) : ''].filter(Boolean).join(' · ')
+                        : '—');
+                const analyzable = (session.status === 'completed' || !session.status)
+                    && completed > 0
+                    && !isNaN(parseInt(session.id))
+                    && !isLocalOnly;
+                const statusChip = isLocalOnly
+                    ? `<span class="history-card__status is-pending">${statusLabel(session.status, true)}</span>`
+                    : (session.status && session.status !== 'completed'
+                        ? `<span class="history-card__status">${statusLabel(session.status)}</span>`
+                        : '');
+                const day = hasValidDate ? String(stamp.getDate()).padStart(2, '0') : '—';
+                const monthShort = hasValidDate
+                    ? stamp.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')
+                    : '';
+                const time = hasValidDate ? Utils.formatTime(stamp.toISOString()) : '';
+                const metaParts = [
+                    time,
+                    Utils.formatDurationHuman(session.duration_seconds || 0),
+                    setsLabel,
+                ].filter(Boolean);
+                const fullNames = (session.exercises || []).map(ex => ex.name).filter(Boolean).join(' · ');
 
-            const weekBlocks = [...weekGroups.entries()].map(([weekLabel, weekItems]) => `
-                <div class="mb-3">
-                    ${weekLabel !== 'Без даты' && monthGroups.size > 1 ? `
-                        <h4 class="text-xs font-medium text-surface-500 dark:text-surface-400 mb-1 px-1">${this.escapeHtml(weekLabel)}</h4>
-                    ` : ''}
-                    <div class="space-y-2">
-                        ${weekItems.map(session => {
-                            const metrics = this.getWorkoutMetrics(session);
-                            const stamp = new Date(session.completed_at || session.started_at);
-                            const isLocalOnly = session._localOnly === true;
-                            const analyzable = (session.status === 'completed' || !session.status)
-                                && metrics.completed > 0
-                                && !isNaN(parseInt(session.id))
-                                && !isLocalOnly;
-                            const exercisePreview = buildExercisePreview(session);
-                            return `
-                                <div class="glass rounded-2xl p-4 cursor-pointer btn-press" data-action="open-history-session" data-session-id="${session.id}">
-                                    <div class="flex items-start justify-between gap-3">
-                                        <div class="min-w-0 flex-1">
-                                            <div class="flex items-center gap-2">
-                                                <h4 class="font-semibold text-sm truncate" title="${this.escapeHtml(session.name || 'Тренировка')}">${this.escapeHtml(session.name || 'Тренировка')}</h4>
-                                                ${isLocalOnly ? `
-                                                    <span class="flex-shrink-0 px-2 py-0.5 text-[10px] font-medium bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 rounded-full border border-amber-300 dark:border-amber-700">
-                                                        Ожидает синхронизации
-                                                    </span>
-                                                ` : ''}
-                                            </div>
-                                            <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                                                ${isNaN(stamp.getTime()) ? '—' : `${Utils.formatDate(stamp.toISOString())} · ${Utils.formatTime(stamp.toISOString())}`}
-                                            </p>
-                                            ${exercisePreview}
-                                        </div>
-                                        <div class="text-right flex-shrink-0">
-                                            <p class="text-sm font-bold text-primary-600 dark:text-primary-400">${Math.round(metrics.tonnage)} кг</p>
-                                            <p class="text-[11px] text-surface-400">${metrics.completed}/${metrics.total} подх.</p>
-                                        </div>
-                                    </div>
-                                    <div class="flex items-center gap-2 mt-2 text-[11px] text-surface-400">
-                                        <span>${Utils.formatDurationHuman(session.duration_seconds || 0)}</span>
-                                        <span>·</span>
-                                        <span>${(session.exercises || []).length} упр.</span>
-                                        ${(() => {
-                                            const c = cardioTotals(session.exercises);
-                                            if (!c.seconds) return '';
-                                            return `<span>·</span><span>${formatClock(c.seconds)} кардио${c.meters ? ` · ${formatKm(c.meters)}` : ''}</span>`;
-                                        })()}
-                                        <span>·</span>
-                                        <span>${statusLabel(session.status, isLocalOnly)}</span>
-                                        ${analyzable ? `<button type="button" data-action="history-analyze-ai" data-session-id="${session.id}"
-                                                class="ml-auto flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold ${session.has_ai_analysis ? 'bg-purple-500/10 dark:bg-purple-500/20 border border-purple-500/30 text-purple-600 dark:text-purple-300' : 'bg-surface-100 dark:bg-white/5 text-surface-500 dark:text-surface-400'}">
-                                            <span class="badge">✦ ИИ</span>
-                                            <span>${session.has_ai_analysis ? 'Пересчитать' : 'Разобрать'}</span>
-                                        </button>` : ''}
-                                    </div>
-                                </div>
-                            `;
-                        }).join('')}
-                    </div>
-                </div>
-            `).join('');
+                return `
+                    <article class="glass history-card btn-press" data-action="open-history-session"
+                             data-session-id="${session.id}" role="button" tabindex="0"
+                             aria-label="${this.escapeHtml(session.name || 'Тренировка')}">
+                        <div class="history-card__date" aria-hidden="true">
+                            <span class="history-card__day">${day}</span>
+                            <span class="history-card__month">${monthShort}</span>
+                        </div>
+                        <div class="history-card__body">
+                            <div class="history-card__row">
+                                <h4 class="history-card__title" title="${this.escapeHtml(session.name || 'Тренировка')}">${this.escapeHtml(session.name || 'Тренировка')}</h4>
+                                <span class="history-card__load">${this.escapeHtml(loadLabel)}</span>
+                            </div>
+                            <p class="history-card__meta">
+                                ${metaParts.map(part => `<span>${this.escapeHtml(part)}</span>`).join('')}
+                                ${statusChip}
+                            </p>
+                            <div class="history-card__footer">
+                                <p class="history-card__exercises" title="${this.escapeHtml(fullNames || 'Без упражнений')}">${this.escapeHtml(buildExercisePreview(session))}</p>
+                                ${analyzable ? `
+                                    <button type="button" data-action="history-analyze-ai" data-session-id="${session.id}"
+                                            class="history-ai-btn ${session.has_ai_analysis ? 'is-ready' : ''}"
+                                            aria-label="${session.has_ai_analysis ? 'Пересчитать ИИ-разбор' : 'Сделать ИИ-разбор'}">
+                                        <span aria-hidden="true">✦</span>
+                                        <span>${session.has_ai_analysis ? 'Пересчитать' : 'Разобрать'}</span>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
 
             return `
-                <div class="mb-5">
-                    <h3 class="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-2">${this.escapeHtml(monthLabel)}</h3>
-                    ${weekBlocks}
-                </div>
+                <section class="history-month">
+                    <h3 class="history-month__title">
+                        <span>${this.escapeHtml(monthLabel)}</span>
+                        <span class="history-month__count">${count} ${Utils.pluralize(count, 'тренировка', 'тренировки', 'тренировок')}</span>
+                    </h3>
+                    <div class="history-month__list">${cards}</div>
+                </section>
             `;
         }).join('');
 
-        const searchInputId = 'history-search-input';
         const html = `
-            <div class="${embedded ? '' : 'p-4'}">
-                ${embedded ? '' : `
-                    <div class="flex items-center mb-4">
-                        <button data-action="back-to-workouts" class="mr-3 text-surface-500 hover:text-surface-900">←</button>
-                        <h2 class="text-xl font-bold">История тренировок</h2>
-                    </div>
-                `}
-
-                ${summaryHtml}
-
-                <!-- Search & Filter Bar -->
-                <div class="mb-4 space-y-3">
-                    <div class="relative">
-                        <input
-                            type="search"
-                            id="${searchInputId}"
-                            placeholder="Поиск по названию или упражнению…"
-                            value="${this.escapeHtml(historyState.searchQuery || '')}"
-                            class="w-full px-4 py-3 pl-10 glass rounded-xl text-sm bg-surface-50 dark:bg-white/5 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
-                            aria-label="Поиск тренировок"
-                        >
-                        <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-surface-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div class="history-page">
+                ${this.renderHistoryTabs('list')}
+                <div class="history-toolbar">
+                    <div class="history-search">
+                        <svg class="history-search__icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                         </svg>
+                        <input type="search" id="${searchInputId}" placeholder="Поиск по названию или упражнению…"
+                               value="${this.escapeHtml(historyState.searchQuery || '')}"
+                               aria-label="Поиск тренировок">
                     </div>
-                    <div class="flex items-center gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Период">
-                        ${['all', 'month', 'week'].map(key => `
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected="${key === period}"
-                                data-period="${key}"
-                                class="history-period-tab-filter min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap flex-shrink-0 ${key === period
-                                    ? 'bg-primary-600 text-white shadow-sm'
-                                    : 'text-surface-500 hover:text-surface-700 dark:text-surface-400 dark:hover:text-surface-200 bg-surface-100 dark:bg-white/5'}"
-                            >${key === 'all' ? 'Всё время' : key === 'month' ? 'Месяц' : 'Неделя'}</button>
+                    <div class="history-periods" role="tablist" aria-label="Период">
+                        ${PERIOD_ORDER.map(key => `
+                            <button type="button" role="tab" aria-selected="${key === period ? 'true' : 'false'}"
+                                    data-period="${key}" class="history-period-chip ${key === period ? 'is-active' : ''}">${PERIOD_LABELS[key]}</button>
                         `).join('')}
                     </div>
                 </div>
 
                 ${failed
-                    ? '<div class="text-xs text-amber-600 dark:text-amber-400 mb-3">Не удалось обновить список, показаны ранее загруженные данные</div>'
+                    ? '<div class="history-notice is-warning">Не удалось обновить список, показаны ранее загруженные данные</div>'
                     : ''}
 
                 ${historyState.hasLocalSessions ? `
-                    <div class="text-xs text-amber-600 dark:text-amber-400 mb-3 flex items-center gap-1">
-                        <span>⏳</span>
+                    <div class="history-notice is-warning">
+                        <span aria-hidden="true">⏳</span>
                         <span>Некоторые тренировки ожидают синхронизации с сервером</span>
                     </div>
                 ` : ''}
 
                 ${filteredSessions.length === 0
-                    ? `<div class="text-center py-8 text-surface-400">${searchQuery ? 'Ничего не найдено. Попробуйте другой запрос.' : 'Ещё нет тренировок. Начните первую!'}</div>`
-                    : `${monthBlocks}
-                        ${hasMore ? '<button type="button" data-action="history-load-more" class="w-full py-2.5 glass rounded-xl text-sm font-semibold mt-4">Показать ещё</button>' : ''}`}
+                    ? `<div class="history-empty">
+                            <div class="history-empty__icon" aria-hidden="true">${searchQuery ? '🔍' : '🏋️'}</div>
+                            <p class="history-empty__title">${searchQuery ? 'Ничего не найдено' : 'Пока нет тренировок'}</p>
+                            <p class="history-empty__hint">${searchQuery ? 'Попробуйте изменить запрос или период.' : 'Завершите первую тренировку — она появится здесь.'}</p>
+                       </div>`
+                    : `<div class="history-months">${monthBlocks}</div>
+                       ${hasMore ? '<button type="button" data-action="history-load-more" class="history-load-more">Показать ещё</button>' : ''}`}
             </div>
         `;
 
         container.innerHTML = html;
+        this.bindHistoryTabs(container, app, 'list');
 
-        // Attach search input listener with debounce
         const searchInput = container.querySelector(`#${searchInputId}`);
         if (searchInput) {
+            if (searchWasFocused) {
+                searchInput.focus();
+                if (searchCaret != null) {
+                    try { searchInput.setSelectionRange(searchCaret, searchCaret); } catch (error) { /* search inputs may restrict caret */ }
+                }
+            }
             let debounceTimer = null;
             searchInput.addEventListener('input', (e) => {
                 clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => {
                     historyState.searchQuery = e.target.value;
-                    this.renderHistoryList(container, app, historyState, false, summaryHtml, historyState.embedded === true);
-                }, 300);
+                    this.renderHistoryList(container, app, historyState, false);
+                }, 250);
             });
         }
 
-        // Attach period filter listeners
         container.querySelectorAll('button[data-period]').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                const newPeriod = e.currentTarget.dataset.period;
-                if (newPeriod === historyState.period) return;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const newPeriod = btn.dataset.period;
+                if (!PERIOD_LABELS[newPeriod] || newPeriod === historyState.period) return;
                 historyState.period = newPeriod;
-                // Refetch stats for new period
-                const newSummaryHtml = historyState.showSummary ? await this.renderHistorySummary(container, app, newPeriod) : '';
-                this.renderHistoryList(container, app, historyState, false, newSummaryHtml, historyState.embedded === true);
+                this.renderHistoryList(container, app, historyState, false);
             });
         });
 
         container.querySelectorAll('[data-action="history-analyze-ai"]').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const sessionId = parseInt(e.currentTarget.dataset.sessionId);
+                const sessionId = parseInt(e.currentTarget.dataset.sessionId, 10);
                 if (!isNaN(sessionId)) {
                     this.analyzeWorkout(app, sessionId);
                 }
@@ -540,9 +714,9 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         });
 
         container.querySelectorAll('[data-action="open-history-session"]').forEach(card => {
-            card.addEventListener('click', (e) => {
+            const openCard = (e) => {
                 e.stopPropagation();
-                const sessionId = parseInt(e.currentTarget.dataset.sessionId);
+                const sessionId = parseInt(card.dataset.sessionId, 10);
                 if (isNaN(sessionId)) return;
                 if (historyState.embedded && app.openWorkoutRoute) {
                     // Keep the detail addressable: the URL becomes
@@ -551,6 +725,13 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                     return;
                 }
                 this.renderHistoryDetail(container, app, sessionId);
+            };
+            card.addEventListener('click', openCard);
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openCard(e);
+                }
             });
         });
 
@@ -561,13 +742,12 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                 limit: historyState.limit,
                 append: true,
                 embedded: historyState.embedded === true,
-                showSummary: historyState.showSummary === true,
             });
         });
     },
 
-    // Detailed history for one session: summary metrics, delta vs the previous
-    // session, generated summary and per-exercise tonnage / e1RM trend lines.
+    // ── Session detail ─────────────────────────────────────────────────────
+
     async renderHistoryDetail(container, app, sessionId, { subscreen = false } = {}) {
         if (!container) {
             console.error('[Workouts] renderHistoryDetail: container is null/undefined');
@@ -575,50 +755,40 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         }
         this.app = app;
         this.stopWorkoutTimer();
+        this.destroyHistoryDetailMap?.();
         container.innerHTML = Components.loadingSpinner();
 
-        let detail;
-        try {
-            detail = await API.get(`/workouts/history/${sessionId}`, app.state.tokens.access);
-        } catch (error) {
-            console.error('[Workouts] History detail load error:', error);
+        const token = app.state.tokens.access;
+        const [detailResult, metaResult] = await Promise.allSettled([
+            API.get(`/workouts/history/${sessionId}`, token),
+            API.get('/workouts/exercises/meta', token),
+        ]);
+
+        if (detailResult.status !== 'fulfilled' || !detailResult.value) {
+            console.error('[Workouts] History detail load error:', detailResult.reason);
             container.innerHTML = Components.errorState('Ошибка загрузки тренировки');
             return;
         }
-
-        if (!detail) {
-            container.innerHTML = Components.errorState('Тренировка не найдена');
-            return;
+        const detail = detailResult.value;
+        const meta = metaResult.status === 'fulfilled' ? (metaResult.value || {}) : {};
+        if (metaResult.status !== 'fulfilled') {
+            console.warn('[Workouts] Exercise meta load failed for history detail:', metaResult.reason);
         }
+        const gender = resolveBodyMapGender(app);
 
         const metrics = detail.metrics || {};
         const deltaPercent = detail.delta?.percent;
         const statusLabel = detail.status === 'completed' ? 'Завершена' : detail.status === 'cancelled' ? 'Отменена' : 'Активна';
+        const statusClass = detail.status === 'cancelled' ? 'is-cancelled' : detail.status === 'active' ? 'is-active' : 'is-done';
 
-        // Compact trend badge for the tonnage KPI tile: a single pill that names
-        // the delta and the comparison session, so the tile reads as one line
-        // instead of a separate block under the grid.
-        const tonnageTrend = deltaPercent === null || deltaPercent === undefined
-            ? `<span class="text-[10px] text-surface-400 dark:text-surface-500">Нет сравнения</span>`
-            : `<span class="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${deltaPercent >= 0
-                ? 'text-lime-600 dark:text-lime-400 bg-lime-500/10 dark:bg-lime-400/10'
-                : 'text-rose-500 dark:text-rose-400 bg-rose-500/10 dark:bg-rose-400/10'}">
-                    <span>${deltaPercent >= 0 ? '▲' : '▼'}</span>
-                    <span class="tabular-nums">${deltaPercent >= 0 ? '+' : ''}${deltaPercent}%</span>
-                    <span class="font-normal opacity-70 truncate max-w-[110px]">к прошлой такой</span>
-                </span>`;
-
-        // Helper: parse equipment from exercise notes (format: "muscle_group / equipment | description")
         const getEquipmentFromNotes = (notes) => {
             if (!notes) return null;
             const parts = notes.split('/');
             if (parts.length >= 2) {
-                const equipmentPart = parts[1].split('|')[0].trim();
-                return equipmentPart;
+                return parts[1].split('|')[0].trim();
             }
             return null;
         };
-
         const isBodyweight = (exercise) => getEquipmentFromNotes(exercise.notes) === 'bodyweight';
 
         const formatSetLoad = (set, exercise) => {
@@ -627,107 +797,273 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             const r = set.reps ?? '—';
             return w > 0 ? `${w} кг × ${r}` : `${r} повт.`;
         };
-
         const formatE1RM = (exercise) => {
             if (isBodyweight(exercise)) return '—';
             const e1rm = Math.round(exercise.best_e1rm || 0);
             return e1rm > 0 ? `${e1rm} кг` : '—';
         };
-
         const formatTonnage = (exercise) => {
             if (isBodyweight(exercise)) return '—';
             const tonnage = Math.round(exercise.tonnage_kg || 0);
-            return tonnage > 0 ? `${tonnage} кг` : '—';
+            return tonnage > 0 ? `${tonnage.toLocaleString('ru-RU')} кг` : '—';
         };
 
-        const exerciseBlocks = (detail.exercises || []).map(exercise => {
+        // ── Muscle load hero ────────────────────────────────────────────────
+        const muscleLoad = detail.muscle_load || { groups: {}, regions: {} };
+        const loadedGroups = Object.entries(muscleLoad.groups || {})
+            .filter(([, data]) => Number(data?.stimulus_sets) > 0)
+            .sort((a, b) => Number(b[1].stimulus_sets) - Number(a[1].stimulus_sets));
+        const groupLabel = (group) => meta.muscle_groups?.[group] || group || '';
+        const regionLabel = (region) => meta.muscle_regions?.[region]?.label || region || '';
+        const groupChips = loadedGroups.map(([group, data]) => `
+            <button type="button" class="history-hero__chip" data-history-muscle-group="${this.escapeHtml(group)}" aria-pressed="false">
+                <span>${this.escapeHtml(groupLabel(group))}</span>
+                <em>${fmtNumber(data.stimulus_sets)} подх.</em>
+            </button>
+        `).join('');
+
+        const tonnageKg = Number(metrics.tonnage_kg) || 0;
+        const tonnageLabel = tonnageKg >= 1000
+            ? Utils.formatTonnage(tonnageKg, { forceTons: true })
+            : `${Math.round(tonnageKg).toLocaleString('ru-RU')} кг`;
+        const tonnageDeltaHtml = deltaPercent === null || deltaPercent === undefined || !Number.isFinite(Number(deltaPercent))
+            ? ''
+            : (Number(deltaPercent) === 0
+                ? `<span class="history-hero__delta is-neutral">0% <em>к прошлой</em></span>`
+                : `<span class="history-hero__delta ${Number(deltaPercent) > 0 ? 'is-up' : 'is-down'}">${Number(deltaPercent) > 0 ? '▲' : '▼'} ${fmtSignedPercent(deltaPercent)} <em>к прошлой</em></span>`);
+
+        const durationLabel = Utils.formatDurationHuman(metrics.duration_seconds || 0);
+        const setsDone = Number(metrics.completed_sets) || 0;
+        const setsTotal = Number(metrics.total_sets) || 0;
+        const completion = Math.max(0, Math.min(100, Number(metrics.completion_percent) || 0));
+        const cardioSeconds = Number(metrics.cardio_duration_seconds) || 0;
+        const cardioMeters = Number(metrics.cardio_distance_m) || 0;
+        const hasCardio = cardioSeconds > 0 || cardioMeters > 0;
+        const hasStrengthLoad = loadedGroups.length > 0;
+
+        const muscleLegend = `
+            <div class="history-hero__legend" aria-label="Шкала стимула за тренировку">
+                <span class="history-hero__legend-title">Стимул</span>
+                <span class="history-hero__legend-item"><i style="background: var(--bm-level-0-color)"></i>нет</span>
+                <span class="history-hero__legend-item" title="до 4 подходов стимула"><i style="background: var(--bm-level-1-color)"></i>≤4</span>
+                <span class="history-hero__legend-item" title="до 8 подходов стимула"><i style="background: var(--bm-level-2-color)"></i>≤8</span>
+                <span class="history-hero__legend-item" title="до 12 подходов стимула"><i style="background: var(--bm-level-3-color)"></i>≤12</span>
+                <span class="history-hero__legend-item" title="больше 12 подходов стимула"><i style="background: var(--bm-level-4-color)"></i>12+</span>
+            </div>
+        `;
+
+        // ── Exercise cards ──────────────────────────────────────────────────
+        const exercises = detail.exercises || [];
+        await preloadMuscleZoneSvgs(
+            exercises.map(ex => ({ ...ex, muscle_targets: Array.isArray(ex.muscle_targets) ? ex.muscle_targets : [] })),
+            meta,
+            gender,
+        );
+
+        const trendSummary = (series, unit = 'кг') => {
+            const cleaned = (Array.isArray(series) ? series : [])
+                .map(point => ({ ...point, value: Number(point?.value) }))
+                .filter(point => Number.isFinite(point.value) && point.value > 0);
+            const currentIndex = cleaned.findIndex(point => String(point.session_id) === String(detail.id));
+            const index = currentIndex >= 0 ? currentIndex : cleaned.length - 1;
+            const current = index >= 0 ? cleaned[index] : null;
+            const previous = index > 0 ? cleaned[index - 1] : null;
+            let deltaText = '';
+            let deltaDir = 'flat';
+            if (current && previous && previous.value > 0) {
+                const diff = current.value - previous.value;
+                const pct = Math.round((diff / previous.value) * 1000) / 10;
+                deltaDir = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+                deltaText = diff === 0
+                    ? 'без изменений'
+                    : `${diff > 0 ? '↑' : '↓'} ${diff > 0 ? '+' : ''}${fmtNumber(diff)} ${unit}${pct !== 0 ? ` · ${fmtSignedPercent(pct)}` : ''}`;
+            } else if (current) {
+                deltaText = 'первая тренировка';
+            }
+            const first = cleaned[0];
+            const last = cleaned[cleaned.length - 1];
+            const range = first && last
+                ? (cleaned.length > 1
+                    ? `${fmtShortDate(first.timestamp)} — ${fmtShortDate(last.timestamp)}`
+                    : fmtShortDate(first.timestamp))
+                : '';
+            return {
+                points: cleaned,
+                current,
+                deltaText,
+                deltaDir,
+                count: cleaned.length,
+                range,
+                chart: cleaned.length >= 2
+                    ? Components.exerciseTrendChart(cleaned, { unit, currentSessionId: detail.id })
+                    : `<div class="history-trend-empty">${cleaned.length === 1 ? 'Это первая тренировка с таким результатом — график появится после следующей.' : 'Пока нет данных для графика.'}</div>`,
+            };
+        };
+
+        const buildExerciseCard = (exercise) => {
             const cardio = isCardioExercise(exercise);
-            const tonnagePoints = exercise.tonnage_series || [];
-            const e1rmPoints = exercise.e1rm_series || [];
             const bw = isBodyweight(exercise);
+            const targets = Array.isArray(exercise.muscle_targets) ? exercise.muscle_targets : [];
+            const zoneHtml = exerciseZonePreviewHtml(
+                { ...exercise, muscle_targets: targets },
+                meta,
+                { gender, className: 'history-exercise-card__zone-preview' },
+            );
+
+            const primaryGroups = [...new Set(targets.filter(t => (t.role || 'primary') === 'primary').map(t => t.muscle_group).filter(Boolean))];
+            const secondaryGroups = [...new Set(
+                targets.filter(t => t.role === 'secondary').map(t => t.muscle_group).filter(Boolean),
+            )].filter(group => !primaryGroups.includes(group));
+            const muscleParts = [];
+            if (primaryGroups.length) muscleParts.push(primaryGroups.map(groupLabel).join(' · '));
+            if (secondaryGroups.length) muscleParts.push(`синергисты: ${secondaryGroups.map(groupLabel).join(', ')}`);
+            const muscleSub = muscleParts.join(' · ');
+
             const seconds = Number(exercise.cardio_duration_seconds)
                 || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
             const meters = Number(exercise.cardio_distance_m)
                 || (exercise.sets || []).reduce((sum, s) => sum + (Number(s.distance_m) || 0), 0);
             const cardioHead = [seconds ? formatClock(seconds) : '', formatKm(meters)].filter(Boolean).join(' · ') || '—';
+
             const substitutedBy = exercise.substituted_by_id != null
-                ? (detail.exercises || []).find((item) => String(item.id) === String(exercise.substituted_by_id))
+                ? exercises.find((item) => String(item.id) === String(exercise.substituted_by_id))
                 : null;
             const substitutedFor = exercise.substituted_for_id != null
-                ? (detail.exercises || []).find((item) => String(item.id) === String(exercise.substituted_for_id))
+                ? exercises.find((item) => String(item.id) === String(exercise.substituted_for_id))
                 : null;
             const substitutionNote = substitutedBy
-                ? `<div class="text-[10px] font-semibold text-surface-500 dark:text-surface-400 mb-2">Заменено на «${this.escapeHtml(substitutedBy.name)}» после ${exercise.completed_sets} ${exercise.completed_sets === 1 ? 'подхода' : 'подходов'}</div>`
+                ? `<div class="history-exercise-card__note">Заменено на «${this.escapeHtml(substitutedBy.name)}» после ${exercise.completed_sets} ${exercise.completed_sets === 1 ? 'подхода' : 'подходов'}</div>`
                 : (substitutedFor
-                    ? `<div class="text-[10px] font-semibold text-surface-500 dark:text-surface-400 mb-2">Замена оставшихся подходов: «${this.escapeHtml(substitutedFor.name)}»</div>`
+                    ? `<div class="history-exercise-card__note">Замена оставшихся подходов: «${this.escapeHtml(substitutedFor.name)}»</div>`
                     : '');
+
+            const metricCells = cardio
+                ? [
+                    ['Подходы', `${exercise.completed_sets || 0}/${exercise.total_sets || 0}`],
+                    ['Время', seconds ? formatClock(seconds) : '—'],
+                    ['Дистанция', formatKm(meters) || '—'],
+                ]
+                : [
+                    ['Подходы', `${exercise.completed_sets || 0}/${exercise.total_sets || 0}`],
+                    ['Повторений', exercise.reps || 0],
+                    ['≈1 ПМ', formatE1RM(exercise)],
+                ];
+
+            let trendHtml = '';
+            if (!cardio && !bw) {
+                const tonnageTrend = trendSummary(exercise.tonnage_series, 'кг');
+                const e1rmTrend = trendSummary(exercise.e1rm_series, 'кг');
+                const e1rmHasChart = e1rmTrend.points.length >= 2;
+                const tonnageHasChart = tonnageTrend.points.length >= 2;
+                const bothHaveChart = e1rmHasChart && tonnageHasChart;
+                const hasAnySeries = e1rmTrend.points.length > 0 || tonnageTrend.points.length > 0;
+                let defaultKind = e1rmHasChart ? 'e1rm' : (tonnageHasChart ? 'tonnage' : (e1rmTrend.points.length ? 'e1rm' : 'tonnage'));
+                if (!hasAnySeries) {
+                    trendHtml = `
+                        <div class="history-exercise-trend history-exercise-trend--empty">
+                            <div class="history-exercise-trend__foot">
+                                <span class="history-exercise-trend__foot-text">Пока нет истории повторений</span>
+                                <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
+                                        class="history-exercise-trend__link">Вся динамика →</button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const activeTrend = defaultKind === 'e1rm' ? e1rmTrend : tonnageTrend;
+                    const tabData = (kind, trend) => {
+                        const foot = [
+                            trend.count ? `${trend.count} ${Utils.pluralize(trend.count, 'тренировка', 'тренировки', 'тренировок')}` : '',
+                            trend.range,
+                        ].filter(Boolean).join(' · ');
+                        return `data-current-value="${this.escapeHtml(trend.current ? `${fmtNumber(trend.current.value)} кг` : '—')}"
+                                data-delta-text="${this.escapeHtml(trend.deltaText)}"
+                                data-delta-dir="${this.escapeHtml(trend.deltaDir)}"
+                                data-trend-foot="${this.escapeHtml(foot)}"`;
+                    };
+                    const tabsHtml = bothHaveChart
+                        ? `<div class="history-exercise-trend__tabs" role="tablist" aria-label="Показатель динамики">
+                                <button type="button" role="tab" data-exercise-trend-tab="e1rm"
+                                        class="${defaultKind === 'e1rm' ? 'is-active' : ''}"
+                                        aria-selected="${defaultKind === 'e1rm' ? 'true' : 'false'}" ${tabData('e1rm', e1rmTrend)}>≈1 ПМ</button>
+                                <button type="button" role="tab" data-exercise-trend-tab="tonnage"
+                                        class="${defaultKind === 'tonnage' ? 'is-active' : ''}"
+                                        aria-selected="${defaultKind === 'tonnage' ? 'true' : 'false'}" ${tabData('tonnage', tonnageTrend)}>Тоннаж</button>
+                           </div>`
+                        : `<span class="history-exercise-trend__title">${defaultKind === 'e1rm' ? '≈1 ПМ' : 'Тоннаж'}</span>`;
+                    const deltaClass = activeTrend.deltaDir === 'up' ? 'is-up' : activeTrend.deltaDir === 'down' ? 'is-down' : 'is-flat';
+                    const footText = [
+                        activeTrend.count ? `${activeTrend.count} ${Utils.pluralize(activeTrend.count, 'тренировка', 'тренировки', 'тренировок')}` : '',
+                        activeTrend.range,
+                    ].filter(Boolean).join(' · ');
+                    trendHtml = `
+                        <div class="history-exercise-trend">
+                            <div class="history-exercise-trend__head">
+                                ${tabsHtml}
+                                <div class="history-exercise-trend__current">
+                                    <strong class="history-exercise-trend__value" data-exercise-trend-value>${activeTrend.current ? `${fmtNumber(activeTrend.current.value)} кг` : '—'}</strong>
+                                    <span class="history-exercise-trend__delta ${deltaClass}" data-exercise-trend-delta>${this.escapeHtml(activeTrend.deltaText)}</span>
+                                </div>
+                            </div>
+                            <div class="history-exercise-trend__panels">
+                                <div data-exercise-trend-panel="e1rm" ${defaultKind === 'e1rm' ? '' : 'hidden'}>${e1rmTrend.chart}</div>
+                                <div data-exercise-trend-panel="tonnage" ${defaultKind === 'tonnage' ? '' : 'hidden'}>${tonnageTrend.chart}</div>
+                            </div>
+                            <div class="history-exercise-trend__foot">
+                                <span class="history-exercise-trend__foot-text" data-exercise-trend-foot>${this.escapeHtml(footText)}</span>
+                                <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
+                                        class="history-exercise-trend__link">Вся динамика →</button>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+
+            const setRows = [...(exercise.sets || [])]
+                .sort((a, b) => a.set_number - b.set_number)
+                .map((set, setIndex, arr) => `
+                    <div class="history-set-row ${set.is_completed ? '' : 'is-skipped'}">
+                        <span class="history-set-row__num">${set.set_number}</span>
+                        <span class="history-set-row__load">${this.escapeHtml(formatSetLoad(set, exercise))}</span>
+                        ${set.rpe ? `<span class="history-set-row__rpe">RPE ${this.escapeHtml(set.rpe)}</span>` : ''}
+                    </div>
+                    ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
+                `).join('');
+
             return `
-                <div class="glass rounded-2xl p-4">
-                    <div class="flex items-start justify-between gap-3 mb-3">
-                        <h4 class="font-semibold text-sm min-w-0 flex-1 break-words" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
-                        <span class="text-sm font-bold ${cardio ? 'text-sky-600 dark:text-sky-300' : 'text-primary-600 dark:text-primary-400'} flex-shrink-0">${cardio ? cardioHead : formatTonnage(exercise)}</span>
+                <article class="glass history-exercise-card">
+                    <div class="history-exercise-card__head">
+                        ${zoneHtml ? `<div class="history-exercise-card__zone">${zoneHtml}</div>` : ''}
+                        <div class="history-exercise-card__title-wrap">
+                            <h4 class="history-exercise-card__title" title="${this.escapeHtml(exercise.name)}">${this.escapeHtml(exercise.name)}</h4>
+                            ${muscleSub ? `<p class="history-exercise-card__muscles" title="${this.escapeHtml(muscleSub)}">${this.escapeHtml(muscleSub)}</p>` : ''}
+                        </div>
+                        <span class="history-exercise-card__total ${cardio ? 'is-cardio' : ''}">${cardio ? cardioHead : formatTonnage(exercise)}</span>
                     </div>
                     ${substitutionNote}
 
-                    <div class="grid grid-cols-3 gap-2 text-center mb-3">
-                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
-                            <div class="text-[10px] text-surface-400">Подходы</div>
-                            <div class="text-sm font-bold">${exercise.completed_sets}/${exercise.total_sets}</div>
-                        </div>
-                        ${cardio ? `
-                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
-                            <div class="text-[10px] text-surface-400">Время</div>
-                            <div class="text-sm font-bold">${seconds ? formatClock(seconds) : '—'}</div>
-                        </div>
-                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
-                            <div class="text-[10px] text-surface-400">Дистанция</div>
-                            <div class="text-sm font-bold">${formatKm(meters) || '—'}</div>
-                        </div>` : `
-                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
-                            <div class="text-[10px] text-surface-400">Повторений</div>
-                            <div class="text-sm font-bold">${exercise.reps || 0}</div>
-                        </div>
-                        <div class="bg-surface-50 dark:bg-white/5 p-2 rounded-xl">
-                            <div class="text-[10px] text-surface-400">≈1 ПМ</div>
-                            <div class="text-sm font-bold">${formatE1RM(exercise)}</div>
-                        </div>`}
+                    <div class="history-exercise-card__metrics">
+                        ${metricCells.map(([label, value]) => `
+                            <div class="history-exercise-metric">
+                                <span class="history-exercise-metric__label">${label}</span>
+                                <strong class="history-exercise-metric__value">${this.escapeHtml(String(value))}</strong>
+                            </div>
+                        `).join('')}
                     </div>
 
-                    ${!cardio && !bw ? `
-                        <button type="button" data-action="view-exercise-progress" data-exercise-name="${this.escapeHtml(exercise.name)}"
-                                class="w-full py-2 glass rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 transition-colors flex items-center justify-center gap-1.5">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-                            Прогресс упражнения
-                        </button>
-                    ` : ''}
+                    ${trendHtml}
 
-                    ${!cardio ? `
-                    <div class="space-y-3">
-                        ${tonnagePoints.length > 0 ? Components.sparkline(tonnagePoints, 60, 'Тоннаж по упражнению (кг)') : ''}
-                        ${e1rmPoints.length > 0 ? Components.sparkline(e1rmPoints, 60, 'Оценка 1 ПМ (кг)') : ''}
-                    </div>` : ''}
-
-                    ${(exercise.sets || []).length > 0 ? `
-                        <div class="mt-3 space-y-1">
-                            ${[...(exercise.sets || [])].sort((a, b) => a.set_number - b.set_number).map((set, setIndex, arr) => `
-                                <div class="flex items-center gap-2 text-xs ${set.is_completed ? '' : 'text-surface-400'}">
-                                    <span class="w-5 text-center font-semibold">${set.set_number}</span>
-                                    <span class="font-mono ${set.is_completed ? '' : 'line-through'}">${formatSetLoad(set, exercise)}</span>
-                                    ${set.rpe ? `<span class="text-surface-400">RPE ${set.rpe}</span>` : ''}
-                                </div>
-                                ${set.rest_time_seconds != null && setIndex < arr.length - 1 ? this.renderRestTimeInline(set) : ''}
-                            `).join('')}
-                        </div>
-                    ` : ''}
-                </div>
+                    ${setRows ? `<div class="history-exercise-sets">${setRows}</div>` : ''}
+                </article>
             `;
-        }).join('');
+        };
+
+        const exerciseBlocks = exercises.map(buildExerciseCard).join('');
 
         const deletable = detail.status !== 'active' && !isNaN(parseInt(detail.id));
         const deleteButton = deletable
             ? `<button type="button" data-action="delete-session" data-session-id="${detail.id}"
-                    class="text-surface-400 hover:text-red-500 dark:text-surface-500 dark:hover:text-red-400 flex-shrink-0"
-                    aria-label="Удалить тренировку">🗑️</button>`
+                    class="history-delete-btn"
+                    aria-label="Удалить тренировку" title="Удалить тренировку">🗑️</button>`
             : '';
         if (subscreen) {
             const shell = container.closest('.workouts-page');
@@ -738,67 +1074,272 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
         }
 
         container.innerHTML = `
-            <div class="${subscreen ? '' : 'p-4'}">
+            <div class="history-detail ${subscreen ? '' : 'p-4'}">
                 ${subscreen ? '' : `
                 <div class="flex items-center gap-3 mb-4">
-                    <button data-action="history-detail-back" class="text-surface-500 hover:text-surface-900 text-lg">←</button>
+                    <button data-action="history-detail-back" class="text-surface-500 hover:text-surface-900 text-lg" aria-label="Назад">←</button>
                     <h2 class="text-xl font-bold truncate flex-1" title="${this.escapeHtml(detail.name || 'Тренировка')}">${this.escapeHtml(detail.name || 'Тренировка')}</h2>
                     ${deleteButton}
                 </div>
                 `}
 
-                <p class="text-xs text-surface-500 dark:text-surface-400 mb-4">
-                    ${detail.completed_at
-                        ? `${Utils.formatDate(detail.completed_at)} · ${Utils.formatTime(detail.completed_at)}`
-                        : 'Дата завершения не указана'}
-                    · ${statusLabel}
-                </p>
-
-                <div class="grid grid-cols-2 gap-2 mb-4">
-                    <div class="glass rounded-2xl p-3">
-                        <p class="text-xs text-surface-500 dark:text-surface-400">Тоннаж</p>
-                        <p class="text-2xl font-bold">${Math.round(metrics.tonnage_kg || 0)} кг</p>
-                        ${tonnageTrend}
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <p class="text-xs text-surface-500 dark:text-surface-400">Длительность</p>
-                        <p class="text-2xl font-bold">${Utils.formatDurationHuman(metrics.duration_seconds || 0)}</p>
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <p class="text-xs text-surface-500 dark:text-surface-400">Подходы</p>
-                        <p class="text-2xl font-bold">${metrics.completed_sets || 0}<span class="text-sm font-normal text-surface-400">/${metrics.total_sets || 0}</span></p>
-                    </div>
-                    <div class="glass rounded-2xl p-3">
-                        <p class="text-xs text-surface-500 dark:text-surface-400">Выполнено</p>
-                        <p class="text-2xl font-bold">${metrics.completion_percent || 0}%</p>
-                    </div>
+                <div class="history-detail__meta">
+                    <span class="history-detail__date">${detail.completed_at
+                        ? `${fmtLongDate(detail.completed_at)} · ${Utils.formatTime(detail.completed_at)}`
+                        : 'Дата завершения не указана'}</span>
+                    <span class="history-status ${statusClass}">${statusLabel}</span>
                 </div>
 
-                ${(metrics.cardio_duration_seconds || metrics.cardio_distance_m) ? `
-                    <div class="glass rounded-2xl p-3 mb-4 flex items-center justify-between gap-3">
-                        <div>
-                            <p class="text-xs text-surface-500 dark:text-surface-400">Кардио</p>
-                            <p class="text-lg font-bold text-sky-600 dark:text-sky-300">
-                                ${metrics.cardio_duration_seconds ? formatClock(metrics.cardio_duration_seconds) : '—'}
-                                ${metrics.cardio_distance_m ? ` · ${formatKm(metrics.cardio_distance_m)}` : ''}
-                            </p>
+                <section class="glass history-hero body-map" aria-labelledby="history-hero-title">
+                    <div class="history-hero__top">
+                        <div class="min-w-0">
+                            <p class="history-hero__eyebrow">Нагрузка мышц</p>
+                            <h2 id="history-hero-title" class="history-hero__title">Что проработали</h2>
                         </div>
-                        <span class="text-[11px] text-surface-400">${metrics.cardio_exercises_count || 0} упр.</span>
-                    </div>` : ''}
+                        <div class="history-toggle" role="group" aria-label="Вид тела">
+                            <button type="button" data-history-muscle-view="front" class="is-active" aria-pressed="true">Спереди</button>
+                            <button type="button" data-history-muscle-view="back" aria-pressed="false">Сзади</button>
+                        </div>
+                    </div>
+
+                    <div class="history-hero__grid">
+                        <div class="history-hero__map-col">
+                            <div id="session-muscle-map" class="history-hero__map"></div>
+                            ${hasStrengthLoad ? '' : `<p class="history-hero__map-note">${hasCardio ? 'Силовой нагрузки на мышцы нет — это кардио.' : 'Мышцы для этой тренировки не определены.'}</p>`}
+                        </div>
+                        <div class="history-hero__stats">
+                            <div class="history-hero__stat history-hero__stat--main">
+                                <span class="history-hero__stat-label">Тоннаж</span>
+                                <strong class="history-hero__stat-value">${tonnageLabel}</strong>
+                                ${tonnageDeltaHtml}
+                            </div>
+                            <div class="history-hero__stat">
+                                <span class="history-hero__stat-label">Время</span>
+                                <strong class="history-hero__stat-value ${durationLabel.length > 6 ? 'is-compact' : ''}">${durationLabel}</strong>
+                            </div>
+                            <div class="history-hero__stat">
+                                <span class="history-hero__stat-label">Подходы</span>
+                                <strong class="history-hero__stat-value">${setsDone}<small>/${setsTotal}</small></strong>
+                                <div class="history-hero__progress"><span style="width: ${completion}%"></span></div>
+                                <span class="history-hero__stat-hint">${completion}% выполнено</span>
+                            </div>
+                            ${hasCardio ? `
+                            <div class="history-hero__stat history-hero__stat--cardio">
+                                <span class="history-hero__stat-label">Кардио</span>
+                                <strong class="history-hero__stat-value">${cardioSeconds ? formatClock(cardioSeconds) : '—'}${cardioMeters ? ` · ${formatKm(cardioMeters)}` : ''}</strong>
+                                <span class="history-hero__stat-hint">${metrics.cardio_exercises_count || 0} упр.</span>
+                            </div>` : ''}
+                        </div>
+                    </div>
+
+                    ${muscleLegend}
+                    ${groupChips ? `<div class="history-hero__chips" aria-label="Нагруженные мышцы">${groupChips}</div>` : ''}
+                    <div id="session-muscle-selection" class="history-hero__selection" aria-live="polite" hidden></div>
+                </section>
 
                 <div id="ai-workout-detail"></div>
 
-                <h3 class="text-sm font-semibold text-surface-500 uppercase tracking-wider mb-3">
-                    Упражнения (${(detail.exercises || []).length})
-                </h3>
-                ${(detail.exercises || []).length === 0
-                    ? '<div class="text-center py-6 text-surface-400 text-sm">В тренировке нет упражнений</div>'
-                    : `<div class="space-y-3">${exerciseBlocks}</div>`}
+                <div class="history-detail__section-head">
+                    <h3 class="history-detail__section-title">Упражнения</h3>
+                    <span class="history-detail__section-count">${exercises.length}</span>
+                </div>
+                ${exercises.length === 0
+                    ? '<div class="history-empty history-empty--compact"><p class="history-empty__title">В тренировке нет упражнений</p></div>'
+                    : `<div class="history-exercise-list">${exerciseBlocks}</div>`}
             </div>
         `;
 
+        // ── Wire up the body map, chips and selection panel ─────────────────
+        const mapHost = container.querySelector('#session-muscle-map');
+        const selectionEl = container.querySelector('#session-muscle-selection');
+        const chipButtons = [...container.querySelectorAll('[data-history-muscle-group]')];
+        const viewButtons = [...container.querySelectorAll('[data-history-muscle-view]')];
+        let selected = { group: null, region: null };
+
+        const syncChips = () => {
+            chipButtons.forEach(chip => {
+                const active = chip.dataset.historyMuscleGroup === selected.group && !selected.region;
+                chip.classList.toggle('is-active', active);
+                chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        };
+
+        const syncViewButtons = () => {
+            const view = this._historyDetailMap?.getView?.() || 'front';
+            viewButtons.forEach(btn => {
+                const active = btn.dataset.historyMuscleView === view;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        };
+
+        const hideSelection = () => {
+            selected = { group: null, region: null };
+            syncChips();
+            if (selectionEl) {
+                selectionEl.hidden = true;
+                selectionEl.innerHTML = '';
+            }
+        };
+
+        const roleBreakdown = (acc) => {
+            const primary = Number(acc?.primary_sets) || 0;
+            const secondary = Number(acc?.secondary_sets) || 0;
+            const parts = [];
+            if (primary > 0) parts.push(`${fmtNumber(primary)} осн.`);
+            if (secondary > 0) parts.push(`${fmtNumber(secondary)} всп.`);
+            return parts.join(' + ');
+        };
+
+        const showSelection = (group, region = null) => {
+            if (!selectionEl || !group) return;
+            const groupData = muscleLoad.groups?.[group] || {};
+            const regionData = region ? (muscleLoad.regions?.[region] || {}) : null;
+            let title = groupLabel(group);
+            let badge = '';
+            let metaLine = '';
+            let contributing = [];
+
+            if (region) {
+                title = regionLabel(region);
+                if (Number(regionData?.stimulus_sets) > 0) {
+                    badge = `${fmtNumber(regionData.stimulus_sets)} подх. стимула`;
+                    metaLine = roleBreakdown(regionData);
+                    contributing = groupData.exercises || [];
+                } else if (Number(groupData.stimulus_sets) > 0) {
+                    badge = 'Нет прямой нагрузки';
+                    metaLine = `Область отдельно не указана; группа «${groupLabel(group)}»: ${fmtNumber(groupData.stimulus_sets)} подх. стимула`;
+                    contributing = groupData.exercises || [];
+                } else {
+                    badge = 'Не нагружалась';
+                    metaLine = 'В этой тренировке мышца не участвовала.';
+                }
+            } else {
+                if (Number(groupData.stimulus_sets) > 0) {
+                    badge = `${fmtNumber(groupData.stimulus_sets)} подх. стимула`;
+                    metaLine = roleBreakdown(groupData);
+                    contributing = groupData.exercises || [];
+                } else {
+                    badge = 'Не нагружалась';
+                    metaLine = 'В этой тренировке группа не участвовала.';
+                }
+            }
+
+            selectionEl.hidden = false;
+            selectionEl.innerHTML = `
+                <div class="history-hero__selection-head">
+                    <strong class="history-hero__selection-title">${this.escapeHtml(title)}</strong>
+                    <span class="history-hero__selection-badge">${this.escapeHtml(badge)}</span>
+                </div>
+                ${metaLine ? `<p class="history-hero__selection-meta">${this.escapeHtml(metaLine)}</p>` : ''}
+                ${contributing.length ? `
+                    <div class="history-hero__selection-exercises">
+                        ${contributing.map(ex => `
+                            <span class="history-hero__selection-ex">
+                                ${this.escapeHtml(ex.name)}
+                                <em>${fmtNumber(ex.sets)} подх.${ex.role === 'secondary' ? ' · вспом.' : ''}</em>
+                            </span>
+                        `).join('')}
+                    </div>` : ''}
+            `;
+        };
+
+        const bindChipEvents = () => {
+            chipButtons.forEach(chip => {
+                chip.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const group = chip.dataset.historyMuscleGroup;
+                    if (!group) return;
+                    if (selected.group === group && !selected.region) {
+                        hideSelection();
+                        await this._historyDetailMap?.select?.({ group: null, region: null });
+                        return;
+                    }
+                    selected = { group, region: null };
+                    syncChips();
+                    showSelection(group, null);
+                    if (this._historyDetailMap) {
+                        await this._historyDetailMap.select({ group });
+                        syncViewButtons();
+                    }
+                });
+            });
+        };
+
+        const mapBindings = Object.keys(meta.svg_region_bindings || {}).length > 0;
+        if (mapHost && mapBindings) {
+            const map = createBodyMap(mapHost, {
+                meta,
+                view: 'front',
+                mode: 'load',
+                intent: 'explore',
+                gender,
+                onSelect: (payload) => {
+                    if (!payload?.group) return;
+                    selected = { group: payload.group || null, region: payload.region || null };
+                    syncChips();
+                    showSelection(selected.group, selected.region);
+                },
+            });
+            // Only regions with their own stimulus are passed explicitly; the
+            // rest fall back to the parent group's level in bodyMap.js so a
+            // group-level exercise still colours the whole muscle group.
+            const mapRegions = Object.fromEntries(
+                Object.entries(muscleLoad.regions || {}).filter(([, data]) => Number(data?.load_level) > 0),
+            );
+            map.setMetrics(muscleLoad.groups || {}, mapRegions, muscleLoad.cardio || {});
+            this._historyDetailMap = map;
+
+            viewButtons.forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const next = btn.dataset.historyMuscleView === 'back' ? 'back' : 'front';
+                    if (map.getView() === next) return;
+                    hideSelection();
+                    await map.setView(next);
+                    await map.select({ group: null, region: null });
+                    syncViewButtons();
+                });
+            });
+        } else if (mapHost) {
+            mapHost.innerHTML = '<div class="history-hero__map-unavailable">Карта мышц временно недоступна</div>';
+            viewButtons.forEach(btn => { btn.disabled = true; });
+        }
+        bindChipEvents();
+
+        // ── Trend tabs per exercise ─────────────────────────────────────────
+        container.querySelectorAll('.history-exercise-trend').forEach(trend => {
+            const tabs = [...trend.querySelectorAll('[data-exercise-trend-tab]')];
+            if (tabs.length < 2) return;
+            tabs.forEach(tab => {
+                tab.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const kind = tab.dataset.exerciseTrendTab;
+                    tabs.forEach(item => {
+                        const active = item === tab;
+                        item.classList.toggle('is-active', active);
+                        item.setAttribute('aria-selected', active ? 'true' : 'false');
+                    });
+                    trend.querySelectorAll('[data-exercise-trend-panel]').forEach(panel => {
+                        panel.hidden = panel.dataset.exerciseTrendPanel !== kind;
+                    });
+                    const valueEl = trend.querySelector('[data-exercise-trend-value]');
+                    const deltaEl = trend.querySelector('[data-exercise-trend-delta]');
+                    const footEl = trend.querySelector('[data-exercise-trend-foot]');
+                    if (valueEl) valueEl.textContent = tab.dataset.currentValue || '—';
+                    if (deltaEl) {
+                        deltaEl.textContent = tab.dataset.deltaText || '';
+                        const dir = tab.dataset.deltaDir || 'flat';
+                        deltaEl.className = `history-exercise-trend__delta ${dir === 'up' ? 'is-up' : dir === 'down' ? 'is-down' : 'is-flat'}`;
+                    }
+                    if (footEl) footEl.textContent = tab.dataset.trendFoot || '';
+                });
+            });
+        });
+
         container.querySelector('[data-action="history-detail-back"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
+            this.destroyHistoryDetailMap?.();
             if (app.openWorkoutRoute) {
                 app.openWorkoutRoute({ view: 'history' });
                 return;
@@ -812,6 +1353,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const exerciseName = e.currentTarget.dataset.exerciseName;
+                this.destroyHistoryDetailMap?.();
                 if (app.openWorkoutRoute) {
                     app.openWorkoutRoute({ view: 'exercise', exercise: exerciseName });
                     return;
@@ -820,31 +1362,28 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             });
         });
 
-        // Soft-delete a completed/cancelled session: confirm, call the delete
-        // endpoint, drop any locally cached AI verdict, and jump back to the
-        // list so statistics update on the next load. Offline deletes are not
-        // queued (they are destructive reads of sets the server must remove);
-        // the user is told to retry when back online.
+        // Soft-delete a completed/cancelled session.
         const deleteScope = subscreen ? (container.closest('.workouts-page') || container) : container;
         const deleteBtn = deleteScope.querySelector('[data-action="delete-session"]');
         if (deleteBtn) {
             deleteBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                const sessionId = parseInt(e.currentTarget.dataset.sessionId, 10);
-                if (isNaN(sessionId)) return;
+                const parsedId = parseInt(e.currentTarget.dataset.sessionId, 10);
+                if (isNaN(parsedId)) return;
                 if (!await Components.confirmModal({
                     title: 'Удалить тренировку?',
-                    message: `Эта тренировка будет удалена безвозвратно: её упражнения, подходы и ИИ-разбор исчезнут.`,
+                    message: 'Эта тренировка будет удалена безвозвратно: её упражнения, подходы и ИИ-разбор исчезнут.',
                     confirmText: 'Удалить',
                     confirmClass: 'bg-red-600 hover:bg-red-700 text-white shadow-md',
-                    cancelText: 'Назад'
+                    cancelText: 'Назад',
                 })) return;
                 try {
-                    await API.delete(`/workouts/sessions/${sessionId}`, app.state.tokens.access);
-                    this.forgetAiPlan(sessionId);
-                    this.forgetAiAnalysis(sessionId);
-                    this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
+                    await API.delete(`/workouts/sessions/${parsedId}`, app.state.tokens.access);
+                    this.forgetAiPlan(parsedId);
+                    this.forgetAiAnalysis(parsedId);
+                    this.recentSessions = (this.recentSessions || []).filter(s => s.id !== parsedId);
                     app.showToast('Тренировка удалена', 'info');
+                    this.destroyHistoryDetailMap?.();
                     if (app.openWorkoutRoute) {
                         app.openWorkoutRoute({ view: 'history' });
                         return;
@@ -855,12 +1394,11 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
                 } catch (err) {
                     console.error('[Workouts] Delete session failed:', err);
                     if (err?.offlineQueued) {
-                        // DELETE was queued by the API layer and will run when
-                        // the connection returns; reflect it locally now.
-                        this.forgetAiPlan(sessionId);
-                        this.forgetAiAnalysis(sessionId);
-                        this.recentSessions = (this.recentSessions || []).filter(s => s.id !== sessionId);
+                        this.forgetAiPlan(parsedId);
+                        this.forgetAiAnalysis(parsedId);
+                        this.recentSessions = (this.recentSessions || []).filter(s => s.id !== parsedId);
                         app.showToast('Удаление сохранено локально и выполнится при появлении связи', 'info');
+                        this.destroyHistoryDetailMap?.();
                         if (app.openWorkoutRoute) {
                             app.openWorkoutRoute({ view: 'history' });
                             return;
@@ -875,9 +1413,7 @@ renderHistoryList(container, app, historyState, failed, summaryHtml = '', embedd
             });
         }
 
-        // The verdict is a separate read from the session detail (it has its own
-        // quota and its own empty state), so the screen renders first and the card
-        // lands in its slot without the detail waiting on it.
+        // The verdict is a separate read from the session detail.
         await this.mountAiDetailCard(container, app, detail.id);
     },
 

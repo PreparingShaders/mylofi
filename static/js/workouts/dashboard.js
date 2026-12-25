@@ -21,6 +21,7 @@ export const dashboardMethods = {
                 return this.renderTemplatesScreen(container, app);
             case 'history':
             case 'history-detail':
+            case 'history-stats':
                 this.destroyHome?.();
                 return this.renderHistory(container, app);
             case 'records':

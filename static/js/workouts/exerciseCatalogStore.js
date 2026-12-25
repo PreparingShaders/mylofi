@@ -11,6 +11,43 @@ import { DB } from '../db.js';
 
 const MEMORY_TTL_MS = 30_000;
 
+function normalizeCatalogName(name) {
+    return String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/\s+/g, ' ');
+}
+
+function modeTypesOf(exercise) {
+    const types = Array.isArray(exercise?.exercise_types) && exercise.exercise_types.length
+        ? exercise.exercise_types
+        : [exercise?.exercise_type || 'weight_reps'];
+    return types.map((type) => String(type || 'weight_reps'));
+}
+
+// A hybrid catalog row (e.g. Гребной тренажёр) owns both of its load modes.
+// Older cached catalogs may still contain the legacy personal strength clone
+// next to it; hide that duplicate in the UI without touching stored history.
+export function dedupeCatalogExercises(exercises) {
+    const list = Array.isArray(exercises) ? exercises : [];
+    const owners = new Map();
+    for (const exercise of list) {
+        const types = modeTypesOf(exercise);
+        if (types.length > 1) {
+            const key = normalizeCatalogName(exercise?.name);
+            if (key && !owners.has(key)) owners.set(key, exercise);
+        }
+    }
+    if (!owners.size) return list;
+    return list.filter((exercise) => {
+        const owner = owners.get(normalizeCatalogName(exercise?.name));
+        if (!owner || owner === exercise) return true;
+        const ownerTypes = modeTypesOf(owner);
+        return !modeTypesOf(exercise).some((type) => ownerTypes.includes(type));
+    });
+}
+
 let memoryEntry = null;
 let inflightPromise = null;
 let generation = 0;
@@ -40,7 +77,7 @@ export const ExerciseCatalogStore = {
                 ]);
                 const value = {
                     meta: meta || {},
-                    exercises: Array.isArray(exercises) ? exercises : [],
+                    exercises: dedupeCatalogExercises(Array.isArray(exercises) ? exercises : []),
                     fromCache: false,
                 };
                 if (tokenGeneration === generation) {
@@ -63,7 +100,7 @@ export const ExerciseCatalogStore = {
                     if (cachedExercises?.length) {
                         return {
                             meta: cachedMeta || { muscle_groups: {}, muscle_group_order: [], equipment: {} },
-                            exercises: cachedExercises,
+                            exercises: dedupeCatalogExercises(cachedExercises),
                             fromCache: true,
                         };
                     }

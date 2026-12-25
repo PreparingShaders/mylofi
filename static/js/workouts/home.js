@@ -39,6 +39,7 @@ export const homeMethods = {
         this._homeRun = (this._homeRun || 0) + 1;
         this._homePeriodRun = (this._homePeriodRun || 0) + 1;
         this.destroyMuscleHero?.();
+        this.destroyHistoryDetailMap?.();
         this.stopProgramWatch?.();
         this.stopHomeProgramWatch?.();
     },

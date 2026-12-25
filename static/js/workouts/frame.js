@@ -6,7 +6,7 @@
  * Methods are mixed into the `Workouts` singleton, so the buttons can call
  * `app.openWorkoutRoute()` without importing the App module.
  */
-const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'records', 'exercise', 'program'];
+const ROUTE_VIEWS = ['home', 'templates', 'template', 'history', 'history-detail', 'history-stats', 'records', 'exercise', 'program'];
 
 export const frameMethods = {
     route: { view: 'home', id: null, exercise: null, scrollTo: null },
@@ -41,6 +41,10 @@ export const frameMethods = {
         }
 
         // Canonicalise shorthand combinations.
+        if (view === 'history' && id === 'stats') {
+            view = 'history-stats';
+            id = null;
+        }
         if (view === 'templates' && id != null) view = 'template';
         if (view === 'history' && id != null) view = 'history-detail';
         if (view === 'exercise') {
@@ -85,6 +89,7 @@ export const frameMethods = {
         // Drop any previous explorer map instance/listeners before replacing DOM.
         this.destroyHome?.();
         this.destroyMuscleHero?.();
+        this.destroyHistoryDetailMap?.();
         container.innerHTML = `
             <div class="workouts-page workouts-subscreen">
                 <div class="workouts-subscreen-head">

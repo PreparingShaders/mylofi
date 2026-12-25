@@ -954,6 +954,7 @@ class AddExerciseToSessionRequest(BaseModel):
     superset_group: Optional[str] = Field(None, max_length=8)
     target_duration_seconds: Optional[int] = Field(None, ge=0, le=86_400)
     target_distance_m: Optional[float] = Field(None, ge=0, le=1_000_000)
+    exercise_type: Optional[str] = Field(None, max_length=32)
 
 
 class ReplaceExerciseRequest(BaseModel):
@@ -961,6 +962,8 @@ class ReplaceExerciseRequest(BaseModel):
 
     catalog_id: int = Field(gt=0)
     client_request_id: Optional[str] = Field(None, max_length=64)
+    # Explicit mode for hybrid rows (e.g. a rowing machine logged as strength).
+    exercise_type: Optional[str] = Field(None, max_length=32)
 
 
 class WorkoutSessionExerciseBase(BaseModel):
@@ -1119,6 +1122,14 @@ class ExerciseMuscleTargetResponse(BaseModel):
     role: str
 
 
+class ExerciseModeResponse(BaseModel):
+    """One selectable load mode of a catalog exercise (strength / cardio)."""
+
+    exercise_type: str
+    label: str
+    muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
+
+
 def _validate_target_list(targets: List[ExerciseMuscleTargetIn], *, muscle_group: Optional[str] = None) -> None:
     """Duplicate and minimum-role checks shared by create/update schemas."""
     seen = set()
@@ -1156,8 +1167,24 @@ class ExerciseCatalogResponse(BaseModel):
     exercise_type: str
     description: Optional[str] = None
     muscle_targets: List[ExerciseMuscleTargetResponse] = Field(default_factory=list)
+    # Every load mode this row supports. A rowing machine lists both its
+    # cardio type and weight_reps; an ordinary row lists only its own type.
+    exercise_types: List[str] = Field(default_factory=list)
+    load_modes: List[ExerciseModeResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def populate_load_modes(self):
+        from app.services import exercise_modes
+
+        self.exercise_types = list(exercise_modes.available_exercise_types(self))
+        if not self.load_modes:
+            self.load_modes = [
+                ExerciseModeResponse(**mode)
+                for mode in exercise_modes.load_modes_for_row(self)
+            ]
+        return self
 
 
 class ExerciseCatalogCreate(BaseModel):

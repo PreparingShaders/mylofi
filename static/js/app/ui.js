@@ -142,6 +142,8 @@ export const uiMethods = {
                 return `workouts/templates/${encodeURIComponent(normalized.id ?? '')}`;
             case 'history':
                 return 'workouts/history';
+            case 'history-stats':
+                return 'workouts/history/stats';
             case 'history-detail':
                 return `workouts/history/${encodeURIComponent(normalized.id ?? '')}`;
             case 'records':
@@ -169,6 +171,7 @@ export const uiMethods = {
             return { route: a != null ? { view: 'program', id: a } : { view: 'program' } };
         }
         if (section === 'history') {
+            if (a === 'stats') return { route: { view: 'history-stats' } };
             return { route: a != null ? { view: 'history-detail', id: a } : { view: 'history' } };
         }
         if (section === 'records') {

@@ -43,8 +43,26 @@ const DRUM_TENTHS_MAX = 9;
 export const DRUM_TENTHS = Array.from({ length: DRUM_TENTHS_MAX + 1 }, (_, i) => i);
 export const DRUM_WEIGHT_MAX_TENTHS = DRUM_WEIGHT_MAX * 10 + DRUM_TENTHS_MAX;
 export const DRUM_REPS_MAX = 50;
-export const DRUM_PRESETS = [1, 2.5, 5];
+// Symmetric quick adjustments: decrements mirror the increments so a mistyped
+// or over-scrolled weight can be corrected without dragging the whole drum.
+export const DRUM_PRESETS = [-5, -2.5, -1, 1, 2.5, 5];
 export const SET_SAVED_FLASH_MS = 1000;
+
+/** Apply one preset (kg, may be negative) to a weight stored in tenths. */
+export function applyDrumWeightDeltaTenths(currentTenths, deltaKg) {
+    const current = Math.min(DRUM_WEIGHT_MAX_TENTHS, Math.max(0, Math.round(Number(currentTenths) || 0)));
+    const step = Math.round(Number(deltaKg) * 10);
+    if (!Number.isFinite(step) || step === 0) return current;
+    return Math.min(DRUM_WEIGHT_MAX_TENTHS, Math.max(0, current + step));
+}
+
+/** Human label for a quick-adjust button: \"+2,5\", \"−1\", \"+5\". */
+export function formatDrumPresetLabel(deltaKg) {
+    const value = Number(deltaKg) || 0;
+    const sign = value < 0 ? '\u2212' : '+';
+    const text = String(Math.abs(value)).replace('.', ',');
+    return `${sign}${text}`;
+}
 export const SET_ADVANCE_DELAY_MS = 350;
 export const CAROUSEL_GAP_PX = 16;
 // Icon-only split action next to "Начать тренировку": the label lives in the

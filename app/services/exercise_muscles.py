@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import ExerciseCatalog, ExerciseMuscleTarget
+from app.services import exercise_modes
 from app.services.muscle_map import MUSCLE_REGIONS, is_body_group, normalize_region_key
 
 SNAPSHOT_VERSION = 1
@@ -257,20 +258,38 @@ async def resolve_session_catalog_row(
     return match
 
 
-def snapshot_for_catalog_row(row: ExerciseCatalog | None) -> Optional[str]:
+def snapshot_for_catalog_row(
+    row: ExerciseCatalog | None,
+    exercise_type: Optional[str] = None,
+) -> Optional[str]:
     if row is None:
         return None
-    return serialize_targets_json(targets_from_orm(row))
+    targets = exercise_modes.mode_targets_for_row(row, exercise_type)
+    return serialize_targets_json(targets)
 
 
-def assign_session_snapshot(exercise, row: ExerciseCatalog | None) -> None:
-    """Apply the server-owned catalog link and immutable target snapshot."""
+def assign_session_snapshot(
+    exercise,
+    row: ExerciseCatalog | None,
+    exercise_type: Optional[str] = None,
+) -> None:
+    """Apply the server-owned catalog link and immutable target snapshot.
+
+    ``exercise_type`` is the mode the exercise is actually logged in: a hybrid
+    rowing-machine row logged as strength snapshots the machine's strength
+    targets, while its cardio mode keeps an empty target snapshot.
+    """
     if row is None:
         exercise.catalog_id = None
         exercise.muscle_targets_json = None
         return
     exercise.catalog_id = row.id
-    exercise.muscle_targets_json = snapshot_for_catalog_row(row)
+    effective_type = (
+        exercise_type
+        or getattr(exercise, "exercise_type", None)
+        or getattr(row, "exercise_type", None)
+    )
+    exercise.muscle_targets_json = snapshot_for_catalog_row(row, effective_type)
 
 
 # ---------------------------------------------------------------------------

@@ -270,6 +270,10 @@ export const timerMethods = {
 
         const bar = document.getElementById('workout-rest-bar');
         if (bar) this.updateRestBarDom(bar, vm);
+        // The bar is fixed above the bottom nav; reserve matching space at the
+        // end of the workout container in the same frame so the lower set rows
+        // stay reachable by vertical scroll instead of hiding under the bar.
+        requestAnimationFrame(() => this.syncRestBarClearance());
 
         document.querySelectorAll('#workout-container .workout-card[data-exercise-id]').forEach((card) => {
             const exId = card.dataset.exerciseId;
@@ -285,6 +289,41 @@ export const timerMethods = {
         document.querySelectorAll('[data-rest-config-trigger]').forEach((btn) => {
             const exId = btn.dataset.exId;
             btn.classList.toggle('is-timer-running', this.isRestTimerActiveFor(exId));
+        });
+    },
+
+    // Height of the fixed rest bar (0 when hidden) -> bottom clearance on the
+    // workout container. Without this the last sets sit underneath the bar
+    // and cannot be scrolled out from under it.
+    syncRestBarClearance() {
+        const container = document.getElementById('workout-container');
+        if (!container) return;
+        const bar = document.getElementById('workout-rest-bar');
+        const visible = Boolean(bar) && !bar.classList.contains('is-hidden');
+        const height = visible ? Math.ceil(bar.getBoundingClientRect().height) : 0;
+        container.style.setProperty('--rest-bar-clearance', height > 0 ? `${height + 16}px` : '0px');
+    },
+
+    // Gently scroll the page so a set row that would land behind the pinned
+    // rest bar stays tappable (used after completing a set / inserting one).
+    revealAboveRestBar(element) {
+        if (!element) return;
+        const bar = document.getElementById('workout-rest-bar');
+        const scroller = document.getElementById('page-content');
+        if (!bar || !scroller || bar.classList.contains('is-hidden')) return;
+        requestAnimationFrame(() => {
+            if (!document.body.contains(element)) return;
+            this.syncRestBarClearance();
+            const barRect = bar.getBoundingClientRect();
+            const rect = element.getBoundingClientRect();
+            const gap = 12;
+            const visibleBottom = barRect.top - gap;
+            if (rect.bottom > visibleBottom) {
+                const delta = Math.min(rect.bottom - visibleBottom, Math.max(0, rect.top - 12));
+                if (delta > 0) scroller.scrollBy({ top: delta, behavior: 'smooth' });
+            } else if (rect.top < 8) {
+                scroller.scrollBy({ top: rect.top - 8, behavior: 'auto' });
+            }
         });
     },
 

@@ -488,3 +488,54 @@ async def test_api_endpoint_returns_all_groups_regions_and_meta(db_session, norm
     assert meta["svg_region_bindings"]
     assert meta["registry_version"] == 2
     assert meta["body_muscle_groups"] == list(BODY_MUSCLE_GROUPS)
+
+
+@pytest.mark.asyncio
+async def test_session_detail_includes_muscle_load_and_exercise_targets(
+    db_session, normal_user, bench_exercise_factory
+):
+    from app.services.workout import get_workout_session_detail
+
+    bench = await bench_exercise_factory(db_session)
+    session = await _session(
+        db_session,
+        normal_user.id,
+        NOW,
+        [
+            {"ex": bench, "sets": 4},
+        ],
+    )
+    # Warmup and unchecked sets must not count towards the per-session map.
+    unmapped_name = _name("Unmapped mystery")
+    warmup_session = await _session(
+        db_session,
+        normal_user.id,
+        NOW - timedelta(days=1),
+        [
+            {"ex": bench, "sets": 3, "warmup": True},
+            {"ex": bench, "sets": 2, "is_completed": False},
+            {"name": unmapped_name, "sets": 2, "snapshot": None, "catalog_id": None},
+        ],
+        snapshot_mode=False,
+    )
+
+    detail = await get_workout_session_detail(db_session, normal_user.id, session.id)
+    assert detail["muscle_load"]["groups"]["chest"]["stimulus_sets"] == 4
+    assert detail["muscle_load"]["groups"]["shoulders"]["stimulus_sets"] == 2
+    assert detail["muscle_load"]["groups"]["triceps"]["stimulus_sets"] == 2
+    assert detail["muscle_load"]["groups"]["chest"]["load_level"] == 1
+    assert detail["muscle_load"]["regions"]["deltoid_anterior"]["stimulus_sets"] == 2
+    chest_exercises = detail["muscle_load"]["groups"]["chest"]["exercises"]
+    assert chest_exercises == [
+        {"id": detail["exercises"][0]["id"], "name": bench.name, "sets": 4, "role": "primary"}
+    ]
+    targets = detail["exercises"][0]["muscle_targets"]
+    assert {"muscle_group": "chest", "region": "chest_sternocostal", "role": "primary"} in targets
+    assert detail["exercises"][0]["muscle_mapping_source"] == "snapshot"
+
+    # The second session only holds excluded sets, so its load stays at zero.
+    other = await get_workout_session_detail(db_session, normal_user.id, warmup_session.id)
+    assert other["muscle_load"]["groups"]["chest"]["stimulus_sets"] == 0
+    assert other["muscle_load"]["mapped_sets"] == 0
+    assert other["muscle_load"]["unmapped_sets"] == 2
+    assert unmapped_name in other["muscle_load"]["unmapped_exercises"]
