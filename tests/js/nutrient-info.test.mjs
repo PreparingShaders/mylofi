@@ -59,3 +59,14 @@ test('unknown nutrient key produces no tooltip markup', () => {
     assert.equal(mixed.nutrientInfoHtml('unknown'), '');
     assert.equal(mixed.nutrientInfoButton('unknown'), '');
 });
+
+test('extra nutrient footer keeps all three columns stable when a value is zero', () => {
+    const extras = mixed.nutritionExtraMetrics(
+        { fiber: 8, sugar: 0, sodium: 350 },
+        { target_calories: 3300, target_fiber_g: 46, target_sugar_g: 82, target_sodium_mg: 2000 },
+    );
+    assert.match(extras, /data-nutrient-info="fiber"/);
+    assert.match(extras, /data-nutrient-info="sugar"/);
+    assert.match(extras, /data-nutrient-info="sodium"/);
+    assert.equal((extras.match(/class="nutrition-extras__item"/g) || []).length, 3);
+});

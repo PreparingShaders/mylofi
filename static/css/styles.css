@@ -25125,3 +25125,204 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .progress-tab-panel > .glass.progress-card + .progress-block,
 .progress-tab-panel > .progress-block + .progress-card { margin-top: 0; }
+
+/* ============================================================================
+   Nutrition «Добавить приём пищи» CTA: same rounded tactile form and lighting
+   as the workout launch button, in the violet palette.
+   ============================================================================ */
+.meal-add-pill {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 56px;
+    padding: 0 20px;
+    border-radius: 19px;
+    border: 0;
+    font-size: 15.5px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: #1e1b4b;
+    background: linear-gradient(135deg, #ede9fe 0%, #c4b5fd 36%, #a78bfa 70%, #8b5cf6 100%);
+    background-size: 100% 100%;
+    box-shadow:
+        0 16px 32px -12px rgba(124, 58, 237, 0.7),
+        0 6px 14px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.62),
+        inset 0 -2px 0 rgba(76, 29, 149, 0.34);
+    transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    animation: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.meal-add-pill::after {
+    content: '';
+    position: absolute;
+    inset: 1px 1px auto;
+    height: 46%;
+    border-radius: inherit;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0));
+    pointer-events: none;
+    z-index: 0;
+}
+.meal-add-pill > * { position: relative; z-index: 1; }
+.meal-add-pill svg { width: 20px; height: 20px; flex-shrink: 0; }
+.meal-add-pill:hover {
+    animation: none;
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+    box-shadow:
+        0 18px 36px -12px rgba(124, 58, 237, 0.75),
+        0 8px 16px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.66),
+        inset 0 -2px 0 rgba(76, 29, 149, 0.34);
+}
+.meal-add-pill:active {
+    transform: translateY(0) scale(0.985);
+    box-shadow:
+        0 8px 18px -10px rgba(124, 58, 237, 0.65),
+        0 2px 6px -3px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.5),
+        inset 0 -1px 0 rgba(76, 29, 149, 0.3);
+}
+.meal-add-pill:focus-visible {
+    outline: none;
+    box-shadow:
+        0 16px 32px -12px rgba(124, 58, 237, 0.7),
+        0 6px 14px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.62),
+        0 0 0 3px rgba(167, 139, 250, 0.45);
+}
+.dark .meal-add-pill,
+.dark .meal-add-pill:hover {
+    color: #1e1b4b;
+    background: linear-gradient(135deg, #ede9fe 0%, #c4b5fd 36%, #a78bfa 70%, #8b5cf6 100%);
+    background-size: 100% 100%;
+}
+.dark .meal-add-pill {
+    box-shadow:
+        0 16px 34px -10px rgba(109, 40, 217, 0.72),
+        0 6px 14px -6px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.62),
+        inset 0 -2px 0 rgba(76, 29, 149, 0.36);
+}
+.dark .meal-add-pill:hover {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+    box-shadow:
+        0 18px 38px -10px rgba(109, 40, 217, 0.78),
+        0 8px 16px -6px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.66),
+        inset 0 -2px 0 rgba(76, 29, 149, 0.36);
+}
+.dark .meal-add-pill:active {
+    transform: translateY(0) scale(0.985);
+    box-shadow:
+        0 8px 18px -10px rgba(109, 40, 217, 0.65),
+        0 2px 6px -3px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.5),
+        inset 0 -1px 0 rgba(76, 29, 149, 0.3);
+}
+.meal-add-pill:disabled,
+.meal-add-pill[disabled],
+.dark .meal-add-pill:disabled,
+.dark .meal-add-pill[disabled] {
+    opacity: 0.55;
+    color: #4c1d95;
+    background: linear-gradient(135deg, rgba(237, 233, 254, 0.7) 0%, rgba(196, 181, 253, 0.55) 60%, rgba(167, 139, 250, 0.45) 100%);
+    box-shadow: none;
+    animation: none;
+    transform: none;
+    cursor: not-allowed;
+}
+
+/* Nutrition dashboard tile sits directly on the page: no glass card frame,
+   border, shadow or backdrop; the ring and its reference nutrients stay on
+   the page ambience, with only the soft status aura behind them. */
+.nutrition-page .nutrition-dashboard.glass,
+.dark .nutrition-page .nutrition-dashboard.glass {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 0;
+}
+.nutrition-page .nutrition-dashboard.glass {
+    padding: 4px 0 2px;
+}
+.nutrition-page .nutrition-dashboard::before {
+    inset: -10px 0 -8px;
+    opacity: 0.55;
+}
+.nutrition-page .nutrition-dashboard .nutrition-extras {
+    margin-top: 10px;
+    padding-top: 9px;
+}
+
+/* Deeper, saturated violet CTA while keeping the launch-button shape. */
+.meal-add-pill,
+.dark .meal-add-pill,
+.dark .meal-add-pill:hover {
+    color: #faf5ff;
+    background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 34%, #6d28d9 68%, #4c1d95 100%);
+    background-size: 100% 100%;
+}
+.meal-add-pill {
+    box-shadow:
+        0 16px 32px -12px rgba(109, 40, 217, 0.72),
+        0 6px 14px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
+}
+.dark .meal-add-pill {
+    box-shadow:
+        0 16px 34px -10px rgba(91, 33, 182, 0.78),
+        0 6px 14px -6px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
+}
+.meal-add-pill:hover {
+    filter: brightness(1.06);
+    box-shadow:
+        0 18px 36px -12px rgba(109, 40, 217, 0.8),
+        0 8px 16px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.46),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
+}
+.dark .meal-add-pill:hover {
+    filter: brightness(1.06);
+    box-shadow:
+        0 18px 38px -10px rgba(91, 33, 182, 0.85),
+        0 8px 16px -6px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.46),
+        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
+}
+.meal-add-pill:active,
+.dark .meal-add-pill:active {
+    transform: translateY(0) scale(0.985);
+    box-shadow:
+        0 8px 18px -10px rgba(91, 33, 182, 0.7),
+        0 2px 6px -3px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        inset 0 -1px 0 rgba(30, 27, 75, 0.4);
+}
+.meal-add-pill:focus-visible {
+    box-shadow:
+        0 16px 32px -12px rgba(109, 40, 217, 0.72),
+        0 6px 14px -6px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        0 0 0 3px rgba(167, 139, 250, 0.5);
+}
+.meal-add-pill:disabled,
+.meal-add-pill[disabled],
+.dark .meal-add-pill:disabled,
+.dark .meal-add-pill[disabled] {
+    color: rgba(250, 245, 255, 0.72);
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.5) 0%, rgba(109, 40, 217, 0.45) 60%, rgba(76, 29, 149, 0.42) 100%);
+    box-shadow: none;
+}

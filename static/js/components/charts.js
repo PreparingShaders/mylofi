@@ -395,22 +395,13 @@ export const chartComponents = {
         };
 
         const parts = [];
-        if (fiber > 0) {
-            const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
-            parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
-        }
-        if (sugar > 0) {
-            parts.push(item(
-                'sugar',
-                'Сахар',
-                sugar,
-                limits.sugar,
-                'г',
-                sugarToneFor(sugar, limits.sugar),
-            ));
-        }
-        if (sodium > 0) parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
-        if (!parts.length) return '';
+        // Always render all three fixed columns once any of them carries data;
+        // hiding a zero value shifted the remaining ones across the grid and
+        // made the figures look like they were jumping between columns.
+        const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
+        parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
+        parts.push(item('sugar', 'Сахар', sugar, limits.sugar, 'г', sugarToneFor(sugar, limits.sugar)));
+        parts.push(item('sodium', 'Натрий', sodium, limits.sodium, 'мг', toneFor(sodium, limits.sodium)));
 
         return `<div class="nutrition-extras" role="group" aria-label="Клетчатка, добавленный сахар и натрий">${parts.join('')}</div>`;
     },
