@@ -89,6 +89,12 @@ class User(Base):
     target_protein_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_fat_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     target_carbs_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Optional overrides for the reference limits beyond KBZhU. NULL means
+    # "derive from target_calories with the standard guideline"; a stored
+    # value replaces only that one reference limit.
+    target_fiber_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_sugar_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    target_sodium_mg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # True when the user typed the targets themselves instead of letting the
     # Mifflin-St Jeor formula derive them. The UI uses it to preselect the
     # manual tab and to mark the card as "their own" norm.

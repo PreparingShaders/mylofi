@@ -7,6 +7,7 @@
  */
 import { escapeHtml } from '../html.js';
 import { macroCalories } from '../nutrition/macros.js';
+import { Utils } from '../utils.js';
 
 export const formComponents = {
     confirmModal({
@@ -417,6 +418,47 @@ export const formComponents = {
             </div>
         `;
 
+        // Optional overrides for fibre, free sugars and sodium. A stored value
+        // is shown as-is; otherwise the field previews the automatic derivation
+        // and stays marked data-auto="1" so an untouched field still saves as
+        // NULL ("derive automatically").
+        const positiveNumber = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const number = Number(value);
+            return Number.isFinite(number) && number > 0 ? number : null;
+        };
+        const referenceAuto = Utils.referenceNutrientTargets(user.target_calories || null);
+        const refInitial = (storedValue, autoValue) => {
+            const stored = positiveNumber(storedValue);
+            if (stored !== null) return { value: String(stored), auto: false };
+            return {
+                value: autoValue === null || autoValue === undefined ? '' : String(autoValue),
+                auto: true,
+            };
+        };
+        const fiberInitial = refInitial(user.target_fiber_g, referenceAuto.fiber_g);
+        const sugarInitial = refInitial(user.target_sugar_g, referenceAuto.sugar_g);
+        const sodiumInitial = refInitial(user.target_sodium_mg, referenceAuto.sodium_mg);
+        const formatRefValue = (value, unit) => (
+            value === null || value === undefined
+                ? '—'
+                : `${Math.round(Number(value) * 10) / 10} ${unit}`
+        );
+        const extraHint = `Авто: клетчатка ${formatRefValue(referenceAuto.fiber_g, 'г')} · сахар ${formatRefValue(referenceAuto.sugar_g, 'г')} · натрий ${formatRefValue(referenceAuto.sodium_mg, 'мг')}. Очистите поле, чтобы считалось автоматически.`;
+        const referenceInput = (id, field, label, unit, { min, max, step, auto }, initial) => `
+            <div>
+                <label for="${id}" class="${labelClass}">${label}</label>
+                <div class="anthro-unit">
+                    <input type="number" inputmode="decimal" id="${id}" data-reference-field="${field}"
+                           min="${min}" max="${max}" step="${step}"
+                           placeholder="${escapeHtml(auto === null || auto === undefined ? 'авто' : String(auto))}"
+                           value="${escapeHtml(initial.value)}"${initial.auto ? ' data-auto="1"' : ''}
+                           class="${fieldClass}">
+                    <span class="anthro-unit__suffix">${unit}</span>
+                </div>
+            </div>
+        `;
+
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
                 <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="close-anthropometrics-modal"></div>
@@ -510,9 +552,17 @@ export const formComponents = {
                                     ${manualInput('anthro-target-fat', 'manual_fat', 'Жиры', 'г', '80', { step: 0.1 })}
                                     ${manualInput('anthro-target-carbs', 'manual_carbs', 'Углеводы', 'г', '250', { max: 1500, step: 0.1 })}
                                 </div>
+                                <div class="anthro-extra-grid">
+                                    ${referenceInput('anthro-target-fiber', 'fiber', 'Клетчатка', 'г', { min: 1, max: 200, step: 0.1, auto: referenceAuto.fiber_g }, fiberInitial)}
+                                    ${referenceInput('anthro-target-sugar', 'sugar', 'Свободный сахар', 'г', { min: 1, max: 300, step: 0.1, auto: referenceAuto.sugar_g }, sugarInitial)}
+                                    <div class="anthro-extra-grid__wide">
+                                        ${referenceInput('anthro-target-sodium', 'sodium', 'Натрий', 'мг', { min: 1, max: 10000, step: 10, auto: referenceAuto.sodium_mg }, sodiumInitial)}
+                                    </div>
+                                </div>
+                                <p id="anthro-extra-hint" class="anthro-extra-hint">${escapeHtml(extraHint)}</p>
                             </section>
                             <p class="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                                Подсказка: 1 г белка и углеводов — около 4 ккал, 1 г жира — 9 ккал. Сумма БЖУ может отличаться от указанных калорий.
+                                Подсказка: 1 г белка и углеводов — около 4 ккал, 1 г жира — 9 ккал. Сумма БЖУ может отличаться от указанных калорий. Сахар здесь — свободный (добавленный), а не природный из фруктов и молока.
                             </p>
                         </div>
 

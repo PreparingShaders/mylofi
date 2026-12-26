@@ -217,6 +217,11 @@ class UserBase(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
+    # Optional manual overrides for the reference limits beyond KBZhU. NULL
+    # falls back to the standard derivation from target_calories.
+    target_fiber_g: Optional[float] = None
+    target_sugar_g: Optional[float] = None
+    target_sodium_mg: Optional[float] = None
     # True when the targets were typed by the user instead of calculated.
     targets_manual: bool = False
 
@@ -242,6 +247,9 @@ class UserUpdate(BaseModel):
     target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
     target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
     target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+    target_fiber_g: Optional[float] = Field(None, gt=0, le=200)
+    target_sugar_g: Optional[float] = Field(None, gt=0, le=300)
+    target_sodium_mg: Optional[float] = Field(None, gt=0, le=10000)
     push_subscription: Optional[str] = None
     ai_persona: Optional[AiPersona] = None
     ai_persona_custom_text: Optional[str] = Field(None, max_length=1000)
@@ -260,7 +268,9 @@ class AnthropometricsUpdate(BaseModel):
     Formula mode derives the target KBZhU from the body inputs, so gender, age,
     height and weight are required. Manual mode stores the four targets the user
     typed verbatim; body inputs stay optional because a user who already knows
-    their numbers should not have to fill the formula fields.
+    their numbers should not have to fill the formula fields. The three
+    reference limits (fibre, free sugars, sodium) are optional in manual mode:
+    NULL means "derive automatically from the calorie target".
     """
 
     model_config = ConfigDict(allow_inf_nan=False)
@@ -280,6 +290,9 @@ class AnthropometricsUpdate(BaseModel):
     target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
     target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
     target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+    target_fiber_g: Optional[float] = Field(None, gt=0, le=200)
+    target_sugar_g: Optional[float] = Field(None, gt=0, le=300)
+    target_sodium_mg: Optional[float] = Field(None, gt=0, le=10000)
 
     @model_validator(mode="after")
     def _require_the_right_inputs(self):

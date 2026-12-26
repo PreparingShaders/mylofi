@@ -7590,6 +7590,112 @@ textarea {
     filter: saturate(0.55);
 }
 
+/* Reference limits (fibre, free sugars, sodium) under the target macros. */
+.profile-reference {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(132, 204, 22, 0.18);
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: var(--p-muted);
+}
+.dark .profile-reference {
+    border-top-color: rgba(132, 204, 22, 0.16);
+}
+.profile-reference__items {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.profile-reference__item {
+    display: inline-block;
+    white-space: nowrap;
+}
+.profile-reference__sep {
+    margin: 0 2px;
+    color: var(--p-muted);
+    opacity: 0.6;
+}
+.profile-reference__label {
+    color: var(--p-muted);
+}
+.profile-reference__item strong {
+    font-weight: 650;
+    color: var(--p-ink);
+    font-variant-numeric: tabular-nums;
+}
+.profile-reference__badge {
+    margin-left: auto;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    background: rgba(245, 158, 11, 0.12);
+    color: #b45309;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.dark .profile-reference__badge {
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+}
+
+/* Optional manual reference-limit fields in the anthropometrics sheet. */
+.anthro-extra-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(24, 24, 27, 0.07);
+}
+.dark .anthro-extra-grid {
+    border-top-color: rgba(255, 255, 255, 0.07);
+}
+.anthro-extra-grid__wide {
+    grid-column: 1 / -1;
+}
+.anthro-extra-hint {
+    margin: 8px 0 0;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: #71717a;
+}
+.dark .anthro-extra-hint {
+    color: #a1a1aa;
+}
+
+/* Reference-limit row inside the live KBZhU preview. */
+.anthro-preview__refs {
+    margin-top: 9px;
+    padding-top: 9px;
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+}
+.dark .anthro-preview__refs {
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+.anthro-preview__ref-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+.anthro-preview__ref-note {
+    font-size: 10px;
+    font-weight: 600;
+    color: #71717a;
+    white-space: nowrap;
+}
+.dark .anthro-preview__ref-note {
+    color: #a1a1aa;
+}
+
 /* ============ Drum Picker Bottom Sheet (workout weight/reps) ============ */
 /* Item height and half-viewport padding are mirrored in JS (DRUM_ITEM_HEIGHT),
    so index math and scroll-snap stay in sync. Compact viewports shrink the item

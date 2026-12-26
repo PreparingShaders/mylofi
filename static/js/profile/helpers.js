@@ -8,6 +8,7 @@
  */
 import { escapeHtml } from '../components.js';
 import { Theme } from '../theme.js';
+import { Utils } from '../utils.js';
 
 export const THEME_OPTION_BASE = 'profile-segmented__btn';
 export const THEME_OPTION_ACTIVE = 'is-active';
@@ -937,6 +938,31 @@ export function renderAnthropometrics(user) {
     const isComplete = !!(gender && user.age && user.height_cm && user.weight_kg);
     const isManual = !!user.targets_manual;
     const hasTargets = !!(user.target_calories || user.target_protein_g || user.target_fat_g || user.target_carbs_g);
+    const positiveNumber = (value) => {
+        if (value === null || value === undefined || value === '') return null;
+        const number = Number(value);
+        return Number.isFinite(number) && number > 0 ? number : null;
+    };
+    const storedFiber = positiveNumber(user.target_fiber_g);
+    const storedSugar = positiveNumber(user.target_sugar_g);
+    const storedSodium = positiveNumber(user.target_sodium_mg);
+    const reference = Utils.referenceNutrientTargets(user.target_calories || null, {
+        fiber_g: storedFiber,
+        sugar_g: storedSugar,
+        sodium_mg: storedSodium,
+    });
+    const hasCustomReference = storedFiber !== null || storedSugar !== null || storedSodium !== null;
+    const referenceValue = (value, unit) => (
+        value === null || value === undefined ? '—' : `${formatNumber(value)} ${unit}`
+    );
+    const referenceItems = [
+        ['Клетчатка', referenceValue(reference.fiber_g, 'г')],
+        ['Сахар', referenceValue(reference.sugar_g, 'г')],
+        ['Натрий', referenceValue(reference.sodium_mg, 'мг')],
+    ];
+    const referenceItemsHtml = referenceItems.map(([label, value], index) => (
+        `<span class="profile-reference__item"><span class="profile-reference__label">${label}</span> <strong>${value}</strong>${index < referenceItems.length - 1 ? ' <span class="profile-reference__sep" aria-hidden="true">·</span>' : ''}</span>`
+    )).join(' ');
 
     const stats = isComplete ? `
         <div class="profile-stat-grid">
@@ -980,6 +1006,10 @@ export function renderAnthropometrics(user) {
                 ${macroStat('Жиры', user.target_fat_g, 'fat')}
                 ${macroStat('Углеводы', user.target_carbs_g, 'carbs')}
             </div>
+            <div class="profile-reference">
+                <div class="profile-reference__items">${referenceItemsHtml}</div>
+                ${hasCustomReference ? '<span class="profile-reference__badge">своя норма</span>' : ''}
+            </div>
         </div>
     `;
 
@@ -1022,6 +1052,24 @@ export function renderTargetPreview(targets, options = {}) {
             <div class="anthro-preview__value">${value}</div>
         </div>
     `;
+    const reference = options.reference
+        || (targets.calories ? Utils.referenceNutrientTargets(targets.calories) : null);
+    const referenceText = (value, unit) => (
+        value === null || value === undefined ? '—' : `${formatNumber(value)} ${unit}`
+    );
+    const referenceBlock = reference ? `
+        <div class="anthro-preview__refs">
+            <div class="anthro-preview__ref-head">
+                <span class="anthro-preview__title">Доп. лимиты</span>
+                ${options.referenceNote ? `<span class="anthro-preview__ref-note">${escapeHtml(options.referenceNote)}</span>` : ''}
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                ${cell('Клетчатка', referenceText(reference.fiber_g, 'г'))}
+                ${cell('Сахар', referenceText(reference.sugar_g, 'г'))}
+                ${cell('Натрий', referenceText(reference.sodium_mg, 'мг'))}
+            </div>
+        </div>
+    ` : '';
 
     if (manual) {
         const calories = Number(targets.calories) || 0;
@@ -1048,6 +1096,7 @@ export function renderTargetPreview(targets, options = {}) {
                     Сумма БЖУ даёт ≈${macroKcal} ккал — на ${Math.abs(diff)} ккал ${diff > 0 ? 'больше' : 'меньше'} указанной цели.
                 </p>
             ` : ''}
+            ${referenceBlock}
         `;
     }
 
@@ -1063,5 +1112,6 @@ export function renderTargetPreview(targets, options = {}) {
             ${cell('Базовый обмен', `${targets.bmr} ккал`)}
             ${cell('С учётом активности', `${targets.tdee} ккал`)}
         </div>
+        ${referenceBlock}
     `;
 }

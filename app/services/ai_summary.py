@@ -57,7 +57,7 @@ from app.services.nutrition import (
     local_day_of,
     utcnow,
 )
-from app.services.nutrition_targets import calculate_reference_nutrient_targets
+from app.services.nutrition_targets import reference_targets_for_user
 
 logger = logging.getLogger(__name__)
 
@@ -755,7 +755,7 @@ async def write_daily_summary(
     # from SQL: the recap never gets to invent a calorie.
     totals = await load_day_totals(db, user.id, target_date, tz_offset_minutes)
 
-    reference = calculate_reference_nutrient_targets(user.target_calories)
+    reference = reference_targets_for_user(user)
     targets = {
         "target_calories": user.target_calories,
         "target_protein_g": user.target_protein_g,

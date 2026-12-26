@@ -23,7 +23,7 @@ from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
 from app.services.error_log import record_error_best_effort
 from app.services.limits import claim_meal_ai_reservation
-from app.services.nutrition_targets import calculate_reference_nutrient_targets
+from app.services.nutrition_targets import reference_targets_for_user
 
 settings = get_settings()
 
@@ -500,9 +500,7 @@ async def get_user_macro_targets(db: AsyncSession, user_id: int) -> dict:
     """
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalar_one_or_none()
-    reference = calculate_reference_nutrient_targets(
-        user.target_calories if user else None
-    )
+    reference = reference_targets_for_user(user)
     return {
         "target_calories": user.target_calories if user else None,
         "target_protein_g": user.target_protein_g if user else None,

@@ -105,6 +105,9 @@ async def update_current_user(
         "target_protein_g",
         "target_fat_g",
         "target_carbs_g",
+        "target_fiber_g",
+        "target_sugar_g",
+        "target_sodium_mg",
     }
     if target_fields.intersection(update_data):
         current_user.targets_manual = True
@@ -213,12 +216,16 @@ async def update_anthropometrics(
 
     if data.manual_targets:
         # Keep BMR/TDEE as context when the body inputs allow it, but never
-        # touch the four values the user entered.
+        # touch the four values the user entered. The optional reference
+        # limits are stored verbatim; None means "derive automatically".
         current_user.targets_manual = True
         current_user.target_calories = data.target_calories
         current_user.target_protein_g = data.target_protein_g
         current_user.target_fat_g = data.target_fat_g
         current_user.target_carbs_g = data.target_carbs_g
+        current_user.target_fiber_g = data.target_fiber_g
+        current_user.target_sugar_g = data.target_sugar_g
+        current_user.target_sodium_mg = data.target_sodium_mg
         targets = MacroTargetsResponse(
             bmr=formula.bmr if formula else None,
             tdee=formula.tdee if formula else None,
@@ -238,6 +245,11 @@ async def update_anthropometrics(
             )
         current_user.targets_manual = False
         apply_formula_targets(current_user, formula=formula)
+        # Formula mode owns all reference limits: switching back drops any
+        # manual overrides so the derived values apply again.
+        current_user.target_fiber_g = None
+        current_user.target_sugar_g = None
+        current_user.target_sodium_mg = None
         targets = MacroTargetsResponse(
             bmr=formula.bmr,
             tdee=formula.tdee,
