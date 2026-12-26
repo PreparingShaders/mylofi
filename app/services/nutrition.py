@@ -33,7 +33,11 @@ from app.schemas import (
 from app.core.config import get_settings
 from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
-from app.services.ai_vision import analyze_meal_photo, normalize_persona
+from app.services.ai_vision import (
+    analyze_meal_photo,
+    compute_photo_focus_css,
+    normalize_persona,
+)
 from app.services.day_completeness import (
     STATUS_PARTIAL_CONFIRMED,
     EXCLUDED_FROM_STATS,
@@ -568,6 +572,7 @@ def meal_to_response(meal: Meal) -> MealResponse:
         ai_description=meal.ai_description,
         ai_recommendation=meal.ai_recommendation,
         ai_components=meal.ai_components or None,
+        photo_focus=meal.photo_focus,
         ai_prompt_version=meal.ai_prompt_version,
         ai_persona=meal.ai_persona,
         eaten_at=meal.eaten_at,
@@ -1601,6 +1606,16 @@ def _apply_analysis_to_meal(
     components = analysis.get("components")
     if isinstance(components, list) and components:
         details["components"] = components
+    box = analysis.get("photo_box")
+    if isinstance(box, dict) and meal.photo_path:
+        try:
+            with Image.open(meal.photo_path) as photo:
+                width, height = photo.size
+            focus_css = compute_photo_focus_css(box, width, height)
+            if focus_css:
+                details["photo_focus"] = focus_css
+        except Exception:
+            logger.debug("[Nutrition] Could not compute photo focus", exc_info=True)
     meal.ai_details_json = json.dumps(details, ensure_ascii=False)
     meal.ai_persona = persona
 

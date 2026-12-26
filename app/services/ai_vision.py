@@ -480,7 +480,9 @@ def _sanitize_components(raw: Any, calories: float) -> List[Dict[str, Any]]:
 
     The breakdown is a card nicety, never a reason to reject an analysis or
     fail a meal: anything malformed is dropped and the meal simply renders
-    without the overlay. The rows must add up to the dish total (within a
+    without the overlay. A single row is kept for homogeneous dishes (cottage
+    cheese, porridge, a smoothie) - the UI renders it without a duplicate
+    "Итого" line. Multi-row breakdowns must add up to the dish total (within a
     generous model-error band); the small residual is applied to the largest
     row so the numbers shown on the card always sum to the figure in the ring.
     """
@@ -526,7 +528,7 @@ def _sanitize_components(raw: Any, calories: float) -> List[Dict[str, Any]]:
         seen.add(key)
         cleaned.append({"name": name, "kcal": float(kcal_int), "dominant": dominant})
 
-    if len(cleaned) < 2:
+    if not cleaned:
         return []
     # Keep the biggest components if a chatty model returned more than five.
     if len(cleaned) > MAX_COMPONENTS:
@@ -545,6 +547,96 @@ def _sanitize_components(raw: Any, calories: float) -> List[Dict[str, Any]]:
             return []
         largest["kcal"] = float(adjusted)
     return cleaned
+
+
+def _sanitize_photo_box(raw: Any) -> Optional[Dict[str, float]]:
+    """Normalise the model's plate/food bounding box to fractions (0..1).
+
+    The prompt asks for a 0-1000 grid with named corners; a lenient model
+    answering 0-100 percentages is scaled too, and a bare 4-item list is read
+    in the documented x1,y1,x2,y2 order. Anything malformed returns None so
+    the card simply keeps its cover crop.
+    """
+    if isinstance(raw, dict):
+        raw_coords = [raw.get("x1"), raw.get("y1"), raw.get("x2"), raw.get("y2")]
+    elif isinstance(raw, (list, tuple)) and len(raw) == 4:
+        raw_coords = list(raw)
+    else:
+        return None
+    if any(isinstance(value, bool) for value in raw_coords):
+        return None
+    try:
+        x1, y1, x2, y2 = (float(value) for value in raw_coords)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(value) for value in (x1, y1, x2, y2)):
+        return None
+    # Accept a 0-100 percentage answer from a lenient model as well as 0-1000.
+    if max(abs(x1), abs(y1), abs(x2), abs(y2)) <= 100.0:
+        x1, y1, x2, y2 = (value * 10.0 for value in (x1, y1, x2, y2))
+    left, right = sorted((max(0.0, min(1000.0, x1)), max(0.0, min(1000.0, x2))))
+    top, bottom = sorted((max(0.0, min(1000.0, y1)), max(0.0, min(1000.0, y2))))
+    if right - left < 50.0 or bottom - top < 50.0:
+        return None
+    return {
+        "x1": left / 1000.0,
+        "y1": top / 1000.0,
+        "x2": right / 1000.0,
+        "y2": bottom / 1000.0,
+    }
+
+
+def compute_photo_focus_css(
+    box: Optional[Dict[str, float]],
+    width: int,
+    height: int,
+) -> Optional[Dict[str, float]]:
+    """Turn a normalised plate box into CSS cover-crop values for the square hero.
+
+    Returns `x`/`y` (background-position %, 0..100) and `width`/`height`
+    (background-size %, relative to the hero box) that centre a square crop on
+    the box. The crop never zooms out beyond the normal cover scale and caps
+    zoom at 1.6x so a too-tight model box cannot turn the dish into a blurry
+    fragment.
+    """
+    if not isinstance(box, dict) or width <= 0 or height <= 0:
+        return None
+    try:
+        x1 = float(box["x1"])
+        y1 = float(box["y1"])
+        x2 = float(box["x2"])
+        y2 = float(box["y2"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(value) for value in (x1, y1, x2, y2)):
+        return None
+    x1, y1 = max(0.0, min(1.0, x1)), max(0.0, min(1.0, y1))
+    x2, y2 = max(0.0, min(1.0, x2)), max(0.0, min(1.0, y2))
+    if x2 <= x1 or y2 <= y1:
+        return None
+
+    box_w = (x2 - x1) * width
+    box_h = (y2 - y1) * height
+    center_x = (x1 + x2) * 0.5 * width
+    center_y = (y1 + y2) * 0.5 * height
+
+    cover_side = float(min(width, height))
+    side = max(box_w, box_h) * 1.06
+    # Keep the plate readable: zoom at most 1.6x relative to the cover crop.
+    side = max(side, cover_side / 1.6)
+    side = min(side, cover_side)
+
+    left = max(0.0, min(width - side, center_x - side * 0.5))
+    top = max(0.0, min(height - side, center_y - side * 0.5))
+
+    pos_x = 0.5 if width <= side else left / (width - side)
+    pos_y = 0.5 if height <= side else top / (height - side)
+    return {
+        "x": round(max(0.0, min(1.0, pos_x)) * 100.0, 1),
+        "y": round(max(0.0, min(1.0, pos_y)) * 100.0, 1),
+        "width": round((width / side) * 100.0, 1),
+        "height": round((height / side) * 100.0, 1),
+    }
 
 
 def _validate_analysis(
@@ -628,9 +720,10 @@ def _validate_analysis(
     # fourth would only add a "+1" chip next to them, so keep the first three.
     result["quality_metrics"] = qm[:3]
 
-    # Optional per-component calorie breakdown for the photo overlay. Bad or
-    # mismatched rows are dropped instead of rejecting the whole analysis.
+    # Optional per-component calorie breakdown and dish-centre hint for the
+    # photo overlay. Bad rows are dropped instead of rejecting the analysis.
     result["components"] = _sanitize_components(result.get("components"), result["calories"])
+    result["photo_box"] = _sanitize_photo_box(result.get("photo_box"))
 
     summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
     description = _sanitize_dish_text(

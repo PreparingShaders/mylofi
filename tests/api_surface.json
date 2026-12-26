@@ -385,6 +385,7 @@
     "MealClarifyRequest",
     "MealComponent",
     "MealListResponse",
+    "MealPhotoFocus",
     "MealResponse",
     "MealStatus",
     "MealUpdate",

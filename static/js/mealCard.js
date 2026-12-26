@@ -59,7 +59,7 @@ export class MealCard {
             });
             if (out.length >= 5) break;
         }
-        return out.length >= 2 ? out : [];
+        return out;
     }
 
     /**
@@ -135,10 +135,11 @@ export class MealCard {
                                 <span class="meal-card-breakdown__kcal">${escapeHtml(Math.round(item.kcal).toLocaleString('ru-RU'))}<span class="meal-card-breakdown__unit"> ккал</span></span>
                             </div>`).join('')}
                     </div>
+                    ${components.length >= 2 ? `
                     <div class="meal-card-breakdown__total">
                         <span class="meal-card-breakdown__total-label">Итого</span>
                         <span class="meal-card-breakdown__total-value">${escapeHtml(Math.round(calories).toLocaleString('ru-RU'))}<span class="meal-card-breakdown__unit"> ккал</span></span>
-                    </div>`
+                    </div>` : ''}`
             : '';
 
         const nutrientGrid = nutrients.length
@@ -236,7 +237,21 @@ export class MealCard {
         const safeSrc = photoSrc ? String(photoSrc).replace(/'/g, '%27').replace(/"/g, '%22') : null;
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
-        const photoStyle = safeSrc ? ` style="--meal-photo: url('${safeSrc}');"` : '';
+        const rawFocus = meal.photo_focus && typeof meal.photo_focus === 'object' ? meal.photo_focus : null;
+        const focusX = rawFocus ? Number(rawFocus.x) : NaN;
+        const focusY = rawFocus ? Number(rawFocus.y) : NaN;
+        const focusW = rawFocus ? Number(rawFocus.width) : NaN;
+        const focusH = rawFocus ? Number(rawFocus.height) : NaN;
+        let focusVars = '';
+        if (Number.isFinite(focusX) && Number.isFinite(focusY)) {
+            focusVars = `--meal-focus-x: ${Math.min(100, Math.max(0, focusX))}%; --meal-focus-y: ${Math.min(100, Math.max(0, focusY))}%;`;
+            if (Number.isFinite(focusW) && Number.isFinite(focusH) && focusW > 0 && focusH > 0) {
+                focusVars += ` --meal-photo-size: ${Math.min(500, Math.max(100, focusW))}% ${Math.min(500, Math.max(100, focusH))}%;`;
+            }
+        }
+        const photoStyle = safeSrc
+            ? ` style="--meal-photo: url('${safeSrc}');${focusVars ? ` ${focusVars}` : ''}"`
+            : '';
         const heroImage = safeSrc
             ? `<div class="meal-card-hero__image" style="background-image: url('${safeSrc}');"></div>`
             : '<div class="meal-card-hero__image meal-card-hero__fallback"></div>';

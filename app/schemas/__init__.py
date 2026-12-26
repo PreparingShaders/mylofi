@@ -930,6 +930,13 @@ class MealComponent(BaseModel):
     dominant: Literal["protein", "fat", "carbs", "mixed"] = "mixed"
 
 
+class MealPhotoFocus(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class MealResponse(MealBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -960,6 +967,7 @@ class MealResponse(MealBase):
     ai_description: Optional[str] = None
     ai_recommendation: Optional[str] = None
     ai_components: Optional[List[MealComponent]] = None
+    photo_focus: Optional[MealPhotoFocus] = None
     ai_prompt_version: Optional[str] = None
     ai_persona: Optional[str] = None
     created_at: UtcDateTime

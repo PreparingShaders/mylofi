@@ -392,6 +392,25 @@ class Meal(Base):
         return cleaned[:5]
 
     @property
+    def photo_focus(self) -> Optional[dict]:
+        """CSS cover-crop values (position % and size %) for the square hero."""
+        raw = self.ai_details.get("photo_focus")
+        if not isinstance(raw, dict):
+            return None
+        raw_values = [raw.get("x"), raw.get("y"), raw.get("width"), raw.get("height")]
+        if any(isinstance(value, bool) for value in raw_values):
+            return None
+        try:
+            x, y, width, height = (float(value) for value in raw_values)
+        except (TypeError, ValueError):
+            return None
+        if not (0.0 <= x <= 100.0 and 0.0 <= y <= 100.0):
+            return None
+        if not (100.0 <= width <= 500.0 and 100.0 <= height <= 500.0):
+            return None
+        return {"x": x, "y": y, "width": width, "height": height}
+
+    @property
     def ai_prompt_version(self) -> Optional[str]:
         value = self.ai_details.get("prompt_version")
         return value if isinstance(value, str) and value.strip() else None

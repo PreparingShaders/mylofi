@@ -29382,8 +29382,8 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     height: 230px;
     border-radius: 80px;
     background-image: var(--meal-photo, none);
-    background-position: center;
-    background-size: cover;
+    background-position: var(--meal-focus-x, 50%) var(--meal-focus-y, 50%);
+    background-size: var(--meal-photo-size, cover);
     filter: blur(46px) saturate(1.45);
     opacity: 0.20;
     z-index: 0;
@@ -29454,8 +29454,8 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .meal-card .meal-card-hero__image {
     position: absolute;
     inset: 0;
-    background-size: cover;
-    background-position: center;
+    background-size: var(--meal-photo-size, cover);
+    background-position: var(--meal-focus-x, 50%) var(--meal-focus-y, 50%);
     background-repeat: no-repeat;
 }
 .meal-card .meal-card-hero__fallback {

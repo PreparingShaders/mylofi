@@ -241,15 +241,34 @@ test('meal without components or extra nutrient values renders no overlay at all
     assert.doesNotMatch(html, /Состав и нутриенты/);
 });
 
-test('a single component row is not a breakdown', () => {
+test('single-component dishes still get a breakdown, without a duplicate total line', () => {
     const html = renderMeal({
-        ai_components: [{ name: 'Пицца', kcal: 420, dominant: 'fat' }],
+        ai_components: [{ name: 'Творог', kcal: 420, dominant: 'protein' }],
         fiber_g: null,
         sugar_g: null,
         sodium_mg: null,
     });
 
-    assert.doesNotMatch(html, /data-breakdown-section/);
+    assert.match(html, /data-breakdown-section/);
+    assert.match(html, /≈ Калории по компонентам/);
+    assert.match(html, /meal-card-breakdown__dot--protein[\s\S]*?Творог[\s\S]*?>420<span class="meal-card-breakdown__unit"> ккал<\/span>/);
+    assert.doesNotMatch(html, /meal-card-breakdown__total/);
+    assert.doesNotMatch(html, /meal-card-breakdown__nutrients/);
+});
+
+test('photo focus frame becomes background-position and background-size custom properties', () => {
+    const html = renderMeal({
+        photo_url: '/uploads/meal.webp',
+        photo_focus: { x: 50, y: 80.8, width: 100, height: 216.5 },
+    });
+
+    assert.match(html, /--meal-photo: url\('\/uploads\/meal\.webp'\);/);
+    assert.match(html, /--meal-focus-x: 50%; --meal-focus-y: 80\.8%;/);
+    assert.match(html, /--meal-photo-size: 100% 216\.5%;/);
+
+    const fallback = renderMeal({ photo_url: '/uploads/meal.webp', photo_focus: { x: 'nope', y: 10 } });
+    assert.doesNotMatch(fallback, /--meal-focus-x/);
+    assert.doesNotMatch(fallback, /--meal-photo-size/);
 });
 
 test('component names and unsafe text are escaped', () => {
