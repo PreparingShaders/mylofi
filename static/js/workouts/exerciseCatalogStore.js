@@ -5,6 +5,10 @@
  * use, and falls back to that cache when the network is unavailable. It has no
  * import on Workouts, so ExercisePicker can use it without a circular module
  * dependency.
+ *
+ * The IndexedDB copy is also the first-paint cache: when it exists, `load()`
+ * returns it immediately and refreshes the live catalog in the background, so
+ * a cold start does not hold the workouts home behind two large requests.
  */
 import { API } from '../api.js';
 import { DB } from '../db.js';
@@ -50,6 +54,7 @@ export function dedupeCatalogExercises(exercises) {
 
 let memoryEntry = null;
 let inflightPromise = null;
+let refreshPromise = null;
 let generation = 0;
 
 function validMemory() {
@@ -61,6 +66,71 @@ function validMemory() {
     return memoryEntry.value;
 }
 
+function defaultMeta() {
+    return { muscle_groups: {}, muscle_group_order: [], equipment: {} };
+}
+
+async function fetchLiveCatalog(token, tokenGeneration) {
+    const [meta, exercises] = await Promise.all([
+        API.get('/workouts/exercises/meta', token),
+        API.get('/workouts/exercises', token),
+    ]);
+    const value = {
+        meta: meta || {},
+        exercises: dedupeCatalogExercises(Array.isArray(exercises) ? exercises : []),
+        fromCache: false,
+    };
+    if (tokenGeneration === generation) {
+        memoryEntry = { loadedAt: Date.now(), value };
+    }
+    try {
+        await DB.saveExerciseCatalog(value.exercises);
+        if (meta) await DB.saveExerciseCatalogMeta(meta);
+    } catch (cacheError) {
+        console.warn('[ExerciseCatalogStore] Failed to cache catalog:', cacheError);
+    }
+    return value;
+}
+
+function catalogsDiffer(previous, next) {
+    if (!previous) return true;
+    try {
+        return JSON.stringify(previous.meta || {}) !== JSON.stringify(next.meta || {})
+            || JSON.stringify(previous.exercises || []) !== JSON.stringify(next.exercises || []);
+    } catch (error) {
+        return true;
+    }
+}
+
+function refreshCatalogInBackground(token, tokenGeneration) {
+    if (refreshPromise) return refreshPromise;
+    const request = (async () => {
+        const previous = memoryEntry?.value || null;
+        try {
+            const value = await fetchLiveCatalog(token, tokenGeneration);
+            const changed = catalogsDiffer(previous, value);
+            if (changed && tokenGeneration === generation
+                && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                try {
+                    window.dispatchEvent(new CustomEvent('mylofi:cache-updated', {
+                        detail: { endpoint: '/workouts/exercises' },
+                    }));
+                } catch (error) {
+                    // CustomEvent is unavailable in non-browser test hosts.
+                }
+            }
+            return value;
+        } catch (error) {
+            console.warn('[ExerciseCatalogStore] Background catalog refresh failed:', error);
+            return previous;
+        } finally {
+            if (refreshPromise === request) refreshPromise = null;
+        }
+    })();
+    refreshPromise = request;
+    return request;
+}
+
 export const ExerciseCatalogStore = {
     async load(token, { force = false } = {}) {
         if (!force) {
@@ -69,27 +139,35 @@ export const ExerciseCatalogStore = {
         }
         if (inflightPromise && !force) return inflightPromise;
         const tokenGeneration = generation;
+
+        if (!force) {
+            // Fast path: return the persisted catalog immediately and refresh
+            // the live copy in the background.
+            try {
+                const [cachedExercises, cachedMeta] = await Promise.all([
+                    DB.getExerciseCatalog(),
+                    DB.getExerciseCatalogMeta(),
+                ]);
+                if (cachedExercises?.length) {
+                    const cachedValue = {
+                        meta: cachedMeta || defaultMeta(),
+                        exercises: dedupeCatalogExercises(cachedExercises),
+                        fromCache: true,
+                    };
+                    if (tokenGeneration === generation) {
+                        memoryEntry = { loadedAt: Date.now(), value: cachedValue };
+                    }
+                    refreshCatalogInBackground(token, tokenGeneration);
+                    return cachedValue;
+                }
+            } catch (cacheError) {
+                console.warn('[ExerciseCatalogStore] Failed to read cached catalog:', cacheError);
+            }
+        }
+
         const request = (async () => {
             try {
-                const [meta, exercises] = await Promise.all([
-                    API.get('/workouts/exercises/meta', token),
-                    API.get('/workouts/exercises', token),
-                ]);
-                const value = {
-                    meta: meta || {},
-                    exercises: dedupeCatalogExercises(Array.isArray(exercises) ? exercises : []),
-                    fromCache: false,
-                };
-                if (tokenGeneration === generation) {
-                    memoryEntry = { loadedAt: Date.now(), value };
-                }
-                try {
-                    await DB.saveExerciseCatalog(value.exercises);
-                    if (meta) await DB.saveExerciseCatalogMeta(meta);
-                } catch (cacheError) {
-                    console.warn('[ExerciseCatalogStore] Failed to cache catalog:', cacheError);
-                }
-                return value;
+                return await fetchLiveCatalog(token, tokenGeneration);
             } catch (error) {
                 console.warn('[ExerciseCatalogStore] Live catalog failed, trying cache:', error);
                 try {
@@ -99,7 +177,7 @@ export const ExerciseCatalogStore = {
                     ]);
                     if (cachedExercises?.length) {
                         return {
-                            meta: cachedMeta || { muscle_groups: {}, muscle_group_order: [], equipment: {} },
+                            meta: cachedMeta || defaultMeta(),
                             exercises: dedupeCatalogExercises(cachedExercises),
                             fromCache: true,
                         };
@@ -119,6 +197,7 @@ export const ExerciseCatalogStore = {
     invalidate() {
         memoryEntry = null;
         inflightPromise = null;
+        refreshPromise = null;
         generation += 1;
     },
 };

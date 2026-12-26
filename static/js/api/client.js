@@ -32,6 +32,9 @@ export class APIClient {
         this.onItemSynced = null;
         // In-flight GET request deduplication
         this._inflightGet = new Map();
+        // Background read-cache revalidation (see revalidateReadCache)
+        this._revalidating = new Map();
+        this._lastRevalidatedAt = new Map();
     }
 
     getHeaders(accessToken, isFormData = false) {
@@ -269,12 +272,25 @@ export class APIClient {
         });
     }
 
-    async getWithReadCache(endpoint, accessToken = null) {
+    async getWithReadCache(endpoint, accessToken = null, options = {}) {
+        const { cacheFirst = false } = options || {};
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             const offlineData = this.readCacheGet(endpoint);
             if (offlineData !== null) {
                 console.log(`[API] Serving "${endpoint}" from read cache (offline)`);
                 return offlineData;
+            }
+        }
+
+        // Cache-first path for first paint on cold starts: return the stored
+        // answer immediately and refresh it in the background. The caller gets
+        // an instant skeleton-free render; `mylofi:cache-updated` asks the app
+        // to re-render once fresher data lands.
+        if (cacheFirst) {
+            const cached = this.readCacheGet(endpoint);
+            if (cached !== null) {
+                this.revalidateReadCache(endpoint, accessToken);
+                return cached;
             }
         }
 
@@ -295,10 +311,91 @@ export class APIClient {
     }
 
     /**
+     * Refresh a cached GET in the background without blocking the UI.
+     *
+     * Failures are deliberately silent: the screen is already readable from
+     * cache, so a dead or sleeping link must not paint an error state or spam
+     * the admin error log. When the fresh payload differs from the cached one
+     * the app receives `mylofi:cache-updated` with the endpoint and decides
+     * whether the currently visible page should be re-rendered.
+     */
+    revalidateReadCache(endpoint, accessToken = null) {
+        // Without a token there is no authenticated refresh to make; the
+        // cookie-only boot path shows cached UI and waits for /auth/refresh
+        // to install a token before revalidating.
+        if (!accessToken) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const key = `${endpoint}:${accessToken || 'no-token'}`;
+        if (this._revalidating.has(key)) return;
+        const now = Date.now();
+        const last = this._lastRevalidatedAt.get(key) || 0;
+        const MIN_REVALIDATE_INTERVAL_MS = 3000;
+        if (now - last < MIN_REVALIDATE_INTERVAL_MS) return;
+        this._lastRevalidatedAt.set(key, now);
+
+        const cacheKey = APIClient.readCacheKey(endpoint);
+        let rawBefore = null;
+        try {
+            rawBefore = localStorage.getItem(cacheKey);
+        } catch (error) {
+            rawBefore = null;
+        }
+        if (!rawBefore) return;
+        let beforeData = null;
+        try {
+            const entry = JSON.parse(rawBefore);
+            beforeData = entry && typeof entry === 'object' && 'data' in entry ? entry.data : null;
+        } catch (error) {
+            beforeData = null;
+        }
+
+        const run = this.request('GET', endpoint, null, accessToken, false, true, null, false, { reportErrors: false })
+            .then((data) => {
+                let rawNow = null;
+                try {
+                    rawNow = localStorage.getItem(cacheKey);
+                } catch (error) {
+                    rawNow = null;
+                }
+                // The cache disappeared while the request was in flight
+                // (mutation, logout, account switch): the answer is stale by
+                // definition and must not resurrect removed data.
+                if (!rawNow) return;
+                let changed = true;
+                try {
+                    changed = JSON.stringify(beforeData) !== JSON.stringify(data);
+                } catch (error) {
+                    changed = true;
+                }
+                this.readCacheSet(endpoint, data);
+                if (changed && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                    try {
+                        window.dispatchEvent(new CustomEvent('mylofi:cache-updated', { detail: { endpoint } }));
+                    } catch (error) {
+                        // CustomEvent is unavailable in non-browser test hosts.
+                    }
+                }
+            })
+            .catch(() => {});
+        this._revalidating.set(key, run);
+        run.finally(() => {
+            if (this._revalidating.get(key) === run) this._revalidating.delete(key);
+        });
+    }
+
+    /**
      * Deduplicated GET request: if the same endpoint is already being fetched,
      * return the existing promise instead of making a duplicate request.
      */
-    async dedupeGet(endpoint, accessToken = null) {
+    async dedupeGet(endpoint, accessToken = null, options = {}) {
+        const { cacheFirst = false } = options || {};
+        if (cacheFirst) {
+            const cached = this.readCacheGet(endpoint);
+            if (cached !== null) {
+                this.revalidateReadCache(endpoint, accessToken);
+                return cached;
+            }
+        }
         // Only deduplicate GET requests with the same endpoint and token
         const cacheKey = `${endpoint}:${accessToken || 'no-token'}`;
         
@@ -307,7 +404,7 @@ export class APIClient {
             return this._inflightGet.get(cacheKey);
         }
 
-        const promise = this.getWithReadCache(endpoint, accessToken).finally(() => {
+        const promise = this.getWithReadCache(endpoint, accessToken, options).finally(() => {
             this._inflightGet.delete(cacheKey);
         });
 
@@ -392,7 +489,8 @@ export class APIClient {
         return this.request(item.method, item.endpoint, data, accessToken, isFormData, true);
     }
 
-    async request(method, endpoint, data = null, accessToken = null, isFormData = false, skipEnqueue = false, timeoutMs = null, retriedAuth = false) {
+    async request(method, endpoint, data = null, accessToken = null, isFormData = false, skipEnqueue = false, timeoutMs = null, retriedAuth = false, requestOptions = {}) {
+        const reportErrors = requestOptions?.reportErrors !== false;
         // Photo uploads are the most fragile path on mobile: a large blob
         // crossing a saturated or L3-blocked link can hang forever. Form
         // uploads therefore default to the strict 8s budget; everything else
@@ -428,14 +526,16 @@ export class APIClient {
             } else {
                 normalized = this.normalizeError(error, method, url);
             }
-            reportClientError({
-                kind: normalized?.isTimeout ? 'timeout' : 'network',
-                message: normalized?.message || `${method} ${endpoint}`,
-                path: endpoint,
-                url,
-                method,
-                context: { errorName: error?.name || null },
-            });
+            if (reportErrors) {
+                reportClientError({
+                    kind: normalized?.isTimeout ? 'timeout' : 'network',
+                    message: normalized?.message || `${method} ${endpoint}`,
+                    path: endpoint,
+                    url,
+                    method,
+                    context: { errorName: error?.name || null },
+                });
+            }
             if (normalized?.isNetworkError && !skipEnqueue && this.isQueueable(method, data, isFormData)) {
                 try {
                     await this.enqueueRequest(method, endpoint, data, accessToken);
@@ -464,7 +564,7 @@ export class APIClient {
         // Server-side failures are recorded for the admin error log. 4xx
         // answers are normal client outcomes (validation, quotas, auth) and
         // are deliberately not reported.
-        if (response.status >= 500) {
+        if (response.status >= 500 && reportErrors) {
             reportClientError({
                 kind: 'http',
                 message: `HTTP ${response.status} ${response.statusText || ''} — ${method} ${endpoint}`.trim(),
@@ -491,7 +591,7 @@ export class APIClient {
                 throw authError;
             }
             return this.handleUnauthorized(
-                method, endpoint, data, accessToken, isFormData, skipEnqueue, timeoutMs
+                method, endpoint, data, accessToken, isFormData, skipEnqueue, timeoutMs, requestOptions
             );
         }
 
@@ -522,13 +622,13 @@ export class APIClient {
         return this.handleResponse(response);
     }
     
-    async handleUnauthorized(method, endpoint, data, accessToken, isFormData, skipEnqueue = false, timeoutMs = null) {
+    async handleUnauthorized(method, endpoint, data, accessToken, isFormData, skipEnqueue = false, timeoutMs = null, requestOptions = {}) {
         // While a refresh is already in flight, every concurrent 401 awaits the
         // same shared promise so a single /auth/refresh call serves them all
         // instead of racing separate retries against a revoked refresh token.
         if (this.refreshPromise) {
             return this.refreshPromise.then((newToken) =>
-                this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true)
+                this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true, requestOptions)
             );
         }
 
@@ -553,7 +653,7 @@ export class APIClient {
 
         try {
             const newToken = await this.refreshPromise;
-            return this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true);
+            return this.request(method, endpoint, data, newToken, isFormData, skipEnqueue, timeoutMs, true, requestOptions);
         } catch (error) {
             // Network errors and upstream 5xx/429 responses during refresh must
             // not wipe tokens — the user is still authenticated; the server is
@@ -591,6 +691,8 @@ export class APIClient {
     }
     
     get(endpoint, accessToken = null) { return this.getWithReadCache(endpoint, accessToken); }
+    /** GET that paints from the read cache immediately and refreshes in the background. */
+    getFirst(endpoint, accessToken = null) { return this.getWithReadCache(endpoint, accessToken, { cacheFirst: true }); }
     /**
      * Whether an access token is expired or about to expire.
      *

@@ -143,7 +143,9 @@ export const summaryMethods = {
         const endpoint = `/nutrition/daily-summary?date=${encodeURIComponent(dateISO)}`;
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
         try {
-            const data = await API.dedupeGet(this.withTimezone(endpoint), token);
+            const data = await API.dedupeGet(
+                this.withTimezone(endpoint), token, { cacheFirst: true },
+            );
             let summary = (data && typeof data === 'object') ? data : null;
 
             if (summary && summary.available === true) {
@@ -349,7 +351,7 @@ const token = this.app.state.tokens.access;
      * so a regenerated recap lands without reloading the page (and
      * without disturbing the carousel or the date the user picked).
      */
-    renderDailySummaryCard(payload) {
+    renderDailySummaryCard(payload, cardOptions = {}) {
         if (!payload) return;
         // The answer names the day it belongs to. A late one for another day is
         // dropped here rather than printed under the date on screen.
@@ -360,7 +362,10 @@ const token = this.app.state.tokens.access;
         if (!section) return;
 
         const host = document.createElement('div');
-        host.innerHTML = Components.dailySummaryCard(payload, this.recapCardOptions());
+        host.innerHTML = Components.dailySummaryCard(payload, {
+            ...this.recapCardOptions(),
+            ...(cardOptions || {}),
+        });
         const fresh = host.firstElementChild;
         if (fresh) {
             section.replaceWith(fresh);

@@ -471,7 +471,7 @@ bindFailedItems() {
                         // affected local day's AI recap is invalidated)
                         await API.delete(this.withTimezone(`/nutrition/meals/${mealId}`), token);
                         this.clearCalendarCache();
-                        await this.loadData();
+                        await this.loadData({ cacheFirst: false });
                         this.render(this.app.elements.pageContent, this.app);
                     } catch (error) {
                         if (error?.offlineQueued) {

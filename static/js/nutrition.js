@@ -78,6 +78,7 @@ export const Nutrition = {
         // Flags
         flags: {
             dailySummaryLoading: false,
+            dailySummaryPending: false,
             mealSubmitInFlight: false,
             scrollTargetMealId: null,
             expandedCompositions: new Set(),
