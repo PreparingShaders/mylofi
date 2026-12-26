@@ -29920,18 +29920,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     color: var(--meal-lead-muted);
     font-weight: 500;
 }
-.meal-card .meal-card-verdict__advice-tag {
-    font-weight: 800;
+.meal-card .meal-card-verdict__lead-advice {
     color: var(--meal-text);
+    font-weight: 600;
 }
-.meal-card .meal-card-verdict__advice-tag--good { color: #4d7c0f; }
-.meal-card .meal-card-verdict__advice-tag--ok { color: #3f6212; }
-.meal-card .meal-card-verdict__advice-tag--warn { color: #b45309; }
-.meal-card .meal-card-verdict__advice-tag--low { color: #be123c; }
-.dark .meal-card .meal-card-verdict__advice-tag--good,
-.dark .meal-card .meal-card-verdict__advice-tag--ok { color: #a3e635; }
-.dark .meal-card .meal-card-verdict__advice-tag--warn { color: #fbbf24; }
-.dark .meal-card .meal-card-verdict__advice-tag--low { color: #fb7185; }
 
 /* Details disclosure: soft fading hairline, airy groups, no boxes. */
 .meal-card .meal-card-details {

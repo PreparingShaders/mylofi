@@ -61,7 +61,8 @@ test('meal card keeps the choice verdict and folds summary + advice into one nar
     assert.match(html, /Спорный выбор/);
     // The repeated verdict prefix is stripped from the narrative.
     assert.match(html, /<span class="meal-card-verdict__lead-muted">Пицца сытная, но жирная и без нормального белка\.<\/span>/);
-    assert.match(html, /<span class="meal-card-verdict__advice-tag meal-card-verdict__advice-tag--warn">Мой совет:<\/span> добавь порцию нежирного мяса или творога, чтобы добрать белок\./);
+    assert.match(html, /<span class="meal-card-verdict__lead-advice">Добавь порцию нежирного мяса или творога, чтобы добрать белок\.<\/span>/);
+    assert.doesNotMatch(html, /Мой совет/);
     assert.match(html, /meal-card-quality--warn/);
     assert.match(html, /ИИ 5/);
     // The old red advice strip is gone: there is one text, not two blocks.
@@ -139,7 +140,7 @@ test('meal card reads verdict heading -> narrative -> details disclosure in orde
     const order = [
         'meal-card-verdict__verdict--warn',
         'meal-card-verdict__lead-muted',
-        'meal-card-verdict__advice-tag',
+        'meal-card-verdict__lead-advice',
         'meal-card-details__toggle',
     ].map((marker) => html.indexOf(marker));
 
@@ -204,7 +205,7 @@ test('legacy meal with ai_insight only still gets one narrative and no advice ta
 
     assert.match(html, /meal-card-verdict__verdict--warn/);
     assert.match(html, /<p class="meal-card-verdict__lead">Старый комбинированный вердикт\.<\/p>/);
-    assert.doesNotMatch(html, /Мой совет:/);
+    assert.doesNotMatch(html, /Мой совет/);
 });
 
 test('overlay shows nutrients only for legacy meals without components', () => {

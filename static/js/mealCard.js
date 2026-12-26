@@ -176,13 +176,6 @@ export class MealCard {
         return text.charAt(0).toLocaleUpperCase('ru-RU') + text.slice(1);
     }
 
-    _lowerFirst(text) {
-        if (!text) return text;
-        return /^[А-ЯЁA-Z][а-яёa-z]/.test(text)
-            ? text.charAt(0).toLocaleLowerCase('ru-RU') + text.slice(1)
-            : text;
-    }
-
     /**
      * The model often prefixes the summary with the verdict label
      * ("Спорный выбор: жиры..."). The card already prints that label as the
@@ -291,10 +284,10 @@ export class MealCard {
         `;
 
         // One answer, read top-down: the plain-spoken verdict heading, then the
-        // single narrative (summary + "Мой совет" in one paragraph), then the
-        // day impact, description and criterion grades folded behind one
-        // disclosure row. Missing nutrient figures live on the photo overlay
-        // together with the calorie breakdown by component.
+        // single narrative (summary + advice in one paragraph, without a canned
+        // label), then the day impact, description and criterion grades folded
+        // behind one disclosure row. Fibre, sugar and sodium live on the photo
+        // overlay together with the calorie breakdown by component.
         const clarificationBlock = this._renderClarification(meal);
         const verdictMeta = Components.mealQualityMeta(qualityScore);
         const verdictLabel = verdictMeta.label
@@ -304,14 +297,13 @@ export class MealCard {
         let leadHtml = '';
         if (hasStructuredText) {
             const summaryText = aiSummary ? this._stripVerdictPrefix(aiSummary, verdictMeta.label) : '';
-            const adviceText = aiRecommendation ? this._lowerFirst(aiRecommendation) : '';
+            const adviceText = aiRecommendation || '';
             const parts = [];
             if (summaryText) {
                 parts.push(`<span class="meal-card-verdict__lead-muted">${escapeHtml(summaryText)}</span>`);
             }
             if (adviceText) {
-                const tone = verdictMeta.tone || 'neutral';
-                parts.push(`<span class="meal-card-verdict__advice-tag meal-card-verdict__advice-tag--${tone}">Мой совет:</span> ${escapeHtml(adviceText)}`);
+                parts.push(`<span class="meal-card-verdict__lead-advice">${escapeHtml(adviceText)}</span>`);
             }
             if (parts.length) {
                 leadHtml = `<p class="meal-card-verdict__lead">${parts.join(' ')}</p>`;
