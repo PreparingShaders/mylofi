@@ -94,7 +94,22 @@ async def _dispatch(kind: str, payload: Dict[str, Any]) -> None:
             payload["meal_id"],
             payload.get("tz_offset_minutes", 0),
             payload.get("meal_type"),
+            refine=bool(payload.get("refine")),
+            token=payload.get("token"),
         )
+    elif kind == "habit_insights_refresh":
+        from app.services.food_insights import refresh_user_insights_task
+
+        await refresh_user_insights_task(
+            payload["user_id"],
+            payload.get("tz_offset_minutes", 0),
+        )
+    elif kind == "habit_compaction":
+        from app.db.session import async_session_maker as _session_maker
+        from app.services.food_habits import prune_food_habits
+
+        async with _session_maker() as db:
+            await prune_food_habits(db)
     elif kind == "workout_program":
         from app.services.ai_workout_program_service import generate_workout_program_task
 

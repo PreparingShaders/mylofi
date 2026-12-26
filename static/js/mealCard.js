@@ -115,6 +115,7 @@ export class MealCard {
         // behind a single disclosure row. Each block has one job, so metrics no
         // longer sit in the middle of prose and advice.
         const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const clarificationBlock = this._renderClarification(meal);
         const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
         const verdictMeta = Components.mealQualityMeta(qualityScore);
         const verdictLabel = verdictMeta.label
@@ -183,7 +184,7 @@ export class MealCard {
         const legacyBlock = !hasStructuredText && legacyInsight
             ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
             : '';
-        const structuredContent = [summaryBlock, adviceBlock, goalBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+        const structuredContent = [summaryBlock, clarificationBlock, adviceBlock, goalBlock, nutrientsBlock, descriptionBlock, legacyBlock]
             .filter(Boolean)
             .join('');
 
@@ -253,6 +254,57 @@ export class MealCard {
                 </div>
             </article>
         `;
+    }
+
+    /**
+     * Inline clarifying question: one tap answers it, "Не знаю" keeps the
+     * assumed estimate. The popup is deliberately not a modal: the analysis
+     * runs in the background and the user may be on another screen.
+     */
+    _renderClarification(meal) {
+        const clarification = meal?.clarification;
+        if (!clarification || meal.status !== 'completed') return '';
+        const state = clarification.state;
+        const mealId = escapeHtml(meal.id ?? '');
+        const question = escapeHtml(clarification.question || '');
+        const assumption = clarification.assumption_label
+            ? `<p class="meal-card-clarify__assumption">Пока оценено как: ${escapeHtml(clarification.assumption_label)}</p>`
+            : '';
+        if (state === 'pending') {
+            const options = Array.isArray(clarification.options) ? clarification.options : [];
+            if (!options.length) return '';
+            const buttons = options.map((option) => {
+                const optionId = escapeHtml(option.id);
+                const unknown = option.is_unknown ? ' meal-card-clarify__option--unknown' : '';
+                return `<button type="button" class="meal-card-clarify__option${unknown}" data-action="clarify-meal" data-meal-id="${mealId}" data-option-id="${optionId}">${escapeHtml(option.label)}</button>`;
+            }).join('');
+            return `
+                <div class="meal-card-clarify" data-meal-clarification>
+                    <p class="meal-card-clarify__eyebrow">Уточнить состав</p>
+                    <p class="meal-card-clarify__question">${question}</p>
+                    ${assumption}
+                    <div class="meal-card-clarify__options">${buttons}</div>
+                </div>`;
+        }
+        if (state === 'refining') {
+            return `
+                <div class="meal-card-clarify meal-card-clarify--busy" data-meal-clarification>
+                    <span class="meal-card-clarify__spinner" aria-hidden="true"></span>
+                    <span class="meal-card-clarify__question">Уточняем оценку…</span>
+                </div>`;
+        }
+        if (state === 'refine_failed') {
+            const answer = clarification.answer || {};
+            const retryId = escapeHtml(answer.option_id || clarification.assumed_option || 'unknown');
+            return `
+                <div class="meal-card-clarify meal-card-clarify--failed" data-meal-clarification>
+                    <p class="meal-card-clarify__question">Не удалось уточнить оценку — цифры остались прежними.</p>
+                    <div class="meal-card-clarify__options">
+                        <button type="button" class="meal-card-clarify__option" data-action="clarify-meal" data-meal-id="${mealId}" data-option-id="${retryId}">Повторить</button>
+                    </div>
+                </div>`;
+        }
+        return '';
     }
 
     /**

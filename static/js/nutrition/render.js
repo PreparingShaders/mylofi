@@ -112,7 +112,8 @@ export const renderMethods = {
             console.warn('[Nutrition] Failed to read pending/failed items:', error);
         }
 
-        return { serverMeals, summary, targets, pendingMeals, failedItems, fromCache };
+        const dayCompleteness = (data && data.day_completeness) ? data.day_completeness : null;
+        return { serverMeals, summary, targets, pendingMeals, failedItems, fromCache, dayCompleteness };
     },
 
     /**
@@ -164,6 +165,7 @@ export const renderMethods = {
             protein: 0,
             fat: 0,
             carbs: 0,
+            fiber: 0,
             sugar: 0,
             sodium: 0,
         };
@@ -173,6 +175,7 @@ export const renderMethods = {
             running.protein += num(meal.protein_g ?? meal.protein);
             running.fat += num(meal.fat_g ?? meal.fat);
             running.carbs += num(meal.carbs_g ?? meal.carbs);
+            running.fiber += num(meal.fiber_g ?? meal.fiber);
             running.sugar += num(meal.sugar_g);
             running.sodium += num(meal.sodium_mg);
             if (meal.id != null) {
@@ -297,7 +300,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
                 periodDataPromise,
             ]);
             if (isStale()) return;
-            const { summary, targets: apiTargets, failedItems, fromCache } = loaded;
+            const { summary, targets: apiTargets, failedItems, fromCache, dayCompleteness } = loaded;
             serverMeals = loaded.serverMeals;
             pendingMeals = loaded.pendingMeals;
 
@@ -384,6 +387,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
                 totalMeals,
                 tone: dashboardModel.tone,
                 motion,
+                dayCompleteness: isDayView ? dayCompleteness : null,
             });
 
             if (isStale()) return;
@@ -393,6 +397,9 @@ async loadPeriodData({ cacheFirst = true } = {}) {
             this.bindPeriodTabs();
             this.bindAddMealModal();
             this.bindMealActions();
+            this.bindClarificationActions();
+            this.bindCompletenessChip();
+            this.bindHabitsCardActions();
             this.bindFailedItems();
             this.bindDailySummary();
             this.bindAiSynergyWidget();
@@ -411,6 +418,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
             // Their answers only swap the recap/synergy card and weight tile;
             // the meals, ring and carousel are already on screen.
             if (isDayView) {
+                this.loadHabits();
                 this.loadDailySummary().then((summary) => {
                     this._state.flags.dailySummaryPending = false;
                     if (isStale()) return;
@@ -482,7 +490,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
     /**
      * Build the complete page HTML structure.
      */
-    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals, tone = 'neutral', motion = 'none' }) {
+    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals, tone = 'neutral', motion = 'none', dayCompleteness = null }) {
         const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals });
         const pendingBannerHtml = pendingSorted.length > 0
             ? `
@@ -510,6 +518,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
             `
             : '';
 
+        const completenessChipHtml = this.renderDayCompletenessChip(dayCompleteness);
         const motionAttr = motion && motion !== 'none' ? ` data-day-motion="${motion}"` : '';
         return `
             <div class="single-viewport nutrition-page pt-4 pb-20" data-nutrition-tone="${tone}"${motionAttr}>
@@ -520,6 +529,9 @@ async loadPeriodData({ cacheFirst = true } = {}) {
                     <!-- Period dashboard: day, 7 days, month or custom range -->
                     <div class="mt-2">${dashboard}</div>
                 </div>
+
+                <!-- DAY COMPLETENESS CHIP -->
+                ${completenessChipHtml}
 
                 <!-- PENDING SYNC BANNER -->
                 ${pendingBannerHtml}
@@ -674,10 +686,14 @@ async loadPeriodData({ cacheFirst = true } = {}) {
      * caller so the day-view/non-day-view split lives in one place.
      */
     renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals }) {
+        const habitsSlot = this._state.ui.selectedPeriod === 'day' && typeof this.buildHabitsSlot === 'function'
+            ? this.buildHabitsSlot()
+            : '';
         return `
             <div class="meal-carousel" id="meal-carousel">
                 ${synergySlot}
                 ${actionStackSlot}
+                ${habitsSlot}
                 ${pendingSorted.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${sortedMeals.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${totalMeals === 0 ? Components.mealCarouselEmptyState() : ''}
@@ -883,6 +899,8 @@ async loadPeriodData({ cacheFirst = true } = {}) {
 
         // Re-bind event handlers for new elements
         this.bindMealActions();
+        this.bindClarificationActions();
+        this.bindHabitsCardActions();
         this.bindFailedItems();
         this.bindAddMealModal();
         this.bindDailySummary();
@@ -897,5 +915,6 @@ async loadPeriodData({ cacheFirst = true } = {}) {
         // Re-arm the analysis backstop against the freshly loaded meals: it
         // clears itself when nothing is pending any more.
         this.watchPendingAnalysis();
+        if (isDayPeriod) this.loadHabits();
     },
 };

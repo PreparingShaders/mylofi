@@ -279,6 +279,17 @@ class Meal(Base):
     dish_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     tags: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # JSON array as string
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Canonical meal slot: breakfast | lunch | dinner | snack. Nullable for
+    # rows written before the field existed; analytics falls back to the hour.
+    meal_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # Canonical dish/product key used by the food-habits profile (lowercase,
+    # 1-3 words, no attributes) and the attributes the model inferred for it.
+    dish_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # {"model": {...}, "confirmed": {...}} - model guesses vs user-confirmed values.
+    dish_attributes_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Clarification state: question, options, answer, refine state (see
+    # app.services.food_clarification). NULL when no question was asked.
+    clarification_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[MealStatus] = mapped_column(Enum(MealStatus), default=MealStatus.PENDING, nullable=False, index=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -358,6 +369,28 @@ class Meal(Base):
     def ai_prompt_version(self) -> Optional[str]:
         value = self.ai_details.get("prompt_version")
         return value if isinstance(value, str) and value.strip() else None
+
+    @property
+    def clarification(self) -> Optional[dict]:
+        """Decoded clarification state, or None for old/broken rows."""
+        if not self.clarification_json:
+            return None
+        try:
+            payload = json.loads(self.clarification_json)
+        except (TypeError, ValueError):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    @property
+    def dish_attributes(self) -> dict:
+        """Decoded model + confirmed dish attributes."""
+        if not self.dish_attributes_json:
+            return {}
+        try:
+            payload = json.loads(self.dish_attributes_json)
+        except (TypeError, ValueError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
 
 
 class DailySummary(Base):
@@ -1134,6 +1167,145 @@ class ErrorLog(Base):
     )
 
 
+class UserFoodHabit(Base):
+    """Compact per-user food habit profile: one row per canonical dish key.
+
+    ``decayed_score`` is a recency-weighted counter: every new meal decays the
+    old score by half-life 45 days and adds 1. ``recent_json`` keeps the last
+    seven observations so typical portion/macros can be read as a median.
+    ``attributes_json`` stores only user-confirmed hidden attributes
+    (fat_pct, cooking, hidden_fat, added_sugar, sauce); model guesses never
+    land here, which prevents a self-confirming loop.
+    """
+
+    __tablename__ = "user_food_habits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dish_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    seen_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    decayed_score: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0"
+    )
+    first_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    recent_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]", server_default="[]")
+    attributes_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "dish_key", name="uq_user_food_habits_user_key"),
+        Index("ix_user_food_habits_user_score", "user_id", "decayed_score"),
+    )
+
+    @property
+    def recent(self) -> list:
+        try:
+            payload = json.loads(self.recent_json or "[]")
+        except (TypeError, ValueError):
+            return []
+        return payload if isinstance(payload, list) else []
+
+    @property
+    def attributes(self) -> dict:
+        try:
+            payload = json.loads(self.attributes_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+
+class NutritionDayMark(Base):
+    """Explicit user verdict on a day that looks incompletely logged."""
+
+    __tablename__ = "nutrition_day_marks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    local_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # complete_confirmed (all food was logged) | partial_confirmed (some missed)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "local_date", name="uq_nutrition_day_marks_user_date"),
+    )
+
+
+class NutritionHabitInsight(Base):
+    """One habit insight shown (or queued) for a user."""
+
+    __tablename__ = "nutrition_habit_insights"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    pattern_key: Mapped[str] = mapped_column(String(96), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # positive | corrective | completeness
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="new", server_default="new")
+    evidence_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    swap_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    prompt_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    shown_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    cooldown_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_nutrition_habit_insights_user_status", "user_id", "status"),
+    )
+
+    @property
+    def evidence(self) -> dict:
+        try:
+            payload = json.loads(self.evidence_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+
+class HabitEvent(Base):
+    """Append-only product event log for nutrition habits & clarifications."""
+
+    __tablename__ = "habit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    meal_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    local_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_habit_events_type_created", "event_type", "created_at"),
+        Index("ix_habit_events_user_created", "user_id", "created_at"),
+    )
+
+
 __all__ = [
     "User",
     "RefreshToken",
@@ -1163,4 +1335,8 @@ __all__ = [
     "AppSetting",
     "AICallLog",
     "ErrorLog",
+    "UserFoodHabit",
+    "NutritionDayMark",
+    "NutritionHabitInsight",
+    "HabitEvent",
 ]

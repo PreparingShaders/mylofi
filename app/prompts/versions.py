@@ -6,9 +6,12 @@ column is nullable, old rows keep working, and a log line can be matched to the
 exact prompt that produced a verdict.
 """
 
-DISH_PROMPT_VERSION = "dish-2026-12-24.4"
-DAILY_PROMPT_VERSION = "daily-2026-12-24.2"
+DISH_PROMPT_VERSION = "dish-2026-12-26.6"
+DISH_CLARIFY_PROMPT_VERSION = "dish-clarify-2026-12-26.2"
+DISH_REFINE_PROMPT_VERSION = "dish-refine-2026-12-26.1"
+DAILY_PROMPT_VERSION = "daily-2026-12-26.1"
 SYNERGY_PROMPT_VERSION = "synergy-2026-12-24.4"
 WORKOUT_PREVIEW_PROMPT_VERSION = "workout-preview-2026-12-15.2"
 WORKOUT_SUMMARY_PROMPT_VERSION = "workout-summary-2026-12-25.4"
 WORKOUT_PROGRAM_PROMPT_VERSION = "workout-program-2026-12-21.3"
+HABIT_INSIGHT_PROMPT_VERSION = "habit-insight-2026-12-26.1"

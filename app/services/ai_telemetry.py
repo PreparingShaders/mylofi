@@ -23,6 +23,8 @@ DEFAULT_TASK = "other"
 # in the frontend dictionary so the backend stays locale-agnostic.
 TASK_ORDER = (
     "meal",
+    "meal_clarification",
+    "habit_insight",
     "daily_summary",
     "synergy",
     "workout_preview",
@@ -36,6 +38,9 @@ TASK_ORDER = (
 # test double of `run_text_cascade` signature-compatible.
 TASK_BY_PREFIX = {
     "[AI Vision]": "meal",
+    "[AI Refine]": "meal",
+    "[AI Clarify]": "meal_clarification",
+    "[AI Insight]": "habit_insight",
     "[AI Summary]": "daily_summary",
     "[AI Synergy]": "synergy",
     "[AI Workout Preview]": "workout_preview",

@@ -34,14 +34,69 @@ export const featureMethods = {
             const data = await API.getFresh('/admin/features', this.app.state.tokens.access);
             this.state.features = data;
             host.innerHTML = this.renderFeatureFlags(data);
+            this.bindFeatureFlagToggles();
         } catch (error) {
             console.error('[Admin] Feature flags load error:', error);
             host.innerHTML = '';
         }
     },
 
+    bindFeatureFlagToggles() {
+        const host = this.container?.querySelector('#admin-feature-flag');
+        if (!host) return;
+        host.querySelectorAll('[data-action="toggle-flag"]').forEach((btn) => {
+            btn.onclick = () => this.toggleFlag(btn.dataset.key, btn.dataset.enabled === 'true', btn);
+        });
+    },
+
+    async toggleFlag(key, currentlyEnabled, btn) {
+        if (!key || !btn || btn.disabled) return;
+        btn.disabled = true;
+        try {
+            const data = await API.patch(
+                `/admin/features/${encodeURIComponent(key)}`,
+                { enabled: !currentlyEnabled },
+                this.app.state.tokens.access,
+            );
+            this.state.features = data;
+            const host = this.container?.querySelector('#admin-feature-flag');
+            if (host) {
+                host.innerHTML = this.renderFeatureFlags(data);
+                this.bindFeatureFlagToggles();
+            }
+            this.app.showToast('Настройка сохранена', 'success');
+        } catch (error) {
+            console.error('[Admin] Feature flag toggle error:', error);
+            btn.disabled = false;
+            this.app.showToast(error?.data?.detail || error?.message || 'Не удалось сохранить настройку', 'error');
+        }
+    },
+
     renderFeatureFlags(data) {
         const enabled = Boolean(data?.new_year_enabled);
+        const foodFlags = [
+            ['food_clarification_enabled', 'Уточняющие вопросы', 'ИИ задаёт один короткий вопрос о скрытом составе, если ответ сильно меняет КБЖУ.'],
+            ['food_habits_enabled', 'Профиль привычек', 'Запоминает частые блюда и подтверждённые свойства (жирность, способ готовки).'],
+            ['food_completeness_enabled', 'Полнота дневника', 'Мягко отмечает дни, где записано мало еды, и не учитывает их в средних.'],
+            ['food_insights_enabled', 'Инсайты и похвала', 'Карточка «Привычки»: похвала за хорошие привычки и разбор повторяющихся просчётов.'],
+        ];
+        const foodCards = foodFlags.map(([key, title, hint]) => {
+            const on = Boolean(data?.[key]);
+            return `
+                <section class="admin-feature-card" aria-label="${title}">
+                    <div class="admin-feature-card__body">
+                        <p class="admin-feature-card__title">${title}</p>
+                        <p class="admin-feature-card__hint">${hint}</p>
+                    </div>
+                    <div class="admin-feature-card__control">
+                        <span class="admin-feature-card__state ${on ? 'is-on' : ''}">${on ? 'Включено' : 'Выключено'}</span>
+                        <button type="button" role="switch" aria-checked="${on}" aria-label="${title}"
+                                data-action="toggle-flag" data-key="${key}" data-enabled="${on}" class="admin-switch">
+                            <span class="admin-switch__thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </section>`;
+        }).join('');
         return `
             <section class="admin-feature-card" aria-label="Новогоднее оформление">
                 <span class="admin-feature-card__icon" aria-hidden="true">${snowflakeIcon}</span>
@@ -57,6 +112,7 @@ export const featureMethods = {
                     </button>
                 </div>
             </section>
+            ${foodCards}
         `;
     },
 
@@ -74,6 +130,7 @@ export const featureMethods = {
             );
             this.state.features = data;
             host.innerHTML = this.renderFeatureFlags(data);
+            this.bindFeatureFlagToggles();
             NewYear.setEnabled(Boolean(data?.new_year_enabled), { persist: true });
             this.app.showToast(
                 data?.new_year_enabled

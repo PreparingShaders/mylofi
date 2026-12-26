@@ -7,13 +7,15 @@ side only merges the grouped rows into the response shape.
 """
 from __future__ import annotations
 
+import json
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AICallLog, ErrorLog
+from app.models import AICallLog, ErrorLog, HabitEvent, Meal, MealStatus
 from app.services.ai_telemetry import TASK_ORDER
 
 
@@ -290,6 +292,124 @@ async def collect_ai_metrics(db: AsyncSession, days: int) -> dict[str, Any]:
         "by_model": by_model,
         "daily": daily,
         "recent": recent,
+        "nutrition_habits": await collect_nutrition_habit_metrics(db, start),
+    }
+
+
+async def collect_nutrition_habit_metrics(db: AsyncSession, start: datetime) -> dict[str, Any]:
+    """Product metrics for clarifications, habits, completeness and insights.
+
+    Built from ``habit_events`` plus a couple of aggregate queries over
+    ``meals``. Rates are percentages (0-100) to match the rest of the admin
+    metrics payload. ``partial_suspected_rate`` uses UTC days in its
+    denominator (meals.eaten_at dates), so it is a close estimate rather than a
+    local-day exact figure.
+    """
+    rows = (
+        await db.execute(
+            select(
+                HabitEvent.event_type,
+                HabitEvent.payload_json,
+                HabitEvent.local_date,
+                HabitEvent.user_id,
+            ).where(HabitEvent.created_at >= start)
+        )
+    ).all()
+    counts: Counter[str] = Counter()
+    answered = assumed_hits = refined = failed = 0
+    deltas: list[float] = []
+    suspected_days: set[tuple[int, Any]] = set()
+    shown = acted = dismissed = snoozed = 0
+    kinds: Counter[str] = Counter()
+    for event_type, payload_json, local_date, user_id in rows:
+        counts[event_type] += 1
+        try:
+            payload = json.loads(payload_json or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        if event_type == "clarification_answered":
+            answered += 1
+            if payload.get("is_assumed"):
+                assumed_hits += 1
+        elif event_type == "clarification_refined":
+            refined += 1
+            delta = payload.get("delta_kcal")
+            if isinstance(delta, (int, float)) and not isinstance(delta, bool):
+                deltas.append(abs(float(delta)))
+        elif event_type == "clarification_failed":
+            failed += 1
+        elif event_type == "day_partial_suspected" and local_date is not None:
+            suspected_days.add((int(user_id), local_date))
+        elif event_type == "insight_shown":
+            shown += 1
+            kinds[str(payload.get("kind") or "unknown")] += 1
+        elif event_type == "insight_acted":
+            acted += 1
+        elif event_type == "insight_dismissed":
+            dismissed += 1
+        elif event_type == "insight_snoozed":
+            snoozed += 1
+
+    completed = (
+        await db.execute(
+            select(func.count(Meal.id)).where(
+                Meal.status == MealStatus.COMPLETED,
+                Meal.updated_at >= start,
+            )
+        )
+    ).scalar() or 0
+    with_key = (
+        await db.execute(
+            select(func.count(Meal.id)).where(
+                Meal.status == MealStatus.COMPLETED,
+                Meal.updated_at >= start,
+                Meal.dish_key.is_not(None),
+            )
+        )
+    ).scalar() or 0
+    day_rows = (
+        await db.execute(
+            select(Meal.user_id, func.date(Meal.eaten_at))
+            .where(
+                Meal.status == MealStatus.COMPLETED,
+                Meal.eaten_at >= start,
+            )
+            .distinct()
+        )
+    ).all()
+    active_days = {(int(user_id), day) for user_id, day in day_rows}
+
+    asked = counts.get("clarification_asked", 0)
+    skipped = counts.get("clarification_skipped", 0)
+    answered_or_skipped = answered + skipped
+    deltas_sorted = sorted(deltas)
+    median_abs_delta = 0.0
+    if deltas_sorted:
+        middle = len(deltas_sorted) // 2
+        if len(deltas_sorted) % 2 == 1:
+            median_abs_delta = deltas_sorted[middle]
+        else:
+            median_abs_delta = (deltas_sorted[middle - 1] + deltas_sorted[middle]) / 2.0
+
+    return {
+        "events": dict(counts),
+        "asked": asked,
+        "asked_rate": _rate(asked, int(completed or 0)),
+        "answer_rate": _rate(answered_or_skipped, asked),
+        "assumption_miss_rate": _rate(answered - assumed_hits, answered),
+        "unknown_rate": _rate(skipped, answered_or_skipped),
+        "median_abs_delta_kcal": round(median_abs_delta, 1),
+        "refine_success_rate": _rate(refined, refined + failed),
+        "refined": refined,
+        "refine_failed": failed,
+        "habit_coverage": _rate(int(with_key), int(completed or 0)),
+        "partial_suspected_rate": _rate(len(suspected_days), len(active_days)),
+        "insight_action_rate": _rate(acted + dismissed, shown),
+        "insight_acted_rate": _rate(acted, shown),
+        "corrective_share": _rate(kinds.get("corrective", 0), shown),
+        "insights_shown": shown,
     }
 
 

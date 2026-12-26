@@ -96,13 +96,29 @@ async def _stuck_meal_cleanup_loop() -> None:
     leaves a gap. This loop closes it by running every minute.
     """
     logger = logging.getLogger(__name__)
+    passes = 0
     while True:
         try:
             await asyncio.sleep(60)
+            passes += 1
             async with async_session_maker() as session:
                 healed = await fail_stale_meals(session)
                 if healed:
                     logger.info(f"[Cleanup] Failed {healed} stuck meal(s)")
+                # Food-habit compaction: drop rows that decayed below the
+                # retention floor (effective score < 0.5 and not seen for 120+
+                # days). Every ~6 hours is plenty for a daily-granularity cache.
+                if passes % 360 == 0:
+                    try:
+                        from app.services.food_habits import prune_food_habits
+
+                        removed_habits = await prune_food_habits(session)
+                        if removed_habits:
+                            logger.info(
+                                f"[Cleanup] Pruned {removed_habits} stale food habit(s)"
+                            )
+                    except Exception:
+                        logger.warning("[Cleanup] Habit pruning failed", exc_info=True)
                 # A background program task that died with a worker must not
                 # stay "Готовится…" forever; fail it so the user can retry.
                 stale_programs = await fail_stale_workout_programs(

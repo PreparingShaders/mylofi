@@ -17,7 +17,7 @@ export const mealCardMethods = {
     carouselSlides(carousel) {
         if (!carousel) return [];
         return [...carousel.children].filter((slide) => (
-            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .meal-card-slot, .meal-empty-slot')
+            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .nut-habits-slot, .meal-card-slot, .meal-empty-slot')
         ));
     },
 
@@ -34,6 +34,10 @@ export const mealCardMethods = {
     bindMealNav() {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
+        if (typeof this._mealNavCleanup === 'function') {
+            this._mealNavCleanup();
+            this._mealNavCleanup = null;
+        }
         const carousel = container.querySelector('#meal-carousel');
         if (!carousel) return;
         const slides = this.carouselSlides(carousel);
@@ -116,6 +120,11 @@ export const mealCardMethods = {
         const cancelOnUserScroll = () => this.cancelCarouselAnimation(carousel);
         carousel.addEventListener('touchstart', cancelOnUserScroll, { passive: true });
         carousel.addEventListener('wheel', cancelOnUserScroll, { passive: true });
+        this._mealNavCleanup = () => {
+            carousel.removeEventListener('scroll', onScroll);
+            carousel.removeEventListener('touchstart', cancelOnUserScroll);
+            carousel.removeEventListener('wheel', cancelOnUserScroll);
+        };
         setActiveByScroll();
     },
 

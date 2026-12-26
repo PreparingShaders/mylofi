@@ -22,6 +22,9 @@
     "/api/v1/admin/features/new-year": {
       "patch": "update_new_year_feature_api_v1_admin_features_new_year_patch"
     },
+    "/api/v1/admin/features/{key}": {
+      "patch": "update_feature_flag_api_v1_admin_features__key__patch"
+    },
     "/api/v1/admin/feedback": {
       "get": "list_feedback_api_v1_admin_feedback_get"
     },
@@ -115,6 +118,16 @@
     "/api/v1/nutrition/daily-summary/regenerate": {
       "post": "regenerate_nutrition_daily_summary_api_v1_nutrition_daily_summary_regenerate_post"
     },
+    "/api/v1/nutrition/days/{day}/completeness": {
+      "post": "set_day_completeness_endpoint_api_v1_nutrition_days__day__completeness_post"
+    },
+    "/api/v1/nutrition/habits": {
+      "delete": "delete_nutrition_habits_api_v1_nutrition_habits_delete",
+      "get": "get_nutrition_habits_api_v1_nutrition_habits_get"
+    },
+    "/api/v1/nutrition/insights/{insight_id}/reaction": {
+      "post": "react_to_insight_endpoint_api_v1_nutrition_insights__insight_id__reaction_post"
+    },
     "/api/v1/nutrition/logs": {
       "get": "get_nutrition_logs_api_v1_nutrition_logs_get"
     },
@@ -125,6 +138,9 @@
       "delete": "delete_meal_endpoint_api_v1_nutrition_meals__meal_id__delete",
       "get": "get_meal_endpoint_api_v1_nutrition_meals__meal_id__get",
       "patch": "update_meal_endpoint_api_v1_nutrition_meals__meal_id__patch"
+    },
+    "/api/v1/nutrition/meals/{meal_id}/clarification": {
+      "post": "clarify_meal_endpoint_api_v1_nutrition_meals__meal_id__clarification_post"
     },
     "/api/v1/nutrition/meals/{meal_id}/retry-analysis": {
       "post": "retry_meal_analysis_endpoint_api_v1_nutrition_meals__meal_id__retry_analysis_post"
@@ -343,19 +359,30 @@
     "CreateSetRequest",
     "DailySummaryResponse",
     "DailySummaryTotals",
+    "DayCompleteness",
+    "DayCompletenessUpdate",
     "ExerciseCatalogCreate",
     "ExerciseCatalogResponse",
     "ExerciseCatalogUpdate",
     "ExerciseModeResponse",
     "ExerciseMuscleTargetIn",
     "ExerciseMuscleTargetResponse",
+    "FeatureFlagUpdate",
     "FeatureFlags",
     "FeedbackCategory",
     "FeedbackResponse",
     "FeedbackStatus",
+    "FoodHabitAttribute",
+    "FoodHabitItem",
+    "FoodHabitsResponse",
     "Gender",
     "HTTPValidationError",
+    "HabitInsightResponse",
+    "InsightReactionRequest",
     "MacroTargetsResponse",
+    "MealClarification",
+    "MealClarificationOption",
+    "MealClarifyRequest",
     "MealListResponse",
     "MealResponse",
     "MealStatus",

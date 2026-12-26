@@ -167,13 +167,20 @@ export const mealComponents = {
         addCheck('Натрий', extraLimits.sodium, 'мг', num(after.sodium));
 
         const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
-        const over = worst(checks.filter((c) => c.ratio > 1));
-        if (over) {
-            const surplus = fmt(over.value - over.limit);
+        const overList = checks
+            .filter((c) => c.ratio > 1)
+            .sort((a, b) => b.ratio - a.ratio);
+        if (overList.length) {
+            // Name every exceeded nutrient, but without repeating the day's
+            // numbers: the dashboard already shows them, and the card should
+            // read as one short line instead of a numeric report.
+            const detail = overList
+                .map((c) => c.label.toLowerCase())
+                .join(' · ');
             return {
                 tone: 'low',
                 label: 'Выше нормы',
-                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${surplus} ${over.unit})`,
+                detail,
             };
         }
 
@@ -267,7 +274,7 @@ export const mealComponents = {
                 target: limits.fiber > 0 ? limits.fiber : null,
                 status,
                 tone,
-                title: 'Клетчатка за день: норма из расчёта 14 г на 1000 ккал',
+                title: 'Клетчатка в этом блюде. Норма за день: 14 г на 1000 ккал',
             });
         }
 
@@ -279,7 +286,7 @@ export const mealComponents = {
                 const ratio = sugar / limits.sugar;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
                 else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
-                else { status = 'немного'; tone = 'good'; }
+                else { status = 'немного'; tone = ''; }
             }
             entries.push({
                 label: 'Сахар',
@@ -288,7 +295,7 @@ export const mealComponents = {
                 target: limits.sugar > 0 ? limits.sugar : null,
                 status,
                 tone,
-                title: 'Свободный (добавленный) сахар за день',
+                title: 'Свободный (добавленный) сахар в этом блюде',
             });
         }
 
@@ -299,8 +306,10 @@ export const mealComponents = {
             if (limits.sodium > 0) {
                 const ratio = sodium / limits.sodium;
                 if (ratio > 1) { status = 'перебор'; tone = 'low'; }
-                else if (ratio >= 0.35) { status = 'много'; tone = 'warn'; }
-                else { status = 'немного'; tone = 'good'; }
+                // A dish giving a quarter of the daily sodium ceiling is
+                // already worth an amber flag (580 / 2000 mg = 29%).
+                else if (ratio >= 0.25) { status = 'много'; tone = 'warn'; }
+                else { status = 'немного'; tone = ''; }
             }
             entries.push({
                 label: 'Натрий',
@@ -309,7 +318,7 @@ export const mealComponents = {
                 target: limits.sodium > 0 ? limits.sodium : null,
                 status,
                 tone,
-                title: 'Натрий за день (верхняя граница)',
+                title: 'Натрий в этом блюде. Верхняя граница за день',
             });
         }
 
@@ -783,13 +792,18 @@ export const mealComponents = {
         addCheck('Натрий', extraLimits.sodium, 'мг', num(totals.sodium_mg));
 
         const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
-        const over = worst(checks.filter((c) => c.ratio > 1));
-        if (over) {
-            const surplus = fmt(over.value - over.limit);
+        const overList = checks
+            .filter((c) => c.ratio > 1)
+            .sort((a, b) => b.ratio - a.ratio);
+        if (overList.length) {
+            // The daily recap is the place for numbers: show the worst overrun
+            // with its exact figures (the compact meal card names the overages
+            // without repeating them).
+            const over = overList[0];
             return {
                 tone: 'low',
                 label: 'Выше нормы',
-                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${surplus} ${over.unit})`,
+                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${fmt(over.value - over.limit)} ${over.unit})`,
             };
         }
 

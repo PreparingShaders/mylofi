@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import io
@@ -14,14 +15,60 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import case, delete, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import DailySummary, Meal, MealStatus, User
+from app.models import (
+    DailySummary,
+    Meal,
+    MealStatus,
+    User,
+)
 from app.prompts.common import user_ai_style
-from app.schemas import MealCreate, MealUpdate, MealResponse, MealListResponse
+from app.schemas import (
+    DayCompleteness,
+    MealClarification,
+    MealCreate,
+    MealListResponse,
+    MealResponse,
+    MealUpdate,
+)
 from app.core.config import get_settings
 from app.core.timeutils import as_utc, utcnow
 from app.db.session import async_session_maker
 from app.services.ai_vision import analyze_meal_photo, normalize_persona
+from app.services.day_completeness import (
+    STATUS_PARTIAL_CONFIRMED,
+    EXCLUDED_FROM_STATS,
+    get_day_completeness,
+    load_completeness_for_range,
+)
 from app.services.error_log import record_error_best_effort
+from app.services.features import (
+    FOOD_CLARIFICATION_ENABLED_KEY,
+    FOOD_COMPLETENESS_ENABLED_KEY,
+    FOOD_HABITS_ENABLED_KEY,
+    is_feature_enabled,
+)
+from app.services.food_clarification import (
+    ClarificationError,
+    build_refine_context,
+    public_clarification,
+    question_for_prompt,
+    select_clarification_answer,
+    snapshot_analysis,
+)
+from app.services.food_habits import (
+    HABIT_MIN_EFFECTIVE_SCORE,
+    HABIT_TOP_LIMIT,
+    build_habit_prompt_block,
+    effective_score,
+    load_food_habits,
+    load_habit_profiles_map,
+    normalize_dish_key,
+    record_confirmed_attributes,
+    record_meal_habit,
+    record_manual_edit,
+    sanitize_attributes,
+)
+from app.services.habit_events import record_habit_event
 from app.services.limits import claim_meal_ai_reservation
 from app.services.nutrition_targets import reference_targets_for_user
 
@@ -62,6 +109,27 @@ MAX_TZ_OFFSET_MINUTES = 14 * 60
 # few hundred KB without a visible loss at the sizes the app renders.
 MAX_PHOTO_DIMENSION = 1600
 PHOTO_WEBP_QUALITY = 82
+
+
+MEAL_TYPES = ("breakfast", "lunch", "dinner", "snack")
+_MEAL_TYPE_ALIASES = {
+    "завтрак": "breakfast",
+    "обед": "lunch",
+    "ужин": "dinner",
+    "перекус": "snack",
+    "полдник": "snack",
+}
+
+
+def normalize_meal_type(raw: Optional[Any]) -> Optional[str]:
+    """Canonical meal slot: breakfast | lunch | dinner | snack, or None."""
+    if raw is None:
+        return None
+    value = str(raw).strip().lower()
+    if not value:
+        return None
+    value = _MEAL_TYPE_ALIASES.get(value, value)
+    return value if value in MEAL_TYPES else None
 
 
 def normalize_tz_offset(raw: Optional[Any]) -> int:
@@ -258,6 +326,7 @@ async def create_meal(
         user_id=user_id,
         eaten_at=meal_data.eaten_at,
         notes=meal_data.notes,
+        meal_type=normalize_meal_type(getattr(meal_data, "meal_type", None)),
         photo_path=photo_path,
         photo_thumbnail_path=thumbnail_path,
         status=MealStatus.PENDING if photo_path else MealStatus.COMPLETED,
@@ -324,6 +393,7 @@ async def update_meal(
     if not meal:
         return None
     old_eaten_at = meal.eaten_at
+    old_dish_name = meal.dish_name
 
     update_data = meal_data.model_dump(exclude_unset=True)
     if "tags" in update_data and update_data["tags"] is not None:
@@ -334,8 +404,21 @@ async def update_meal(
     if isinstance(update_data.get("eaten_at"), datetime):
         update_data["eaten_at"] = as_utc(update_data["eaten_at"])
 
+    changed_fields = set()
     for field, value in update_data.items():
+        previous = getattr(meal, field, None)
+        if previous != value:
+            changed_fields.add(field)
         setattr(meal, field, value)
+
+    # A renamed dish must not keep the canonical key of the old name: otherwise
+    # later corrections would land in the wrong habit row.
+    if (
+        "dish_name" in changed_fields
+        and isinstance(meal.dish_name, str)
+        and meal.dish_name != old_dish_name
+    ):
+        meal.dish_key = normalize_dish_key(None, meal.dish_name)
 
     meal.updated_at = utcnow()
     await _invalidate_daily_summaries(
@@ -348,6 +431,18 @@ async def update_meal(
 
     await db.commit()
     await db.refresh(meal)
+
+    # Hand-edited macros refresh the typical values of the dish habit. The
+    # semantic hidden attributes are not inferred from a number edit.
+    if changed_fields & {"calories", "protein_g", "fat_g", "carbs_g"}:
+        try:
+            if await is_feature_enabled(db, FOOD_HABITS_ENABLED_KEY):
+                updated_habit = await record_manual_edit(db, meal, changed_fields)
+                if updated_habit is not None:
+                    await db.commit()
+        except Exception:
+            await db.rollback()
+            logger.warning("[Habits] Manual-edit habit refresh failed", exc_info=True)
     return meal
 
 
@@ -442,6 +537,7 @@ def parse_tags(raw_tags: Optional[str]) -> Optional[List[str]]:
 
 def meal_to_response(meal: Meal) -> MealResponse:
     """Map a Meal row onto its API representation."""
+    clarification_payload = public_clarification(meal.clarification)
     return MealResponse(
         id=meal.id,
         user_id=meal.user_id,
@@ -457,6 +553,12 @@ def meal_to_response(meal: Meal) -> MealResponse:
         dish_name=meal.dish_name,
         tags=parse_tags(meal.tags),
         notes=meal.notes,
+        meal_type=meal.meal_type,
+        clarification=(
+            MealClarification(**clarification_payload)
+            if clarification_payload
+            else None
+        ),
         status=meal.status,
         error_message=meal.error_message,
         quality_score=meal.quality_score,
@@ -588,6 +690,21 @@ async def load_nutrition_trends(
         bucket["meals_count"] += 1
 
     targets = await get_user_macro_targets(db, user_id)
+    # Suspected/confirmed incomplete days are excluded from averages and
+    # over/under-target counters when the completeness feature is on: a single
+    # cake Saturday must not read as a week-long deficit. Flag off keeps the
+    # legacy calculation byte-for-byte.
+    excluded_days: set = set()
+    if await is_feature_enabled(db, FOOD_COMPLETENESS_ENABLED_KEY):
+        from app.services.day_completeness import classify_days, load_day_marks
+
+        marks = await load_day_marks(db, user_id, start_date, end_date)
+        classified = classify_days(daily, marks, targets, today=target_date)
+        excluded_days = {
+            day
+            for day, entry in classified.items()
+            if entry["status"] in EXCLUDED_FROM_STATS
+        }
     windows: dict = {}
     for days in TREND_WINDOWS:
         if days > window_days:
@@ -596,7 +713,9 @@ async def load_nutrition_trends(
         active = [
             bucket
             for day, bucket in daily.items()
-            if window_start <= day <= end_date and bucket["meals_count"] > 0
+            if window_start <= day <= end_date
+            and bucket["meals_count"] > 0
+            and day not in excluded_days
         ]
         if not active:
             continue
@@ -646,6 +765,12 @@ async def load_nutrition_trends(
             "days_over_sodium": over_sodium,
             "days_under_protein": under_protein,
             "days_under_fiber": under_fiber,
+            "incomplete_days": sum(
+                1
+                for day in excluded_days
+                if window_start <= day <= end_date
+                and daily.get(day, {}).get("meals_count", 0) > 0
+            ),
         }
 
     if not windows:
@@ -697,12 +822,25 @@ async def load_meals_for_range(
     # Totals cover completed meals only, matching /nutrition/summary, period
     # views and AI recaps; pending/failed cards are still listed.
     completed_meals = [m for m in meals if m.status == MealStatus.COMPLETED]
+    targets = await get_user_macro_targets(db, user_id)
+    day_completeness = None
+    if start_date == end_date and await is_feature_enabled(db, FOOD_COMPLETENESS_ENABLED_KEY):
+        completeness_entry = await get_day_completeness(
+            db,
+            user_id,
+            start_date,
+            tz_offset_minutes,
+            targets=targets,
+            record_events=True,
+        )
+        day_completeness = DayCompleteness(**completeness_entry)
     return MealListResponse(
         meals=[meal_to_response(meal) for meal in meals],
         total=len(meals),
         date=start_dt,
         **sum_meal_macros(completed_meals),
-        **await get_user_macro_targets(db, user_id),
+        **targets,
+        day_completeness=day_completeness,
     )
 
 
@@ -1186,7 +1324,41 @@ async def get_period_nutrition_summary(
     # Days that actually carry data define the average: dividing by the full
     # calendar span would drag the figure down with days the user never logged.
     active_days = sum(1 for bucket in buckets if bucket["meals_count"] > 0)
-    avg_days = active_days or days
+    partial_days = 0
+    confirmed_partial_days = 0
+    if await is_feature_enabled(db, FOOD_COMPLETENESS_ENABLED_KEY):
+        # Incomplete days stay in totals (the logged food is real) but are
+        # excluded from per-day averages so a single-cake Saturday does not
+        # read as a starving week. Flag off keeps the legacy calculation.
+        completeness = await load_completeness_for_range(
+            db,
+            user_id,
+            start_date,
+            end_date,
+            tz_offset_minutes,
+            targets=user_targets,
+            record_events=False,
+        )
+        partial_keys = set()
+        for day, entry in completeness.items():
+            status = entry.get("status")
+            if status == STATUS_PARTIAL_CONFIRMED:
+                confirmed_partial_days += 1
+                partial_keys.add(day.strftime("%Y-%m-%d"))
+            elif status in EXCLUDED_FROM_STATS:
+                partial_keys.add(day.strftime("%Y-%m-%d"))
+        partial_days = len(partial_keys)
+        for bucket in buckets:
+            if bucket["key"] in partial_keys and bucket["meals_count"] > 0:
+                bucket["partial"] = True
+        full_active_days = sum(
+            1
+            for bucket in buckets
+            if bucket["meals_count"] > 0 and bucket["key"] not in partial_keys
+        )
+        avg_days = full_active_days or active_days or days
+    else:
+        avg_days = active_days or days
     if avg_days <= 0:
         avg_days = 1
 
@@ -1196,6 +1368,8 @@ async def get_period_nutrition_summary(
         "end_date": end_date,
         "days": days,
         "active_days": active_days,
+        "partial_days": partial_days,
+        "confirmed_partial_days": confirmed_partial_days,
         "total_calories": total_calories,
         "total_protein_g": total_protein,
         "total_fat_g": total_fat,
@@ -1233,10 +1407,239 @@ def _user_facing_error(error: BaseException) -> str:
     return "Ошибка анализа фото. Попробуйте ещё раз."
 
 
+async def _load_meal_analysis_context(
+    db: AsyncSession,
+    meal: Meal,
+    tz_offset_minutes: int = 0,
+) -> dict:
+    """Everything the dish/refine prompt needs beyond the photo itself.
+
+    Shared by the initial analysis and the clarification refine pass so the two
+    can never judge the same meal against different day balances, trends or
+    persona settings.
+    """
+    user_targets = await get_user_macro_targets(db, meal.user_id)
+
+    # The day this meal belongs to, in the user's local time: a UTC date
+    # would pair a late-night meal with yesterday's totals.
+    today = local_day_of(meal.eaten_at, tz_offset_minutes) if meal.eaten_at else utcnow().date()
+    start_of_day, end_of_day = day_bounds_utc(today, today, tz_offset_minutes)
+    # "Already eaten before this meal" must only include meals earlier
+    # than this one: a retried/offline photo with an earlier eaten_at
+    # must not be judged against dishes eaten later that day.
+    earlier_filter = []
+    if meal.eaten_at is not None:
+        earlier_filter.append(Meal.eaten_at < meal.eaten_at)
+    balance_result = await db.execute(
+        select(
+            func.coalesce(func.sum(Meal.calories), 0).label("calories"),
+            func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
+            func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
+            func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
+            func.coalesce(func.sum(Meal.fiber_g), 0).label("fiber_g"),
+            func.coalesce(func.sum(Meal.sugar_g), 0).label("sugar_g"),
+            func.coalesce(func.sum(Meal.sodium_mg), 0).label("sodium_mg"),
+        )
+        .where(
+            Meal.user_id == meal.user_id,
+            Meal.eaten_at >= start_of_day,
+            Meal.eaten_at <= end_of_day,
+            Meal.status == MealStatus.COMPLETED,
+            Meal.id != meal.id,
+            *earlier_filter,
+        )
+    )
+    balance_row = balance_result.one()
+    current_balance = {
+        "calories": float(balance_row.calories),
+        "protein_g": float(balance_row.protein_g),
+        "fat_g": float(balance_row.fat_g),
+        "carbs_g": float(balance_row.carbs_g),
+        "fiber_g": float(balance_row.fiber_g),
+        "sugar_g": float(balance_row.sugar_g),
+        "sodium_mg": float(balance_row.sodium_mg),
+    }
+
+    # The model also gets the short list of dishes already eaten today:
+    # it can name the repetition or the missing protein instead of
+    # judging the photo in isolation.
+    today_meals_result = await db.execute(
+        select(Meal)
+        .where(
+            Meal.user_id == meal.user_id,
+            Meal.eaten_at >= start_of_day,
+            Meal.eaten_at <= end_of_day,
+            Meal.status == MealStatus.COMPLETED,
+            Meal.id != meal.id,
+            *earlier_filter,
+        )
+        .order_by(Meal.eaten_at.asc())
+        .limit(50)
+    )
+    today_meals = []
+    for eaten in today_meals_result.scalars().all():
+        local_time = (
+            (as_utc(eaten.eaten_at) - timedelta(minutes=tz_offset_minutes)).strftime("%H:%M")
+            if eaten.eaten_at is not None
+            else ""
+        )
+        today_meals.append(
+            {
+                "time": local_time,
+                "dish_name": eaten.dish_name,
+                "calories": eaten.calories,
+                "protein_g": eaten.protein_g,
+                "fat_g": eaten.fat_g,
+                "carbs_g": eaten.carbs_g,
+            }
+        )
+
+    # A single meal is judged against the goal, today's remainder and the
+    # last weeks: the verdict has to be able to say "жиры выше нормы не
+    # первый день" instead of treating every dish in isolation.
+    trends = await load_nutrition_trends(db, meal.user_id, today, tz_offset_minutes)
+
+    user_goal = None
+    persona = None
+    persona_custom_text = None
+    address_style = None
+    response_length = None
+    humor_enabled = None
+    user_name = None
+    tone_kindness = None
+    tone_directness = None
+    tone_humor = None
+    tone_sarcasm = None
+    user_result = await db.execute(select(User).where(User.id == meal.user_id))
+    user = user_result.scalar_one_or_none()
+    if user:
+        style = user_ai_style(user)
+        user_goal = user.goal
+        persona = style.persona
+        persona_custom_text = style.persona_custom_text
+        address_style = style.address_style
+        response_length = style.response_length
+        humor_enabled = style.humor_enabled
+        user_name = style.user_name
+        tone_kindness = style.tone_kindness
+        tone_directness = style.tone_directness
+        tone_humor = style.tone_humor
+        tone_sarcasm = style.tone_sarcasm
+
+    # Resolved once here, so the meal carries the persona its verdict was
+    # actually written in even if the profile changes later.
+    persona = normalize_persona(persona)
+
+    return {
+        "user_goal": user_goal,
+        "targets": user_targets,
+        "current_balance": current_balance,
+        "persona": persona,
+        "persona_custom_text": persona_custom_text,
+        "address_style": address_style,
+        "response_length": response_length,
+        "humor_enabled": humor_enabled,
+        "user_name": user_name,
+        "trends": trends,
+        "tone_kindness": tone_kindness,
+        "tone_directness": tone_directness,
+        "tone_humor": tone_humor,
+        "tone_sarcasm": tone_sarcasm,
+        "today_meals": today_meals,
+    }
+
+
+def _merge_confirmed_attributes(
+    meal: Meal, new_attributes: Optional[dict] = None
+) -> dict:
+    existing = {}
+    if isinstance(meal.dish_attributes, dict):
+        raw_confirmed = meal.dish_attributes.get("confirmed")
+        if isinstance(raw_confirmed, dict):
+            existing = sanitize_attributes(raw_confirmed)
+    if new_attributes:
+        existing.update(sanitize_attributes(new_attributes))
+    return existing
+
+
+def _apply_analysis_to_meal(
+    meal: Meal,
+    analysis: dict,
+    persona: Optional[str],
+    *,
+    meal_type: Optional[str] = None,
+    clarification_payload: Optional[dict] = None,
+    new_confirmed_attributes: Optional[dict] = None,
+) -> None:
+    """Copy numeric fields, structured text and identity onto the meal row.
+
+    Shared by the initial analysis and the refinement pass so both write the
+    exact same shape of data and never forget a field.
+    """
+    meal.calories = float(analysis["calories"])
+    meal.protein_g = float(analysis["protein_g"])
+    meal.fat_g = float(analysis["fat_g"])
+    meal.carbs_g = float(analysis["carbs_g"])
+    meal.fiber_g = float(analysis.get("fiber_g", 0) or 0)
+    meal.sugar_g = float(analysis.get("sugar_g", 0) or 0)
+    meal.sodium_mg = float(analysis.get("sodium_mg", 0) or 0)
+    meal.dish_name = analysis["dish_name"]
+    meal.tags = json.dumps(analysis["tags"])
+    meal.quality_score = float(analysis["quality_score"])
+    meal.quality_reason = json.dumps(analysis.get("quality_metrics", []), ensure_ascii=False)
+    meal.ai_insight = analysis.get("ai_verdict")
+    details: dict[str, Any] = {
+        "summary": analysis.get("dish_summary"),
+        "description": analysis.get("dish_description"),
+        "recommendation": analysis.get("recommendation"),
+        "prompt_version": analysis.get("prompt_version"),
+    }
+    portion_g = analysis.get("portion_g")
+    if isinstance(portion_g, (int, float)) and not isinstance(portion_g, bool):
+        details["portion_g"] = float(portion_g)
+    meal.ai_details_json = json.dumps(details, ensure_ascii=False)
+    meal.ai_persona = persona
+
+    dish_key = analysis.get("dish_key")
+    if isinstance(dish_key, str) and dish_key:
+        meal.dish_key = dish_key
+    confirmed = _merge_confirmed_attributes(meal, new_confirmed_attributes)
+    model_attributes = sanitize_attributes(analysis.get("dish_attributes"))
+    meal.dish_attributes_json = json.dumps(
+        {"model": model_attributes, "confirmed": confirmed}, ensure_ascii=False
+    )
+    if clarification_payload is not None:
+        meal.clarification_json = json.dumps(clarification_payload, ensure_ascii=False)
+    else:
+        meal.clarification_json = None
+    if meal_type and not meal.meal_type:
+        meal.meal_type = meal_type
+    meal.status = MealStatus.COMPLETED
+    meal.error_message = None
+    meal.updated_at = utcnow()
+
+
+def _clarification_event_payload(clarification: dict) -> dict:
+    impact = clarification.get("impact") if isinstance(clarification.get("impact"), dict) else {}
+    options = clarification.get("options") or []
+    question = str(clarification.get("question") or "")
+    return {
+        "question_hash": hashlib.sha1(question.encode("utf-8")).hexdigest()[:12],
+        "option_count": len(options),
+        "assumed_option": clarification.get("assumed_option"),
+        "habit_used": bool(clarification.get("habit_used")),
+        "kcal_spread": impact.get("kcal_spread"),
+        "fat_spread": impact.get("fat_spread"),
+        "carbs_spread": impact.get("carbs_spread"),
+    }
+
+
 async def process_meal_photo_task(
     meal_id: int,
     tz_offset_minutes: int = 0,
     meal_type: Optional[str] = None,
+    refine: bool = False,
+    token: Optional[str] = None,
 ) -> None:
     """Background task to process meal photo with AI vision cascade.
     Runs in isolated DB session to avoid blocking main request thread.
@@ -1245,9 +1648,16 @@ async def process_meal_photo_task(
     "already eaten today" balance in the user's own day, so the numbers the
     nutritionist is given match the day view they are compared against.
 
+    When `refine` is True the job is the second pass of a clarification answer:
+    it is routed to `process_meal_refine_task` and never charges quota.
+
     Never raises: every failure path ends with the meal moved to FAILED so the
     frontend polling loop stops instead of spinning forever.
     """
+    if refine:
+        await process_meal_refine_task(meal_id, token or "", tz_offset_minutes, meal_type)
+        return
+
     started_at = time.perf_counter()
     logger.info(f"[AI Task] Starting analysis for meal {meal_id}")
 
@@ -1270,125 +1680,35 @@ async def process_meal_photo_task(
                 )
                 return
 
+            effective_meal_type = meal.meal_type or normalize_meal_type(meal_type)
+            if effective_meal_type:
+                meal.meal_type = effective_meal_type
             meal.status = MealStatus.PROCESSING
             meal.error_message = None
             meal.updated_at = utcnow()
             await db.commit()
             logger.info(f"[AI Task] Meal {meal_id} marked as PROCESSING")
 
-            user_targets = await get_user_macro_targets(db, meal.user_id)
+            context = await _load_meal_analysis_context(db, meal, tz_offset_minutes)
 
-            # The day this meal belongs to, in the user's local time: a UTC date
-            # would pair a late-night meal with yesterday's totals.
-            today = local_day_of(meal.eaten_at, tz_offset_minutes) if meal.eaten_at else utcnow().date()
-            start_of_day, end_of_day = day_bounds_utc(today, today, tz_offset_minutes)
-            # "Already eaten before this meal" must only include meals earlier
-            # than this one: a retried/offline photo with an earlier eaten_at
-            # must not be judged against dishes eaten later that day.
-            earlier_filter = []
-            if meal.eaten_at is not None:
-                earlier_filter.append(Meal.eaten_at < meal.eaten_at)
-            balance_result = await db.execute(
-                select(
-                    func.coalesce(func.sum(Meal.calories), 0).label("calories"),
-                    func.coalesce(func.sum(Meal.protein_g), 0).label("protein_g"),
-                    func.coalesce(func.sum(Meal.fat_g), 0).label("fat_g"),
-                    func.coalesce(func.sum(Meal.carbs_g), 0).label("carbs_g"),
-                    func.coalesce(func.sum(Meal.fiber_g), 0).label("fiber_g"),
-                    func.coalesce(func.sum(Meal.sugar_g), 0).label("sugar_g"),
-                    func.coalesce(func.sum(Meal.sodium_mg), 0).label("sodium_mg"),
-                )
-                .where(
-                    Meal.user_id == meal.user_id,
-                    Meal.eaten_at >= start_of_day,
-                    Meal.eaten_at <= end_of_day,
-                    Meal.status == MealStatus.COMPLETED,
-                    Meal.id != meal.id,
-                    *earlier_filter,
-                )
+            clarification_enabled = await is_feature_enabled(
+                db, FOOD_CLARIFICATION_ENABLED_KEY
             )
-            balance_row = balance_result.one()
-            current_balance = {
-                "calories": float(balance_row.calories),
-                "protein_g": float(balance_row.protein_g),
-                "fat_g": float(balance_row.fat_g),
-                "carbs_g": float(balance_row.carbs_g),
-                "fiber_g": float(balance_row.fiber_g),
-                "sugar_g": float(balance_row.sugar_g),
-                "sodium_mg": float(balance_row.sodium_mg),
-            }
-
-            # The model also gets the short list of dishes already eaten today:
-            # it can name the repetition or the missing protein instead of
-            # judging the photo in isolation.
-            today_meals_result = await db.execute(
-                select(Meal)
-                .where(
-                    Meal.user_id == meal.user_id,
-                    Meal.eaten_at >= start_of_day,
-                    Meal.eaten_at <= end_of_day,
-                    Meal.status == MealStatus.COMPLETED,
-                    Meal.id != meal.id,
-                    *earlier_filter,
-                )
-                .order_by(Meal.eaten_at.asc())
-                .limit(50)
-            )
-            today_meals = []
-            for eaten in today_meals_result.scalars().all():
-                local_time = (
-                    (as_utc(eaten.eaten_at) - timedelta(minutes=tz_offset_minutes)).strftime("%H:%M")
-                    if eaten.eaten_at is not None
-                    else ""
-                )
-                today_meals.append(
-                    {
-                        "time": local_time,
-                        "dish_name": eaten.dish_name,
-                        "calories": eaten.calories,
-                        "protein_g": eaten.protein_g,
-                        "fat_g": eaten.fat_g,
-                        "carbs_g": eaten.carbs_g,
-                    }
-                )
-
-            # A single meal is judged against the goal, today's remainder and the
-            # last weeks: the verdict has to be able to say "жиры выше нормы не
-            # первый день" instead of treating every dish in isolation.
-            trends = await load_nutrition_trends(
-                db, meal.user_id, today, tz_offset_minutes
-            )
-
-            user_goal = None
-            persona = None
-            persona_custom_text = None
-            address_style = None
-            response_length = None
-            humor_enabled = None
-            user_name = None
-            tone_kindness = None
-            tone_directness = None
-            tone_humor = None
-            tone_sarcasm = None
-            user_result = await db.execute(select(User).where(User.id == meal.user_id))
-            user = user_result.scalar_one_or_none()
-            if user:
-                style = user_ai_style(user)
-                user_goal = user.goal
-                persona = style.persona
-                persona_custom_text = style.persona_custom_text
-                address_style = style.address_style
-                response_length = style.response_length
-                humor_enabled = style.humor_enabled
-                user_name = style.user_name
-                tone_kindness = style.tone_kindness
-                tone_directness = style.tone_directness
-                tone_humor = style.tone_humor
-                tone_sarcasm = style.tone_sarcasm
-
-            # Resolved once here, so the meal carries the persona its verdict was
-            # actually written in even if the profile changes later.
-            persona = normalize_persona(persona)
+            habits_enabled = await is_feature_enabled(db, FOOD_HABITS_ENABLED_KEY)
+            habit_context: Optional[str] = None
+            habit_profiles: Optional[dict] = None
+            if habits_enabled:
+                try:
+                    habits = await load_food_habits(
+                        db,
+                        meal.user_id,
+                        min_score=HABIT_MIN_EFFECTIVE_SCORE,
+                        limit=HABIT_TOP_LIMIT,
+                    )
+                    habit_context = build_habit_prompt_block(habits) or None
+                    habit_profiles = await load_habit_profiles_map(db, meal.user_id)
+                except Exception:
+                    logger.warning("[Habits] Failed to load habit prior", exc_info=True)
 
             # Compress for AI (512px JPEG q60) in a worker thread so the
             # Pillow resize/encode does not block the event loop.
@@ -1421,24 +1741,13 @@ async def process_meal_photo_task(
             try:
                 analysis = await analyze_meal_photo(
                     base64_img,
-                    user_goal=user_goal,
-                    targets=user_targets,
-                    current_balance=current_balance,
                     user_notes=meal.notes,
-                    persona=persona,
-                    persona_custom_text=persona_custom_text,
-                    meal_type=meal_type,
-                    address_style=address_style,
-                    response_length=response_length,
-                    humor_enabled=humor_enabled,
-                    user_name=user_name,
-                    trends=trends,
-                    tone_kindness=tone_kindness,
-                    tone_directness=tone_directness,
-                    tone_humor=tone_humor,
-                    tone_sarcasm=tone_sarcasm,
-                    today_meals=today_meals,
+                    meal_type=effective_meal_type,
                     timeout=AI_TASK_TIMEOUT,
+                    enable_clarification=clarification_enabled,
+                    habit_context=habit_context,
+                    habit_profiles=habit_profiles,
+                    **context,
                 )
             except asyncio.TimeoutError:
                 raise TimeoutError(
@@ -1460,32 +1769,15 @@ async def process_meal_photo_task(
                     return
                 meal.ai_quota_reserved = False
 
-            # Update meal with results
-            meal.calories = float(analysis["calories"])
-            meal.protein_g = float(analysis["protein_g"])
-            meal.fat_g = float(analysis["fat_g"])
-            meal.carbs_g = float(analysis["carbs_g"])
-            meal.fiber_g = float(analysis.get("fiber_g", 0))
-            meal.sugar_g = float(analysis.get("sugar_g", 0))
-            meal.sodium_mg = float(analysis.get("sodium_mg", 0))
-            meal.dish_name = analysis["dish_name"]
-            meal.tags = json.dumps(analysis["tags"])
-            meal.quality_score = float(analysis["quality_score"])
-            meal.quality_reason = json.dumps(analysis.get("quality_metrics", []), ensure_ascii=False)
-            meal.ai_insight = analysis.get("ai_verdict")
-            meal.ai_details_json = json.dumps(
-                {
-                    "summary": analysis.get("dish_summary"),
-                    "description": analysis.get("dish_description"),
-                    "recommendation": analysis.get("recommendation"),
-                    "prompt_version": analysis.get("prompt_version"),
-                },
-                ensure_ascii=False,
+            clarification_payload = analysis.get("clarification")
+            drop_reason = analysis.pop("clarification_drop_reason", None)
+            _apply_analysis_to_meal(
+                meal,
+                analysis,
+                context["persona"],
+                meal_type=effective_meal_type,
+                clarification_payload=clarification_payload,
             )
-            meal.ai_persona = persona
-            meal.status = MealStatus.COMPLETED
-            meal.error_message = None
-            meal.updated_at = utcnow()
 
             # The analysis succeeded, so the reserved attempt becomes a spent
             # one and the generation is counted exactly once. Lock the user row
@@ -1511,6 +1803,59 @@ async def process_meal_photo_task(
                 f"[AI Task] Meal {meal_id} analysis completed successfully "
                 f"in {elapsed:.1f}s: {meal.dish_name}"
             )
+
+            # Best-effort habit update + product telemetry: a failure here must
+            # never turn a finished analysis into a failed meal.
+            try:
+                local_date = (
+                    local_day_of(meal.eaten_at, tz_offset_minutes)
+                    if meal.eaten_at is not None
+                    else None
+                )
+                if clarification_enabled:
+                    if clarification_payload:
+                        await record_habit_event(
+                            db,
+                            meal.user_id,
+                            "clarification_asked",
+                            meal_id=meal.id,
+                            local_date=local_date,
+                            payload=_clarification_event_payload(clarification_payload),
+                        )
+                    elif drop_reason:
+                        await record_habit_event(
+                            db,
+                            meal.user_id,
+                            "clarification_dropped",
+                            meal_id=meal.id,
+                            local_date=local_date,
+                            payload={"reason": drop_reason, "dish_key": meal.dish_key},
+                        )
+                if habits_enabled and meal.dish_key:
+                    habit = await record_meal_habit(db, meal)
+                    if habit is not None:
+                        await record_habit_event(
+                            db,
+                            meal.user_id,
+                            "habit_learned",
+                            meal_id=meal.id,
+                            local_date=local_date,
+                            payload={
+                                "dish_key": habit.dish_key,
+                                "seen_count": int(habit.seen_count or 0),
+                                "effective_score": round(
+                                    effective_score(habit.decayed_score, habit.last_seen_at), 2
+                                ),
+                            },
+                        )
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.warning(
+                    "[Habits] Post-analysis habit/event write failed for meal %s",
+                    meal_id,
+                    exc_info=True,
+                )
 
             # The client is waiting on this meal: tell it the analysis is done
             # instead of letting it poll the status endpoint.
@@ -1561,3 +1906,320 @@ async def process_meal_photo_task(
                     await mark_meal_failed(db, meal_id, "Task crashed", "Сбой сервера при анализе")
             except Exception:
                 pass
+
+
+async def _mark_refine_failed(meal_id: int, token: str, error: BaseException) -> None:
+    """Fail-soft for the refine pass: keep provisional numbers, allow a retry."""
+    try:
+        async with async_session_maker() as db:
+            result = await db.execute(
+                select(Meal).where(Meal.id == meal_id).with_for_update()
+            )
+            meal = result.scalar_one_or_none()
+            if meal is None:
+                return
+            current = meal.clarification or {}
+            if current.get("state") != "refining" or current.get("refine_job_token") != token:
+                return
+            updated = dict(current)
+            updated["state"] = "refine_failed"
+            updated["refine_job_token"] = None
+            updated["refine_failed_at"] = utcnow().isoformat()
+            meal.clarification_json = json.dumps(updated, ensure_ascii=False)
+            meal.updated_at = utcnow()
+            await db.commit()
+            # The user's answer is confirmed knowledge even when the refine
+            # pass itself failed: remember the confirmed attributes so the
+            # habit profile learns from it and a later retry does not double it.
+            answer = current.get("answer") or {}
+            answer_attrs = sanitize_attributes(answer.get("attributes") or {})
+            if answer_attrs and not current.get("attributes_recorded"):
+                try:
+                    if await is_feature_enabled(db, FOOD_HABITS_ENABLED_KEY):
+                        await record_confirmed_attributes(
+                            db, meal, answer_attrs, source="clarification"
+                        )
+                        updated["attributes_recorded"] = True
+                        meal.clarification_json = json.dumps(updated, ensure_ascii=False)
+                        first_key = next(iter(answer_attrs))
+                        await record_habit_event(
+                            db,
+                            meal.user_id,
+                            "habit_attribute_confirmed",
+                            meal_id=meal.id,
+                            payload={
+                                "dish_key": meal.dish_key,
+                                "attribute": first_key,
+                                "value": answer_attrs[first_key],
+                                "source": "clarification_refine_failed",
+                            },
+                        )
+                        await db.commit()
+                except Exception:
+                    await db.rollback()
+                    logger.warning(
+                        "[AI Refine] Failed to record confirmed attributes for meal %s",
+                        meal_id,
+                        exc_info=True,
+                    )
+            try:
+                await record_habit_event(
+                    db,
+                    meal.user_id,
+                    "clarification_failed",
+                    meal_id=meal.id,
+                    payload={"error_type": type(error).__name__},
+                )
+                await db.commit()
+            except Exception:
+                await db.rollback()
+            await notify_meal_analysis_update(
+                db,
+                meal_id,
+                MealStatus.COMPLETED,
+                user_id=meal.user_id,
+                dish_name=meal.dish_name,
+                calories=meal.calories,
+                protein_g=meal.protein_g,
+                fat_g=meal.fat_g,
+                carbs_g=meal.carbs_g,
+            )
+    except Exception:
+        logger.warning("[AI Refine] Failed to mark meal %s as refine_failed", meal_id, exc_info=True)
+
+
+async def process_meal_refine_task(
+    meal_id: int,
+    token: str,
+    tz_offset_minutes: int = 0,
+    meal_type: Optional[str] = None,
+) -> None:
+    """Second pass after a clarification answer: re-read the photo with the
+    user's answer and update the provisional analysis in place.
+
+    Quota rules: no new reservation, no `meal_ai_daily_count` increment and no
+    `total_ai_requests` increment - this is the same meal generation. Any
+    failure is fail-soft: the provisional numbers stay, the clarification moves
+    to ``refine_failed`` and the user can retry from the card.
+    """
+    started_at = time.perf_counter()
+    logger.info("[AI Refine] Starting refine for meal %s", meal_id)
+    async with async_session_maker() as db:
+        try:
+            result = await db.execute(select(Meal).where(Meal.id == meal_id))
+            meal = result.scalar_one_or_none()
+            if not meal:
+                return
+            clarification = meal.clarification or {}
+            if (
+                clarification.get("state") != "refining"
+                or clarification.get("refine_job_token") != token
+            ):
+                logger.info("[AI Refine] Meal %s job %s is stale, discarding", meal_id, token)
+                return
+            if not meal.photo_path or not os.path.exists(meal.photo_path):
+                raise FileNotFoundError("Photo file not found")
+
+            effective_meal_type = meal.meal_type or normalize_meal_type(meal_type)
+            context = await _load_meal_analysis_context(db, meal, tz_offset_minutes)
+            habits_enabled = await is_feature_enabled(db, FOOD_HABITS_ENABLED_KEY)
+            habit_context: Optional[str] = None
+            if habits_enabled:
+                try:
+                    habits = await load_food_habits(
+                        db,
+                        meal.user_id,
+                        min_score=HABIT_MIN_EFFECTIVE_SCORE,
+                        limit=HABIT_TOP_LIMIT,
+                    )
+                    habit_context = build_habit_prompt_block(habits) or None
+                except Exception:
+                    logger.warning("[Habits] Failed to load habit prior for refine", exc_info=True)
+
+            base64_img = await run_in_threadpool(_compress_image_for_ai, meal.photo_path)
+            refine_context = build_refine_context(clarification) or {}
+            previous_analysis = refine_context.get("previous_analysis") or {}
+            clarification_note = question_for_prompt(clarification)
+
+            try:
+                analysis = await analyze_meal_photo(
+                    base64_img,
+                    user_notes=meal.notes,
+                    meal_type=effective_meal_type,
+                    timeout=AI_TASK_TIMEOUT,
+                    enable_clarification=False,
+                    allow_clarification=False,
+                    habit_context=habit_context,
+                    previous_analysis=previous_analysis,
+                    clarification_note=clarification_note,
+                    **context,
+                )
+            except asyncio.TimeoutError:
+                raise TimeoutError(
+                    f"AI refine exceeded {AI_TASK_TIMEOUT:.0f}s and was cancelled"
+                ) from None
+
+            # Re-read under a row lock: the meal could have been deleted, edited
+            # or answered again while the model was busy.
+            locked_result = await db.execute(
+                select(Meal).where(Meal.id == meal_id).with_for_update()
+            )
+            locked = locked_result.scalar_one_or_none()
+            if locked is None:
+                await db.rollback()
+                return
+            current = locked.clarification or {}
+            if current.get("state") != "refining" or current.get("refine_job_token") != token:
+                await db.rollback()
+                logger.info("[AI Refine] Meal %s state changed during refine, discarding", meal_id)
+                return
+
+            old_macros = {
+                "calories": float(locked.calories or 0.0),
+                "protein_g": float(locked.protein_g or 0.0),
+                "fat_g": float(locked.fat_g or 0.0),
+                "carbs_g": float(locked.carbs_g or 0.0),
+            }
+            answer = current.get("answer") or {}
+            answer_attrs = sanitize_attributes(answer.get("attributes") or {})
+            answer_text = answer.get("text")
+            if isinstance(answer_text, str) and answer_text.strip():
+                existing_notes = (locked.notes or "").strip()
+                if len(existing_notes) < 400:
+                    locked.notes = (f"{existing_notes} {answer_text.strip()}".strip())[:500]
+
+            recorded_before = bool(current.get("attributes_recorded"))
+            updated = dict(current)
+            updated["state"] = "refined"
+            updated["resolved_at"] = utcnow().isoformat()
+            updated["refine_job_token"] = None
+            updated["previous_analysis"] = snapshot_analysis(analysis)
+            updated["attributes_recorded"] = True
+
+            _apply_analysis_to_meal(
+                locked,
+                analysis,
+                context["persona"],
+                meal_type=effective_meal_type,
+                clarification_payload=updated,
+                new_confirmed_attributes=answer_attrs,
+            )
+            await _invalidate_daily_summaries(
+                db, locked.user_id, locked.eaten_at, tz_offset_minutes=tz_offset_minutes
+            )
+            await db.commit()
+            elapsed = time.perf_counter() - started_at
+            logger.info(
+                "[AI Refine] Meal %s refined in %.1fs: %s",
+                meal_id,
+                elapsed,
+                locked.dish_name,
+            )
+
+            # Confirmed attributes feed the habit profile; the event records
+            # how far the answer moved the estimate.
+            try:
+                local_date = (
+                    local_day_of(locked.eaten_at, tz_offset_minutes)
+                    if locked.eaten_at is not None
+                    else None
+                )
+                if habits_enabled and answer_attrs and not recorded_before:
+                    await record_confirmed_attributes(
+                        db, locked, answer_attrs, source="clarification"
+                    )
+                    for key, value in answer_attrs.items():
+                        await record_habit_event(
+                            db,
+                            locked.user_id,
+                            "habit_attribute_confirmed",
+                            meal_id=locked.id,
+                            local_date=local_date,
+                            payload={
+                                "dish_key": locked.dish_key,
+                                "attribute": key,
+                                "value": value,
+                                "source": "clarification",
+                            },
+                        )
+                await record_habit_event(
+                    db,
+                    locked.user_id,
+                    "clarification_refined",
+                    meal_id=locked.id,
+                    local_date=local_date,
+                    payload={
+                        "delta_kcal": round(float(locked.calories or 0.0) - old_macros["calories"], 1),
+                        "delta_protein_g": round(float(locked.protein_g or 0.0) - old_macros["protein_g"], 1),
+                        "delta_fat_g": round(float(locked.fat_g or 0.0) - old_macros["fat_g"], 1),
+                        "delta_carbs_g": round(float(locked.carbs_g or 0.0) - old_macros["carbs_g"], 1),
+                        "duration_ms": int(elapsed * 1000),
+                        "prompt_version": analysis.get("prompt_version"),
+                    },
+                )
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.warning("[AI Refine] Habit/event write failed for meal %s", meal_id, exc_info=True)
+
+            await notify_meal_analysis_update(
+                db,
+                meal_id,
+                MealStatus.COMPLETED,
+                user_id=locked.user_id,
+                dish_name=locked.dish_name,
+                calories=locked.calories,
+                protein_g=locked.protein_g,
+                fat_g=locked.fat_g,
+                carbs_g=locked.carbs_g,
+            )
+
+        except Exception as e:
+            logger.exception("[AI Refine] Refine failed for meal %s: %s", meal_id, e)
+            await db.rollback()
+            await record_error_best_effort(
+                source="ai",
+                kind="meal_refine_failed",
+                message=f"{type(e).__name__}: {e}"[:2000],
+                details={"meal_id": meal_id, "exception": type(e).__name__},
+            )
+            await _mark_refine_failed(meal_id, token, e)
+
+
+async def answer_meal_clarification(
+    db: AsyncSession,
+    meal_id: int,
+    user_id: int,
+    option_id: str,
+    text: Optional[str] = None,
+) -> tuple[Meal, Optional[str], dict, str]:
+    """Apply a user's answer to a pending clarification under a row lock.
+
+    Returns ``(meal, refine_token_or_none, answer_payload, state)``. A concrete
+    non-assumed answer moves the state to ``refining`` and mints a job token;
+    the assumption / "Не знаю" answers resolve the question immediately without
+    an AI call. Raises ``ClarificationError`` on missing meal (404), already
+    resolved question (409) or unknown option (422).
+    """
+    result = await db.execute(
+        select(Meal)
+        .where(Meal.id == meal_id, Meal.user_id == user_id)
+        .with_for_update()
+    )
+    meal = result.scalar_one_or_none()
+    if meal is None:
+        raise ClarificationError("Meal not found", 404)
+    updated = select_clarification_answer(
+        meal.clarification, option_id, text
+    )
+    token: Optional[str] = None
+    if updated.get("state") == "refining":
+        token = uuid.uuid4().hex
+        updated["refine_job_token"] = token
+    else:
+        updated["refine_job_token"] = None
+    meal.clarification_json = json.dumps(updated, ensure_ascii=False)
+    meal.updated_at = utcnow()
+    await db.commit()
+    await db.refresh(meal)
+    return meal, token, updated["answer"], updated["state"]

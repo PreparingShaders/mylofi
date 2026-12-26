@@ -88,6 +88,40 @@ test('sugar close to half the daily limit is flagged as a lot, and near-limit sh
     assert.match(html, /натрий 1\s?880 из 2\s?000 мг · осталось 120 мг/);
 });
 
+test('meal card stays compact: day block names overages without numbers, nutrient tiles keep one value row', () => {
+    const card = new MealCard({});
+    const targets = {
+        ...TARGETS,
+        target_calories: 3299,
+        target_fat: 92,
+        target_fiber_g: 46,
+        target_sugar_g: 82,
+        target_sodium_mg: 2000,
+    };
+    const meal = { ...MEAL, dish_name: 'Котлета по-киевски с сыром и зеленым горошком', fiber_g: 3.5, sugar_g: 2, sodium_mg: 580, fat_g: 32 };
+    const goalContexts = new Map([['1', {
+        targets,
+        after: { calories: 3930, protein: 80, fat: 195, carbs: 200, fiber: 20, sugar: 66, sodium: 3980 },
+    }]]);
+    const html = card.render(meal, { targets, goalContexts });
+
+    // "Твой день" names every exceeded nutrient but does not repeat the day's numbers.
+    assert.match(html, /Выше нормы/);
+    assert.match(html, /жиры · натрий · калории/);
+    assert.doesNotMatch(html, /жиры 195 из 92/);
+    assert.doesNotMatch(html, /натрий 3980 из 2000/);
+
+    // Nutrient tiles keep a single "dish / norm" row - no second "за день" line.
+    assert.doesNotMatch(html, /за день \d/);
+    assert.equal((html.match(/meal-card-nutrient__day/g) || []).length, 0);
+    // Sodium: 580 / 2000 mg = 29% of the daily ceiling -> amber "много".
+    assert.match(html, /class="meal-card-nutrient meal-card-nutrient--warn"[\s\S]*Натрий<\/span>[\s\S]*>много<\/span>[\s\S]*580 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
+    // Sugar: 2 / 82 g = 2% -> neutral "немного" (no green box).
+    assert.match(html, /class="meal-card-nutrient "[\s\S]*Сахар<\/span>[\s\S]*>немного<\/span>[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 82 г<\/span>/);
+    // Fibre: 3.5 / 46 g = 8% -> "мало".
+    assert.match(html, /class="meal-card-nutrient meal-card-nutrient--low"[\s\S]*Клетчатка<\/span>[\s\S]*>мало<\/span>[\s\S]*3,5 г<span class="meal-card-nutrient__target"> \/ 46 г<\/span>/);
+});
+
 test('meal card blocks read answer -> action -> day context -> nutrients -> details', () => {
     const html = renderMeal();
     const order = [
