@@ -87,6 +87,7 @@ export const Nutrition = {
             scrollTargetMealId: null,
             expandedCompositions: new Set(),
             expandedDescriptions: new Set(),
+            expandedBreakdowns: new Set(),
         },
     },
 

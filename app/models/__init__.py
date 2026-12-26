@@ -366,6 +366,32 @@ class Meal(Base):
         return self.ai_insight
 
     @property
+    def ai_components(self) -> list[dict]:
+        """Validated per-component calorie rows for the photo breakdown overlay."""
+        raw = self.ai_details.get("components")
+        if not isinstance(raw, list):
+            return []
+        cleaned: list[dict] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            kcal = item.get("kcal")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            if isinstance(kcal, bool) or not isinstance(kcal, (int, float)) or kcal <= 0:
+                continue
+            dominant = item.get("dominant")
+            if dominant not in ("protein", "fat", "carbs", "mixed"):
+                dominant = "mixed"
+            cleaned.append({
+                "name": name.strip(),
+                "kcal": float(kcal),
+                "dominant": dominant,
+            })
+        return cleaned[:5]
+
+    @property
     def ai_prompt_version(self) -> Optional[str]:
         value = self.ai_details.get("prompt_version")
         return value if isinstance(value, str) and value.strip() else None

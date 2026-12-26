@@ -383,6 +383,7 @@
     "MealClarification",
     "MealClarificationOption",
     "MealClarifyRequest",
+    "MealComponent",
     "MealListResponse",
     "MealResponse",
     "MealStatus",

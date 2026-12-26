@@ -924,6 +924,12 @@ class MealUpdate(BaseModel):
     ai_insight: Optional[str] = None
 
 
+class MealComponent(BaseModel):
+    name: str
+    kcal: float
+    dominant: Literal["protein", "fat", "carbs", "mixed"] = "mixed"
+
+
 class MealResponse(MealBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -953,6 +959,7 @@ class MealResponse(MealBase):
     ai_summary: Optional[str] = None
     ai_description: Optional[str] = None
     ai_recommendation: Optional[str] = None
+    ai_components: Optional[List[MealComponent]] = None
     ai_prompt_version: Optional[str] = None
     ai_persona: Optional[str] = None
     created_at: UtcDateTime

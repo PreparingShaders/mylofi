@@ -453,6 +453,99 @@ REQUIRED_FIELDS = [
     "quality_metrics",
 ]
 
+COMPONENT_DOMINANT_ALIASES = {
+    "protein": "protein",
+    "белок": "protein",
+    "белки": "protein",
+    "protein_g": "protein",
+    "fat": "fat",
+    "жир": "fat",
+    "жиры": "fat",
+    "fat_g": "fat",
+    "carbs": "carbs",
+    "carb": "carbs",
+    "carbohydrates": "carbs",
+    "углеводы": "carbs",
+    "carbohydrate": "carbs",
+    "carbs_g": "carbs",
+    "mixed": "mixed",
+    "mix": "mixed",
+    "смешанный": "mixed",
+}
+MAX_COMPONENTS = 5
+
+
+def _sanitize_components(raw: Any, calories: float) -> List[Dict[str, Any]]:
+    """Validate the optional per-component calorie breakdown.
+
+    The breakdown is a card nicety, never a reason to reject an analysis or
+    fail a meal: anything malformed is dropped and the meal simply renders
+    without the overlay. The rows must add up to the dish total (within a
+    generous model-error band); the small residual is applied to the largest
+    row so the numbers shown on the card always sum to the figure in the ring.
+    """
+    if not isinstance(raw, list):
+        return []
+    target = int(round(float(calories or 0)))
+    if target <= 0:
+        return []
+
+    cleaned: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        raw_name = item.get("name")
+        if not isinstance(raw_name, str):
+            continue
+        name = re.sub(r"\s+", " ", strip_emojis(raw_name)).strip()
+        name = name.strip(" .,;:—-")
+        if not name:
+            continue
+        name = name[:48].rstrip()
+        key = name.casefold()
+        if key in seen:
+            continue
+        raw_kcal = item.get("kcal")
+        if raw_kcal is None or isinstance(raw_kcal, bool):
+            continue
+        try:
+            kcal = float(raw_kcal)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(kcal) or kcal <= 0 or kcal > 10000:
+            continue
+        kcal_int = int(round(kcal))
+        if kcal_int <= 0:
+            continue
+        raw_dominant = item.get("dominant")
+        dominant_key = (
+            str(raw_dominant).strip().lower() if isinstance(raw_dominant, str) else ""
+        )
+        dominant = COMPONENT_DOMINANT_ALIASES.get(dominant_key, "mixed")
+        seen.add(key)
+        cleaned.append({"name": name, "kcal": float(kcal_int), "dominant": dominant})
+
+    if len(cleaned) < 2:
+        return []
+    # Keep the biggest components if a chatty model returned more than five.
+    if len(cleaned) > MAX_COMPONENTS:
+        cleaned = sorted(cleaned, key=lambda item: item["kcal"], reverse=True)[:MAX_COMPONENTS]
+
+    total = sum(item["kcal"] for item in cleaned)
+    tolerance = max(25.0, target * 0.10)
+    if abs(total - target) > tolerance:
+        return []
+
+    residual = float(target) - total
+    if abs(residual) >= 0.5:
+        largest = max(cleaned, key=lambda item: item["kcal"])
+        adjusted = largest["kcal"] + residual
+        if adjusted <= 0:
+            return []
+        largest["kcal"] = float(adjusted)
+    return cleaned
+
 
 def _validate_analysis(
     result: Dict[str, Any],
@@ -534,6 +627,10 @@ def _validate_analysis(
     # The card shows exactly three fixed criteria; a chatty model returning a
     # fourth would only add a "+1" chip next to them, so keep the first three.
     result["quality_metrics"] = qm[:3]
+
+    # Optional per-component calorie breakdown for the photo overlay. Bad or
+    # mismatched rows are dropped instead of rejecting the whole analysis.
+    result["components"] = _sanitize_components(result.get("components"), result["calories"])
 
     summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
     description = _sanitize_dish_text(

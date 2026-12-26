@@ -3,6 +3,14 @@ import { DB } from './db.js';
 import { Components, escapeHtml } from './components.js';
 import { MEAL_ANALYSIS } from './constants.js';
 
+const BREAKDOWN_ICONS = {
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/>',
+    chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    chevronUp: '<path d="m18 15-6-6-6 6"/>',
+};
+
+const COMPONENT_DOMINANTS = new Set(['protein', 'fat', 'carbs', 'mixed']);
+
 export class MealCard {
     constructor(nutritionModule) {
         this.nutrition = nutritionModule;
@@ -28,6 +36,171 @@ export class MealCard {
     }
 
     /**
+     * Validated per-component calorie rows from the analysis. Corrupt rows are
+     * ignored here too (defence in depth for cached/offline payloads) and a
+     * single row is not a breakdown - it just repeats the dish total.
+     */
+    _mealComponents(meal) {
+        const raw = Array.isArray(meal?.ai_components) ? meal.ai_components : [];
+        const out = [];
+        const seen = new Set();
+        for (const item of raw) {
+            if (!item || typeof item !== 'object') continue;
+            const name = typeof item.name === 'string' ? item.name.trim() : '';
+            const kcal = Number(item.kcal);
+            if (!name || !Number.isFinite(kcal) || kcal <= 0) continue;
+            const key = name.toLocaleLowerCase('ru-RU');
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({
+                name,
+                kcal,
+                dominant: COMPONENT_DOMINANTS.has(item.dominant) ? item.dominant : 'mixed',
+            });
+            if (out.length >= 5) break;
+        }
+        return out.length >= 2 ? out : [];
+    }
+
+    /**
+     * Fibre / sugar / sodium values for the photo overlay: value only, no
+     * daily target (the dashboard above already shows it) and no status words
+     * ("мало"/"много"): the tone is carried by the value colour alone.
+     */
+    _mealPhotoNutrients(meal, context) {
+        const limits = Components.extraNutrientTargets(context?.targets || {});
+        const num = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? parsed : null;
+        };
+        const fmt = (value, unit) => {
+            const rounded = unit === 'мг' ? Math.round(value) : Math.round(value * 10) / 10;
+            const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+            return `${text} ${unit}`;
+        };
+        const entries = [];
+
+        const fiber = num(meal.fiber_g);
+        if (fiber !== null) {
+            let tone = '';
+            if (limits.fiber > 0) {
+                const ratio = fiber / limits.fiber;
+                if (ratio < 0.2) tone = 'low';
+                else if (ratio < 0.85) tone = 'warn';
+                else tone = 'good';
+            }
+            entries.push({ label: 'Клетчатка', value: fmt(fiber, 'г'), tone });
+        }
+
+        const sugar = num(meal.sugar_g);
+        if (sugar !== null) {
+            let tone = '';
+            if (limits.sugar > 0) {
+                const ratio = sugar / limits.sugar;
+                if (ratio > 1) tone = 'low';
+                else if (ratio >= 0.35) tone = 'warn';
+            }
+            entries.push({ label: 'Сахар', value: fmt(sugar, 'г'), tone });
+        }
+
+        const sodium = num(meal.sodium_mg);
+        if (sodium !== null) {
+            let tone = '';
+            if (limits.sodium > 0) {
+                const ratio = sodium / limits.sodium;
+                if (ratio > 1) tone = 'low';
+                else if (ratio >= 0.25) tone = 'warn';
+            }
+            entries.push({ label: 'Натрий', value: fmt(sodium, 'мг'), tone });
+        }
+        return entries;
+    }
+
+    /** The overlay layer: closed-state pill trigger + open-state glass panel. */
+    _renderBreakdown({ components, nutrients, calories, mealId }) {
+        if (!components.length && !nutrients.length) return '';
+        const safeId = String(mealId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const panelId = safeId ? `meal-breakdown-${safeId}` : '';
+        const hasComponents = components.length > 0;
+        const title = hasComponents ? '≈ Калории по компонентам' : '≈ Нутриенты';
+
+        const rows = hasComponents
+            ? `
+                    <div class="meal-card-breakdown__rows">
+                        ${components.map((item) => `
+                            <div class="meal-card-breakdown__row">
+                                <span class="meal-card-breakdown__dot meal-card-breakdown__dot--${escapeHtml(item.dominant)}" aria-hidden="true"></span>
+                                <span class="meal-card-breakdown__name">${escapeHtml(item.name)}</span>
+                                <span class="meal-card-breakdown__kcal">${escapeHtml(Math.round(item.kcal).toLocaleString('ru-RU'))}<span class="meal-card-breakdown__unit"> ккал</span></span>
+                            </div>`).join('')}
+                    </div>
+                    <div class="meal-card-breakdown__total">
+                        <span class="meal-card-breakdown__total-label">Итого</span>
+                        <span class="meal-card-breakdown__total-value">${escapeHtml(Math.round(calories).toLocaleString('ru-RU'))}<span class="meal-card-breakdown__unit"> ккал</span></span>
+                    </div>`
+            : '';
+
+        const nutrientGrid = nutrients.length
+            ? `
+                    <div class="meal-card-breakdown__nutrients">
+                        ${nutrients.map((entry) => `
+                            <div class="meal-card-breakdown__nutrient${entry.tone ? ` meal-card-breakdown__nutrient--${entry.tone}` : ''}">
+                                <span class="meal-card-breakdown__nutrient-label">${escapeHtml(entry.label)}</span>
+                                <span class="meal-card-breakdown__nutrient-value">${escapeHtml(entry.value)}</span>
+                            </div>`).join('')}
+                    </div>`
+            : '';
+
+        return `
+                <div class="meal-card-breakdown-layer" data-breakdown-section data-expanded="false">
+                    <button type="button" class="meal-card-breakdown__trigger" data-breakdown-toggle aria-expanded="false"${panelId ? ` aria-controls="${panelId}"` : ''}>
+                        <svg class="meal-card-breakdown__trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${BREAKDOWN_ICONS.list}</svg>
+                        <span>Состав и нутриенты</span>
+                        <svg class="meal-card-breakdown__trigger-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BREAKDOWN_ICONS.chevronDown}</svg>
+                    </button>
+                    <div class="meal-card-breakdown"${panelId ? ` id="${panelId}"` : ''} data-meal-breakdown>
+                        <div class="meal-card-breakdown__head">
+                            <span class="meal-card-breakdown__title">${escapeHtml(title)}</span>
+                            <button type="button" class="meal-card-breakdown__collapse" data-breakdown-toggle aria-expanded="false" aria-label="Свернуть состав" title="Свернуть">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BREAKDOWN_ICONS.chevronUp}</svg>
+                            </button>
+                        </div>
+                        ${rows}${nutrientGrid}
+                    </div>
+                </div>`;
+    }
+
+    _upperFirst(text) {
+        if (!text) return text;
+        return text.charAt(0).toLocaleUpperCase('ru-RU') + text.slice(1);
+    }
+
+    _lowerFirst(text) {
+        if (!text) return text;
+        return /^[А-ЯЁA-Z][а-яёa-z]/.test(text)
+            ? text.charAt(0).toLocaleLowerCase('ru-RU') + text.slice(1)
+            : text;
+    }
+
+    /**
+     * The model often prefixes the summary with the verdict label
+     * ("Спорный выбор: жиры..."). The card already prints that label as the
+     * heading, so the repeat is stripped from the narrative.
+     */
+    _stripVerdictPrefix(text, label) {
+        const trimmed = typeof text === 'string' ? text.trim() : '';
+        const cleanLabel = typeof label === 'string' ? label.trim() : '';
+        if (!trimmed || !cleanLabel) return trimmed;
+        const lower = trimmed.toLocaleLowerCase('ru-RU');
+        const prefix = cleanLabel.toLocaleLowerCase('ru-RU');
+        if (!lower.startsWith(prefix)) return trimmed;
+        const rest = trimmed.slice(cleanLabel.length);
+        if (!/^[\s:—–.-]/.test(rest)) return trimmed;
+        return this._upperFirst(rest.replace(/^[\s:—–.-]+/, '').trim());
+    }
+
+    /**
      * Render a meal card photo tile.
      */
     render(meal, { showDate = false, goalContexts = null, targets = null } = {}) {
@@ -36,8 +209,7 @@ export class MealCard {
         // Present only in the day view: a card is judged by the running day as
         // it stood after this meal, so the check answers "does this meal keep me
         // inside my goal", not "is the whole day over". Week/month cards pass
-        // no map, and the goal strip simply does not render there. The nutrient
-        // strip still gets the profile targets in every view.
+        // no map, and the goal strip simply does not render there.
         const goalContext = goalContexts?.get(String(meal.id)) || null;
         const nutrientContext = goalContext || (targets ? { targets } : null);
 
@@ -71,16 +243,25 @@ export class MealCard {
         const safeSrc = photoSrc ? String(photoSrc).replace(/'/g, '%27').replace(/"/g, '%22') : null;
         const mealId = meal.id ?? '';
         const escName = escapeHtml(dishName);
+        const photoStyle = safeSrc ? ` style="--meal-photo: url('${safeSrc}');"` : '';
+        const heroImage = safeSrc
+            ? `<div class="meal-card-hero__image" style="background-image: url('${safeSrc}');"></div>`
+            : '<div class="meal-card-hero__image meal-card-hero__fallback"></div>';
 
         // New analyses carry three separate text blocks. Older rows only have
         // the combined ai_insight, which falls back to one paragraph below.
         const aiSummary = typeof meal.ai_summary === 'string' ? meal.ai_summary.trim() : '';
         const aiDescription = typeof meal.ai_description === 'string' ? meal.ai_description.trim() : '';
         const aiRecommendation = typeof meal.ai_recommendation === 'string' ? meal.ai_recommendation.trim() : '';
+        const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
+        const completed = !isPending && !isAlert;
 
-        const heroBackground = safeSrc
-            ? `style="background-image: url('${safeSrc}');"`
-            : 'class="meal-card-hero__fallback"';
+        const components = completed ? this._mealComponents(meal) : [];
+        const photoNutrients = completed ? this._mealPhotoNutrients(meal, nutrientContext) : [];
+        const breakdownLayer = completed
+            ? this._renderBreakdown({ components, nutrients: photoNutrients, calories, mealId })
+            : '';
 
         const heroOverlay = isPending
             ? `
@@ -109,64 +290,74 @@ export class MealCard {
             </div>
         `;
 
-        // One answer, read top-down: the plain-spoken verdict first, then how
-        // the meal fits the day, then the one advice strip, then the structured
-        // nutrient strip, with the composition note and criterion scores folded
-        // behind a single disclosure row. Each block has one job, so metrics no
-        // longer sit in the middle of prose and advice.
-        const legacyInsight = typeof meal.ai_insight === 'string' ? meal.ai_insight.trim() : '';
+        // One answer, read top-down: the plain-spoken verdict heading, then the
+        // single narrative (summary + "Мой совет" in one paragraph), then the
+        // day impact, description and criterion grades folded behind one
+        // disclosure row. Missing nutrient figures live on the photo overlay
+        // together with the calorie breakdown by component.
         const clarificationBlock = this._renderClarification(meal);
-        const hasStructuredText = Boolean(aiSummary || aiDescription || aiRecommendation);
         const verdictMeta = Components.mealQualityMeta(qualityScore);
         const verdictLabel = verdictMeta.label
             ? `<p class="meal-card-verdict__verdict meal-card-verdict__verdict--${verdictMeta.tone}">${escapeHtml(verdictMeta.label)}</p>`
             : '';
-        const summaryBlock = (aiSummary || verdictLabel)
+
+        let leadHtml = '';
+        if (hasStructuredText) {
+            const summaryText = aiSummary ? this._stripVerdictPrefix(aiSummary, verdictMeta.label) : '';
+            const adviceText = aiRecommendation ? this._lowerFirst(aiRecommendation) : '';
+            const parts = [];
+            if (summaryText) {
+                parts.push(`<span class="meal-card-verdict__lead-muted">${escapeHtml(summaryText)}</span>`);
+            }
+            if (adviceText) {
+                const tone = verdictMeta.tone || 'neutral';
+                parts.push(`<span class="meal-card-verdict__advice-tag meal-card-verdict__advice-tag--${tone}">Мой совет:</span> ${escapeHtml(adviceText)}`);
+            }
+            if (parts.length) {
+                leadHtml = `<p class="meal-card-verdict__lead">${parts.join(' ')}</p>`;
+            }
+        } else if (legacyInsight) {
+            const legacyText = this._stripVerdictPrefix(legacyInsight, verdictMeta.label);
+            leadHtml = `<p class="meal-card-verdict__lead">${escapeHtml(legacyText)}</p>`;
+        }
+
+        const summaryBlock = (verdictLabel || leadHtml)
             ? `
                 <div class="meal-card-verdict__summary">
                     ${verdictLabel}
-                    ${aiSummary ? `<p class="meal-card-verdict__lead">${escapeHtml(aiSummary)}</p>` : ''}
+                    ${leadHtml}
                 </div>
             `
             : '';
 
         const goalStatus = Components.mealGoalStatus(meal, goalContext);
-        const goalBlock = goalStatus
+        const goalGroup = goalStatus
             ? `
-                <div class="meal-card-goal-block">
-                    <p class="meal-card-block__label">Твой день</p>
+                <div class="meal-card-details__group">
+                    <p class="meal-card-details__label">Твой день</p>
                     ${Components.mealGoalRow(goalStatus)}
                 </div>
             `
             : '';
-        const adviceTone = goalStatus?.tone || 'neutral';
-        const adviceBlock = aiRecommendation
+        const metricsHtml = Components.qualityMetrics(meal.quality_reason);
+        const descriptionGroup = aiDescription
             ? `
-                <div class="meal-card-verdict__advice meal-card-verdict__advice--${adviceTone}">
-                    ${Components.mealAdviceIcon('neutral')}
-                    <p class="meal-card-verdict__advice-text">${escapeHtml(aiRecommendation)}</p>
+                <div class="meal-card-details__group">
+                    <p class="meal-card-details__label">О блюде</p>
+                    <p class="meal-card-ai__text meal-card-description__text">${escapeHtml(aiDescription)}</p>
                 </div>
             `
             : '';
-        const nutrientsBlock = Components.mealExtraNutrients(meal, nutrientContext);
-        // The sub-scores are AI quality grades out of ten, not grams. The label
-        // above them says so, so "Обработка 4/10" no longer reads as a quantity.
-        const metricsHtml = Components.qualityMetrics(meal.quality_reason);
-        const metricsBlock = metricsHtml
+        const metricsGroup = metricsHtml
             ? `
-                <div class="meal-card-details__scores">
-                    <p class="meal-card-details__scores-label">Оценки по критериям · 0–10</p>
+                <div class="meal-card-details__group meal-card-details__scores">
+                    <p class="meal-card-details__label">Оценки по критериям · 0–10</p>
                     ${metricsHtml}
                 </div>
             `
             : '';
-        const detailsBody = [
-            aiDescription
-                ? `<p class="meal-card-ai__text meal-card-description__text">${escapeHtml(aiDescription)}</p>`
-                : '',
-            metricsBlock,
-        ].filter(Boolean).join('');
-        const descriptionBlock = detailsBody
+        const detailsBody = [goalGroup, descriptionGroup, metricsGroup].filter(Boolean).join('');
+        const detailsBlock = detailsBody
             ? `
                 <div class="meal-card-details meal-card-description-section" data-meal-description-section>
                     <button type="button" class="meal-card-details__toggle" data-description-toggle aria-expanded="false">
@@ -179,12 +370,8 @@ export class MealCard {
                 </div>
             `
             : '';
-        // Old rows only have the combined ai_insight. It is a verdict, not a
-        // separate description or advice, so it prints as one paragraph.
-        const legacyBlock = !hasStructuredText && legacyInsight
-            ? `<p class="meal-card-ai__text">${escapeHtml(legacyInsight)}</p>`
-            : '';
-        const structuredContent = [summaryBlock, clarificationBlock, adviceBlock, goalBlock, nutrientsBlock, descriptionBlock, legacyBlock]
+
+        const structuredContent = [summaryBlock, clarificationBlock, detailsBlock]
             .filter(Boolean)
             .join('');
 
@@ -192,7 +379,7 @@ export class MealCard {
             ? `<div class="flex items-center gap-2"><div class="w-4 h-4 rounded-full border-2 border-white/20 border-t-lime-400 animate-spin"></div><span class="text-xs text-surface-500 dark:text-surface-400">Анализируем...</span></div>`
             : isAlert
             ? `<p class="meal-card-ai__text">${escapeHtml(meal.quality_reason || meal.error_message || 'Анализ не удался. Попробуйте повторить.')}</p>`
-            : structuredContent || metricsHtml;
+            : structuredContent;
 
         // Persona and score share the header line. The persona used to sit on its
         // own row above the box, and the box repeated it with a "Разбор блюда"
@@ -231,10 +418,10 @@ export class MealCard {
             : '';
 
         return `
-            <article class="meal-card-slot snap-center shrink-0" data-meal-id="${mealId}">
+            <article class="meal-card-slot snap-center shrink-0" data-meal-id="${mealId}"${photoStyle}>
                 <div class="meal-card ${isAlert ? 'meal-card--alert' : ''}" data-meal-id="${mealId}">
                     <div class="meal-card-hero meal-card-hero--tall">
-                        <div ${heroBackground} class="meal-card-hero__image"></div>
+                        ${heroImage}
                         <div class="meal-card-scrim meal-card-scrim--heavy"></div>
 
                         <div class="meal-card-hero__top">
@@ -243,6 +430,8 @@ export class MealCard {
                             </div>
                             ${actionsBlock}
                         </div>
+
+                        ${breakdownLayer}
 
                         <div class="meal-card-hero__bottom">
                             ${heroOverlay}

@@ -194,6 +194,7 @@ def snapshot_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
         "tags",
         "quality_score",
         "quality_metrics",
+        "components",
     )
     snapshot: dict[str, Any] = {}
     for key in keys:

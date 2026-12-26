@@ -36,41 +36,70 @@ const MEAL = {
     ai_summary: 'Спорный выбор: пицца сытная, но жирная и без нормального белка.',
     ai_description: 'Кусок теста с сыром и мясной начинкой.',
     ai_recommendation: 'Добавь порцию нежирного мяса или творога, чтобы добрать белок.',
+    ai_components: [
+        { name: 'Тесто и сыр', kcal: 260, dominant: 'carbs' },
+        { name: 'Мясная начинка', kcal: 160, dominant: 'fat' },
+    ],
 };
 
-function renderMeal() {
+function renderMeal(mealOverrides = {}, options = {}) {
     const card = new MealCard({});
-    const goalContexts = new Map([['1', { targets: TARGETS, after: { calories: 420, protein: 16, fat: 18, carbs: 48, sugar: 3, sodium: 850 } }]]);
-    return card.render(MEAL, { targets: TARGETS, goalContexts });
+    const goalContexts = new Map([['1', {
+        targets: TARGETS,
+        after: { calories: 420, protein: 16, fat: 18, carbs: 48, sugar: 3, sodium: 850 },
+    }]]);
+    return card.render(
+        { ...MEAL, ...mealOverrides },
+        { targets: TARGETS, goalContexts, ...options },
+    );
 }
 
-test('meal card shows a plain verdict instead of only a score', () => {
+test('meal card keeps the choice verdict and folds summary + advice into one narrative', () => {
     const html = renderMeal();
 
     assert.match(html, /meal-card-verdict__verdict--warn/);
     assert.match(html, /Спорный выбор/);
-    assert.match(html, /пицца сытная, но жирная и без нормального белка/);
+    // The repeated verdict prefix is stripped from the narrative.
+    assert.match(html, /<span class="meal-card-verdict__lead-muted">Пицца сытная, но жирная и без нормального белка\.<\/span>/);
+    assert.match(html, /<span class="meal-card-verdict__advice-tag meal-card-verdict__advice-tag--warn">Мой совет:<\/span> добавь порцию нежирного мяса или творога, чтобы добрать белок\./);
     assert.match(html, /meal-card-quality--warn/);
     assert.match(html, /ИИ 5/);
+    // The old red advice strip is gone: there is one text, not two blocks.
+    assert.doesNotMatch(html, /meal-card-verdict__advice /);
+    assert.doesNotMatch(html, /Спорный выбор:\s*Пицца/);
 });
 
-test('meal card separates the day impact, advice and nutrient value into distinct blocks', () => {
+test('photo overlay has a value-only trigger, component breakdown and value-only nutrients', () => {
     const html = renderMeal();
 
-    assert.match(html, /Твой день/);
-    assert.match(html, /В рамках цели/);
+    // Closed-state pill: no duplicated kcal figure next to the label.
+    const trigger = html.match(/<button[^>]*class="meal-card-breakdown__trigger"[\s\S]*?<\/button>/)?.[0] || '';
+    assert.ok(trigger, 'trigger pill must render');
+    assert.match(trigger, /data-breakdown-toggle/);
+    assert.match(trigger, /Состав и нутриенты/);
+    assert.doesNotMatch(trigger, /420|ккал/);
 
-    assert.match(html, /meal-card-verdict__advice/);
-    assert.match(html, /Добавь порцию нежирного мяса или творога/);
+    // Layer state attributes for the toggle handler.
+    assert.match(html, /class="meal-card-breakdown-layer" data-breakdown-section data-expanded="false"/);
+    assert.match(html, /id="meal-breakdown-1"/);
+    assert.match(html, /aria-controls="meal-breakdown-1"/);
 
-    assert.match(html, /Пищевая ценность/);
-    assert.equal((html.match(/class="meal-card-nutrient /g) || []).length, 3);
-    assert.match(html, /Клетчатка<\/span>[\s\S]*>мало<\/span>[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 25 г<\/span>/);
-    assert.match(html, /Сахар<\/span>[\s\S]*>немного<\/span>[\s\S]*3 г<span class="meal-card-nutrient__target"> \/ 50 г<\/span>/);
-    assert.match(html, /Натрий<\/span>[\s\S]*>много<\/span>[\s\S]*850 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
+    // Component breakdown.
+    assert.match(html, /≈ Калории по компонентам/);
+    assert.match(html, /meal-card-breakdown__dot--carbs[\s\S]*?Тесто и сыр[\s\S]*?>260<span class="meal-card-breakdown__unit"> ккал<\/span>/);
+    assert.match(html, /meal-card-breakdown__dot--fat[\s\S]*?Мясная начинка[\s\S]*?>160<span class="meal-card-breakdown__unit"> ккал<\/span>/);
+    assert.match(html, /Итого<\/span>[\s\S]*?meal-card-breakdown__total-value">420<span class="meal-card-breakdown__unit"> ккал<\/span>/);
+
+    // Nutrients: value only, no status words and no "/ norm" duplicates.
+    assert.match(html, /meal-card-breakdown__nutrient--low[\s\S]*?Клетчатка<\/span>[\s\S]*?meal-card-breakdown__nutrient-value">2 г</);
+    assert.match(html, /class="meal-card-breakdown__nutrient"[\s\S]*?Сахар<\/span>[\s\S]*?meal-card-breakdown__nutrient-value">3 г</);
+    assert.match(html, /meal-card-breakdown__nutrient--warn[\s\S]*?Натрий<\/span>[\s\S]*?meal-card-breakdown__nutrient-value">850 мг</);
+    assert.doesNotMatch(html, /мало|немного|много/);
+    assert.doesNotMatch(html, /2 г \/ 25 г|3 г \/ 50 г|850 мг \/ 2000 мг/);
+    assert.doesNotMatch(html, /Пищевая ценность/);
 });
 
-test('sugar close to half the daily limit is flagged as a lot, and near-limit shows remainder', () => {
+test('nutrient tone follows the daily-limit bands without printing words', () => {
     const card = new MealCard({});
     const targets = { ...TARGETS, target_sugar_g: 75 };
     const goalContexts = new Map([['1', {
@@ -82,13 +111,43 @@ test('sugar close to half the daily limit is flagged as a lot, and near-limit sh
         { targets, goalContexts },
     );
 
-    assert.match(html, /Сахар<\/span>[\s\S]*>много<\/span>[\s\S]*35 г<span class="meal-card-nutrient__target"> \/ 75 г<\/span>/);
-    assert.match(html, /Натрий<\/span>[\s\S]*>немного<\/span>[\s\S]*300 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
+    // Sugar 35/75 = 47% -> amber tone; sodium 300/2000 = 15% -> neutral.
+    assert.match(html, /meal-card-breakdown__nutrient--warn[\s\S]*?Сахар<\/span>[\s\S]*?>35 г</);
+    assert.match(html, /class="meal-card-breakdown__nutrient"[\s\S]*?Натрий<\/span>[\s\S]*?>300 мг</);
     assert.match(html, /Почти лимит/);
     assert.match(html, /натрий 1\s?880 из 2\s?000 мг · осталось 120 мг/);
 });
 
-test('meal card stays compact: day block names overages without numbers, nutrient tiles keep one value row', () => {
+test('details disclosure holds day impact, dish description and criterion scores', () => {
+    const html = renderMeal();
+
+    assert.match(html, /Подробнее о блюде/);
+    assert.match(html, /<div class="meal-card-description" data-meal-description data-expanded="false">/);
+    assert.match(html, /Твой день/);
+    assert.match(html, /В рамках цели/);
+    assert.match(html, /О блюде/);
+    assert.match(html, /Кусок теста с сыром и мясной начинкой/);
+    assert.match(html, /Оценки по критериям · 0–10/);
+    assert.equal((html.match(/class="meal-card-metric /g) || []).length, 3);
+    assert.doesNotMatch(html, /Лишний критерий/);
+    assert.doesNotMatch(html, /meal-card-metric--more/);
+    assert.doesNotMatch(html, />\+1</);
+});
+
+test('meal card reads verdict heading -> narrative -> details disclosure in order', () => {
+    const html = renderMeal();
+    const order = [
+        'meal-card-verdict__verdict--warn',
+        'meal-card-verdict__lead-muted',
+        'meal-card-verdict__advice-tag',
+        'meal-card-details__toggle',
+    ].map((marker) => html.indexOf(marker));
+
+    assert.ok(order.every((index) => index >= 0), 'every marker must be present');
+    assert.deepEqual(order, order.slice().sort((a, b) => a - b));
+});
+
+test('day block names overages without repeating the day numbers', () => {
     const card = new MealCard({});
     const targets = {
         ...TARGETS,
@@ -98,55 +157,29 @@ test('meal card stays compact: day block names overages without numbers, nutrien
         target_sugar_g: 82,
         target_sodium_mg: 2000,
     };
-    const meal = { ...MEAL, dish_name: 'Котлета по-киевски с сыром и зеленым горошком', fiber_g: 3.5, sugar_g: 2, sodium_mg: 580, fat_g: 32 };
+    const meal = {
+        ...MEAL,
+        dish_name: 'Котлета по-киевски с сыром и зеленым горошком',
+        fiber_g: 3.5,
+        sugar_g: 2,
+        sodium_mg: 580,
+        fat_g: 32,
+    };
     const goalContexts = new Map([['1', {
         targets,
         after: { calories: 3930, protein: 80, fat: 195, carbs: 200, fiber: 20, sugar: 66, sodium: 3980 },
     }]]);
     const html = card.render(meal, { targets, goalContexts });
 
-    // "Твой день" names every exceeded nutrient but does not repeat the day's numbers.
     assert.match(html, /Выше нормы/);
     assert.match(html, /жиры · натрий · калории/);
     assert.doesNotMatch(html, /жиры 195 из 92/);
     assert.doesNotMatch(html, /натрий 3980 из 2000/);
 
-    // Nutrient tiles keep a single "dish / norm" row - no second "за день" line.
-    assert.doesNotMatch(html, /за день \d/);
-    assert.equal((html.match(/meal-card-nutrient__day/g) || []).length, 0);
-    // Sodium: 580 / 2000 mg = 29% of the daily ceiling -> amber "много".
-    assert.match(html, /class="meal-card-nutrient meal-card-nutrient--warn"[\s\S]*Натрий<\/span>[\s\S]*>много<\/span>[\s\S]*580 мг<span class="meal-card-nutrient__target"> \/ 2000 мг<\/span>/);
-    // Sugar: 2 / 82 g = 2% -> neutral "немного" (no green box).
-    assert.match(html, /class="meal-card-nutrient "[\s\S]*Сахар<\/span>[\s\S]*>немного<\/span>[\s\S]*2 г<span class="meal-card-nutrient__target"> \/ 82 г<\/span>/);
-    // Fibre: 3.5 / 46 g = 8% -> "мало".
-    assert.match(html, /class="meal-card-nutrient meal-card-nutrient--low"[\s\S]*Клетчатка<\/span>[\s\S]*>мало<\/span>[\s\S]*3,5 г<span class="meal-card-nutrient__target"> \/ 46 г<\/span>/);
-});
-
-test('meal card blocks read answer -> action -> day context -> nutrients -> details', () => {
-    const html = renderMeal();
-    const order = [
-        'meal-card-verdict__summary',
-        'meal-card-verdict__advice',
-        'Твой день',
-        'Пищевая ценность',
-        'Подробнее о блюде',
-    ].map((marker) => html.indexOf(marker));
-
-    assert.ok(order.every((index) => index >= 0), 'every block must be present');
-    assert.deepEqual(order, order.slice().sort((a, b) => a - b));
-});
-
-test('composition and criterion scores live in one collapsed details block without +1 chip', () => {
-    const html = renderMeal();
-
-    assert.match(html, /Подробнее о блюде/);
-    assert.match(html, /<div class="meal-card-description" data-meal-description data-expanded="false">/);
-    assert.match(html, /Кусок теста с сыром и мясной начинкой/);
-    assert.match(html, /Оценки по критериям · 0–10/);
-    assert.equal((html.match(/class="meal-card-metric /g) || []).length, 3);
-    assert.doesNotMatch(html, /Лишний критерий/);
-    assert.doesNotMatch(html, /meal-card-metric--more/);
-    assert.doesNotMatch(html, />\+1</);
+    // Fibre 3.5 g keeps the decimal comma and is rose (low); sodium is amber (warn).
+    assert.match(html, /meal-card-breakdown__nutrient--low[\s\S]*?Клетчатка<\/span>[\s\S]*?>3,5 г</);
+    assert.match(html, /meal-card-breakdown__nutrient--warn[\s\S]*?Натрий<\/span>[\s\S]*?>580 мг</);
+    assert.match(html, /class="meal-card-breakdown__nutrient"[\s\S]*?Сахар<\/span>[\s\S]*?>2 г</);
 });
 
 test('score bands map to the four plain-language verdicts', () => {
@@ -160,14 +193,96 @@ test('score bands map to the four plain-language verdicts', () => {
     assert.match(renderWithScore(3), /Не лучший выбор/);
 });
 
-test('nutrient strip omits missing values instead of printing zeros', () => {
-    const html = new MealCard({}).render(
-        { ...MEAL, fiber_g: null, sugar_g: null, sodium_mg: 850 },
-        { targets: TARGETS },
-    );
+test('legacy meal with ai_insight only still gets one narrative and no advice tag', () => {
+    const html = renderMeal({
+        ai_summary: null,
+        ai_description: null,
+        ai_recommendation: null,
+        ai_insight: 'Спорный выбор: старый комбинированный вердикт.',
+        ai_components: [],
+    });
 
-    const grid = html.match(/<div class="meal-card-nutrients__grid">[\s\S]*?<\/div>\s*<\/div>/)?.[0] || '';
-    assert.equal((grid.match(/class="meal-card-nutrient /g) || []).length, 1);
-    assert.match(grid, /Натрий/);
+    assert.match(html, /meal-card-verdict__verdict--warn/);
+    assert.match(html, /<p class="meal-card-verdict__lead">Старый комбинированный вердикт\.<\/p>/);
+    assert.doesNotMatch(html, /Мой совет:/);
+});
+
+test('overlay shows nutrients only for legacy meals without components', () => {
+    const html = renderMeal({
+        ai_components: [],
+        fiber_g: null,
+        sugar_g: null,
+        sodium_mg: 850,
+    });
+
+    assert.match(html, /data-breakdown-section/);
+    assert.match(html, /≈ Нутриенты/);
+    assert.doesNotMatch(html, /≈ Калории по компонентам/);
+    assert.doesNotMatch(html, /meal-card-breakdown__rows/);
+    assert.doesNotMatch(html, /meal-card-breakdown__total/);
+    const grid = html.match(/<div class="meal-card-breakdown__nutrients">[\s\S]*?<\/div>\s*<\/div>/)?.[0] || '';
+    assert.match(grid, /meal-card-breakdown__nutrient-value">850 мг</);
     assert.doesNotMatch(grid, /Клетчатка/);
+    assert.doesNotMatch(grid, /Сахар/);
+    // The collapse control must exist even without component rows.
+    assert.match(html, /meal-card-breakdown__collapse/);
+});
+
+test('meal without components or extra nutrient values renders no overlay at all', () => {
+    const html = renderMeal({
+        ai_components: [],
+        fiber_g: null,
+        sugar_g: null,
+        sodium_mg: null,
+    });
+
+    assert.doesNotMatch(html, /data-breakdown-section/);
+    assert.doesNotMatch(html, /Состав и нутриенты/);
+});
+
+test('a single component row is not a breakdown', () => {
+    const html = renderMeal({
+        ai_components: [{ name: 'Пицца', kcal: 420, dominant: 'fat' }],
+        fiber_g: null,
+        sugar_g: null,
+        sodium_mg: null,
+    });
+
+    assert.doesNotMatch(html, /data-breakdown-section/);
+});
+
+test('component names and unsafe text are escaped', () => {
+    const html = renderMeal({
+        ai_components: [
+            { name: '<img src=x onerror=alert(1)>', kcal: 200, dominant: 'fat' },
+            { name: '<b>Сыр</b>', kcal: 220, dominant: 'protein' },
+        ],
+    });
+
+    assert.doesNotMatch(html, /<img src=x/);
+    assert.doesNotMatch(html, /<b>Сыр<\/b>/);
+    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+    assert.match(html, /&lt;b&gt;Сыр&lt;\/b&gt;/);
+});
+
+test('pending and failed meals keep the status state and never show the overlay', () => {
+    const pending = renderMeal({
+        status: 'pending',
+        ai_summary: '',
+        ai_description: '',
+        ai_recommendation: '',
+    });
+    assert.match(pending, /Анализируем\.\.\./);
+    assert.doesNotMatch(pending, /data-meal-breakdown/);
+    assert.doesNotMatch(pending, /Состав и нутриенты/);
+
+    const failed = renderMeal({
+        status: 'failed',
+        quality_reason: null,
+        error_message: 'Модель не ответила',
+    });
+    assert.match(failed, /Ошибка анализа/);
+    assert.match(failed, /Модель не ответила/);
+    assert.doesNotMatch(failed, /data-meal-breakdown/);
+    assert.doesNotMatch(failed, /Состав и нутриенты/);
 });

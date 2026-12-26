@@ -567,6 +567,7 @@ def meal_to_response(meal: Meal) -> MealResponse:
         ai_summary=meal.ai_summary,
         ai_description=meal.ai_description,
         ai_recommendation=meal.ai_recommendation,
+        ai_components=meal.ai_components or None,
         ai_prompt_version=meal.ai_prompt_version,
         ai_persona=meal.ai_persona,
         eaten_at=meal.eaten_at,
@@ -1597,6 +1598,9 @@ def _apply_analysis_to_meal(
     portion_g = analysis.get("portion_g")
     if isinstance(portion_g, (int, float)) and not isinstance(portion_g, bool):
         details["portion_g"] = float(portion_g)
+    components = analysis.get("components")
+    if isinstance(components, list) and components:
+        details["components"] = components
     meal.ai_details_json = json.dumps(details, ensure_ascii=False)
     meal.ai_persona = persona
 
