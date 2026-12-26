@@ -19,7 +19,13 @@ async def _clear_settings(db_session):
 async def test_new_year_feature_is_on_by_default_and_publicly_visible(db_session):
     await _clear_settings(db_session)
     try:
-        assert await get_feature_flags(db_session) == {"new_year_enabled": True}
+        assert await get_feature_flags(db_session) == {
+            "new_year_enabled": True,
+            "food_clarification_enabled": False,
+            "food_habits_enabled": False,
+            "food_completeness_enabled": False,
+            "food_insights_enabled": False,
+        }
         # Call the route function through a tiny response stand-in; only the
         # headers mapping is touched.
         class _Resp:
@@ -54,7 +60,8 @@ async def test_admin_can_turn_new_year_off_and_on_for_everyone(
         assert (await get_features(response=_Resp(), db=db_session)).new_year_enabled is False
 
         on = await set_new_year_enabled(db_session, True)
-        assert on == {"new_year_enabled": True}
+        assert on["new_year_enabled"] is True
+        assert on["food_habits_enabled"] is False
         assert (await get_features(response=_Resp(), db=db_session)).new_year_enabled is True
     finally:
         await _clear_settings(db_session)

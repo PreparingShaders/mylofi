@@ -22,14 +22,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.models import Meal, User  # noqa: E402
 from app.prompts import (  # noqa: E402
     DAILY_PROMPT_VERSION,
+    DISH_CLARIFY_PROMPT_VERSION,
     DISH_PROMPT_VERSION,
+    DISH_REFINE_PROMPT_VERSION,
+    HABIT_INSIGHT_PROMPT_VERSION,
     SYNERGY_PROMPT_VERSION,
     WORKOUT_PREVIEW_PROMPT_VERSION,
     WORKOUT_PROGRAM_PROMPT_VERSION,
     WORKOUT_SUMMARY_PROMPT_VERSION,
 )
 from app.prompts.nutrition import (  # noqa: E402
+    build_clarification_prompt,
     build_dish_prompt,
+    build_insight_prompt,
     build_synergy_prompt as build_synergy_text,
 )
 from app.prompts.workout import (  # noqa: E402
@@ -154,6 +159,70 @@ def _cases():
                 }
             },
         ),
+        "dish_clarification": lambda: build_dish_prompt(
+            user_goal="lose", targets=TARGETS, meal_type="breakfast",
+            enable_clarification=True,
+        ),
+        "dish_habits": lambda: build_dish_prompt(
+            user_goal="lose", targets=TARGETS, enable_clarification=True,
+            habit_context=(
+                "Привычные продукты пользователя (по подтверждённой истории):\n"
+                "- Творог — обычно жирность — 5% (подтверждено 4 раз)"
+            ),
+        ),
+        "dish_refine": lambda: build_dish_prompt(
+            user_goal="lose", targets=TARGETS, meal_type="dinner",
+            previous_analysis={
+                "dish_name": "Котлета по-киевски",
+                "calories": 410.0, "protein_g": 24.0, "fat_g": 27.0, "carbs_g": 18.0,
+            },
+            clarification_note=(
+                "Вопрос пользователю: Внутри котлеты масло или сыр?\n"
+                "Ответ пользователя: Сыр"
+            ),
+        ),
+        "clarify_kiev": lambda: build_clarification_prompt(
+            dish={
+                "dish_name": "Котлета по-киевски с зеленым горошком",
+                "dish_key": "котлета по киевски",
+                "portion_g": 220.0,
+                "calories": 480.0, "protein_g": 26.0, "fat_g": 32.0, "carbs_g": 22.0,
+                "dish_attributes": {
+                    "cooking": "deep_fried", "hidden_fat": "butter",
+                    "protein_source": "poultry", "vegetables": True,
+                    "whole_grain": False, "processed": True,
+                },
+                "tags": ["котлета", "ужин", "птица"],
+                "dish_description": "Не должно попасть в промпт: модель описала допущение как факт.",
+            },
+        ),
+        "clarify_tvorog_habits": lambda: build_clarification_prompt(
+            dish={
+                "dish_name": "Творог", "dish_key": "творог", "portion_g": 200.0,
+                "calories": 240.0, "protein_g": 32.0, "fat_g": 10.0, "carbs_g": 6.0,
+                "dish_attributes": {"cooking": "raw", "protein_source": "dairy", "processed": False},
+                "tags": ["творог", "завтрак"],
+            },
+            user_notes="  с ягодами  ",
+            habit_context="Привычные продукты пользователя:\n- Творог — обычно жирность — 5% (подтверждено 4 раз)",
+        ),
+        "insight_positive": lambda: build_insight_prompt(
+            kind="positive",
+            evidence_lines=[
+                "За последние 14 дней было 4 таких ужинов (в 4 днях): нежирный белок и овощи, в среднем 34 г белка и 510 ккал.",
+                "Чаще всего это блюдо: «Курица на пару с гречкой и салатом».",
+            ],
+            goal="lose",
+        ),
+        "insight_corrective": lambda: build_insight_prompt(
+            kind="corrective",
+            evidence_lines=[
+                "За последние 14 дней завтрак с колбасой/переработанным мясом или майонезом был в 6 днях из 10 дней с завтраком.",
+                "В среднем такой завтрак даёт 430 ккал и 28 г жиров.",
+            ],
+            swap_line="Замена: индейка + цельнозерновой хлеб + йогуртовый соус (-150 ккал, -20 г жира).",
+            goal="lose", persona="strict",
+        ),
         "daily_default": lambda: ai_summary.build_daily_summary_prompt(
             target_date=date(2026, 12, 11), totals=TOTALS, meals=[MEAL],
             tz_offset_minutes=180, user_goal=None, targets=None,
@@ -168,6 +237,18 @@ def _cases():
             tz_offset_minutes=180, user_goal="lose", targets=TARGETS,
             persona="strict", address_style="ty", response_length="short",
             tone_kindness=20, tone_directness=90, tone_humor=5, tone_sarcasm=10,
+        ),
+        "daily_partial_day": lambda: ai_summary.build_daily_summary_prompt(
+            target_date=date(2026, 12, 11), totals={
+                "meals_count": 1, "calories": 420.0, "protein_g": 5.0, "fat_g": 22.0,
+                "carbs_g": 48.0, "fiber_g": 2.0, "sugar_g": 30.0, "sodium_mg": 310.0,
+            },
+            meals=[MEAL], tz_offset_minutes=180, user_goal="lose", targets=TARGETS,
+            completeness_block=(
+                "Полнота дневника: день выглядит неполным — записано 1 приём(ов) пищи на 420 ккал; "
+                "обычно пользователь записывает 4 приём(ов) пищи и около 1900 ккал. "
+                "Мягко скажи, что данных мало."
+            ),
         ),
         "synergy_default": lambda: build_synergy_text(
             aggregated=AGGREGATED, avg_sleep_hours=7.5,
@@ -232,6 +313,9 @@ def test_prompt_snapshot(name):
 def test_prompt_versions_are_set_and_distinct():
     versions = [
         DISH_PROMPT_VERSION,
+        DISH_CLARIFY_PROMPT_VERSION,
+        DISH_REFINE_PROMPT_VERSION,
+        HABIT_INSIGHT_PROMPT_VERSION,
         DAILY_PROMPT_VERSION,
         SYNERGY_PROMPT_VERSION,
         WORKOUT_PREVIEW_PROMPT_VERSION,

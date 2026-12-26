@@ -22,6 +22,14 @@ const MANUAL_LIMITS = {
     carbs: [0, 1500],
 };
 
+// Optional manual overrides for the reference limits beyond KBZhU. Blank or
+// untouched auto-prefilled fields stay NULL on the server = derive from calories.
+const REFERENCE_INPUTS = [
+    { input: 'fiber', target: 'fiber_g', label: 'Клетчатка', min: 1, max: 200, unit: 'г' },
+    { input: 'sugar', target: 'sugar_g', label: 'Свободный сахар', min: 1, max: 300, unit: 'г' },
+    { input: 'sodium', target: 'sodium_mg', label: 'Натрий', min: 1, max: 10000, unit: 'мг' },
+];
+
 export const anthroMethods = {
     openAnthropometricsModal() {
         // Guard on the closing element too, so a tap during the slide-out
@@ -93,6 +101,17 @@ export const anthroMethods = {
         modalEl.querySelectorAll('[data-field]').forEach((input) => {
             input.addEventListener('input', () => this.updateAnthropometricsPreview());
             input.addEventListener('change', () => this.updateAnthropometricsPreview());
+        });
+        // Reference override fields: touching one marks it as an explicit
+        // override, so changing calories afterwards must not rewrite it. An
+        // emptied field falls back to the automatic value.
+        modalEl.querySelectorAll('[data-reference-field]').forEach((input) => {
+            const onEdit = () => {
+                input.removeAttribute('data-auto');
+                this.updateAnthropometricsPreview();
+            };
+            input.addEventListener('input', onEdit);
+            input.addEventListener('change', onEdit);
         });
 
         // Gender and goal chips are a single-select group each.
@@ -207,6 +226,60 @@ export const anthroMethods = {
                 input.value = value;
             }
         });
+        this.syncReferenceInputs(state.modalEl);
+    },
+
+    /* Recompute the automatic reference values from the manual calories. Fields
+       still marked data-auto="1" follow them; a manually entered override or an
+       emptied field keeps its state. */
+    syncReferenceInputs(modalEl) {
+        const caloriesRaw = modalEl.querySelector('[data-field="manual_calories"]')?.value ?? '';
+        const calories = parseFloat(String(caloriesRaw).replace(',', '.'));
+        const hasCalories = Number.isFinite(calories) && calories > 0;
+        const auto = Utils.referenceNutrientTargets(hasCalories ? calories : null);
+        REFERENCE_INPUTS.forEach(({ input, target }) => {
+            const el = modalEl.querySelector(`[data-reference-field="${input}"]`);
+            if (!el) return;
+            const autoValue = auto[target];
+            const autoText = autoValue === null || autoValue === undefined ? '' : String(autoValue);
+            el.placeholder = autoText || 'авто';
+            if (el.dataset.auto === '1' && autoText !== '') {
+                el.value = autoText;
+            }
+        });
+        const hint = modalEl.querySelector('#anthro-extra-hint');
+        if (hint) {
+            const fmt = (value, unit) => (
+                value === null || value === undefined
+                    ? '—'
+                    : `${Math.round(Number(value) * 10) / 10} ${unit}`
+            );
+            hint.textContent = `Авто: клетчатка ${fmt(auto.fiber_g, 'г')} · сахар ${fmt(auto.sugar_g, 'г')} · натрий ${fmt(auto.sodium_mg, 'мг')}. Очистите поле, чтобы считалось автоматически.`;
+        }
+    },
+
+    /* Read the three optional overrides. Empty and untouched auto-prefilled
+       fields return null ("derive automatically"); out-of-range input blocks
+       the save instead of silently falling back. */
+    readReferenceInputs(modalEl) {
+        const overrides = { fiber_g: null, sugar_g: null, sodium_mg: null };
+        for (const { input, target, label, min, max, unit } of REFERENCE_INPUTS) {
+            const el = modalEl.querySelector(`[data-reference-field="${input}"]`);
+            if (!el) continue;
+            if (el.dataset.auto === '1') continue;
+            const raw = String(el.value ?? '').trim();
+            if (raw === '') continue;
+            const value = Number(raw.replace(',', '.'));
+            if (!Number.isFinite(value) || value < min || value > max) {
+                return {
+                    valid: false,
+                    error: `${label}: допустимо от ${min} до ${max} ${unit}`,
+                    overrides,
+                };
+            }
+            overrides[target] = value;
+        }
+        return { valid: true, error: '', overrides };
     },
 
     updateAnthropometricsPreview() {
@@ -229,14 +302,30 @@ export const anthroMethods = {
             manualFields.classList.toggle('hidden', !manual);
             manualFields.style.display = manual ? 'flex' : 'none';
         }
+        if (manual) this.syncReferenceInputs(state.modalEl);
 
         const formulaTargets = this.getFormulaTargets(form);
         const manualTargets = manual ? this.getManualTargets(form) : null;
         const targets = manual ? manualTargets : formulaTargets;
 
+        const referenceInputs = manual
+            ? this.readReferenceInputs(state.modalEl)
+            : { valid: true, overrides: { fiber_g: null, sugar_g: null, sodium_mg: null } };
+        const rawCalories = manual
+            ? (manualTargets?.calories ?? parseFloat(String(form.manual.calories).replace(',', '.')))
+            : formulaTargets?.calories;
+        const caloriesBasis = Number.isFinite(Number(rawCalories)) && Number(rawCalories) > 0
+            ? Number(rawCalories)
+            : null;
+        const reference = (manual || formulaTargets)
+            ? Utils.referenceNutrientTargets(caloriesBasis, manual ? referenceInputs.overrides : {})
+            : null;
+        const hasOverride = manual && Object.values(referenceInputs.overrides).some((value) => value !== null);
+        const referenceNote = manual ? (hasOverride ? 'своя норма' : 'авто') : 'авто';
+
         const preview = state.modalEl.querySelector('#anthro-preview');
         if (preview) {
-            preview.innerHTML = renderTargetPreview(targets, { manual });
+            preview.innerHTML = renderTargetPreview(targets, { manual, reference, referenceNote });
         }
 
         const label = state.modalEl.querySelector('#anthro-submit-label');
@@ -269,6 +358,15 @@ export const anthroMethods = {
             this.app.showToast('Заполните пол, возраст, рост и вес', 'error');
             return;
         }
+        let referenceOverrides = null;
+        if (manual) {
+            const refs = this.readReferenceInputs(state.modalEl);
+            if (!refs.valid) {
+                this.app.showToast(refs.error || 'Проверьте доп. лимиты', 'error');
+                return;
+            }
+            referenceOverrides = refs.overrides;
+        }
 
         const payload = {
             activity_level: form.activity || 'moderate',
@@ -281,6 +379,10 @@ export const anthroMethods = {
             payload.target_protein_g = manualTargets.protein_g;
             payload.target_fat_g = manualTargets.fat_g;
             payload.target_carbs_g = manualTargets.carbs_g;
+            // NULL means "derive automatically from the calorie target".
+            payload.target_fiber_g = referenceOverrides.fiber_g;
+            payload.target_sugar_g = referenceOverrides.sugar_g;
+            payload.target_sodium_mg = referenceOverrides.sodium_mg;
         }
 
         // Body metrics are optional in manual mode: a user who only knows their

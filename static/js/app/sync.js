@@ -93,6 +93,32 @@ export const syncMethods = {
         };
         window.addEventListener('mylofi:offline-sync', this._offlineSyncHandler);
 
+        // A background read-cache refresh landed: the page was already painted
+        // from cache, so re-render it in place with the fresh payload unless
+        // the user is in the middle of a sheet/modal or the app is hidden.
+        this._cacheUpdatedHandler = (event) => {
+            if (this.state.currentScreen !== 'main') return;
+            if (document.visibilityState === 'hidden') return;
+            if (document.getElementById('modals')?.childElementCount > 0) return;
+            if (typeof Nutrition?.hasOpenOverlay === 'function' && Nutrition.hasOpenOverlay()) return;
+            const endpoint = String(event?.detail?.endpoint || '');
+            const page = this.state.currentPage;
+            const relevant = (page === 'nutrition'
+                    && (endpoint.startsWith('/nutrition/') || endpoint.startsWith('/ai/synergy')))
+                || (page === 'workouts' && endpoint.startsWith('/workouts/'));
+            if (!relevant) return;
+            if (this._cacheRefreshTimer) clearTimeout(this._cacheRefreshTimer);
+            this._cacheRefreshTimer = setTimeout(() => {
+                this._cacheRefreshTimer = null;
+                if (this.state.currentScreen !== 'main') return;
+                if (document.visibilityState === 'hidden') return;
+                if (document.getElementById('modals')?.childElementCount > 0) return;
+                if (typeof Nutrition?.hasOpenOverlay === 'function' && Nutrition.hasOpenOverlay()) return;
+                this.refreshCurrentView();
+            }, 200);
+        };
+        window.addEventListener('mylofi:cache-updated', this._cacheUpdatedHandler);
+
         // Re-render nutrition instantly when a queued meal finishes syncing
         // (pending → synced) so the carousel updates without a manual refresh.
         this._mealSyncedHandler = () => {

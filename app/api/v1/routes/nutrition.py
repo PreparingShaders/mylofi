@@ -7,6 +7,14 @@ from app.db.session import get_db
 from app.models import Meal, MealStatus, User
 from app.schemas import (
     DailySummaryResponse,
+    DayCompleteness,
+    DayCompletenessUpdate,
+    FoodHabitAttribute,
+    FoodHabitItem,
+    FoodHabitsResponse,
+    HabitInsightResponse,
+    InsightReactionRequest,
+    MealClarifyRequest,
     MealCreate,
     MealListResponse,
     MealResponse,
@@ -15,6 +23,35 @@ from app.schemas import (
 )
 from app.services.ai_summary import get_daily_summary, get_or_create_daily_summary
 from app.api.v1.limit_errors import raise_limit
+from app.services.day_completeness import (
+    MARK_COMPLETE,
+    get_day_completeness,
+    local_today,
+    set_day_mark,
+)
+from app.services.features import (
+    FOOD_COMPLETENESS_ENABLED_KEY,
+    FOOD_HABITS_ENABLED_KEY,
+    FOOD_INSIGHTS_ENABLED_KEY,
+    get_feature_flags,
+    is_feature_enabled,
+)
+from app.services.food_clarification import ClarificationError
+from app.services.food_habits import (
+    HABIT_MIN_EFFECTIVE_SCORE,
+    HABIT_TOP_LIMIT,
+    clear_food_habits,
+    load_food_habits,
+)
+from app.services.food_insights import (
+    has_active_insight_refresh_job,
+    react_to_insight,
+    serialize_insight,
+    serve_active_insight,
+    should_schedule_refresh,
+    week_completeness_summary,
+)
+from app.services.habit_events import record_habit_event
 from app.services.limits import (
     can_use_meal_ai,
     lock_user_for_quota,
@@ -23,6 +60,7 @@ from app.services.limits import (
 from app.services.job_queue import enqueue_job, schedule_job
 from app.services.nutrition import (
     MAX_RANGE_DAYS,
+    answer_meal_clarification,
     create_meal,
     delete_meal,
     delete_photo_files,
@@ -31,6 +69,8 @@ from app.services.nutrition import (
     get_meals_for_date,
     get_meals_for_range,
     get_period_nutrition_summary,
+    get_user_macro_targets,
+    local_day_of,
     meal_needs_retry,
     meal_to_response,
     normalize_tz_offset,
@@ -49,6 +89,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
     status,
 )
@@ -209,7 +250,7 @@ async def upload_meal_photo(
     # create_meal, so a failure cannot charge a quota without a meal. The
     # reservation is refunded if the background analysis fails.
     reserve_meal_ai(locked_user or current_user)
-    meal_data = MealCreate(eaten_at=parsed_eaten_at, notes=notes)
+    meal_data = MealCreate(eaten_at=parsed_eaten_at, notes=notes, meal_type=meal_type)
     try:
         meal = await create_meal(
             db,
@@ -593,3 +634,266 @@ async def retry_meal_analysis_endpoint(
     )
     schedule_job(background_tasks, job_id)
     return meal_to_response(meal)
+
+
+@router.post("/nutrition/meals/{meal_id}/clarification", response_model=MealResponse)
+async def clarify_meal_endpoint(
+    meal_id: int,
+    payload: MealClarifyRequest,
+    background_tasks: BackgroundTasks,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Answer the meal's clarifying question.
+
+    A concrete answer that differs from the assumed option moves the meal to
+    ``refining`` and queues the fail-soft second pass. The assumed option,
+    "Не знаю" or a repeated tap resolve/return without any extra model call -
+    the clarification is part of the same meal generation, so it never spends
+    the daily photo quota or increments ``total_ai_requests``.
+    """
+    _enforce_rate_limit(
+        f"ai:user:{current_user.id}",
+        AI_USER_LIMIT,
+        AI_WINDOW_SECONDS,
+        "Слишком много запросов ИИ. Попробуйте позже.",
+    )
+    try:
+        meal, token, answer, state = await answer_meal_clarification(
+            db,
+            meal_id,
+            current_user.id,
+            payload.option_id,
+            payload.text,
+        )
+    except ClarificationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+    tz_offset_minutes = normalize_tz_offset(tz_offset)
+    local_date = (
+        local_day_of(meal.eaten_at, tz_offset_minutes)
+        if meal.eaten_at is not None
+        else None
+    )
+    is_unknown = bool(answer.get("is_unknown"))
+    await record_habit_event(
+        db,
+        current_user.id,
+        "clarification_skipped" if is_unknown else "clarification_answered",
+        meal_id=meal.id,
+        local_date=local_date,
+        payload=(
+            {"via": "unknown"}
+            if is_unknown
+            else {
+                "option_id": answer.get("option_id"),
+                "is_assumed": bool(answer.get("is_assumed")),
+            }
+        ),
+    )
+    await db.commit()
+
+    if token:
+        job_id = await enqueue_job(
+            db,
+            "meal_photo",
+            {
+                "meal_id": meal.id,
+                "tz_offset_minutes": tz_offset_minutes,
+                "meal_type": meal.meal_type,
+                "refine": True,
+                "token": token,
+            },
+        )
+        schedule_job(background_tasks, job_id)
+
+    await db.refresh(meal)
+    return meal_to_response(meal)
+
+
+@router.post("/nutrition/days/{day}/completeness", response_model=DayCompleteness)
+async def set_day_completeness_endpoint(
+    day: str,
+    payload: DayCompletenessUpdate,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """User's verdict on a day that looked incompletely logged.
+
+    ``complete_confirmed`` ("всё так и было") returns the day to statistics;
+    ``partial_confirmed`` ("не всё записал") keeps it excluded from averages
+    and patterns. Today and future dates cannot be marked.
+    """
+    if not await is_feature_enabled(db, FOOD_COMPLETENESS_ENABLED_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Day completeness is disabled",
+        )
+    try:
+        target_day = datetime.fromisoformat(day).date()
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Некорректная дата. Ожидается формат YYYY-MM-DD",
+        )
+    tz_offset_minutes = normalize_tz_offset(tz_offset)
+    today = local_today(tz_offset_minutes)
+    if target_day >= today:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Отметить можно только завершившийся день",
+        )
+    await set_day_mark(db, current_user.id, target_day, payload.status)
+    await record_habit_event(
+        db,
+        current_user.id,
+        "day_marked_complete" if payload.status == MARK_COMPLETE else "day_marked_partial",
+        local_date=target_day,
+        payload={"status": payload.status},
+    )
+    await db.commit()
+    targets = await get_user_macro_targets(db, current_user.id)
+    entry = await get_day_completeness(
+        db,
+        current_user.id,
+        target_day,
+        tz_offset_minutes,
+        targets=targets,
+        record_events=False,
+    )
+    return DayCompleteness(**entry)
+
+
+@router.get("/nutrition/habits", response_model=FoodHabitsResponse)
+async def get_nutrition_habits(
+    background_tasks: BackgroundTasks,
+    response: Response,
+    tz_offset: int | None = Query(None, description=TZ_OFFSET_DESCRIPTION),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Compact habit profile, active insight and last week's completeness."""
+    response.headers["Cache-Control"] = "no-store"
+    flags = await get_feature_flags(db)
+    if not flags.get(FOOD_HABITS_ENABLED_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Habits are disabled"
+        )
+    habits = await load_food_habits(
+        db,
+        current_user.id,
+        min_score=HABIT_MIN_EFFECTIVE_SCORE,
+        limit=HABIT_TOP_LIMIT,
+    )
+    items: list[FoodHabitItem] = []
+    for habit in habits:
+        attributes = [
+            FoodHabitAttribute(
+                key=attribute["key"],
+                label=attribute["label"],
+                value=attribute["value"],
+                confirmations=attribute["confirmations"],
+                last_confirmed_at=attribute.get("last_confirmed_at"),
+                source=attribute.get("source"),
+            )
+            for attribute in habit.get("attributes") or []
+            if attribute.get("active", True)
+        ]
+        items.append(
+            FoodHabitItem(
+                dish_key=habit["dish_key"],
+                display_name=habit["display_name"],
+                seen_count=habit["seen_count"],
+                effective_score=habit["effective_score"],
+                last_seen_at=habit.get("last_seen_at"),
+                attributes=attributes,
+                typical=habit.get("typical") or {},
+            )
+        )
+
+    tz_offset_minutes = normalize_tz_offset(tz_offset)
+    today = local_today(tz_offset_minutes)
+    active_insight = None
+    refresh_scheduled = False
+    if flags.get(FOOD_INSIGHTS_ENABLED_KEY):
+        insight = await serve_active_insight(db, current_user.id)
+        if insight is not None:
+            active_insight = HabitInsightResponse(**serialize_insight(insight))
+        elif await has_active_insight_refresh_job(db, current_user.id):
+            refresh_scheduled = True
+        elif await should_schedule_refresh(
+            db,
+            current_user.id,
+            today=today,
+            tz_offset_minutes=tz_offset_minutes,
+        ):
+            job_id = await enqueue_job(
+                db,
+                "habit_insights_refresh",
+                {"user_id": current_user.id, "tz_offset_minutes": tz_offset_minutes},
+            )
+            schedule_job(background_tasks, job_id)
+            refresh_scheduled = True
+
+    completeness_week = None
+    if flags.get(FOOD_COMPLETENESS_ENABLED_KEY):
+        completeness_week = await week_completeness_summary(
+            db,
+            current_user.id,
+            today=today,
+            tz_offset_minutes=tz_offset_minutes,
+        )
+
+    return FoodHabitsResponse(
+        enabled=True,
+        habits=items,
+        active_insight=active_insight,
+        refresh_scheduled=refresh_scheduled,
+        completeness_week=completeness_week,
+    )
+
+
+@router.delete("/nutrition/habits")
+async def delete_nutrition_habits(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Let the user erase what the habit profile remembers about them."""
+    if not await is_feature_enabled(db, FOOD_HABITS_ENABLED_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Habits are disabled"
+        )
+    removed = await clear_food_habits(db, current_user.id)
+    return {"deleted": removed}
+
+
+@router.post("/nutrition/insights/{insight_id}/reaction", response_model=HabitInsightResponse)
+async def react_to_insight_endpoint(
+    insight_id: int,
+    payload: InsightReactionRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Store acted / dismissed / snoozed and apply the pattern cooldown."""
+    response.headers["Cache-Control"] = "no-store"
+    if not await is_feature_enabled(db, FOOD_INSIGHTS_ENABLED_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Insights are disabled"
+        )
+    try:
+        insight = await react_to_insight(
+            db, current_user.id, insight_id, payload.reaction
+        )
+    except LookupError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Insight not found"
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Уточнение уже обработано",
+        )
+    return HabitInsightResponse(**serialize_insight(insight))

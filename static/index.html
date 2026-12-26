@@ -12,15 +12,23 @@
     
     <title>MyLofi - Трекер питания и тренировок</title>
 
-    <!-- Telegram Mini App SDK: blocking so window.Telegram is ready before the
-         anti-flash script and the app module run. -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Telegram Mini App SDK, self-hosted and deferred: it never blocks
+         parsing, and the service worker precaches it for offline/PWA starts.
+         Inside a regular browser/PWA its globals are simply unused. -->
+    <script src="/static/js/telegram-web-app.js" defer></script>
 
     <!-- Anti-flash theme init: must run before first paint -->
     <script>
         (function () {
             var tg = window.Telegram && window.Telegram.WebApp;
-            if (tg && tg.initData) {
+            // The SDK is deferred, so Telegram is detected from the launch
+            // environment itself before the script has run.
+            var isTelegram = Boolean(
+                (tg && tg.initData)
+                || window.TelegramWebviewProxy
+                || /tgWebApp/i.test(window.location.hash || '')
+            );
+            if (isTelegram) {
                 document.documentElement.classList.add('is-telegram-miniapp');
             }
             var stored = null;
@@ -82,7 +90,7 @@
     
     <!-- PWA Manifest -->
     <link rel="manifest" href="/static/manifest.json">
-    <link rel="stylesheet" href="/static/css/styles.css?v=1.0.79">
+    <link rel="stylesheet" href="/static/css/styles.css?v=1.0.90">
     <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="/static/icons/logo.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
@@ -391,14 +399,21 @@
     <!-- Service Worker Registration -->
     <script>
         if ('serviceWorker' in navigator) {
-            const isTelegramMiniApp = Boolean(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
-            if (isTelegramMiniApp) {
-                // The Mini App always loads fresh from the network: an old
-                // worker's cached shell can stick inside Telegram's WebView.
-                navigator.serviceWorker.getRegistrations()
-                    .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
-                    .catch(() => {});
-            } else window.addEventListener('load', () => {
+            window.addEventListener('load', () => {
+                // The deferred Telegram SDK has executed by the load event.
+                const isTelegramMiniApp = Boolean(
+                    (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)
+                    || window.TelegramWebviewProxy
+                    || /tgWebApp/i.test(window.location.hash || '')
+                );
+                if (isTelegramMiniApp) {
+                    // The Mini App always loads fresh from the network: an old
+                    // worker's cached shell can stick inside Telegram's WebView.
+                    navigator.serviceWorker.getRegistrations()
+                        .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+                        .catch(() => {});
+                    return;
+                }
                 // The worker lives under /static, but it has to control the
                 // whole origin: navigations are answered from the cached shell
                 // and /static assets are served cache-first. The server sends
@@ -440,6 +455,6 @@
     </script>
 
     <!-- Main App JS -->
-    <script type="module" src="/static/js/app.js?v=1.0.57"></script>
+    <script type="module" src="/static/js/app.js?v=1.0.69"></script>
 </body>
 </html>

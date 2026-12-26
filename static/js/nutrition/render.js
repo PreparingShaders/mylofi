@@ -20,7 +20,7 @@ export const renderMethods = {
      * /nutrition/logs endpoint; every wider period uses the range endpoint.
      * Pending local meals and failed sync items come from IndexedDB either way.
      */
-    async loadData() {
+    async loadData({ cacheFirst = true } = {}) {
         const token = this.app.state.tokens.access;
         const { start, end } = this.periodRange();
         const endpoint = this._state.ui.selectedPeriod === 'day'
@@ -31,7 +31,9 @@ export const renderMethods = {
         let fromCache = false;
 
         try {
-            data = await API.get(this.withTimezone(endpoint), token);
+            data = cacheFirst
+                ? await API.getFirst(this.withTimezone(endpoint), token)
+                : await API.get(this.withTimezone(endpoint), token);
         } catch (error) {
             console.warn('[Nutrition] API unavailable, falling back to local data:', error?.message);
             fromCache = true;
@@ -110,7 +112,8 @@ export const renderMethods = {
             console.warn('[Nutrition] Failed to read pending/failed items:', error);
         }
 
-        return { serverMeals, summary, targets, pendingMeals, failedItems, fromCache };
+        const dayCompleteness = (data && data.day_completeness) ? data.day_completeness : null;
+        return { serverMeals, summary, targets, pendingMeals, failedItems, fromCache, dayCompleteness };
     },
 
     /**
@@ -162,6 +165,7 @@ export const renderMethods = {
             protein: 0,
             fat: 0,
             carbs: 0,
+            fiber: 0,
             sugar: 0,
             sodium: 0,
         };
@@ -171,6 +175,7 @@ export const renderMethods = {
             running.protein += num(meal.protein_g ?? meal.protein);
             running.fat += num(meal.fat_g ?? meal.fat);
             running.carbs += num(meal.carbs_g ?? meal.carbs);
+            running.fiber += num(meal.fiber_g ?? meal.fiber);
             running.sugar += num(meal.sugar_g);
             running.sodium += num(meal.sodium_mg);
             if (meal.id != null) {
@@ -189,7 +194,7 @@ export const renderMethods = {
      * averages plus a dense daily series, so the payload is only normalised
      * into the summary shape the ring expects.
      */
-async loadPeriodData() {
+async loadPeriodData({ cacheFirst = true } = {}) {
         if (this._state.ui.selectedPeriod === 'day') return null;
 
         const token = this.app.state.tokens.access;
@@ -200,7 +205,7 @@ async loadPeriodData() {
         const endpoint = `/nutrition/range?start_date=${start}&end_date=${end}`;
 
         try {
-            const data = await API.dedupeGet(this.withTimezone(endpoint), token);
+            const data = await API.dedupeGet(this.withTimezone(endpoint), token, { cacheFirst });
             if (data && typeof data === 'object') {
                 return {
                     calories: Number(data.avg_calories) || Number(data.total_calories) || 0,
@@ -262,32 +267,40 @@ async loadPeriodData() {
 
         let serverMeals = [];
         let pendingMeals = [];
+        const isDayView = this._state.ui.selectedPeriod === 'day';
+        const recapDateISO = isDayView ? this.recapDate() : null;
+
+        // Hydrate the recap and saved synergy verdict from their device-local
+        // snapshots before the first paint so a returning user sees the last
+        // known content immediately instead of waiting for two API calls.
+        if (isDayView) {
+            const cachedSummary = this._state.cache.dailySummary;
+            const cachedSummaryDate = typeof cachedSummary?.date === 'string' ? cachedSummary.date : null;
+            if (!cachedSummary || (cachedSummaryDate && cachedSummaryDate !== recapDateISO)) {
+                this._state.cache.dailySummary = this.loadDailySummarySnapshot(recapDateISO);
+            }
+            if (!this._state.aiSynergy.result) {
+                const snapshot = this.loadAiSynergySnapshot();
+                if (snapshot) this._state.aiSynergy.result = snapshot;
+            }
+            this._state.flags.dailySummaryPending = true;
+            if (!this._state.aiSynergy.running && this.app?.state?.user?.is_premium) {
+                this._state.aiSynergy.readinessLoading = true;
+            }
+        }
 
         try {
-            // The period summary is only needed outside the day view, and the day
-            // recap only inside it; all four requests fly in parallel.
+            // Only the main data needed to paint the page is awaited. The
+            // recap, saved synergy report and readiness are loaded after the
+            // first paint and swap into their slots in place.
             const periodDataPromise = this.loadPeriodData();
-            const dailySummaryPromise = this.loadDailySummary();
-            const synergyReportPromise = (this._state.ui.selectedPeriod === 'day'
-                && !this._state.aiSynergy.running)
-                ? this.loadAiSynergyReport()
-                : Promise.resolve(null);
-            const readinessPromise = (this._state.ui.selectedPeriod === 'day'
-                && !this._state.aiSynergy.running)
-                ? this.loadAiSynergyReadiness({ skipRender: true })
-                : Promise.resolve(null);
             const loadDataPromise = this.loadData();
-            // `dailySummaryPromise` is awaited for its side effect (it populates
-            // `this._state.cache.dailySummary`, which `buildCarouselSlots()` reads);
-            // its resolved value is not bound here.
             const [loaded, periodData] = await Promise.all([
                 loadDataPromise,
                 periodDataPromise,
-                dailySummaryPromise,
             ]);
-            await Promise.all([synergyReportPromise, readinessPromise]);
             if (isStale()) return;
-            const { summary, targets: apiTargets, failedItems, fromCache } = loaded;
+            const { summary, targets: apiTargets, failedItems, fromCache, dayCompleteness } = loaded;
             serverMeals = loaded.serverMeals;
             pendingMeals = loaded.pendingMeals;
 
@@ -351,12 +364,10 @@ async loadPeriodData() {
                 model: dashboardModel,
             });
 
-            // On a user-triggered render (page switch, date step) in the day
-            // view, the saved synergy report is awaited alongside the other
-            // day-view requests (see synergyReportPromise above) so the verdict
-            // is already on screen instead of an empty launch button. A
-            // first-time visit or a non-premium user simply shows the launch
-            // button - loadAiSynergyReport never throws.
+            // The saved synergy verdict is hydrated from its local snapshot
+            // above and refreshed after the first paint. A first-time visit or
+            // a non-premium user simply shows the launch button -
+            // loadAiSynergyReport never throws.
 
             // Zone 1 (AI Synergy widget) and Zone 2 (add-meal button + daily
             // recap column) are built by the shared helper so this full render
@@ -376,6 +387,7 @@ async loadPeriodData() {
                 totalMeals,
                 tone: dashboardModel.tone,
                 motion,
+                dayCompleteness: isDayView ? dayCompleteness : null,
             });
 
             if (isStale()) return;
@@ -385,6 +397,9 @@ async loadPeriodData() {
             this.bindPeriodTabs();
             this.bindAddMealModal();
             this.bindMealActions();
+            this.bindClarificationActions();
+            this.bindCompletenessChip();
+            this.bindHabitsCardActions();
             this.bindFailedItems();
             this.bindDailySummary();
             this.bindAiSynergyWidget();
@@ -398,6 +413,40 @@ async loadPeriodData() {
             // A meal still being analysed needs a backstop in case the live
             // channel is down; the watcher stops itself once none is pending.
             this.watchPendingAnalysis();
+
+            // ── Non-critical widgets hydrate in the background ──────────────
+            // Their answers only swap the recap/synergy card and weight tile;
+            // the meals, ring and carousel are already on screen.
+            if (isDayView) {
+                this.loadHabits();
+                this.loadDailySummary().then((summary) => {
+                    this._state.flags.dailySummaryPending = false;
+                    if (isStale()) return;
+                    if (this._state.ui.selectedPeriod !== 'day') return;
+                    if (this.recapDate() !== recapDateISO) return;
+                    if (summary) {
+                        this.renderDailySummaryCard(summary);
+                    } else {
+                        this.renderDailySummaryCard(
+                            { available: false, reason: 'Итог дня не загрузился' },
+                            { allowGenerate: false, retry: true },
+                        );
+                    }
+                }).catch(() => {
+                    this._state.flags.dailySummaryPending = false;
+                });
+
+                if (!this._state.aiSynergy.running) {
+                    const periodAtStart = this._state.aiSynergy.period;
+                    this.loadAiSynergyReport().then(() => {
+                        if (isStale()) return;
+                        if (this._state.ui.selectedPeriod !== 'day') return;
+                        if (this._state.aiSynergy.period !== periodAtStart) return;
+                        this.renderAiSynergyWidget();
+                    }).catch(() => {});
+                    this.loadAiSynergyReadiness().catch(() => {});
+                }
+            }
 
             // The motion hook is one-shot: clear it after the entrance finishes
             // so an in-place poll refresh does not replay the entrance.
@@ -441,7 +490,7 @@ async loadPeriodData() {
     /**
      * Build the complete page HTML structure.
      */
-    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals, tone = 'neutral', motion = 'none' }) {
+    buildPageHtml({ fromCache, dashboard, pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, failedItems, totalMeals, tone = 'neutral', motion = 'none', dayCompleteness = null }) {
         const carouselHtml = this.renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals });
         const pendingBannerHtml = pendingSorted.length > 0
             ? `
@@ -469,6 +518,7 @@ async loadPeriodData() {
             `
             : '';
 
+        const completenessChipHtml = this.renderDayCompletenessChip(dayCompleteness);
         const motionAttr = motion && motion !== 'none' ? ` data-day-motion="${motion}"` : '';
         return `
             <div class="single-viewport nutrition-page pt-4 pb-20" data-nutrition-tone="${tone}"${motionAttr}>
@@ -479,6 +529,9 @@ async loadPeriodData() {
                     <!-- Period dashboard: day, 7 days, month or custom range -->
                     <div class="mt-2">${dashboard}</div>
                 </div>
+
+                <!-- DAY COMPLETENESS CHIP -->
+                ${completenessChipHtml}
 
                 <!-- PENDING SYNC BANNER -->
                 ${pendingBannerHtml}
@@ -524,10 +577,15 @@ async loadPeriodData() {
             ? ''
             : (usableSummary
                 ? Components.dailySummaryCard(usableSummary, this.recapCardOptions())
-                : Components.dailySummaryCard(
-                    { available: false, reason: 'Итог дня не загрузился' },
-                    { ...this.recapCardOptions(), allowGenerate: false, retry: true },
-                ));
+                : this._state.flags.dailySummaryPending
+                    ? Components.dailySummaryCard(
+                        { available: false, reason: 'Загружаем итог дня…', generating: true },
+                        { ...this.recapCardOptions(), allowGenerate: false },
+                    )
+                    : Components.dailySummaryCard(
+                        { available: false, reason: 'Итог дня не загрузился' },
+                        { ...this.recapCardOptions(), allowGenerate: false, retry: true },
+                    ));
 
         const synergySlot = isDay
             ? `<div class="ai-synergy-stack-slot snap-center shrink-0">
@@ -628,10 +686,14 @@ async loadPeriodData() {
      * caller so the day-view/non-day-view split lives in one place.
      */
     renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals }) {
+        const habitsSlot = this._state.ui.selectedPeriod === 'day' && typeof this.buildHabitsSlot === 'function'
+            ? this.buildHabitsSlot()
+            : '';
         return `
             <div class="meal-carousel" id="meal-carousel">
                 ${synergySlot}
                 ${actionStackSlot}
+                ${habitsSlot}
                 ${pendingSorted.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${sortedMeals.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${totalMeals === 0 ? Components.mealCarouselEmptyState() : ''}
@@ -679,8 +741,8 @@ async loadPeriodData() {
         // along with the meals so the dashboard tile cannot fall behind the
         // carousel it stands next to (the day view skips that request).
         const [loaded, periodData] = await Promise.all([
-            this.loadData(),
-            this.loadPeriodData(),
+            this.loadData({ cacheFirst: false }),
+            this.loadPeriodData({ cacheFirst: false }),
             this._state.ui.selectedPeriod === 'day'
                 ? this.loadAiSynergyReadiness({ skipRender: true })
                 : Promise.resolve(null),
@@ -837,6 +899,8 @@ async loadPeriodData() {
 
         // Re-bind event handlers for new elements
         this.bindMealActions();
+        this.bindClarificationActions();
+        this.bindHabitsCardActions();
         this.bindFailedItems();
         this.bindAddMealModal();
         this.bindDailySummary();
@@ -851,5 +915,6 @@ async loadPeriodData() {
         // Re-arm the analysis backstop against the freshly loaded meals: it
         // clears itself when nothing is pending any more.
         this.watchPendingAnalysis();
+        if (isDayPeriod) this.loadHabits();
     },
 };

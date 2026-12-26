@@ -217,6 +217,11 @@ class UserBase(BaseModel):
     target_protein_g: Optional[float] = None
     target_fat_g: Optional[float] = None
     target_carbs_g: Optional[float] = None
+    # Optional manual overrides for the reference limits beyond KBZhU. NULL
+    # falls back to the standard derivation from target_calories.
+    target_fiber_g: Optional[float] = None
+    target_sugar_g: Optional[float] = None
+    target_sodium_mg: Optional[float] = None
     # True when the targets were typed by the user instead of calculated.
     targets_manual: bool = False
 
@@ -242,6 +247,9 @@ class UserUpdate(BaseModel):
     target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
     target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
     target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+    target_fiber_g: Optional[float] = Field(None, gt=0, le=200)
+    target_sugar_g: Optional[float] = Field(None, gt=0, le=300)
+    target_sodium_mg: Optional[float] = Field(None, gt=0, le=10000)
     push_subscription: Optional[str] = None
     ai_persona: Optional[AiPersona] = None
     ai_persona_custom_text: Optional[str] = Field(None, max_length=1000)
@@ -260,7 +268,9 @@ class AnthropometricsUpdate(BaseModel):
     Formula mode derives the target KBZhU from the body inputs, so gender, age,
     height and weight are required. Manual mode stores the four targets the user
     typed verbatim; body inputs stay optional because a user who already knows
-    their numbers should not have to fill the formula fields.
+    their numbers should not have to fill the formula fields. The three
+    reference limits (fibre, free sugars, sodium) are optional in manual mode:
+    NULL means "derive automatically from the calorie target".
     """
 
     model_config = ConfigDict(allow_inf_nan=False)
@@ -280,6 +290,9 @@ class AnthropometricsUpdate(BaseModel):
     target_protein_g: Optional[float] = Field(None, ge=0, le=1000)
     target_fat_g: Optional[float] = Field(None, ge=0, le=1000)
     target_carbs_g: Optional[float] = Field(None, ge=0, le=1500)
+    target_fiber_g: Optional[float] = Field(None, gt=0, le=200)
+    target_sugar_g: Optional[float] = Field(None, gt=0, le=300)
+    target_sodium_mg: Optional[float] = Field(None, gt=0, le=10000)
 
     @model_validator(mode="after")
     def _require_the_right_inputs(self):
@@ -575,9 +588,17 @@ class FeatureFlags(BaseModel):
     """Global presentation flags exposed to clients and the admin panel."""
 
     new_year_enabled: bool = True
+    food_clarification_enabled: bool = False
+    food_habits_enabled: bool = False
+    food_completeness_enabled: bool = False
+    food_insights_enabled: bool = False
 
 
 class NewYearFeatureUpdate(BaseModel):
+    enabled: bool
+
+
+class FeatureFlagUpdate(BaseModel):
     enabled: bool
 
 
@@ -716,6 +737,8 @@ class AdminAIMetrics(BaseModel):
     by_model: List[AdminAIModelMetric] = Field(default_factory=list)
     daily: List[AdminAIDailyPoint] = Field(default_factory=list)
     recent: List[AdminAIRecentCall] = Field(default_factory=list)
+    # Food-habits product metrics computed from habit_events + meals.
+    nutrition_habits: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ===== Client-reported errors & admin error log =====
@@ -784,7 +807,99 @@ class MealBase(BaseModel):
 
 
 class MealCreate(MealBase):
-    pass
+    meal_type: Optional[str] = Field(None, max_length=16)
+
+
+class MealClarificationOption(BaseModel):
+    """One answer option of a clarifying question.
+
+    The last option ("Не знаю" / unknown) is always appended by the server so
+    the UI does not depend on the model remembering to include it.
+    """
+
+    id: str
+    label: str
+    attributes: Dict[str, Any] = Field(default_factory=dict)
+    estimate: Optional[Dict[str, float]] = None
+    is_unknown: bool = False
+
+
+class MealClarification(BaseModel):
+    """Public clarification state attached to a meal card."""
+
+    state: str
+    question: str
+    options: List[MealClarificationOption] = Field(default_factory=list)
+    assumed_option: str
+    assumption_label: Optional[str] = None
+    habit_used: bool = False
+    impact: Optional[Dict[str, float]] = None
+    answer: Optional[Dict[str, Any]] = None
+
+
+class MealClarifyRequest(BaseModel):
+    option_id: str = Field(min_length=1, max_length=32)
+    text: Optional[str] = Field(None, max_length=200)
+
+
+class DayCompleteness(BaseModel):
+    """Whether a local calendar day looks fully logged (hypothesis, not a fact)."""
+
+    status: str
+    suspected: bool = False
+    reasons: List[str] = Field(default_factory=list)
+    meals_count: int = 0
+    typical_meals: Optional[float] = None
+    calories: float = 0.0
+    typical_calories: Optional[float] = None
+    reference_calories: Optional[float] = None
+    hint: Optional[str] = None
+
+
+class DayCompletenessUpdate(BaseModel):
+    status: Literal["complete_confirmed", "partial_confirmed"]
+
+
+class FoodHabitAttribute(BaseModel):
+    key: str
+    label: str
+    value: Any
+    confirmations: int = 0
+    last_confirmed_at: Optional[datetime] = None
+    source: Optional[str] = None
+
+
+class FoodHabitItem(BaseModel):
+    dish_key: str
+    display_name: str
+    seen_count: int = 0
+    effective_score: float = 0.0
+    last_seen_at: Optional[datetime] = None
+    attributes: List[FoodHabitAttribute] = Field(default_factory=list)
+    typical: Dict[str, Optional[float]] = Field(default_factory=dict)
+
+
+class HabitInsightResponse(BaseModel):
+    id: int
+    pattern_key: str
+    kind: str
+    status: str
+    text: str
+    swap_text: Optional[str] = None
+    evidence: Dict[str, Any] = Field(default_factory=dict)
+    created_at: date
+
+
+class FoodHabitsResponse(BaseModel):
+    enabled: bool = True
+    habits: List[FoodHabitItem] = Field(default_factory=list)
+    active_insight: Optional[HabitInsightResponse] = None
+    refresh_scheduled: bool = False
+    completeness_week: Optional[Dict[str, Any]] = None
+
+
+class InsightReactionRequest(BaseModel):
+    reaction: Literal["acted", "dismissed", "snoozed"]
 
 
 class MealUpdate(BaseModel):
@@ -809,6 +924,19 @@ class MealUpdate(BaseModel):
     ai_insight: Optional[str] = None
 
 
+class MealComponent(BaseModel):
+    name: str
+    kcal: float
+    dominant: Literal["protein", "fat", "carbs", "mixed"] = "mixed"
+
+
+class MealPhotoFocus(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class MealResponse(MealBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -828,6 +956,8 @@ class MealResponse(MealBase):
     sodium_mg: Optional[float] = None
     dish_name: Optional[str] = None
     tags: Optional[List[str]] = None
+    meal_type: Optional[str] = None
+    clarification: Optional[MealClarification] = None
     status: MealStatus
     error_message: Optional[str] = None
     quality_score: Optional[float] = None
@@ -836,6 +966,8 @@ class MealResponse(MealBase):
     ai_summary: Optional[str] = None
     ai_description: Optional[str] = None
     ai_recommendation: Optional[str] = None
+    ai_components: Optional[List[MealComponent]] = None
+    photo_focus: Optional[MealPhotoFocus] = None
     ai_prompt_version: Optional[str] = None
     ai_persona: Optional[str] = None
     created_at: UtcDateTime
@@ -867,6 +999,8 @@ class MealListResponse(BaseModel):
     target_fiber_g: Optional[float] = None
     target_sugar_g: Optional[float] = None
     target_sodium_mg: Optional[float] = None
+    # Only present for single-day responses when the completeness feature is on.
+    day_completeness: Optional[DayCompleteness] = None
 
 
 class PhotoUploadResponse(BaseModel):
@@ -1676,4 +1810,15 @@ __all__ = [
     "AdminFeedbackReply",
     "FeatureFlags",
     "NewYearFeatureUpdate",
+    "FeatureFlagUpdate",
+    "MealClarificationOption",
+    "MealClarification",
+    "MealClarifyRequest",
+    "DayCompleteness",
+    "DayCompletenessUpdate",
+    "FoodHabitAttribute",
+    "FoodHabitItem",
+    "FoodHabitsResponse",
+    "HabitInsightResponse",
+    "InsightReactionRequest",
 ]

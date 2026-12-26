@@ -41,7 +41,8 @@ export const synergyMethods = {
             this.syncWeightTile(null);
             return null;
         }
-        const endpoint = this.aiSynergyReadinessEndpoint();
+        const period = this._state.aiSynergy.period;
+        const endpoint = this.aiSynergyReadinessEndpoint(period);
         if (!endpoint) return null;
         const token = this.app?.state?.tokens?.access;
         if (!token) return null;
@@ -49,6 +50,9 @@ export const synergyMethods = {
         this._state.aiSynergy.readinessLoading = true;
         try {
             const readiness = await API.getFresh(endpoint, token);
+            // A slow answer for a previous period must not overwrite the one
+            // the user switched to.
+            if (this._state.aiSynergy.period !== period) return null;
             this._state.aiSynergy.readiness = readiness;
             this.syncWeightTile(readiness?.weight_tile || null);
             this._state.aiSynergy.readinessLoading = false;
@@ -60,6 +64,7 @@ export const synergyMethods = {
         } catch (error) {
             // Keep the previous readiness: a network blip must not erase the
             // progress the user was just looking at.
+            if (this._state.aiSynergy.period !== period) return null;
             this._state.aiSynergy.readinessLoading = false;
             console.warn('[Nutrition] Synergy readiness unavailable:', error?.message);
             if (!skipRender) this.renderWeightTile();
@@ -379,14 +384,27 @@ export const synergyMethods = {
             this._state.aiSynergy.result = null;
             return null;
         }
+        const period = this._state.aiSynergy.period;
+        const customStart = this._state.aiSynergy.customRange.start;
+        const customEnd = this._state.aiSynergy.customRange.end;
 
         try {
-            const result = await this.fetchSavedAiSynergyReport();
+            const result = await this.fetchSavedAiSynergyReport(period);
+            // The period may have changed while the request was in flight;
+            // a late answer must not overwrite the newly selected window.
+            if (this._state.aiSynergy.period !== period) return null;
+            if (period === 'custom'
+                && (this._state.aiSynergy.customRange.start !== customStart
+                    || this._state.aiSynergy.customRange.end !== customEnd)) {
+                return null;
+            }
             this._state.aiSynergy.result = result;
             return result;
         } catch (error) {
             console.warn('[Nutrition] Saved synergy report unavailable:', error?.message);
-            this._state.aiSynergy.result = null;
+            if (this._state.aiSynergy.period === period) {
+                this._state.aiSynergy.result = null;
+            }
             return null;
         }
     },

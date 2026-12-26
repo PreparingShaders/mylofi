@@ -41,6 +41,14 @@ from app.services.limits import (
 from app.prompts.common import user_ai_style
 from app.prompts.nutrition import build_daily_summary_prompt as build_daily_summary_text
 from app.prompts.versions import DAILY_PROMPT_VERSION
+from app.services.day_completeness import (
+    build_completeness_prompt_block,
+    get_day_completeness,
+)
+from app.services.features import (
+    FOOD_COMPLETENESS_ENABLED_KEY,
+    is_feature_enabled,
+)
 from app.services.ai_vision import (
     clamp_sentences,
     count_sentences,
@@ -57,7 +65,7 @@ from app.services.nutrition import (
     local_day_of,
     utcnow,
 )
-from app.services.nutrition_targets import calculate_reference_nutrient_targets
+from app.services.nutrition_targets import reference_targets_for_user
 
 logger = logging.getLogger(__name__)
 
@@ -303,6 +311,7 @@ def build_daily_summary_prompt(
     tone_directness: Optional[int] = None,
     tone_humor: Optional[int] = None,
     tone_sarcasm: Optional[int] = None,
+    completeness_block: Optional[str] = None,
 ) -> str:
     """Prompt for one day's recap, in the user's own nutritionist voice.
 
@@ -385,6 +394,7 @@ def build_daily_summary_prompt(
         tone_directness=tone_directness,
         tone_humor=tone_humor,
         tone_sarcasm=tone_sarcasm,
+        completeness_block=completeness_block,
     )
 
 
@@ -546,6 +556,7 @@ def _validate_daily_summary_against_totals(
     targets: Optional[Dict[str, Any]] = None,
     meals: Optional[List[Meal]] = None,
     trends: Optional[Dict[str, Any]] = None,
+    completeness: Optional[Dict[str, Any]] = None,
 ):
     """Wrap the base validator and reject figures that contradict the context.
 
@@ -563,6 +574,11 @@ def _validate_daily_summary_against_totals(
         kcal_values, gram_values, mg_values = _allowed_figure_sets(
             totals, targets, meals, trends
         )
+        if completeness:
+            for extra_key in ("typical_calories", "reference_calories"):
+                extra_value = _number(completeness.get(extra_key))
+                if extra_value is not None:
+                    kcal_values.add(round(extra_value))
 
         def matches(value: float, allowed: set[float], floor: float, fraction: float) -> bool:
             return any(
@@ -642,8 +658,10 @@ async def generate_daily_summary_payload(
     tone_directness: Optional[int] = None,
     tone_humor: Optional[int] = None,
     tone_sarcasm: Optional[int] = None,
+    completeness: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Ask the cascade for one day's recap, bounded as a whole."""
+    completeness_block = build_completeness_prompt_block(completeness) or None
     prompt = build_daily_summary_prompt(
         target_date=target_date,
         totals=totals,
@@ -662,10 +680,13 @@ async def generate_daily_summary_payload(
         tone_directness=tone_directness,
         tone_humor=tone_humor,
         tone_sarcasm=tone_sarcasm,
+        completeness_block=completeness_block,
     )
     result = await run_text_cascade(
         prompt,
-        _validate_daily_summary_against_totals(totals, targets, meals, trends),
+        _validate_daily_summary_against_totals(
+            totals, targets, meals, trends, completeness
+        ),
         timeout=DAILY_SUMMARY_TASK_TIMEOUT,
     )
     # In the in-memory result only: the stored row is written from named fields,
@@ -755,7 +776,7 @@ async def write_daily_summary(
     # from SQL: the recap never gets to invent a calorie.
     totals = await load_day_totals(db, user.id, target_date, tz_offset_minutes)
 
-    reference = calculate_reference_nutrient_targets(user.target_calories)
+    reference = reference_targets_for_user(user)
     targets = {
         "target_calories": user.target_calories,
         "target_protein_g": user.target_protein_g,
@@ -768,6 +789,20 @@ async def write_daily_summary(
     # Prior days are the baseline this day is judged against: the recap can call
     # an overrun "не первый день" only because the averages are real numbers.
     trends = await load_nutrition_trends(db, user.id, target_date, tz_offset_minutes)
+    completeness = None
+    if await is_feature_enabled(db, FOOD_COMPLETENESS_ENABLED_KEY):
+        try:
+            completeness = await get_day_completeness(
+                db,
+                user.id,
+                target_date,
+                tz_offset_minutes,
+                targets=targets,
+                record_events=True,
+            )
+        except Exception:
+            logger.warning("[AI Summary] Day completeness lookup failed", exc_info=True)
+            completeness = None
     style = user_ai_style(user)
     payload = await generate_daily_summary_payload(
         target_date=target_date,
@@ -787,6 +822,7 @@ async def write_daily_summary(
         tone_directness=style.tone_directness,
         tone_humor=style.tone_humor,
         tone_sarcasm=style.tone_sarcasm,
+        completeness=completeness,
     )
     user.total_ai_requests = (getattr(user, "total_ai_requests", 0) or 0) + 1
     logger.info(

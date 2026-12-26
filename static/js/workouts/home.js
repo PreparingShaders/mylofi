@@ -110,18 +110,14 @@ export const homeMethods = {
             && container.isConnected
             && !!container.querySelector('[data-workouts-home]');
 
-        // Kick off everything together so nothing waits for a slow sibling.
-        const activePromise = API.get('/workouts/sessions/active', token);
-        const musclePromise = API.get('/workouts/muscle-map', token);
+        // Kick off the phase-A data together so nothing waits for a slow
+        // sibling. Phase B starts only after the hero is painted, so a cold
+        // start does not fan out nine requests at once.
+        const activePromise = API.getFirst('/workouts/sessions/active', token);
+        const musclePromise = API.getFirst('/workouts/muscle-map', token);
         const catalogPromise = this.fetchExerciseCatalog(token);
-        const tonnageWeekPromise = API.get(this.buildTonnageQuery('week'), token);
-        const programsPromise = API.get('/workouts/programs', token);
-
-        const historyPromise = API.get('/workouts/history?limit=50', token);
-        const templatesPromise = API.get('/workouts/templates', token);
-        const statisticsPromise = API.get('/workouts/statistics', token);
-        const summaryPromise = API.get(`/workouts/history/stats?period=${encodeURIComponent(period)}`, token);
-        const periodTonnagePromise = period === 'week' ? null : API.get(this.buildTonnageQuery(period), token);
+        const tonnageWeekPromise = API.getFirst(this.buildTonnageQuery('week'), token);
+        const programsPromise = API.getFirst('/workouts/programs', token);
 
         // ── Phase A: hero, launch, week strip ──────────────────────────────
         const [activeResult, muscleResult, catalogResult, tonnageResult, programsResult] = await Promise.allSettled([
@@ -210,6 +206,11 @@ export const homeMethods = {
 
         // ── Phase B: history, templates, statistics, summary ──────────────
         if (periodRun !== this._homePeriodRun) return;
+        const historyPromise = API.getFirst('/workouts/history?limit=50', token);
+        const templatesPromise = API.getFirst('/workouts/templates', token);
+        const statisticsPromise = API.getFirst('/workouts/statistics', token);
+        const summaryPromise = API.getFirst(`/workouts/history/stats?period=${encodeURIComponent(period)}`, token);
+        const periodTonnagePromise = period === 'week' ? null : API.getFirst(this.buildTonnageQuery(period), token);
         const [historyResult, templatesResult, statisticsResult, summaryResult, periodTonnageResult] = await Promise.allSettled([
             historyPromise,
             templatesPromise,

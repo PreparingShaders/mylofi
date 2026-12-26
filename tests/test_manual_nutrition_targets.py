@@ -64,6 +64,119 @@ async def test_manual_targets_skip_the_formula(client):
 
 
 @pytest.mark.asyncio
+async def test_manual_targets_store_optional_reference_overrides(client, db_session, normal_user):
+    from app.services.nutrition import get_user_macro_targets
+
+    response = await client.patch(
+        ENDPOINT,
+        json={
+            "manual_targets": True,
+            "target_calories": 2600,
+            "target_protein_g": 170,
+            "target_fat_g": 75,
+            "target_carbs_g": 300,
+            "target_fiber_g": 40,
+            "target_sugar_g": 35,
+            "target_sodium_mg": 1800,
+        },
+    )
+
+    assert response.status_code == 200
+    user = response.json()["user"]
+    assert user["target_fiber_g"] == 40.0
+    assert user["target_sugar_g"] == 35.0
+    assert user["target_sodium_mg"] == 1800.0
+    # The nutrition endpoints consume the same overrides.
+    targets = await get_user_macro_targets(db_session, normal_user.id)
+    assert targets["target_fiber_g"] == 40.0
+    assert targets["target_sugar_g"] == 35.0
+    assert targets["target_sodium_mg"] == 1800.0
+
+
+@pytest.mark.asyncio
+async def test_clearing_manual_reference_fields_restores_automatic_values(client, db_session, normal_user):
+    from app.services.nutrition import get_user_macro_targets
+
+    base = {
+        "manual_targets": True,
+        "target_calories": 2600,
+        "target_protein_g": 170,
+        "target_fat_g": 75,
+        "target_carbs_g": 300,
+    }
+    first = await client.patch(
+        ENDPOINT,
+        json={**base, "target_fiber_g": 40, "target_sugar_g": 35, "target_sodium_mg": 1800},
+    )
+    assert first.status_code == 200
+
+    cleared = await client.patch(
+        ENDPOINT,
+        json={**base, "target_fiber_g": None, "target_sugar_g": None, "target_sodium_mg": None},
+    )
+    assert cleared.status_code == 200
+    user = cleared.json()["user"]
+    assert user["target_fiber_g"] is None
+    assert user["target_sugar_g"] is None
+    assert user["target_sodium_mg"] is None
+
+    targets = await get_user_macro_targets(db_session, normal_user.id)
+    # 2600 kcal -> max(25, round(2600 * 14 / 1000)) = 36 g, sugar round(2600*0.1/4)=65 g
+    assert targets["target_fiber_g"] == 36.0
+    assert targets["target_sugar_g"] == 65.0
+    assert targets["target_sodium_mg"] == 2000.0
+
+
+@pytest.mark.asyncio
+async def test_formula_mode_drops_reference_overrides_and_rejects_out_of_range(client):
+    manual = await client.patch(
+        ENDPOINT,
+        json={
+            "manual_targets": True,
+            "target_calories": 2600,
+            "target_protein_g": 170,
+            "target_fat_g": 75,
+            "target_carbs_g": 300,
+            "target_fiber_g": 40,
+            "target_sugar_g": 35,
+            "target_sodium_mg": 1800,
+        },
+    )
+    assert manual.status_code == 200
+
+    formula = await client.patch(
+        ENDPOINT,
+        json={
+            "gender": "male",
+            "age": 32,
+            "height_cm": 186,
+            "weight_kg": 83,
+            "activity_level": "moderate",
+            "goal": "maintain",
+        },
+    )
+    assert formula.status_code == 200
+    user = formula.json()["user"]
+    assert user["targets_manual"] is False
+    assert user["target_fiber_g"] is None
+    assert user["target_sugar_g"] is None
+    assert user["target_sodium_mg"] is None
+
+    bad = await client.patch(
+        ENDPOINT,
+        json={
+            "manual_targets": True,
+            "target_calories": 2600,
+            "target_protein_g": 170,
+            "target_fat_g": 75,
+            "target_carbs_g": 300,
+            "target_sodium_mg": 99999,
+        },
+    )
+    assert bad.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_formula_mode_recalculates_and_clears_the_manual_flag(client):
     # Save a manual norm first so the switch back is a real transition.
     await client.patch(

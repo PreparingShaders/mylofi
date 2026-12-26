@@ -91,6 +91,8 @@ export const dayLabel = (value) => {
 
 export const AI_TASK_ORDER = [
     'meal',
+    'meal_clarification',
+    'habit_insight',
     'daily_summary',
     'synergy',
     'workout_preview',
@@ -101,6 +103,8 @@ export const AI_TASK_ORDER = [
 
 export const AI_TASK_LABELS = {
     meal: 'Еда по фото',
+    meal_clarification: 'Уточняющий вопрос',
+    habit_insight: 'Инсайт по привычкам',
     daily_summary: 'Итог дня',
     synergy: 'Синергия',
     workout_preview: 'План тренировки',
@@ -111,6 +115,8 @@ export const AI_TASK_LABELS = {
 
 export const AI_TASK_HINTS = {
     meal: 'Распознавание фото приёма пищи',
+    meal_clarification: 'Текстовый вопрос о скрытом нутриенте',
+    habit_insight: 'Текст инсайта по привычкам питания',
     daily_summary: 'Текстовый отчёт по дню',
     synergy: 'Разбор периода питания и тренировок',
     workout_preview: 'AI-план перед началом тренировки',

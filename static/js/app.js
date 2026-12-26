@@ -269,10 +269,22 @@ const App = {
                 }
             } else if (navigator.onLine) {
                 // No access token in localStorage (iOS PWA eviction, or a
-                // first visit). Ask the server once: the HttpOnly refresh
-                // cookie is the only session proof and cannot be read here.
-                // A visitor without a cookie gets one 401 and sees the landing.
-                await this.attemptCookieRefresh();
+                // first visit). The HttpOnly refresh cookie is the only
+                // session proof and cannot be read from JS, so ask the server
+                // - but do not hold the splash on /auth/refresh. Reveal the
+                // shell and any cached page right away; the refresh resolves
+                // the destination (fresh main or landing) in the background.
+                const hasCachedUi = Boolean(this.state.user) || API.listReadCacheKeys().length > 0;
+                this.showScreen('main');
+                if (hasCachedUi) {
+                    this.loadStateAndShowPage();
+                } else {
+                    if (this.elements.bottomNav) this.elements.bottomNav.style.display = 'none';
+                    if (this.elements.pageContent) {
+                        this.elements.pageContent.innerHTML = Components.loadingSpinner();
+                    }
+                }
+                this.attemptCookieRefresh();
             } else {
                 // Offline and no tokens at all
                 console.log('[App] No tokens found and offline, showing landing');
@@ -307,6 +319,11 @@ const App = {
         window.removeEventListener('mylofi:offline-sync', this._offlineSyncHandler);
         window.removeEventListener('mylofi:meal-synced', this._mealSyncedHandler);
         window.removeEventListener('mylofi:auth-failed', this._authFailedHandler);
+        window.removeEventListener('mylofi:cache-updated', this._cacheUpdatedHandler);
+        if (this._cacheRefreshTimer) {
+            clearTimeout(this._cacheRefreshTimer);
+            this._cacheRefreshTimer = null;
+        }
         
         // Remove service worker message listener
         if (navigator.serviceWorker) {

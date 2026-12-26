@@ -260,6 +260,20 @@ export const Utils = {
         height_cm: [100, 250],
         weight_kg: [30, 300],
     },
+    // Reference limits beyond KBZhU. Mirrors
+    // app/services/nutrition_targets.py: 14 g fibre per 1000 kcal (25 g floor),
+    // free sugars at 10% of energy, sodium as a 2000 mg population ceiling.
+    REFERENCE_TARGETS: {
+        fiberPer1000Kcal: 14,
+        fiberMinG: 25,
+        freeSugarCalorieRatio: 0.10,
+        sodiumMg: 2000,
+    },
+    MANUAL_REFERENCE_LIMITS: {
+        fiber: [1, 200],
+        sugar: [1, 300],
+        sodium: [1, 10000],
+    },
 
     normalizeActivityLevel(value) {
         return this.ACTIVITY_FACTORS[value] ? value : 'moderate';
@@ -319,6 +333,40 @@ export const Utils = {
             carbs_g: carbs,
             activity_level: activityLevel,
             goal: target,
+        };
+    },
+
+    /**
+     * Daily fibre, free-sugar and sodium limits for a calorie target.
+     *
+     * Mirrors calculate_reference_nutrient_targets() in the API. A positive
+     * override replaces only that limit; null/zero/NaN falls back to the
+     * standard derivation so clearing a manual field restores the auto norm.
+     */
+    referenceNutrientTargets(calories, overrides = {}) {
+        const positive = (value) => {
+            if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+            const number = Number(value);
+            return Number.isFinite(number) && number > 0 ? number : null;
+        };
+        const kcal = Number(calories);
+        const hasCalories = Number.isFinite(kcal) && kcal > 0;
+        const fiberOverride = positive(overrides.fiber_g ?? overrides.target_fiber_g);
+        const sugarOverride = positive(overrides.sugar_g ?? overrides.target_sugar_g);
+        const sodiumOverride = positive(overrides.sodium_mg ?? overrides.target_sodium_mg);
+        const config = this.REFERENCE_TARGETS;
+        return {
+            fiber_g: fiberOverride ?? (
+                hasCalories
+                    ? Math.max(Math.round((kcal / 1000) * config.fiberPer1000Kcal), config.fiberMinG)
+                    : null
+            ),
+            sugar_g: sugarOverride ?? (
+                hasCalories
+                    ? Math.round((kcal * config.freeSugarCalorieRatio) / 4)
+                    : null
+            ),
+            sodium_mg: sodiumOverride ?? config.sodiumMg,
         };
     },
 };

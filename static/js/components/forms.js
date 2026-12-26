@@ -7,6 +7,7 @@
  */
 import { escapeHtml } from '../html.js';
 import { macroCalories } from '../nutrition/macros.js';
+import { Utils } from '../utils.js';
 
 export const formComponents = {
     confirmModal({
@@ -364,14 +365,14 @@ export const formComponents = {
 
         const genderChips = genders.map(({ value, label }) => `
             <button type="button" data-action="set-anthro-gender" data-value="${value}" aria-pressed="${value === currentGender}"
-                    class="anthro-chip px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-xs font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap">
+                    class="anthro-seg">
                 ${label}
             </button>
         `).join('');
 
         const goalChips = goals.map(({ value, label }) => `
             <button type="button" data-action="set-anthro-goal" data-value="${value}" aria-pressed="${value === currentGoal}"
-                    class="anthro-chip px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-white/5 border border-zinc-200 dark:border-white/10 text-xs font-semibold text-zinc-600 dark:text-zinc-400 transition-all hover:border-lime-500/50 whitespace-nowrap">
+                    class="anthro-seg">
                 ${label}
             </button>
         `).join('');
@@ -417,11 +418,52 @@ export const formComponents = {
             </div>
         `;
 
+        // Optional overrides for fibre, free sugars and sodium. A stored value
+        // is shown as-is; otherwise the field previews the automatic derivation
+        // and stays marked data-auto="1" so an untouched field still saves as
+        // NULL ("derive automatically").
+        const positiveNumber = (value) => {
+            if (value === null || value === undefined || value === '') return null;
+            const number = Number(value);
+            return Number.isFinite(number) && number > 0 ? number : null;
+        };
+        const referenceAuto = Utils.referenceNutrientTargets(user.target_calories || null);
+        const refInitial = (storedValue, autoValue) => {
+            const stored = positiveNumber(storedValue);
+            if (stored !== null) return { value: String(stored), auto: false };
+            return {
+                value: autoValue === null || autoValue === undefined ? '' : String(autoValue),
+                auto: true,
+            };
+        };
+        const fiberInitial = refInitial(user.target_fiber_g, referenceAuto.fiber_g);
+        const sugarInitial = refInitial(user.target_sugar_g, referenceAuto.sugar_g);
+        const sodiumInitial = refInitial(user.target_sodium_mg, referenceAuto.sodium_mg);
+        const formatRefValue = (value, unit) => (
+            value === null || value === undefined
+                ? '—'
+                : `${Math.round(Number(value) * 10) / 10} ${unit}`
+        );
+        const extraHint = `Авто: клетчатка ${formatRefValue(referenceAuto.fiber_g, 'г')} · сахар ${formatRefValue(referenceAuto.sugar_g, 'г')} · натрий ${formatRefValue(referenceAuto.sodium_mg, 'мг')}. Очистите поле, чтобы считалось автоматически.`;
+        const referenceInput = (id, field, label, unit, { min, max, step, auto }, initial) => `
+            <div>
+                <label for="${id}" class="${labelClass}">${label}</label>
+                <div class="anthro-unit">
+                    <input type="number" inputmode="decimal" id="${id}" data-reference-field="${field}"
+                           min="${min}" max="${max}" step="${step}"
+                           placeholder="${escapeHtml(auto === null || auto === undefined ? 'авто' : String(auto))}"
+                           value="${escapeHtml(initial.value)}"${initial.auto ? ' data-auto="1"' : ''}
+                           class="${fieldClass}">
+                    <span class="anthro-unit__suffix">${unit}</span>
+                </div>
+            </div>
+        `;
+
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
                 <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="close-anthropometrics-modal"></div>
-                <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe" role="dialog" aria-modal="true" aria-labelledby="anthro-title">
-                    <div class="flex flex-col gap-3.5 px-4 pt-0 pb-1">
+                <div class="drum-sheet-panel anthro-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col" role="dialog" aria-modal="true" aria-labelledby="anthro-title">
+                    <div class="anthro-sheet-body flex flex-col gap-3.5 px-4 pt-0 pb-1">
                         <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
 
                         <div class="flex items-start justify-between gap-3">
@@ -429,8 +471,8 @@ export const formComponents = {
                                 <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">АНТРОПОМЕТРИКА</div>
                                 <h3 id="anthro-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100">Целевая норма КБЖУ</h3>
                             </div>
-                            <button type="button" data-action="close-anthropometrics-modal" aria-label="Закрыть" class="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 text-sm flex-shrink-0 flex items-center justify-center hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
+                            <button type="button" data-action="close-anthropometrics-modal" aria-label="Закрыть" class="anthro-close">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
                             </button>
                         </div>
 
@@ -443,7 +485,7 @@ export const formComponents = {
                                 <div class="anthro-group__head">
                                     <span class="anthro-group__label">Параметры тела</span>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Пол">
+                                <div class="anthro-segmented anthro-segmented--2" role="group" aria-label="Пол">
                                     ${genderChips}
                                 </div>
                                 <div class="grid grid-cols-2 gap-2.5 mt-2.5">
@@ -484,7 +526,7 @@ export const formComponents = {
                                 </div>
                                 <div class="mt-2.5">
                                     <div class="${labelClass}">Цель</div>
-                                    <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Цель">
+                                    <div class="anthro-segmented anthro-segmented--3" role="group" aria-label="Цель">
                                         ${goalChips}
                                     </div>
                                 </div>
@@ -508,21 +550,31 @@ export const formComponents = {
                                 <div class="grid grid-cols-3 gap-2 mt-2.5">
                                     ${manualInput('anthro-target-protein', 'manual_protein', 'Белки', 'г', '150', { step: 0.1 })}
                                     ${manualInput('anthro-target-fat', 'manual_fat', 'Жиры', 'г', '80', { step: 0.1 })}
-                                    ${manualInput('anthro-target-carbs', 'manual_carbs', 'Углеводы', 'г', '250', { step: 0.1 })}
+                                    ${manualInput('anthro-target-carbs', 'manual_carbs', 'Углеводы', 'г', '250', { max: 1500, step: 0.1 })}
                                 </div>
+                                <div class="anthro-extra-grid">
+                                    ${referenceInput('anthro-target-fiber', 'fiber', 'Клетчатка', 'г', { min: 1, max: 200, step: 0.1, auto: referenceAuto.fiber_g }, fiberInitial)}
+                                    ${referenceInput('anthro-target-sugar', 'sugar', 'Свободный сахар', 'г', { min: 1, max: 300, step: 0.1, auto: referenceAuto.sugar_g }, sugarInitial)}
+                                    <div class="anthro-extra-grid__wide">
+                                        ${referenceInput('anthro-target-sodium', 'sodium', 'Натрий', 'мг', { min: 1, max: 10000, step: 10, auto: referenceAuto.sodium_mg }, sodiumInitial)}
+                                    </div>
+                                </div>
+                                <p id="anthro-extra-hint" class="anthro-extra-hint">${escapeHtml(extraHint)}</p>
                             </section>
                             <p class="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                                Подсказка: 1 г белка и углеводов — около 4 ккал, 1 г жира — 9 ккал. Сумма БЖУ может отличаться от указанных калорий.
+                                Подсказка: 1 г белка и углеводов — около 4 ккал, 1 г жира — 9 ккал. Сумма БЖУ может отличаться от указанных калорий. Сахар здесь — свободный (добавленный), а не природный из фруктов и молока.
                             </p>
                         </div>
 
                         <div id="anthro-preview" class="anthro-preview rounded-xl p-3"></div>
 
-                        <button type="button" id="anthro-submit" data-action="save-anthropometrics"
-                                class="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-base shadow-lg shadow-lime-500/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-lime-500 disabled:shadow-none" disabled>
-                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                            <span id="anthro-submit-label">Сохранить и пересчитать</span>
-                        </button>
+                        <div class="anthro-submit-bar">
+                            <button type="button" id="anthro-submit" data-action="save-anthropometrics"
+                                    class="anthro-submit" disabled>
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                <span id="anthro-submit-label">Сохранить и пересчитать</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>

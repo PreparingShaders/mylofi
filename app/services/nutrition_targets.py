@@ -86,6 +86,7 @@ __all__ = [
     "calculate_macro_targets",
     "apply_formula_targets",
     "calculate_reference_nutrient_targets",
+    "reference_targets_for_user",
 ]
 
 
@@ -155,6 +156,21 @@ def _round_half_up(value: float) -> int:
     nutrition values and for negative halves too.
     """
     return int(math.floor(value + 0.5))
+
+
+def _positive_finite(value: Optional[float]) -> Optional[float]:
+    """A stored user override only counts when it is a positive finite number.
+
+    Zero, negative, NaN and infinity all mean "no override, use the guideline",
+    mirroring the browser fallback so a bad legacy value cannot hide the norm.
+    """
+    try:
+        number = float(value) if value is not None and not isinstance(value, bool) else None
+    except (TypeError, ValueError):
+        return None
+    if number is None or not math.isfinite(number) or number <= 0:
+        return None
+    return number
 
 
 def calculate_macro_targets(
@@ -256,6 +272,9 @@ def apply_formula_targets(user, formula: Optional[MacroTargets] = None) -> Optio
 
 def calculate_reference_nutrient_targets(
     calories: Optional[float],
+    fiber_override: Optional[float] = None,
+    sugar_override: Optional[float] = None,
+    sodium_override: Optional[float] = None,
 ) -> ReferenceNutrientTargets:
     """Daily fibre, free-sugar and sodium limits for a calorie target.
 
@@ -264,6 +283,10 @@ def calculate_reference_nutrient_targets(
     sugar are omitted when the profile has no calorie target, so the client can
     fall back to its legacy formula instead of showing a norm the user never
     received. Sodium is a population ceiling and does not depend on calories.
+
+    Each limit can be overridden by a positive stored user value (manual mode);
+    a blank/invalid override falls back to the standard derivation so clearing
+    the field always restores the automatic norm.
     """
     try:
         kcal = float(calories) if calories is not None else None
@@ -284,8 +307,28 @@ def calculate_reference_nutrient_targets(
             _round_half_up(kcal * FREE_SUGAR_CALORIE_RATIO / KCAL_PER_G["carbs"])
         )
 
+    override_fiber = _positive_finite(fiber_override)
+    override_sugar = _positive_finite(sugar_override)
+    override_sodium = _positive_finite(sodium_override)
+    if override_fiber is not None:
+        fiber_g = override_fiber
+    if override_sugar is not None:
+        sugar_g = override_sugar
+
     return ReferenceNutrientTargets(
         fiber_g=fiber_g,
         sugar_g=sugar_g,
-        sodium_mg=SODIUM_MG_DEFAULT,
+        sodium_mg=override_sodium if override_sodium is not None else SODIUM_MG_DEFAULT,
+    )
+
+
+def reference_targets_for_user(user) -> ReferenceNutrientTargets:
+    """Reference limits for a User row, honouring its manual overrides."""
+    if user is None:
+        return calculate_reference_nutrient_targets(None)
+    return calculate_reference_nutrient_targets(
+        getattr(user, "target_calories", None),
+        fiber_override=getattr(user, "target_fiber_g", None),
+        sugar_override=getattr(user, "target_sugar_g", None),
+        sodium_override=getattr(user, "target_sodium_mg", None),
     )

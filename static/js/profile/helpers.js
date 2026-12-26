@@ -8,10 +8,11 @@
  */
 import { escapeHtml } from '../components.js';
 import { Theme } from '../theme.js';
+import { Utils } from '../utils.js';
 
-export const THEME_OPTION_BASE = 'flex items-center justify-center gap-1 px-1 py-2 rounded-lg text-[11px] sm:text-xs font-medium transition-all min-w-0';
-export const THEME_OPTION_ACTIVE = 'bg-surface-200 dark:bg-zinc-800 text-surface-900 dark:text-zinc-100 shadow-sm';
-export const THEME_OPTION_IDLE = 'text-surface-500 dark:text-zinc-400 hover:text-surface-900 dark:hover:text-zinc-200';
+export const THEME_OPTION_BASE = 'profile-segmented__btn';
+export const THEME_OPTION_ACTIVE = 'is-active';
+export const THEME_OPTION_IDLE = '';
 
 export const THEME_OPTIONS = [
     {
@@ -38,19 +39,19 @@ export function renderThemeSwitcher() {
         const cls = THEME_OPTION_BASE + ' ' + (isActive ? THEME_OPTION_ACTIVE : THEME_OPTION_IDLE);
         return `
             <button type="button" data-action="set-theme" data-theme="${mode}" aria-pressed="${isActive}" class="${cls}">
-                <span class="flex-shrink-0">${icon.replace('class="w-4 h-4"', 'class="w-3.5 h-3.5"')}</span>
+                <span class="profile-segmented__icon" aria-hidden="true">${icon.replace('class="w-4 h-4"', 'class="profile-segmented__svg"')}</span>
                 <span class="truncate">${label}</span>
             </button>
         `;
     }).join('');
 
     return `
-        <div>
-            <div class="flex items-baseline justify-between gap-3 mb-2">
+        <div class="profile-theme">
+            <div class="profile-theme__head">
                 <span class="profile-section-label">Оформление</span>
-                <span class="text-[11px] text-surface-400 dark:text-zinc-500">Тема приложения</span>
+                <span class="profile-theme__hint">Тема приложения</span>
             </div>
-            <div class="grid grid-cols-3 gap-1 p-1 text-xs rounded-xl bg-surface-100 dark:bg-zinc-800/60 border border-surface-200 dark:border-white/5">
+            <div class="profile-segmented profile-segmented--theme" role="group" aria-label="Тема приложения">
                 ${options}
             </div>
         </div>
@@ -75,9 +76,24 @@ function formatRegistrationDate(value) {
     return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/* Shared section heading: an icon tile, title + subtitle and an optional
+   trailing action/badge. Keeps every profile card on the same rhythm. */
+function renderCardHead({ icon, iconClass = '', title, titleId = '', subtitle = '', action = '', subtitleClass = '' }) {
+    return `
+        <div class="profile-card-head">
+            <span class="profile-icon ${iconClass}" aria-hidden="true">${icon}</span>
+            <div class="profile-card-head__text">
+                <h3${titleId ? ` id="${titleId}"` : ''} class="profile-card-title">${title}</h3>
+                ${subtitle ? `<p class="profile-card-sub ${subtitleClass}">${subtitle}</p>` : ''}
+            </div>
+            ${action}
+        </div>
+    `;
+}
+
 /**
- * The account card now opens the page: who is signed in, their plan and role,
- * and when they joined. It replaces the old plain "Данные пользователя" list.
+ * The account card opens the page: who is signed in, their plan and role,
+ * and when they joined.
  */
 export function renderAccountCard(user) {
     const name = (user.full_name || '').trim();
@@ -92,22 +108,23 @@ export function renderAccountCard(user) {
         : '';
 
     return `
-        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-label="Аккаунт">
-            <div class="flex items-center gap-3.5">
+        <section class="glass profile-card profile-hero" aria-label="Аккаунт">
+            <div class="profile-hero__row">
                 <div class="profile-avatar" aria-hidden="true">${escapeHtml(initials)}</div>
                 <div class="min-w-0 flex-1">
-                    <h3 class="text-base font-semibold leading-tight truncate">${escapeHtml(displayName)}</h3>
-                    <p class="text-[12px] text-surface-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(user.email)}</p>
-                    <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                    <h3 class="profile-hero__name">${escapeHtml(displayName)}</h3>
+                    <p class="profile-hero__email">${escapeHtml(user.email)}</p>
+                    <div class="profile-hero__badges">
                         ${planBadge}
                         ${adminBadge}
                     </div>
                 </div>
             </div>
             ${registered ? `
-            <p class="text-[11px] text-surface-400 dark:text-zinc-500 mt-3 pt-3 border-t border-surface-200/70 dark:border-white/10">
-                В MyLofi с ${registered}
-            </p>
+            <div class="profile-hero__foot">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 3v3m8-3v3M4 8h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z"/></svg>
+                <span>В MyLofi с ${registered}</span>
+            </div>
             ` : ''}
         </section>
     `;
@@ -119,31 +136,33 @@ export function renderAccountCard(user) {
  * of the first screen.
  */
 export function renderSettingsCard() {
+    const chevron = `<svg class="profile-setting-row__chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>`;
     return `
-        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-settings-title">
-            <div class="flex items-center gap-2.5 mb-3">
-                <span class="profile-icon profile-icon--muted" aria-hidden="true">
-                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                </span>
-                <h3 id="profile-settings-title" class="font-semibold">Настройки</h3>
-            </div>
+        <section class="glass profile-card profile-card--settings" aria-labelledby="profile-settings-title">
+            ${renderCardHead({
+                icon: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`,
+                iconClass: 'profile-icon--muted',
+                title: 'Настройки',
+                titleId: 'profile-settings-title',
+                subtitle: 'Оформление, вход и поддержка',
+            })}
 
             ${renderThemeSwitcher()}
 
-            <div class="mt-3 pt-1 border-t border-surface-200/70 dark:border-white/10">
+            <div class="profile-settings-list">
                 <button type="button" data-action="change-password" class="profile-setting-row">
-                    <span class="profile-icon" aria-hidden="true">
+                    <span class="profile-setting-row__icon" aria-hidden="true">
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
                     </span>
-                    <span class="text-sm font-medium flex-1">Сменить пароль</span>
-                    <svg class="w-4 h-4 text-surface-400 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    <span class="profile-setting-row__label">Сменить пароль</span>
+                    ${chevron}
                 </button>
                 <button type="button" data-action="open-feedback-modal" data-category="question" class="profile-setting-row">
-                    <span class="profile-icon profile-icon--muted" aria-hidden="true">
+                    <span class="profile-setting-row__icon profile-setting-row__icon--muted" aria-hidden="true">
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                     </span>
-                    <span class="text-sm font-medium flex-1">Обратная связь и поддержка</span>
-                    <svg class="w-4 h-4 text-surface-400 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    <span class="profile-setting-row__label">Обратная связь и поддержка</span>
+                    ${chevron}
                 </button>
             </div>
         </section>
@@ -502,48 +521,46 @@ export function renderPersonaCard(user) {
     const meta = getPersonaMeta(current);
     const addressLabel = AI_ADDRESS_STYLES.find((item) => item.value === address)?.label || 'Авто';
     const lengthLabel = AI_RESPONSE_LENGTHS.find((item) => item.value === length)?.label || 'Обычно';
-    const toneChips = AI_TONE_SCALES.map(({ key, label }) => {
+    const toneMeters = AI_TONE_SCALES.map(({ key, label }) => {
         const value = initialTone.tones[key];
         const band = toneBand(key, value);
+        const width = Math.max(0, Math.min(100, value));
         return `
-            <span class="profile-style-chip" title="${escapeHtml(band.label)}">
-                <span class="profile-style-chip__top">
-                    <span class="profile-style-chip__label">${escapeHtml(label)}</span>
-                    <span class="profile-style-chip__value">${value}</span>
-                </span>
-                <span class="profile-style-chip__desc">${escapeHtml(band.label)}</span>
-            </span>
+            <div class="profile-tone-meter" role="meter" aria-label="${escapeHtml(label)}"
+                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"
+                 aria-valuetext="${escapeHtml(band.label)}" title="${escapeHtml(band.label)}">
+                <div class="profile-tone-meter__top">
+                    <span class="profile-tone-meter__label">${escapeHtml(label)}</span>
+                    <span class="profile-tone-meter__value">${value}</span>
+                </div>
+                <div class="profile-tone-meter__track" aria-hidden="true">
+                    <span class="profile-tone-meter__fill" style="width: ${width}%"></span>
+                </div>
+            </div>
         `;
     }).join('');
 
     return `
-        <section id="ai-style-summary" class="glass profile-card rounded-2xl p-4 mb-4"
+        <section id="ai-style-summary" class="glass profile-card profile-card--style"
                  aria-labelledby="profile-persona-title">
-            <div class="flex items-center justify-between gap-3 mb-1">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="profile-icon" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>
-                    </span>
-                    <h3 id="profile-persona-title" class="font-semibold truncate">Стиль ИИ</h3>
-                </div>
-                <button type="button" data-action="open-ai-style-modal"
-                        class="profile-style-open">Настроить</button>
-            </div>
-            <p class="text-xs text-surface-500 dark:text-surface-400 pl-[42px]">
-                Характер, тон, обращение и длина ответа. На расчёты и цифры не влияет.
-            </p>
+            ${renderCardHead({
+                icon: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3l1.8 4.4L18 9l-4.2 1.6L12 15l-1.8-4.4L6 9l4.2-1.6L12 3z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/></svg>`,
+                title: 'Стиль ИИ',
+                titleId: 'profile-persona-title',
+                subtitle: 'Характер, тон и манера ответов',
+                action: `<button type="button" data-action="open-ai-style-modal" class="profile-action-btn">Настроить</button>`,
+            })}
             <div class="profile-style-summary">
                 <div class="profile-style-summary__head">
                     <span class="profile-style-summary__persona">${escapeHtml(meta.label)}</span>
                     <span class="profile-tuned-badge ${initialTone.tuned ? '' : 'hidden'}">настроен</span>
+                    <span class="profile-style-summary__pills">
+                        <span>${escapeHtml(addressLabel)}</span>
+                        <span>${escapeHtml(lengthLabel)}</span>
+                    </span>
                 </div>
-                <div class="profile-style-summary__pills">
-                    <span>${escapeHtml(addressLabel)}</span>
-                    <span>${escapeHtml(lengthLabel)}</span>
-                </div>
-                <div class="profile-style-summary__tones">${toneChips}</div>
+                <div class="profile-style-tones">${toneMeters}</div>
             </div>
-            <p class="profile-style-note mt-2.5">Стиль применяется к новым ответам. Старые карточки остаются прежними — их можно пересчитать вручную.</p>
         </section>
     `;
 }
@@ -757,15 +774,15 @@ export function renderUsageRow(entry) {
     const meta = [formatQuota(entry), formatReset(entry)].filter(Boolean).join(' · ');
 
     return `
-        <div class="mb-3 last:mb-0">
-            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 mb-1.5">
-                <span class="text-sm font-medium text-surface-700 dark:text-zinc-200 min-w-0">${label}</span>
-                <span class="text-[11px] text-surface-500 dark:text-zinc-400 flex-shrink-0">${meta}</span>
+        <div class="profile-usage">
+            <div class="profile-usage__head">
+                <span class="profile-usage__label">${escapeHtml(label)}</span>
+                <span class="profile-usage__meta">${escapeHtml(meta)}</span>
             </div>
-            <div class="usage-bar" role="progressbar" aria-label="${label}" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
+            <div class="usage-bar" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
                 <div class="${barClass}" style="width: ${percent}%"></div>
             </div>
-            ${entry.allowed === false ? `<p class="text-[11px] text-surface-500 dark:text-zinc-400 mt-1">${entry.message}</p>` : ''}
+            ${entry.allowed === false ? `<p class="profile-usage__note">${escapeHtml(entry.message || '')}</p>` : ''}
         </div>
     `;
 }
@@ -776,18 +793,17 @@ export function renderGateRow(entry) {
     // Some API messages already name the feature ("ИИ-анализ тренировки
     // доступен"). Repeating the label in front of them read as a stutter.
     const showLabel = !message.toLowerCase().startsWith(label.toLowerCase());
-    const tone = entry.allowed === false
-        ? 'text-surface-500 dark:text-zinc-400'
-        : 'text-surface-600 dark:text-zinc-300';
+    const iconPath = entry.allowed === false
+        ? 'M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z'
+        : 'M5 13l4 4L19 7';
 
     return `
-        <li class="flex items-start gap-2 text-xs">
-            <span class="${tone} mt-0.5 flex-shrink-0">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${entry.allowed === false ? 'M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z' : 'M5 13l4 4L19 7'}"/></svg>
+        <li class="profile-gate">
+            <span class="profile-gate__icon${entry.allowed === false ? '' : ' profile-gate__icon--ok'}" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${iconPath}"/></svg>
             </span>
-            <span class="min-w-0">
-                ${showLabel ? `<span class="font-medium text-surface-700 dark:text-zinc-200">${label}. </span>` : ''}
-                <span class="${tone}">${message}</span>
+            <span class="profile-gate__text">
+                ${showLabel ? `<strong>${escapeHtml(label)}.</strong> ` : ''}${escapeHtml(message)}
             </span>
         </li>
     `;
@@ -802,32 +818,27 @@ export const PRO_FEATURES = [
 
 export function renderProPlan() {
     const features = PRO_FEATURES.map((feature) => `
-        <li class="flex items-start gap-2 text-[12px] leading-snug text-surface-600 dark:text-zinc-300">
-            <span class="text-lime-500 dark:text-lime-400 mt-0.5 flex-shrink-0">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+        <div class="profile-perk">
+            <span class="profile-perk__check" aria-hidden="true">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" d="M5 13l4 4L19 7"/></svg>
             </span>
-            <span class="min-w-0">${feature}</span>
-        </li>
+            <span class="profile-perk__text">${escapeHtml(feature)}</span>
+        </div>
     `).join('');
 
     return `
-        <section class="glass profile-card tariff-pro-card rounded-2xl p-4 mb-4" aria-labelledby="profile-plan-title">
-            <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="profile-icon profile-icon--pro" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.364 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.196-1.538-1.118l1.518-4.674a1 1 0 00-.364-1.118L2.98 10.1c-.783-.57-.38-1.81.588-1.81h4.915a1 1 0 00.95-.69l1.519-4.674z"/></svg>
-                    </span>
-                    <div class="min-w-0">
-                        <h3 id="profile-plan-title" class="font-semibold leading-tight">Тариф</h3>
-                        <p class="text-[11px] text-lime-700 dark:text-lime-300/80">Все возможности открыты</p>
-                    </div>
-                </div>
-                <span class="plan-badge plan-badge--pro flex-shrink-0">PRO Member</span>
-            </div>
-            <p class="text-xs text-surface-600 dark:text-zinc-300 mt-3 mb-2.5">
-                Все ограничения сняты. Работайте без лимитов и очередей.
-            </p>
-            <ul class="flex flex-col gap-1.5">${features}</ul>
+        <section class="glass profile-card profile-card--pro tariff-pro-card" aria-labelledby="profile-plan-title">
+            ${renderCardHead({
+                icon: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.364 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.196-1.538-1.118l1.518-4.674a1 1 0 00-.364-1.118L2.98 10.1c-.783-.57-.38-1.81.588-1.81h4.915a1 1 0 00.95-.69l1.519-4.674z"/></svg>`,
+                iconClass: 'profile-icon--pro',
+                title: 'Тариф',
+                titleId: 'profile-plan-title',
+                subtitle: 'Все возможности открыты',
+                subtitleClass: 'profile-card-sub--accent',
+                action: '<span class="plan-badge plan-badge--pro">PRO Member</span>',
+            })}
+            <p class="profile-plan-lead">Все ограничения сняты. Работайте без лимитов и очередей.</p>
+            <div class="profile-perks">${features}</div>
         </section>
     `;
 }
@@ -844,24 +855,20 @@ export function renderFreePlan(usage) {
         .join('');
 
     return `
-        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-plan-title">
-            <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="profile-icon profile-icon--muted" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 3l5.5 5.5a2 2 0 010 2.8l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7.5 7.5h.01"/></svg>
-                    </span>
-                    <div class="min-w-0">
-                        <h3 id="profile-plan-title" class="font-semibold leading-tight">Тариф</h3>
-                        <p class="text-[11px] text-surface-500 dark:text-zinc-400">Базовые возможности</p>
-                    </div>
-                </div>
-                <span class="plan-badge plan-badge--free flex-shrink-0">Free Plan</span>
-            </div>
-            <div class="usage-list mt-3">${quotaRows}</div>
-            ${gateRows ? `<ul class="flex flex-col gap-2 pt-1">${gateRows}</ul>` : ''}
+        <section class="glass profile-card profile-card--free" aria-labelledby="profile-plan-title">
+            ${renderCardHead({
+                icon: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 3l5.5 5.5a2 2 0 010 2.8l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7.5 7.5h.01"/></svg>`,
+                iconClass: 'profile-icon--muted',
+                title: 'Тариф',
+                titleId: 'profile-plan-title',
+                subtitle: 'Базовые возможности',
+                action: '<span class="plan-badge plan-badge--free">Free Plan</span>',
+            })}
+            <div class="profile-usage-list">${quotaRows}</div>
+            ${gateRows ? `<ul class="profile-gate-list">${gateRows}</ul>` : ''}
             <button type="button" data-action="open-feedback-modal" data-category="pro_request"
-                    class="w-full mt-4 flex items-center justify-center gap-2 py-3 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 font-semibold text-sm transition-all btn-press">
-                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                    class="profile-cta profile-cta--primary">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                 <span>Получить PRO / Написать в поддержку</span>
             </button>
         </section>
@@ -913,10 +920,12 @@ function anthropometricStat(label, value, unit = '') {
     `;
 }
 
-function macroStat(label, value) {
+function macroStat(label, value, macro) {
     return `
-        <div class="profile-macro">
-            <div class="profile-macro__label">${label}</div>
+        <div class="profile-macro profile-macro--${macro}">
+            <div class="profile-macro__label">
+                <span class="profile-macro__dot" aria-hidden="true"></span>${label}
+            </div>
             <div class="profile-macro__value">${formatNumber(value)}<span>г</span></div>
         </div>
     `;
@@ -929,6 +938,31 @@ export function renderAnthropometrics(user) {
     const isComplete = !!(gender && user.age && user.height_cm && user.weight_kg);
     const isManual = !!user.targets_manual;
     const hasTargets = !!(user.target_calories || user.target_protein_g || user.target_fat_g || user.target_carbs_g);
+    const positiveNumber = (value) => {
+        if (value === null || value === undefined || value === '') return null;
+        const number = Number(value);
+        return Number.isFinite(number) && number > 0 ? number : null;
+    };
+    const storedFiber = positiveNumber(user.target_fiber_g);
+    const storedSugar = positiveNumber(user.target_sugar_g);
+    const storedSodium = positiveNumber(user.target_sodium_mg);
+    const reference = Utils.referenceNutrientTargets(user.target_calories || null, {
+        fiber_g: storedFiber,
+        sugar_g: storedSugar,
+        sodium_mg: storedSodium,
+    });
+    const hasCustomReference = storedFiber !== null || storedSugar !== null || storedSodium !== null;
+    const referenceValue = (value, unit) => (
+        value === null || value === undefined ? '—' : `${formatNumber(value)} ${unit}`
+    );
+    const referenceItems = [
+        ['Клетчатка', referenceValue(reference.fiber_g, 'г')],
+        ['Сахар', referenceValue(reference.sugar_g, 'г')],
+        ['Натрий', referenceValue(reference.sodium_mg, 'мг')],
+    ];
+    const referenceItemsHtml = referenceItems.map(([label, value], index) => (
+        `<span class="profile-reference__item"><span class="profile-reference__label">${label}</span> <strong>${value}</strong>${index < referenceItems.length - 1 ? ' <span class="profile-reference__sep" aria-hidden="true">·</span>' : ''}</span>`
+    )).join(' ');
 
     const stats = isComplete ? `
         <div class="profile-stat-grid">
@@ -942,21 +976,24 @@ export function renderAnthropometrics(user) {
             <span class="profile-fact">${ACTIVITY_LABELS[activity] || '—'} активность</span>
             <span class="profile-fact">${GOAL_LABELS[goal] || '—'}</span>
         </div>
-    ` : hasTargets ? '' : `
-        <div class="flex items-start gap-3">
-            <span class="profile-icon profile-icon--muted flex-shrink-0" aria-hidden="true">
-                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 21V3m16 18V3M4 8h4m-4 8h4m8-8h4m-4 8h4M8 12h8"/></svg>
-            </span>
-            <p class="text-xs leading-relaxed text-surface-500 dark:text-zinc-400">
+    ` : '';
+
+    const emptyState = !isComplete && !hasTargets ? `
+        <div class="profile-empty">
+            <p class="profile-empty__text">
                 Укажите пол, возраст, рост и вес — рассчитаем норму по формуле Миффлина — Сан Жеора. Или задайте свои КБЖУ вручную.
             </p>
+            <button type="button" data-action="edit-anthropometrics" class="profile-cta profile-cta--soft">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"/></svg>
+                <span>Заполнить параметры</span>
+            </button>
         </div>
-    `;
+    ` : '';
 
     const targets = `
         <div class="profile-targets">
-            <div class="flex items-end justify-between gap-3">
-                <div class="flex items-center gap-2 min-w-0">
+            <div class="profile-targets__head">
+                <div class="profile-targets__title">
                     <span class="profile-section-label">Норма в день</span>
                     ${isManual ? '<span class="profile-targets__manual">Своя норма</span>' : ''}
                 </div>
@@ -965,28 +1002,32 @@ export function renderAnthropometrics(user) {
                 </div>
             </div>
             <div class="profile-macro-grid">
-                ${macroStat('Белки', user.target_protein_g)}
-                ${macroStat('Жиры', user.target_fat_g)}
-                ${macroStat('Углеводы', user.target_carbs_g)}
+                ${macroStat('Белки', user.target_protein_g, 'protein')}
+                ${macroStat('Жиры', user.target_fat_g, 'fat')}
+                ${macroStat('Углеводы', user.target_carbs_g, 'carbs')}
+            </div>
+            <div class="profile-reference">
+                <div class="profile-reference__items">${referenceItemsHtml}</div>
+                ${hasCustomReference ? '<span class="profile-reference__badge">своя норма</span>' : ''}
             </div>
         </div>
     `;
 
+    const action = (isComplete || hasTargets)
+        ? `<button type="button" data-action="edit-anthropometrics" class="profile-action-btn">Изменить</button>`
+        : '';
+
     return `
-        <section class="glass profile-card rounded-2xl p-4 mb-4" aria-labelledby="profile-anthro-title">
-            <div class="flex items-center justify-between gap-3 mb-3">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="profile-icon" aria-hidden="true">
-                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12h4l2.5-7L13 19l2.5-7H21"/></svg>
-                    </span>
-                    <h3 id="profile-anthro-title" class="font-semibold truncate">Антропометрия</h3>
-                </div>
-                <button type="button" data-action="edit-anthropometrics"
-                        class="text-xs font-semibold text-lime-600 dark:text-lime-400 flex-shrink-0 min-h-[32px] px-1">
-                    ${isComplete || hasTargets ? 'Изменить' : 'Заполнить'}
-                </button>
-            </div>
+        <section class="glass profile-card profile-card--anthro" aria-labelledby="profile-anthro-title">
+            ${renderCardHead({
+                icon: `<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12h4l2.5-7L13 19l2.5-7H21"/></svg>`,
+                title: 'Антропометрия',
+                titleId: 'profile-anthro-title',
+                subtitle: 'Тело и норма КБЖУ',
+                action,
+            })}
             ${stats}
+            ${emptyState}
             ${hasTargets || isComplete ? targets : ''}
         </section>
     `;
@@ -1011,6 +1052,24 @@ export function renderTargetPreview(targets, options = {}) {
             <div class="anthro-preview__value">${value}</div>
         </div>
     `;
+    const reference = options.reference
+        || (targets.calories ? Utils.referenceNutrientTargets(targets.calories) : null);
+    const referenceText = (value, unit) => (
+        value === null || value === undefined ? '—' : `${formatNumber(value)} ${unit}`
+    );
+    const referenceBlock = reference ? `
+        <div class="anthro-preview__refs">
+            <div class="anthro-preview__ref-head">
+                <span class="anthro-preview__title">Доп. лимиты</span>
+                ${options.referenceNote ? `<span class="anthro-preview__ref-note">${escapeHtml(options.referenceNote)}</span>` : ''}
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                ${cell('Клетчатка', referenceText(reference.fiber_g, 'г'))}
+                ${cell('Сахар', referenceText(reference.sugar_g, 'г'))}
+                ${cell('Натрий', referenceText(reference.sodium_mg, 'мг'))}
+            </div>
+        </div>
+    ` : '';
 
     if (manual) {
         const calories = Number(targets.calories) || 0;
@@ -1037,6 +1096,7 @@ export function renderTargetPreview(targets, options = {}) {
                     Сумма БЖУ даёт ≈${macroKcal} ккал — на ${Math.abs(diff)} ккал ${diff > 0 ? 'больше' : 'меньше'} указанной цели.
                 </p>
             ` : ''}
+            ${referenceBlock}
         `;
     }
 
@@ -1052,5 +1112,6 @@ export function renderTargetPreview(targets, options = {}) {
             ${cell('Базовый обмен', `${targets.bmr} ккал`)}
             ${cell('С учётом активности', `${targets.tdee} ккал`)}
         </div>
+        ${referenceBlock}
     `;
 }

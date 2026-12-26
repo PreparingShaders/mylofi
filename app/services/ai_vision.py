@@ -20,7 +20,18 @@ settings = get_settings()
 logger = logging.getLogger(__name__)
 
 from app.prompts.nutrition import build_dish_prompt  # noqa: E402,F401
-from app.prompts.versions import DISH_PROMPT_VERSION  # noqa: E402,F401
+from app.prompts.versions import (  # noqa: E402,F401
+    DISH_PROMPT_VERSION,
+    DISH_REFINE_PROMPT_VERSION,
+)
+from app.services.food_clarification import (  # noqa: E402
+    generate_clarification,
+    validate_clarification,
+)
+from app.services.food_habits import (  # noqa: E402
+    normalize_dish_key,
+    sanitize_attributes,
+)
 from app.services.ai_text import (  # noqa: E402,F401
     DEFAULT_PERSONA,
     EMOJI_PATTERN,
@@ -55,6 +66,9 @@ MIN_MODEL_ATTEMPT_TIMEOUT = 5.0
 # Text-only answers are short, so one hanging text model must not consume the
 # whole cascade budget: cap each attempt and leave time for the next fallback.
 TEXT_MODEL_ATTEMPT_TIMEOUT = 40.0
+# The focused text-only clarification pass runs after the photo analysis; the
+# overall task budget is split so the main analysis keeps the larger share.
+CLARIFICATION_PASS_TIMEOUT = 20.0
 
 # WORKER_URL often carries a trailing slash from the env file.
 WORKER_BASE_URL = (settings.WORKER_URL or "").rstrip("/")
@@ -104,6 +118,10 @@ def build_prompt(
     tone_humor: Optional[int] = None,
     tone_sarcasm: Optional[int] = None,
     today_meals: Optional[List[Dict[str, Any]]] = None,
+    enable_clarification: bool = False,
+    habit_context: Optional[str] = None,
+    previous_analysis: Optional[Dict[str, Any]] = None,
+    clarification_note: Optional[str] = None,
 ) -> str:
     """Backward-compatible wrapper around the versioned dish prompt builder."""
     return build_dish_prompt(
@@ -124,6 +142,10 @@ def build_prompt(
         tone_humor=tone_humor,
         tone_sarcasm=tone_sarcasm,
         today_meals=today_meals,
+        enable_clarification=enable_clarification,
+        habit_context=habit_context,
+        previous_analysis=previous_analysis,
+        clarification_note=clarification_note,
     )
 
 
@@ -431,12 +453,208 @@ REQUIRED_FIELDS = [
     "quality_metrics",
 ]
 
+COMPONENT_DOMINANT_ALIASES = {
+    "protein": "protein",
+    "белок": "protein",
+    "белки": "protein",
+    "protein_g": "protein",
+    "fat": "fat",
+    "жир": "fat",
+    "жиры": "fat",
+    "fat_g": "fat",
+    "carbs": "carbs",
+    "carb": "carbs",
+    "carbohydrates": "carbs",
+    "углеводы": "carbs",
+    "carbohydrate": "carbs",
+    "carbs_g": "carbs",
+    "mixed": "mixed",
+    "mix": "mixed",
+    "смешанный": "mixed",
+}
+MAX_COMPONENTS = 5
 
-def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
+
+def _sanitize_components(raw: Any, calories: float) -> List[Dict[str, Any]]:
+    """Validate the optional per-component calorie breakdown.
+
+    The breakdown is a card nicety, never a reason to reject an analysis or
+    fail a meal: anything malformed is dropped and the meal simply renders
+    without the overlay. A single row is kept for homogeneous dishes (cottage
+    cheese, porridge, a smoothie) - the UI renders it without a duplicate
+    "Итого" line. Multi-row breakdowns must add up to the dish total (within a
+    generous model-error band); the small residual is applied to the largest
+    row so the numbers shown on the card always sum to the figure in the ring.
+    """
+    if not isinstance(raw, list):
+        return []
+    target = int(round(float(calories or 0)))
+    if target <= 0:
+        return []
+
+    cleaned: List[Dict[str, Any]] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        raw_name = item.get("name")
+        if not isinstance(raw_name, str):
+            continue
+        name = re.sub(r"\s+", " ", strip_emojis(raw_name)).strip()
+        name = name.strip(" .,;:—-")
+        if not name:
+            continue
+        name = name[:48].rstrip()
+        key = name.casefold()
+        if key in seen:
+            continue
+        raw_kcal = item.get("kcal")
+        if raw_kcal is None or isinstance(raw_kcal, bool):
+            continue
+        try:
+            kcal = float(raw_kcal)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(kcal) or kcal <= 0 or kcal > 10000:
+            continue
+        kcal_int = int(round(kcal))
+        if kcal_int <= 0:
+            continue
+        raw_dominant = item.get("dominant")
+        dominant_key = (
+            str(raw_dominant).strip().lower() if isinstance(raw_dominant, str) else ""
+        )
+        dominant = COMPONENT_DOMINANT_ALIASES.get(dominant_key, "mixed")
+        seen.add(key)
+        cleaned.append({"name": name, "kcal": float(kcal_int), "dominant": dominant})
+
+    if not cleaned:
+        return []
+    # Keep the biggest components if a chatty model returned more than five.
+    if len(cleaned) > MAX_COMPONENTS:
+        cleaned = sorted(cleaned, key=lambda item: item["kcal"], reverse=True)[:MAX_COMPONENTS]
+
+    total = sum(item["kcal"] for item in cleaned)
+    tolerance = max(25.0, target * 0.10)
+    if abs(total - target) > tolerance:
+        return []
+
+    residual = float(target) - total
+    if abs(residual) >= 0.5:
+        largest = max(cleaned, key=lambda item: item["kcal"])
+        adjusted = largest["kcal"] + residual
+        if adjusted <= 0:
+            return []
+        largest["kcal"] = float(adjusted)
+    return cleaned
+
+
+def _sanitize_photo_box(raw: Any) -> Optional[Dict[str, float]]:
+    """Normalise the model's plate/food bounding box to fractions (0..1).
+
+    The prompt asks for a 0-1000 grid with named corners; a lenient model
+    answering 0-100 percentages is scaled too, and a bare 4-item list is read
+    in the documented x1,y1,x2,y2 order. Anything malformed returns None so
+    the card simply keeps its cover crop.
+    """
+    if isinstance(raw, dict):
+        raw_coords = [raw.get("x1"), raw.get("y1"), raw.get("x2"), raw.get("y2")]
+    elif isinstance(raw, (list, tuple)) and len(raw) == 4:
+        raw_coords = list(raw)
+    else:
+        return None
+    if any(isinstance(value, bool) for value in raw_coords):
+        return None
+    try:
+        x1, y1, x2, y2 = (float(value) for value in raw_coords)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(value) for value in (x1, y1, x2, y2)):
+        return None
+    # Accept a 0-100 percentage answer from a lenient model as well as 0-1000.
+    if max(abs(x1), abs(y1), abs(x2), abs(y2)) <= 100.0:
+        x1, y1, x2, y2 = (value * 10.0 for value in (x1, y1, x2, y2))
+    left, right = sorted((max(0.0, min(1000.0, x1)), max(0.0, min(1000.0, x2))))
+    top, bottom = sorted((max(0.0, min(1000.0, y1)), max(0.0, min(1000.0, y2))))
+    if right - left < 50.0 or bottom - top < 50.0:
+        return None
+    return {
+        "x1": left / 1000.0,
+        "y1": top / 1000.0,
+        "x2": right / 1000.0,
+        "y2": bottom / 1000.0,
+    }
+
+
+def compute_photo_focus_css(
+    box: Optional[Dict[str, float]],
+    width: int,
+    height: int,
+) -> Optional[Dict[str, float]]:
+    """Turn a normalised plate box into CSS cover-crop values for the square hero.
+
+    Returns `x`/`y` (background-position %, 0..100) and `width`/`height`
+    (background-size %, relative to the hero box) that centre a square crop on
+    the box. The crop never zooms out beyond the normal cover scale and caps
+    zoom at 1.6x so a too-tight model box cannot turn the dish into a blurry
+    fragment.
+    """
+    if not isinstance(box, dict) or width <= 0 or height <= 0:
+        return None
+    try:
+        x1 = float(box["x1"])
+        y1 = float(box["y1"])
+        x2 = float(box["x2"])
+        y2 = float(box["y2"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(value) for value in (x1, y1, x2, y2)):
+        return None
+    x1, y1 = max(0.0, min(1.0, x1)), max(0.0, min(1.0, y1))
+    x2, y2 = max(0.0, min(1.0, x2)), max(0.0, min(1.0, y2))
+    if x2 <= x1 or y2 <= y1:
+        return None
+
+    box_w = (x2 - x1) * width
+    box_h = (y2 - y1) * height
+    center_x = (x1 + x2) * 0.5 * width
+    center_y = (y1 + y2) * 0.5 * height
+
+    cover_side = float(min(width, height))
+    side = max(box_w, box_h) * 1.06
+    # Keep the plate readable: zoom at most 1.6x relative to the cover crop.
+    side = max(side, cover_side / 1.6)
+    side = min(side, cover_side)
+
+    left = max(0.0, min(width - side, center_x - side * 0.5))
+    top = max(0.0, min(height - side, center_y - side * 0.5))
+
+    pos_x = 0.5 if width <= side else left / (width - side)
+    pos_y = 0.5 if height <= side else top / (height - side)
+    return {
+        "x": round(max(0.0, min(1.0, pos_x)) * 100.0, 1),
+        "y": round(max(0.0, min(1.0, pos_y)) * 100.0, 1),
+        "width": round((width / side) * 100.0, 1),
+        "height": round((height / side) * 100.0, 1),
+    }
+
+
+def _validate_analysis(
+    result: Dict[str, Any],
+    *,
+    allow_clarification: bool = True,
+    habit_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Check the model answer is a usable nutrition payload and normalise ranges.
 
     Raising here keeps a malformed answer inside the cascade: the caller treats
     it like any other model failure and moves on to the next model.
+
+    ``allow_clarification`` switches the optional clarifying-question block on;
+    ``habit_profiles`` maps dish_key -> confirmed attributes so a strong habit
+    can supply the assumed option and suppress a low-impact question. A dropped
+    or invalid clarification never fails the meal: the reason is stashed in
+    ``clarification_drop_reason`` for telemetry and the analysis is kept.
     """
     if not isinstance(result, dict):
         raise ValueError(f"Response must be a JSON object, got {type(result).__name__}")
@@ -502,6 +720,11 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
     # fourth would only add a "+1" chip next to them, so keep the first three.
     result["quality_metrics"] = qm[:3]
 
+    # Optional per-component calorie breakdown and dish-centre hint for the
+    # photo overlay. Bad rows are dropped instead of rejecting the analysis.
+    result["components"] = _sanitize_components(result.get("components"), result["calories"])
+    result["photo_box"] = _sanitize_photo_box(result.get("photo_box"))
+
     summary = _sanitize_dish_text(result.get("dish_summary"), max_sentences=1)
     description = _sanitize_dish_text(
         result.get("dish_description"), max_sentences=3, strip_numbers=False
@@ -545,6 +768,39 @@ def _validate_analysis(result: Dict[str, Any]) -> Dict[str, Any]:
     result["dish_description"] = description or None
     result["recommendation"] = recommendation or None
     result["ai_verdict"] = verdict
+
+    # --- dish identity (habits) --------------------------------------------
+    result["dish_key"] = normalize_dish_key(result.get("dish_key"), result.get("dish_name"))
+    result["dish_attributes"] = sanitize_attributes(result.get("dish_attributes"))
+    # Deterministic guardrail for the quality score: a deep-fried or heavily
+    # processed dish cannot be presented as a "normal choice" (6+) just because
+    # it contains protein. Rubric band 4.0-5.9 is "спорный выбор"; cap at 5.5
+    # so even a generous model answer lands in the right band and UI label.
+    if (
+        result["dish_attributes"].get("cooking") == "deep_fried"
+        or result["dish_attributes"].get("processed") is True
+    ):
+        result["quality_score"] = min(float(result["quality_score"]), 5.5)
+    raw_portion = result.get("portion_g")
+    portion_g: Optional[float] = None
+    if raw_portion is not None and not isinstance(raw_portion, bool):
+        try:
+            number = float(raw_portion)
+        except (TypeError, ValueError):
+            number = float("nan")
+        if math.isfinite(number) and 0.0 < number <= 5000.0:
+            portion_g = round(number, 1)
+    result["portion_g"] = portion_g
+
+    # --- optional clarifying question --------------------------------------
+    cleaned_clarification, drop_reason = validate_clarification(
+        result.get("clarification"),
+        result,
+        allow_clarification=allow_clarification,
+        habit_profiles=habit_profiles,
+    )
+    result["clarification"] = cleaned_clarification
+    result["clarification_drop_reason"] = drop_reason
 
     return result
 
@@ -909,6 +1165,12 @@ async def analyze_meal_photo(
     tone_sarcasm: Optional[int] = None,
     today_meals: Optional[List[Dict[str, Any]]] = None,
     timeout: Optional[float] = None,
+    enable_clarification: bool = False,
+    habit_context: Optional[str] = None,
+    habit_profiles: Optional[Dict[str, Dict[str, Any]]] = None,
+    previous_analysis: Optional[Dict[str, Any]] = None,
+    clarification_note: Optional[str] = None,
+    allow_clarification: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Analyze meal photo using cascading model fallback.
@@ -920,11 +1182,24 @@ async def analyze_meal_photo(
     persona falls back to the default one instead of failing the analysis.
     `timeout` is the overall budget for the whole cascade, split across attempts.
 
+    `enable_clarification` allows the optional clarifying-question block (the
+    impact gate in ``validate_clarification`` decides whether the question is
+    kept). ``habit_context`` is the compact habit block for the prompt and
+    ``habit_profiles`` the structured map for the gate. When
+    ``previous_analysis`` + ``clarification_note`` are passed this is the refine
+    pass: a new question is forbidden and the result is stamped with the refine
+    prompt version.
+
     Raises RuntimeError only once every model in the cascade has failed, so the
     caller always gets either a valid payload or an actionable error.
     """
     if not settings.WORKER_URL:
         raise ValueError("WORKER_URL not configured")
+
+    is_refine = previous_analysis is not None or bool(clarification_note)
+    allow_question = (not is_refine) if allow_clarification is None else bool(allow_clarification)
+    if is_refine:
+        allow_question = False
 
     prompt = build_prompt(
         user_goal,
@@ -944,6 +1219,10 @@ async def analyze_meal_photo(
         tone_humor=tone_humor,
         tone_sarcasm=tone_sarcasm,
         today_meals=today_meals,
+        enable_clarification=enable_clarification and allow_question,
+        habit_context=habit_context,
+        previous_analysis=previous_analysis,
+        clarification_note=clarification_note,
     )
 
     def call_model(model_name: str, client: httpx.AsyncClient) -> Awaitable[Dict[str, Any]]:
@@ -951,11 +1230,49 @@ async def analyze_meal_photo(
             return _call_gemini(model_name, base64_img, client, prompt)
         return _call_openrouter(model_name, base64_img, client, prompt)
 
+    def validate_result(result: Dict[str, Any]) -> Dict[str, Any]:
+        # The main photo prompt no longer asks for a clarification block; the
+        # focused pass below owns the question. Allow the block only when a
+        # direct caller/test hands one in without a clarification pass.
+        return _validate_analysis(
+            result,
+            allow_clarification=False,
+            habit_profiles=habit_profiles,
+        )
+
+    log_prefix = "[AI Refine]" if is_refine else "[AI Vision]"
+    ask_question = bool(enable_clarification) and allow_question and not is_refine
+    main_timeout = timeout
+    if ask_question and timeout is not None:
+        main_timeout = max(
+            MIN_MODEL_ATTEMPT_TIMEOUT,
+            timeout - CLARIFICATION_PASS_TIMEOUT,
+        )
     result = await _run_cascade(
-        call_model, _validate_analysis, "[AI Vision]", timeout=timeout
+        call_model, validate_result, log_prefix, timeout=main_timeout
     )
-    logger.info(f"[AI Vision] Analysis answered: {result['dish_name']}")
+    logger.info(f"{log_prefix} Analysis answered: {result['dish_name']}")
+    if ask_question:
+        try:
+            clarification, drop_reason = await generate_clarification(
+                result,
+                user_notes=user_notes,
+                habit_context=habit_context,
+                habit_profiles=habit_profiles,
+                timeout=CLARIFICATION_PASS_TIMEOUT,
+            )
+            result["clarification"] = clarification
+            result["clarification_drop_reason"] = drop_reason
+        except Exception as exc:  # fail-open: a meal without a question is valid
+            logger.info(
+                "[AI Vision] Clarification pass unavailable (%s); continuing without a question",
+                type(exc).__name__,
+            )
+            result["clarification"] = None
+            result["clarification_drop_reason"] = "error"
     # Stamped by the code that built the prompt, not by the model, so the stored
     # meal always names the prompt version that produced this answer.
-    result["prompt_version"] = DISH_PROMPT_VERSION
+    result["prompt_version"] = (
+        DISH_REFINE_PROMPT_VERSION if is_refine else DISH_PROMPT_VERSION
+    )
     return result

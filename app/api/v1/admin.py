@@ -27,6 +27,7 @@ from app.schemas import (
     AdminErrorItem,
     AdminErrorListResponse,
     FeatureFlags,
+    FeatureFlagUpdate,
     NewYearFeatureUpdate,
     AdminCountBucket,
     AdminDailyPoint,
@@ -47,7 +48,12 @@ from app.schemas import (
 from app.api.deps import get_current_admin_user
 from app.services.admin_metrics import collect_ai_metrics, collect_stats_highlights
 from app.services.email import send_feedback_reply_email
-from app.services.features import get_feature_flags, set_new_year_enabled
+from app.services.features import (
+    FEATURE_FLAG_DEFAULTS,
+    get_feature_flags,
+    set_feature_flag,
+    set_new_year_enabled,
+)
 from app.services.limits import is_premium_active
 
 router = APIRouter()
@@ -1121,6 +1127,24 @@ async def update_new_year_feature(
     """Enable or disable the seasonal New Year layer for every user."""
     response.headers["Cache-Control"] = "no-store"
     flags = await set_new_year_enabled(db, payload.enabled)
+    return FeatureFlags(**flags)
+
+
+@router.patch("/features/{key}", response_model=FeatureFlags)
+async def update_feature_flag(
+    key: str,
+    payload: FeatureFlagUpdate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Enable or disable any known global feature flag."""
+    response.headers["Cache-Control"] = "no-store"
+    if key not in FEATURE_FLAG_DEFAULTS:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Unknown feature flag"
+        )
+    flags = await set_feature_flag(db, key, payload.enabled)
     return FeatureFlags(**flags)
 
 

@@ -17,7 +17,7 @@ export const mealCardMethods = {
     carouselSlides(carousel) {
         if (!carousel) return [];
         return [...carousel.children].filter((slide) => (
-            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .meal-card-slot, .meal-empty-slot')
+            slide.matches('.ai-synergy-stack-slot, .meal-action-stack-slot, .nut-habits-slot, .meal-card-slot, .meal-empty-slot')
         ));
     },
 
@@ -34,6 +34,10 @@ export const mealCardMethods = {
     bindMealNav() {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
+        if (typeof this._mealNavCleanup === 'function') {
+            this._mealNavCleanup();
+            this._mealNavCleanup = null;
+        }
         const carousel = container.querySelector('#meal-carousel');
         if (!carousel) return;
         const slides = this.carouselSlides(carousel);
@@ -116,6 +120,11 @@ export const mealCardMethods = {
         const cancelOnUserScroll = () => this.cancelCarouselAnimation(carousel);
         carousel.addEventListener('touchstart', cancelOnUserScroll, { passive: true });
         carousel.addEventListener('wheel', cancelOnUserScroll, { passive: true });
+        this._mealNavCleanup = () => {
+            carousel.removeEventListener('scroll', onScroll);
+            carousel.removeEventListener('touchstart', cancelOnUserScroll);
+            carousel.removeEventListener('wheel', cancelOnUserScroll);
+        };
         setActiveByScroll();
     },
 
@@ -344,6 +353,20 @@ bindFailedItems() {
     },
 
     /**
+     * Expand or collapse the photo breakdown panel (calorie components + the
+     * three extra nutrients). Like the description disclosure, the layer's
+     * `data-expanded` attribute is the whole state, so no card content is
+     * rebuilt and the carousel keeps its scroll position.
+     */
+    setBreakdownExpanded(layer, expanded) {
+        if (!layer) return;
+        layer.dataset.expanded = String(expanded);
+        layer.querySelectorAll('[data-breakdown-toggle]').forEach((toggle) => {
+            toggle.setAttribute('aria-expanded', String(expanded));
+        });
+    },
+
+    /**
      * Keep the composition disclosure on screen whenever a description exists.
      *
      * The body now starts folded, so there is no clamped overflow to measure:
@@ -424,6 +447,36 @@ bindFailedItems() {
             };
         });
 
+        // Same restore rule for the photo breakdown panel: a background poll
+        // rebuilds the card and must not close the panel the user is reading.
+        if (!this._state.flags.expandedBreakdowns) {
+            this._state.flags.expandedBreakdowns = new Set();
+        }
+        container.querySelectorAll('[data-breakdown-section]').forEach((layer) => {
+            const mealId = layer.closest('[data-meal-id]')?.dataset.mealId;
+            if (mealId && this._state.flags.expandedBreakdowns.has(String(mealId))) {
+                this.setBreakdownExpanded(layer, true);
+            }
+        });
+
+        container.querySelectorAll('[data-breakdown-toggle]').forEach((btn) => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const layer = btn.closest('[data-breakdown-section]');
+                if (!layer) return;
+                const expanded = layer.dataset.expanded !== 'true';
+                this.setBreakdownExpanded(layer, expanded);
+
+                const mealId = layer.closest('[data-meal-id]')?.dataset.mealId;
+                if (mealId) {
+                    const id = String(mealId);
+                    if (expanded) this._state.flags.expandedBreakdowns.add(id);
+                    else this._state.flags.expandedBreakdowns.delete(id);
+                }
+            };
+        });
+
         container.querySelectorAll('[data-action="edit-meal"]').forEach((btn) => {
             btn.onclick = (e) => {
                 e.stopPropagation();
@@ -471,7 +524,7 @@ bindFailedItems() {
                         // affected local day's AI recap is invalidated)
                         await API.delete(this.withTimezone(`/nutrition/meals/${mealId}`), token);
                         this.clearCalendarCache();
-                        await this.loadData();
+                        await this.loadData({ cacheFirst: false });
                         this.render(this.app.elements.pageContent, this.app);
                     } catch (error) {
                         if (error?.offlineQueued) {

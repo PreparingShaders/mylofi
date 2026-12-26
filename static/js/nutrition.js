@@ -18,6 +18,7 @@ import { renderMethods } from './nutrition/render.js';
 import { newMealMethods } from './nutrition/newMeal.js';
 import { mealCardMethods } from './nutrition/meals.js';
 import { editMealMethods } from './nutrition/editMeal.js';
+import { habitsMethods } from './nutrition/habits.js';
 
 export const Nutrition = {
     app: null,
@@ -25,6 +26,8 @@ export const Nutrition = {
 
     // Handle for the pending-analysis backstop (see watchPendingAnalysis).
     _pendingWatch: { timer: null, delay: 0 },
+    // Handle for the delayed habits/insight refresh after a background job.
+    _habitsRefreshTimer: null,
 
     // Structured state object replacing 20+ loose properties
     _state: {
@@ -52,6 +55,7 @@ export const Nutrition = {
         cache: {
             meals: new Map(),
             dailySummary: null,
+            habits: null,
             calendarMonths: new Map(),
             calendarLoading: new Set(),
         },
@@ -78,10 +82,12 @@ export const Nutrition = {
         // Flags
         flags: {
             dailySummaryLoading: false,
+            dailySummaryPending: false,
             mealSubmitInFlight: false,
             scrollTargetMealId: null,
             expandedCompositions: new Set(),
             expandedDescriptions: new Set(),
+            expandedBreakdowns: new Set(),
         },
     },
 
@@ -113,8 +119,10 @@ export const Nutrition = {
         const pending = [];
         if (!meals || typeof meals.values !== 'function') return pending;
         for (const meal of meals.values()) {
-            if (meal?.status !== 'pending' && meal?.status !== 'processing') continue;
-            if (meal.id != null) pending.push({ id: meal.id, status: meal.status });
+            const refining = meal?.clarification?.state === 'refining';
+            const pendingStatus = meal?.status === 'pending' || meal?.status === 'processing';
+            if (!pendingStatus && !refining) continue;
+            if (meal.id != null) pending.push({ id: meal.id, status: refining ? 'refining' : meal.status });
         }
         return pending;
     },
@@ -139,9 +147,13 @@ export const Nutrition = {
                 // The read cache is skipped: a stale "processing" answer would
                 // hide the completion this probe exists to find.
                 const fresh = await API.getFresh(`/nutrition/meals/${id}`, token);
-                const next = fresh?.status;
-                if (next && next !== status && next !== 'pending' && next !== 'processing') {
-                    settled = true;
+                if (status === 'refining') {
+                    if (fresh?.clarification?.state !== 'refining') settled = true;
+                } else {
+                    const next = fresh?.status;
+                    if (next && next !== status && next !== 'pending' && next !== 'processing') {
+                        settled = true;
+                    }
                 }
             } catch (error) {
                 // A failed probe is not a reason to stop watching: the meal may
@@ -242,4 +254,4 @@ init(app) {
 
 };
 
-Object.assign(Nutrition, dateMethods, calendarMethods, summaryMethods, nutrientTooltipMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods);
+Object.assign(Nutrition, dateMethods, calendarMethods, summaryMethods, nutrientTooltipMethods, synergyMethods, renderMethods, newMealMethods, mealCardMethods, editMealMethods, habitsMethods);
