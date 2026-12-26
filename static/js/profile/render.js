@@ -1,7 +1,10 @@
 /**
  * Profile page render: loads the user and usage, then assembles the account
- * card, the plan, the anthropometrics block, the persona card and the settings
- * card (appearance, password, support) in that order.
+ * card, the anthropometrics block, the AI style summary, the plan and the
+ * settings card (appearance, password, support) in that order.
+ *
+ * Telegram linking is hidden for now: the section stays implemented in
+ * ./telegram.js and can be brought back by flipping the flag below.
  *
  * Methods are mixed into the `Profile` singleton, so `this.app` and the sibling
  * handlers resolve exactly as before.
@@ -11,33 +14,45 @@ import { Components } from '../components.js';
 import { renderAccountCard, renderAnthropometrics, renderPersonaCard, renderPlan, renderSettingsCard } from './helpers.js';
 import { renderTelegramSection } from './telegram.js';
 
+const SHOW_TELEGRAM_SECTION = false;
+
 export const renderMethods = {
     async render(container, app) {
         this.app = app;
+        // renderPage() bumps this token on every navigation: a slow profile
+        // response must not paint over a page the user already switched to.
+        const renderToken = app._renderToken;
+        const isStale = () => Number.isFinite(renderToken) && app._renderToken !== renderToken;
+
         let user;
         let usage = null;
         try {
             user = await API.get('/users/me', this.app.state.tokens.access);
         } catch (error) {
+            if (isStale()) return;
             console.error('[Profile] Load error:', error);
             container.innerHTML = Components.errorState('Ошибка загрузки профиля');
             return;
         }
+        if (isStale()) return;
 
         this.user = user;
-        const telegramState = this._ensureTelegramState();
-        if (user.telegram_linked) {
-            telegramState.linkCode = null;
-            this._stopTelegramLinkPolling();
-        } else if (telegramState.linkCode?.expires_at) {
-            const expiresAt = new Date(telegramState.linkCode.expires_at).getTime();
-            if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+        let telegramState = null;
+        if (SHOW_TELEGRAM_SECTION) {
+            telegramState = this._ensureTelegramState();
+            if (user.telegram_linked) {
                 telegramState.linkCode = null;
+                this._stopTelegramLinkPolling();
+            } else if (telegramState.linkCode?.expires_at) {
+                const expiresAt = new Date(telegramState.linkCode.expires_at).getTime();
+                if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+                    telegramState.linkCode = null;
+                }
             }
-        }
-        if (!user.email_is_placeholder) {
-            telegramState.emailStage = 'idle';
-            telegramState.email = '';
+            if (!user.email_is_placeholder) {
+                telegramState.emailStage = 'idle';
+                telegramState.email = '';
+            }
         }
 
         // Usage data is non-critical: the profile still renders without it.
@@ -46,15 +61,16 @@ export const renderMethods = {
         } catch (error) {
             console.warn('[Profile] Usage load error:', error);
         }
+        if (isStale()) return;
 
         container.innerHTML = `
             <div class="profile-page">
-                <header class="flex items-start justify-between gap-3 mb-4 pt-1">
+                <header class="profile-head">
                     <div class="min-w-0">
-                        <h2 class="text-xl font-bold tracking-tight">Профиль</h2>
-                        <p class="text-[11px] text-surface-500 dark:text-zinc-400 mt-0.5">Аккаунт, тариф и настройки</p>
+                        <h2 class="profile-head__title">Профиль</h2>
+                        <p class="profile-head__sub">Аккаунт, тариф и настройки</p>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">
+                    <div class="profile-head__actions">
                         ${user.is_admin ? `
                         <button type="button" data-action="show-admin" class="profile-top-btn profile-top-btn--accent"
                                 aria-label="Открыть админ-панель" title="Админ-панель">
@@ -72,20 +88,20 @@ export const renderMethods = {
 
                 ${renderAccountCard(user)}
 
-                ${renderTelegramSection(user, telegramState)}
-
-                ${renderPlan(usage)}
-
                 ${renderAnthropometrics(user)}
 
                 ${renderPersonaCard(user)}
+
+                ${renderPlan(usage)}
+
+                ${SHOW_TELEGRAM_SECTION ? renderTelegramSection(user, telegramState) : ''}
 
                 ${renderSettingsCard()}
             </div>
         `;
 
         this.bindPersonaEvents(container);
-        if (telegramState.linkCode?.code) {
+        if (SHOW_TELEGRAM_SECTION && telegramState?.linkCode?.code) {
             this._startTelegramLinkPolling();
         }
     },
