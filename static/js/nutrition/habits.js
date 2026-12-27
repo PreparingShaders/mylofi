@@ -13,7 +13,7 @@
  * placeholder. That keeps the carousel layout and its dots stable.
  */
 import { API } from '../api.js';
-import { Components, escapeHtml } from '../components.js';
+import { escapeHtml } from '../components.js';
 
 function pluralRu(n, one, few, many) {
     const abs = Math.abs(Number(n) || 0);
@@ -229,22 +229,27 @@ export const habitsMethods = {
         } else {
             const scheduled = data.refresh_scheduled === true;
             insightHtml = `
-                <div class="nut-habits__stub" data-habit-state="empty">
-                    <p class="nut-habits__stub-text">${scheduled
-                        ? 'Подбираем совет. Изучаем дневник — новый совет появится здесь совсем скоро.'
-                        : 'Пока без совета. Записывай приёмы пищи: когда появится повторяющийся паттерн, здесь будет персональный совет.'}</p>
+                <div class="nut-habits__stub${scheduled ? ' nut-habits__stub--loading' : ''}" data-habit-state="empty">
+                    <span class="nut-habits__stub-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3.5l1.7 4.4 4.4 1.7-4.4 1.7L12 15.7l-1.7-4.4-4.4-1.7 4.4-1.7L12 3.5z"/>
+                            <path d="M18.3 15.2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>
+                        </svg>
+                    </span>
+                    <div class="nut-habits__stub-copy">
+                        <p class="nut-habits__stub-title">${scheduled ? 'Подбираем совет' : 'Пока без совета'}</p>
+                        <p class="nut-habits__stub-text">${scheduled
+                            ? 'Изучаем дневник — новый совет появится здесь совсем скоро.'
+                            : 'Записывай приёмы пищи: когда появится повторяющийся паттерн, здесь будет персональный совет.'}</p>
+                    </div>
                 </div>`;
         }
 
         let nextHtml = '';
-        if (!insight) {
-            if (data.refresh_scheduled) {
-                nextHtml = '<p class="nut-habits__next" data-habits-next>Подбираем следующий совет…</p>';
-            } else {
-                const label = nextInsightLabel(data.next_insight_at);
-                if (label) {
-                    nextHtml = `<p class="nut-habits__next" data-habits-next>${escapeHtml(label)}</p>`;
-                }
+        if (!insight && !data.refresh_scheduled) {
+            const label = nextInsightLabel(data.next_insight_at);
+            if (label) {
+                nextHtml = `<p class="nut-habits__next" data-habits-next>${escapeHtml(label)}</p>`;
             }
         }
 
@@ -279,7 +284,6 @@ export const habitsMethods = {
             <section class="nut-habits glass rounded-3xl" aria-label="Привычки">
                 <div class="nut-habits__head">
                     <span class="nut-habits__title">Привычки</span>
-                    ${habits.length > 0 ? `<button type="button" class="nut-habits__clear" data-action="clear-habits">Очистить</button>` : ''}
                 </div>
                 ${insightHtml}
                 ${nextHtml}
@@ -354,31 +358,6 @@ export const habitsMethods = {
                     }
                 };
             });
-
-            const clearBtn = host.querySelector('[data-action="clear-habits"]');
-            if (clearBtn) {
-                clearBtn.onclick = async () => {
-                    const confirmed = await Components.confirmModal({
-                        title: 'Очистить привычки?',
-                        message: 'Профиль привычек очистится: частые продукты и подтверждённые свойства (например, жирность или способ готовки) перестанут учитываться. История блюд останется.',
-                        confirmText: 'Очистить',
-                        confirmClass: 'bg-red-600 hover:bg-red-700 text-white font-semibold',
-                        cancelText: 'Отмена',
-                    });
-                    if (!confirmed) return;
-                    clearBtn.disabled = true;
-                    try {
-                        const token = this.app.state.tokens.access;
-                        await API.delete('/nutrition/habits', token);
-                        this.app.showToast('Привычки очищены', 'success');
-                        await this.loadHabits();
-                    } catch (error) {
-                        console.error('[Nutrition] Clear habits error:', error);
-                        this.app.showToast(error?.data?.detail || 'Не удалось очистить привычки', 'error');
-                        clearBtn.disabled = false;
-                    }
-                };
-            }
         });
     },
 

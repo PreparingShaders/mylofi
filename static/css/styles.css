@@ -29216,23 +29216,6 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     flex-direction: column;
     gap: 7px;
 }
-.nut-habits__profile-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-.nut-habits__clear {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--habits-text-muted);
-    font-size: 11px;
-    font-weight: 500;
-    text-decoration: underline;
-    padding: 2px 0;
-    cursor: pointer;
-}
 .nut-habits__chips {
     display: flex;
     flex-wrap: wrap;
@@ -29295,14 +29278,53 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .nut-habits__stub {
     display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.nut-habits__stub-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.12);
+    color: #b45309;
+}
+.dark .nut-habits__stub-icon {
+    background: rgba(251, 191, 36, 0.10);
+    color: #fbbf24;
+}
+.nut-habits__stub-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.nut-habits__stub-copy {
+    display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
+    min-width: 0;
+}
+.nut-habits__stub-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--habits-text);
 }
 .nut-habits__stub-text {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 1.45;
-    color: var(--habits-text);
+    color: var(--habits-text-muted);
+}
+.nut-habits__stub--loading .nut-habits__stub-icon {
+    animation: nut-habits-pulse 1.8s ease-in-out infinite;
+}
+@keyframes nut-habits-pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
 }
 .nut-habits__next {
     margin: 0;

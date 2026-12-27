@@ -72,7 +72,7 @@ test('habits slide is built for the carousel with title, insight, profile and we
     assert.match(html, /Творог — Жирность: 5%/);
     assert.match(html, /Твои частые продукты/);
     assert.doesNotMatch(html, /помню/i);
-    assert.match(html, /data-action="clear-habits"/);
+    assert.doesNotMatch(html, /data-action="clear-habits"|Очистить/);
     assert.match(html, /5 дней без полной записи/);
 });
 
@@ -84,7 +84,7 @@ test('habits slide shows a compact note-only card when only completeness is avai
     assert.match(html, /nut-habits-slot/);
     assert.match(html, /2 дня без полной записи/);
     assert.doesNotMatch(html, /data-habit-reaction/);
-    assert.doesNotMatch(html, /data-action="clear-habits"/);
+    assert.doesNotMatch(html, /data-action="clear-habits"|Очистить/);
 });
 
 test('habits slide stays visible as a stub when the feature is on but has no advice yet', () => {
@@ -94,8 +94,30 @@ test('habits slide stays visible as a stub when the feature is on but has no adv
     const html = nutrition.buildHabitsSlot.call(nutrition);
     assert.match(html, /nut-habits-slot/);
     assert.match(html, /data-habit-state="empty"/);
-    assert.match(html, /Пока без совета/);
+    assert.match(html, /nut-habits__stub-icon/);
+    assert.match(html, /nut-habits__stub-title">Пока без совета</);
+    assert.match(html, /когда появится повторяющийся паттерн/);
+    assert.match(html, /nut-habits__title">Привычки</);
     assert.doesNotMatch(html, /data-habit-reaction/);
+    assert.doesNotMatch(html, /nut-habits__clear/);
+});
+
+test('habits stub shows a loading hint while the advice is being prepared', () => {
+    const nutrition = makeNutrition({
+        habits: {
+            enabled: true,
+            habits: [],
+            active_insight: null,
+            refresh_scheduled: true,
+            completeness_week: { partial_days: 0 },
+        },
+    });
+    const html = nutrition.buildHabitsSlot.call(nutrition);
+    assert.match(html, /nut-habits__stub nut-habits__stub--loading/);
+    assert.match(html, /nut-habits__stub-title">Подбираем совет</);
+    assert.match(html, /Изучаем дневник/);
+    assert.doesNotMatch(html, /Подбираем следующий совет/);
+    assert.doesNotMatch(html, /data-habits-next/);
 });
 
 test('habits slide is absent when the payload is missing or the feature is off', () => {
