@@ -366,6 +366,21 @@ async def test_habits_endpoints_profile_insight_reaction_and_clear(db_session, m
         )
     assert exc.value.status_code == 404
 
+    # After the reaction the card must stay populated: GET returns the last
+    # resolved insight (with the chosen status) and when the next one may come.
+    after_reaction = await get_nutrition_habits(
+        background_tasks=BackgroundTasks(),
+        response=_Resp(),
+        tz_offset=0,
+        db=db_session,
+        current_user=user,
+    )
+    assert after_reaction.active_insight is None
+    assert after_reaction.last_insight is not None
+    assert after_reaction.last_insight.id == insight.id
+    assert after_reaction.last_insight.status == "dismissed"
+    assert after_reaction.next_insight_at is not None
+
     # Clearing the profile removes habits but not meals/history.
     deleted = await delete_nutrition_habits(db=db_session, current_user=user)
     assert deleted == {"deleted": 1}

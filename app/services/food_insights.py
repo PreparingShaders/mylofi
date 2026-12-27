@@ -1104,6 +1104,90 @@ async def _load_recent_insights(
     return list(result.scalars().all())
 
 
+async def load_insight_history(
+    db: AsyncSession, user_id: int, limit: int = 100
+) -> list[NutritionHabitInsight]:
+    """Newest-first insight rows for the user (public wrapper for route/UI)."""
+    return await _load_recent_insights(db, user_id, limit=limit)
+
+
+RESOLVED_INSIGHT_STATUSES = ("acted", "dismissed", "snoozed", "expired")
+
+
+def latest_resolved_insight(
+    insights: list[NutritionHabitInsight],
+) -> Optional[NutritionHabitInsight]:
+    """The most recently resolved insight, or None when nothing was answered."""
+    resolved = [i for i in insights if i.status in RESOLVED_INSIGHT_STATUSES]
+    if not resolved:
+        return None
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+
+    def resolved_moment(insight: NutritionHabitInsight) -> datetime:
+        return (
+            as_utc_optional(insight.resolved_at)
+            or as_utc_optional(insight.created_at)
+            or floor
+        )
+
+    return max(resolved, key=resolved_moment)
+
+
+def estimate_next_insight_date(
+    insights: list[NutritionHabitInsight],
+    *,
+    now: Optional[datetime] = None,
+    tz_offset_minutes: int = 0,
+) -> Optional[date]:
+    """Earliest local date a new insight can be selected under delivery rules.
+
+    Accounts for the one-insight-per-UTC-day rule and the weekly caps
+    (one corrective per 7 days, two positives per 7 days). Per-pattern
+    cooldowns are intentionally ignored: they only block one pattern while
+    another one may still be eligible, so the answer stays an honest
+    "not earlier than" bound rather than a promise.
+    """
+    now_utc = as_utc_optional(now) or utcnow()
+    if any(i.status in ("new", "shown") for i in insights):
+        return None
+    earliest = now_utc
+    today_utc = now_utc.astimezone(timezone.utc).date()
+    for insight in insights:
+        created = as_utc_optional(insight.created_at)
+        if created is not None and created.astimezone(timezone.utc).date() == today_utc:
+            next_midnight = datetime.combine(
+                today_utc + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc
+            )
+            if next_midnight > earliest:
+                earliest = next_midnight
+            break
+
+    corrective_block_until: Optional[datetime] = None
+    positive_times: list[datetime] = []
+    for insight in insights:
+        created = as_utc_optional(insight.created_at)
+        if created is None:
+            continue
+        age_days = (now_utc - created).total_seconds() / 86400.0
+        if age_days < 0:
+            continue
+        if insight.kind == "corrective" and age_days < CORRECTIVE_WEEK_LIMIT_DAYS:
+            free_at = created + timedelta(days=CORRECTIVE_WEEK_LIMIT_DAYS)
+            if corrective_block_until is None or free_at > corrective_block_until:
+                corrective_block_until = free_at
+        if insight.kind == "positive" and age_days < 7.0:
+            positive_times.append(created)
+
+    positive_block_until: Optional[datetime] = None
+    if len(positive_times) >= POSITIVE_WEEK_LIMIT:
+        positive_times.sort(reverse=True)
+        positive_block_until = positive_times[POSITIVE_WEEK_LIMIT - 1] + timedelta(days=7)
+
+    if corrective_block_until is not None and positive_block_until is not None:
+        earliest = max(earliest, min(corrective_block_until, positive_block_until))
+    return (earliest - timedelta(minutes=tz_offset_minutes)).date()
+
+
 async def refresh_user_insights(
     db: AsyncSession,
     user_id: int,

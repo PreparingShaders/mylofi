@@ -7,10 +7,38 @@ globalThis.document = { addEventListener() {}, visibilityState: 'visible', query
 globalThis.location = { origin: 'http://localhost:8000', href: 'http://localhost:8000/' };
 
 const { habitsMethods } = await import('../../static/js/nutrition/habits.js');
+const { renderMethods } = await import('../../static/js/nutrition/render.js');
 
 function makeNutrition(cache = {}) {
     return { ...habitsMethods, _state: { cache } };
 }
+
+test('carousel order in the analysis section: synergy -> habits -> add-meal + daily recap -> meals', () => {
+    const nutrition = {
+        ...renderMethods,
+        ...habitsMethods,
+        _state: {
+            ui: { selectedPeriod: 'day' },
+            cache: { habits: { enabled: true, habits: [], active_insight: null, completeness_week: { partial_days: 0 } } },
+        },
+    };
+    const html = nutrition.renderCarouselHtml.call(nutrition, {
+        pendingSorted: [],
+        synergySlot: '<div class="ai-synergy-stack-slot"></div>',
+        actionStackSlot: '<div class="meal-action-stack-slot"></div>',
+        sortedMeals: [],
+        cardOptions: {},
+        totalMeals: 0,
+    });
+    const synergy = html.indexOf('ai-synergy-stack-slot');
+    const habits = html.indexOf('nut-habits-slot');
+    const actionStack = html.indexOf('meal-action-stack-slot');
+    const empty = html.indexOf('meal-empty-slot');
+    assert.ok(synergy >= 0 && habits >= 0 && actionStack >= 0);
+    assert.ok(synergy < habits, 'habits must follow the AI synergy slide');
+    assert.ok(habits < actionStack, 'habits must sit to the left of add-meal + daily recap');
+    assert.ok(actionStack < empty, 'the empty state belongs to the meals section');
+});
 
 test('habits slide is built for the carousel with title, insight, profile and week note', () => {
     const nutrition = makeNutrition({
@@ -57,16 +85,57 @@ test('habits slide shows a compact note-only card when only completeness is avai
     assert.doesNotMatch(html, /data-action="clear-habits"/);
 });
 
-test('habits slide is absent when there is nothing to show or the feature is off', () => {
+test('habits slide stays visible as a stub when the feature is on but has no advice yet', () => {
+    const nutrition = makeNutrition({
+        habits: { enabled: true, habits: [], active_insight: null, completeness_week: { partial_days: 0 } },
+    });
+    const html = nutrition.buildHabitsSlot.call(nutrition);
+    assert.match(html, /nut-habits-slot/);
+    assert.match(html, /data-habit-state="empty"/);
+    assert.match(html, /Пока без совета/);
+    assert.doesNotMatch(html, /data-habit-reaction/);
+});
+
+test('habits slide is absent when the payload is missing or the feature is off', () => {
     for (const data of [
         null,
         undefined,
         { enabled: false, habits: [], active_insight: null },
-        { enabled: true, habits: [], active_insight: null, completeness_week: { partial_days: 0 } },
     ]) {
         const nutrition = makeNutrition({ habits: data });
         assert.equal(nutrition.buildHabitsSlot.call(nutrition), '');
     }
+});
+
+test('after a reaction the card keeps the last advice, the chosen answer and the next date', () => {
+    const nextDate = new Date();
+    nextDate.setDate(nextDate.getDate() + 3);
+    const iso = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
+    const nutrition = makeNutrition({
+        habits: {
+            enabled: true,
+            habits: [],
+            active_insight: null,
+            last_insight: {
+                id: 12,
+                kind: 'corrective',
+                status: 'snoozed',
+                text: 'Поздние перекусы были 5 раз за две недели.',
+                swap_text: 'Перенесём ужин?',
+            },
+            next_insight_at: iso,
+            refresh_scheduled: false,
+            completeness_week: { partial_days: 0 },
+        },
+    });
+    const html = nutrition.buildHabitsSlot.call(nutrition);
+    assert.match(html, /data-habit-state="past"/);
+    assert.match(html, /Последний совет/);
+    assert.match(html, /Поздние перекусы были 5 раз/);
+    assert.match(html, /Ты выбрал: «Позже»/);
+    assert.match(html, /data-habits-next/);
+    assert.match(html, /Следующий совет — не раньше/);
+    assert.doesNotMatch(html, /data-habit-reaction/);
 });
 
 test('positive insight uses praise wording and no corrective-only labels', () => {

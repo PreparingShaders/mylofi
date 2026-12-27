@@ -44,7 +44,10 @@ from app.services.food_habits import (
     load_food_habits,
 )
 from app.services.food_insights import (
+    estimate_next_insight_date,
     has_active_insight_refresh_job,
+    latest_resolved_insight,
+    load_insight_history,
     react_to_insight,
     serialize_insight,
     serve_active_insight,
@@ -816,26 +819,37 @@ async def get_nutrition_habits(
     tz_offset_minutes = normalize_tz_offset(tz_offset)
     today = local_today(tz_offset_minutes)
     active_insight = None
+    last_insight = None
+    next_insight_at = None
     refresh_scheduled = False
     if flags.get(FOOD_INSIGHTS_ENABLED_KEY):
         insight = await serve_active_insight(db, current_user.id)
         if insight is not None:
             active_insight = HabitInsightResponse(**serialize_insight(insight))
-        elif await has_active_insight_refresh_job(db, current_user.id):
-            refresh_scheduled = True
-        elif await should_schedule_refresh(
-            db,
-            current_user.id,
-            today=today,
-            tz_offset_minutes=tz_offset_minutes,
-        ):
-            job_id = await enqueue_job(
+        else:
+            history = await load_insight_history(db, current_user.id)
+            resolved = latest_resolved_insight(history)
+            if resolved is not None:
+                last_insight = HabitInsightResponse(**serialize_insight(resolved))
+            if history:
+                next_insight_at = estimate_next_insight_date(
+                    history, tz_offset_minutes=tz_offset_minutes
+                )
+            if await has_active_insight_refresh_job(db, current_user.id):
+                refresh_scheduled = True
+            elif await should_schedule_refresh(
                 db,
-                "habit_insights_refresh",
-                {"user_id": current_user.id, "tz_offset_minutes": tz_offset_minutes},
-            )
-            schedule_job(background_tasks, job_id)
-            refresh_scheduled = True
+                current_user.id,
+                today=today,
+                tz_offset_minutes=tz_offset_minutes,
+            ):
+                job_id = await enqueue_job(
+                    db,
+                    "habit_insights_refresh",
+                    {"user_id": current_user.id, "tz_offset_minutes": tz_offset_minutes},
+                )
+                schedule_job(background_tasks, job_id)
+                refresh_scheduled = True
 
     completeness_week = None
     if flags.get(FOOD_COMPLETENESS_ENABLED_KEY):
@@ -850,6 +864,8 @@ async def get_nutrition_habits(
         enabled=True,
         habits=items,
         active_insight=active_insight,
+        last_insight=last_insight,
+        next_insight_at=next_insight_at,
         refresh_scheduled=refresh_scheduled,
         completeness_week=completeness_week,
     )

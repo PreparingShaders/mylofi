@@ -77,3 +77,16 @@ test('extra nutrient footer keeps all three columns stable when a value is zero'
     assert.match(extras, /data-nutrient-info="sodium"/);
     assert.equal((extras.match(/class="nutrition-extras__item"/g) || []).length, 3);
 });
+
+test('extra nutrient footer is rendered on an empty day with zero values and targets', () => {
+    const extras = mixed.nutritionExtraMetrics(
+        { fiber: 0, sugar: 0, sodium: 0 },
+        { target_calories: 3299, target_fiber_g: 46, target_sugar_g: 82, target_sodium_mg: 2000 },
+    );
+    assert.match(extras, /data-nutrient-info="fiber"/);
+    assert.match(extras, /data-nutrient-info="sugar"/);
+    assert.match(extras, /data-nutrient-info="sodium"/);
+    assert.match(extras, />0<span class="nutrition-extras__target">\/46 г<\/span>/);
+    assert.match(extras, />0<span class="nutrition-extras__target">\/82 г<\/span>/);
+    assert.match(extras, />0<span class="nutrition-extras__target">\/2\xa0000 мг<\/span>/);
+});

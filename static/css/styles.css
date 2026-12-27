@@ -29084,11 +29084,11 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--meal-text, #27272a);
+    color: var(--nut-summary-text);
 }
 .day-completeness__noted-text {
     font-size: 11px;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--nut-summary-muted);
 }
 .day-completeness__actions {
     display: flex;
@@ -29129,20 +29129,34 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 #nut-habits-section:empty {
     display: none;
 }
+/* The habits card sits on the page/carousel, not inside .meal-card, so it
+   cannot borrow that card's scoped --meal-* tokens: the fallbacks turned its
+   text near-black in dark mode. It owns a small token pair here instead. */
 .nut-habits {
+    --habits-text: #18181b;
+    --habits-text-muted: #71717a;
+    --habits-border: rgba(24, 24, 27, 0.10);
+    --habits-surface-soft: rgba(24, 24, 27, 0.04);
     border-radius: 1rem;
     padding: 12px 13px;
     display: flex;
     flex-direction: column;
     gap: 10px;
     margin-bottom: 6px;
+    color: var(--habits-text);
+}
+.dark .nut-habits {
+    --habits-text: #fafafa;
+    --habits-text-muted: #a1a1aa;
+    --habits-border: rgba(255, 255, 255, 0.12);
+    --habits-surface-soft: rgba(255, 255, 255, 0.06);
 }
 .nut-habits__insight {
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding-bottom: 10px;
-    border-bottom: 1px solid rgba(113, 113, 122, 0.14);
+    border-bottom: 1px solid var(--habits-border);
 }
 .nut-habits__insight:last-child,
 .nut-habits__profile:last-child {
@@ -29155,7 +29169,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
 }
 .nut-habits__insight--positive .nut-habits__eyebrow {
     color: #4d7c0f;
@@ -29173,13 +29187,13 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     margin: 0;
     font-size: 13px;
     line-height: 1.45;
-    color: var(--meal-text, #18181b);
+    color: var(--habits-text);
 }
 .nut-habits__swap {
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #52525b);
+    color: var(--habits-text-muted);
 }
 .nut-habits__actions {
     display: flex;
@@ -29189,9 +29203,9 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .nut-habits__btn {
     appearance: none;
-    border: 1px solid rgba(113, 113, 122, 0.25);
-    background: rgba(255, 255, 255, 0.7);
-    color: inherit;
+    border: 1px solid rgba(24, 24, 27, 0.16);
+    background: rgba(255, 255, 255, 0.72);
+    color: #27272a;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
@@ -29200,8 +29214,8 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     cursor: pointer;
 }
 .nut-habits__btn--primary {
-    background: #65a30d;
-    border-color: #65a30d;
+    background: #4d7c0f;
+    border-color: #4d7c0f;
     color: #fff;
 }
 .nut-habits__btn:disabled {
@@ -29210,12 +29224,13 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .dark .nut-habits__btn {
     background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e4e4e7;
 }
 .dark .nut-habits__btn--primary {
-    background: #4d7c0f;
-    border-color: #4d7c0f;
-    color: #fff;
+    background: #a3e635;
+    border-color: #a3e635;
+    color: #1a2e05;
 }
 .nut-habits__profile {
     display: flex;
@@ -29232,7 +29247,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     appearance: none;
     border: none;
     background: transparent;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
     font-size: 11px;
     font-weight: 500;
     text-decoration: underline;
@@ -29249,31 +29264,26 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     align-items: center;
     padding: 4px 8px;
     border-radius: 999px;
-    background: rgba(113, 113, 122, 0.10);
+    background: var(--habits-surface-soft);
     font-size: 11px;
     line-height: 1.25;
-    color: var(--meal-text, #27272a);
+    color: var(--habits-text);
 }
 .nut-habits__note {
     margin: 0;
     font-size: 11px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
 }
 
 /* ===== Habits slide inside the meal carousel ===== */
 .nut-habits-slot {
-    width: min(90vw, 360px);
+    width: var(--nutrition-tile-width);
     align-self: flex-start;
     display: flex;
     flex-direction: column;
     touch-action: pan-x pan-y !important;
     -webkit-overflow-scrolling: touch;
-}
-@media (min-width: 640px) {
-    .nut-habits-slot {
-        width: 400px;
-    }
 }
 .nut-habits.glass {
     display: flex;
@@ -29294,7 +29304,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--nut-summary-title, var(--meal-text-muted, #71717a));
+    color: var(--nut-summary-title);
 }
 .nut-habits__insight {
     display: flex;
@@ -29322,6 +29332,46 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     background: rgba(163, 230, 53, 0.08);
     border-color: rgba(163, 230, 53, 0.22);
 }
+/* Answered / expired advice: keep it readable as the last known advice but
+   make the neutral eyebrow win over the kind-coloured eyebrow above. */
+.nut-habits__insight--past .nut-habits__eyebrow,
+.dark .nut-habits__insight--past .nut-habits__eyebrow {
+    color: var(--habits-text-muted);
+}
+.nut-habits__reaction {
+    margin: 2px 0 0;
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--habits-surface-soft);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--habits-text-muted);
+}
+.nut-habits__stub {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 11px;
+    border-radius: 0.9rem;
+    border: 1px dashed var(--habits-border);
+    background: var(--habits-surface-soft);
+}
+.nut-habits__stub-text {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--habits-text);
+}
+.nut-habits__next {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--habits-text-muted);
+}
 .nut-habits__profile {
     display: flex;
     flex-direction: column;
@@ -29335,10 +29385,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     gap: 6px;
     margin: 0;
     padding-top: 9px;
-    border-top: 1px solid rgba(113, 113, 122, 0.16);
+    border-top: 1px solid var(--habits-border);
     font-size: 11px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
 }
 .nut-habits__note-icon {
     width: 14px;

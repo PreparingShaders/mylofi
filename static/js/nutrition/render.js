@@ -295,9 +295,17 @@ async loadPeriodData({ cacheFirst = true } = {}) {
             // first paint and swap into their slots in place.
             const periodDataPromise = this.loadPeriodData();
             const loadDataPromise = this.loadData();
+            // The habits slide is part of the analysis section and must be in
+            // the very first paint: fetching it after paint inserted the slide
+            // into an already visible carousel and shifted every neighbouring
+            // card and dot.
+            const habitsPromise = isDayView
+                ? this.loadHabits({ render: false })
+                : Promise.resolve(null);
             const [loaded, periodData] = await Promise.all([
                 loadDataPromise,
                 periodDataPromise,
+                habitsPromise,
             ]);
             if (isStale()) return;
             const { summary, targets: apiTargets, failedItems, fromCache, dayCompleteness } = loaded;
@@ -418,7 +426,6 @@ async loadPeriodData({ cacheFirst = true } = {}) {
             // Their answers only swap the recap/synergy card and weight tile;
             // the meals, ring and carousel are already on screen.
             if (isDayView) {
-                this.loadHabits();
                 this.loadDailySummary().then((summary) => {
                     this._state.flags.dailySummaryPending = false;
                     if (isStale()) return;
@@ -680,10 +687,11 @@ async loadPeriodData({ cacheFirst = true } = {}) {
     /**
      * Render just the carousel HTML for targeted updates.
      *
-     * Slot order: Zone 1 (AI Synergy, day view only) -> Zone 2 (add-meal
-     * button + daily recap column) -> pending meals -> completed meals ->
-     * empty state. Both Zone-1 and Zone-2 slots arrive prebuilt from the
-     * caller so the day-view/non-day-view split lives in one place.
+     * Slot order: Zone 1 (AI Synergy, day view only) -> habits (day view only)
+     * -> Zone 2 (add-meal button + daily recap column) -> pending meals ->
+     * completed meals -> empty state. Both Zone-1 and Zone-2 slots arrive
+     * prebuilt from the caller so the day-view/non-day-view split lives in one
+     * place.
      */
     renderCarouselHtml({ pendingSorted, synergySlot, actionStackSlot, sortedMeals, cardOptions, totalMeals }) {
         const habitsSlot = this._state.ui.selectedPeriod === 'day' && typeof this.buildHabitsSlot === 'function'
@@ -692,8 +700,8 @@ async loadPeriodData({ cacheFirst = true } = {}) {
         return `
             <div class="meal-carousel" id="meal-carousel">
                 ${synergySlot}
-                ${actionStackSlot}
                 ${habitsSlot}
+                ${actionStackSlot}
                 ${pendingSorted.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${sortedMeals.map((meal) => this._mealCard.render(meal, cardOptions)).join('')}
                 ${totalMeals === 0 ? Components.mealCarouselEmptyState() : ''}
@@ -703,12 +711,12 @@ async loadPeriodData({ cacheFirst = true } = {}) {
 
     /**
      * Render the meal-nav bar (two section tabs with the slide dots between
-     * them). Hidden when there are no meals. Dots are filled from the real
-     * carousel slides in `bindMealNav`, so analysis and action slides are
-     * represented too, and both section labels are clickable tabs.
+     * them). Always present, including a fresh day without meals: the analysis,
+     * habits and empty-state slides still need dots to navigate between them.
+     * Dots are filled from the real carousel slides in `bindMealNav`, and both
+     * section labels are clickable tabs.
      */
-    renderMealNav(totalMeals) {
-        if (!totalMeals || totalMeals <= 0) return '';
+    renderMealNav() {
         return `
             <nav class="meal-nav" id="meal-nav" aria-label="Навигация по разделам питания">
                 <button type="button" class="meal-nav__label meal-nav__tab" data-meal-section="analysis" aria-pressed="false">Анализ</button>
@@ -826,17 +834,14 @@ async loadPeriodData({ cacheFirst = true } = {}) {
 
         // Sync the meal-nav bar (it is a sibling of the carousel, so the
         // outerHTML swap above leaves it untouched). bindMealNav below rebuilds
-        // its dots from the new slides and re-binds the section tabs.
+        // its dots from the new slides and re-binds the section tabs. The nav
+        // stays even when the day has no meals yet.
         const navEl = container.querySelector('#meal-nav');
-        if (totalMeals > 0) {
-            if (!navEl) {
-                const currentCarousel = container.querySelector('#meal-carousel');
-                if (currentCarousel) {
-                    currentCarousel.insertAdjacentHTML('beforebegin', this.renderMealNav(totalMeals));
-                }
+        if (!navEl) {
+            const currentCarousel = container.querySelector('#meal-carousel');
+            if (currentCarousel) {
+                currentCarousel.insertAdjacentHTML('beforebegin', this.renderMealNav(totalMeals));
             }
-        } else if (navEl) {
-            navEl.remove();
         }
 
         // Update pending sync banner

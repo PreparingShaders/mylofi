@@ -894,6 +894,14 @@ class FoodHabitsResponse(BaseModel):
     enabled: bool = True
     habits: List[FoodHabitItem] = Field(default_factory=list)
     active_insight: Optional[HabitInsightResponse] = None
+    # The most recently resolved insight (acted / dismissed / snoozed / expired)
+    # so the habits card can stay on screen with the last advice and the
+    # user's reaction instead of vanishing after one tap.
+    last_insight: Optional[HabitInsightResponse] = None
+    # Earliest local date a new insight could be delivered under the global
+    # one-per-day / weekly limits. None when an insight is already active or
+    # there is no history to pace against.
+    next_insight_at: Optional[date] = None
     refresh_scheduled: bool = False
     completeness_week: Optional[Dict[str, Any]] = None
 

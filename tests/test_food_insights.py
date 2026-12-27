@@ -14,8 +14,10 @@ from app.services.food_insights import (
     FORBIDDEN_PHRASES,
     build_evidence_lines,
     detect_patterns,
+    estimate_next_insight_date,
     fallback_insight_text,
     format_swap_line,
+    latest_resolved_insight,
     react_to_insight,
     refresh_user_insights,
     select_candidate,
@@ -390,6 +392,36 @@ def test_select_candidate_respects_cooldowns_and_limits():
     # Active insight of another pattern does not block selection by itself
     active_other = _insight("low_protein_dinner", "corrective", status="shown", age_days=2.0)
     assert select_candidate([_candidate("logging_streak", "positive", 9.0)], [active_other], NOW) is not None
+
+
+def test_estimate_next_insight_date_accounts_for_daily_and_weekly_caps():
+    # An answered insight created today blocks a new one until the next UTC day.
+    answered_today = _insight("logging_streak", "positive", status="acted", age_days=0.1, resolved_days_ago=0.05)
+    assert estimate_next_insight_date([answered_today], now=NOW, tz_offset_minutes=0) == date(2026, 12, 28)
+    # ...and an active insight means nothing is scheduled at all.
+    active = _insight("logging_streak", "positive", status="shown", age_days=0.1)
+    assert estimate_next_insight_date([active], now=NOW, tz_offset_minutes=0) is None
+    # Only a corrective cooldown is active: a positive may arrive right away.
+    older_corrective = _insight("deep_fried_frequent", "corrective", status="acted", age_days=3.0, resolved_days_ago=3.0)
+    assert estimate_next_insight_date([older_corrective], now=NOW, tz_offset_minutes=0) == NOW.date()
+    # Both kinds capped: the earliest is when the positive cap frees (3 days).
+    positives = [
+        _insight("fiber_breakfast", "positive", status="dismissed", age_days=2.0, resolved_days_ago=2.0),
+        _insight("protein_target_days", "positive", status="acted", age_days=4.0, resolved_days_ago=4.0),
+    ]
+    assert estimate_next_insight_date(
+        [older_corrective, *positives], now=NOW, tz_offset_minutes=0
+    ) == date(2026, 12, 30)
+
+
+def test_latest_resolved_insight_prefers_the_most_recently_answered():
+    newest = _insight("fiber_breakfast", "positive", status="acted", age_days=3.0, resolved_days_ago=0.5)
+    newest.id = 2
+    older = _insight("deep_fried_frequent", "corrective", status="snoozed", age_days=2.0, resolved_days_ago=1.5)
+    older.id = 3
+    active = _insight("logging_streak", "positive", status="shown", age_days=0.1)
+    assert latest_resolved_insight([active, older, newest]).id == 2
+    assert latest_resolved_insight([active]) is None
 
 
 def _user(db_session, **kwargs):

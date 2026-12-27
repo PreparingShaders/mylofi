@@ -366,7 +366,9 @@ export const chartComponents = {
         const fiber = num(summary.fiber);
         const sugar = num(summary.sugar);
         const sodium = num(summary.sodium);
-        if (!fiber && !sugar && !sodium) return '';
+        // The row stays on screen even on a fresh day with all zeros: hiding
+        // it until the first meal made the dashboard look like the metrics
+        // were missing, then they suddenly appeared after logging food.
 
         const fmt = (value) => Math.round(value).toLocaleString('ru-RU');
         const toneFor = (value, limit) => {
@@ -399,9 +401,9 @@ export const chartComponents = {
         };
 
         const parts = [];
-        // Always render all three fixed columns once any of them carries data;
-        // hiding a zero value shifted the remaining ones across the grid and
-        // made the figures look like they were jumping between columns.
+        // Always render all three fixed columns, even with zero values: hiding
+        // the row on a fresh day and revealing it after the first meal made the
+        // footer look like it was jumping in and out of the layout.
         const fiberTone = limits.fiber && fiber >= limits.fiber ? 'good' : '';
         parts.push(item('fiber', 'Клетчатка', fiber, limits.fiber, 'г', fiberTone));
         parts.push(item('sugar', 'Сахар', sugar, limits.sugar, 'г', sugarToneFor(sugar, limits.sugar)));
