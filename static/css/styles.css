@@ -29322,40 +29322,6 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .nut-habits__stub--loading .nut-habits__stub-icon {
     animation: nut-habits-pulse 1.8s ease-in-out infinite;
 }
-.nut-habits__cta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    align-self: flex-start;
-    appearance: none;
-    border: 1px solid #4d7c0f;
-    border-radius: 999px;
-    background: #4d7c0f;
-    color: #fff;
-    padding: 9px 12px;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1;
-    cursor: pointer;
-}
-.nut-habits__cta svg {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-}
-.nut-habits__cta:active {
-    transform: scale(0.98);
-}
-.dark .nut-habits__cta {
-    background: #a3e635;
-    border-color: #a3e635;
-    color: #1a2e05;
-}
-.nut-habits__cta:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
 @keyframes nut-habits-pulse {
     0%, 100% { opacity: 0.55; }
     50% { opacity: 1; }

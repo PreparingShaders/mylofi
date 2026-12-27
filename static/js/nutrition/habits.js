@@ -240,16 +240,9 @@ export const habitsMethods = {
                         <p class="nut-habits__stub-title">${scheduled ? 'Подбираем совет' : 'Пока без совета'}</p>
                         <p class="nut-habits__stub-text">${scheduled
                             ? 'Изучаем дневник — новый совет появится здесь совсем скоро.'
-                            : 'Записывай завтрак, обед и ужин — после нескольких полных дней здесь появится персональный совет.'}</p>
+                            : 'Записывай приёмы пищи, чтобы получить персональный совет.'}</p>
                     </div>
-                </div>
-                ${scheduled ? '' : `
-                <button type="button" class="nut-habits__cta" data-action="add-meal-from-habits">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                        <path d="M12 5v14M5 12h14"/>
-                    </svg>
-                    <span>Записать приём пищи</span>
-                </button>`}`;
+                </div>`;
         }
 
         let nextHtml = '';
@@ -347,10 +340,6 @@ export const habitsMethods = {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
         container.querySelectorAll('.nut-habits').forEach((host) => {
-            host.querySelectorAll('[data-action="add-meal-from-habits"]').forEach((btn) => {
-                btn.onclick = () => this.openNewMealModal(this._state?.ui?.selectedDate);
-            });
-
             host.querySelectorAll('[data-habit-reaction]').forEach((btn) => {
                 btn.onclick = async () => {
                     const insightId = btn.dataset.insightId;
