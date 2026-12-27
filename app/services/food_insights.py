@@ -80,6 +80,9 @@ CORRECTIVE_OVERAGE_MIN_RATE = 0.5
 CORRECTIVE_OVERAGE_MAX_WITHOUT_RATE = 0.25
 CORRECTIVE_OVERAGE_MIN_CONTRAST = 0.3
 CORRECTIVE_OVERAGE_COVER_RATE = 0.5
+# For a gain goal a repeated shortfall of calories and carbs in a week is as
+# actionable as an overage: the user wants to grow but does not eat enough.
+CORRECTIVE_SHORTFALL_DAYS = 5
 CORRECTIVE_LATE_HEAVY_MEALS = 3
 LATE_HEAVY_HOUR = 21
 LATE_HEAVY_KCAL = 700.0
@@ -209,6 +212,18 @@ def _top_dish_name(meals: list[dict[str, Any]]) -> str:
     if not counts:
         return ""
     return max(counts, key=lambda name: counts[name])
+
+
+def _meals_of_dish(meals: list[dict[str, Any]], dish_name: str) -> list[dict[str, Any]]:
+    """Meals of the most common dish, so the profile describes one product."""
+    if not dish_name:
+        return meals
+    matched = [
+        meal
+        for meal in meals
+        if (meal.get("dish_name") or meal.get("dish_key") or "") == dish_name
+    ]
+    return matched or meals
 
 
 def _most_common(values: list[Any]) -> Any:
@@ -604,6 +619,7 @@ def detect_patterns(
     today: date,
     first_meal_day: Optional[date],
     logged_days_count: int,
+    goal: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """All pattern candidates with evidence and a deterministic impact score."""
     candidates: list[dict[str, Any]] = []
@@ -770,6 +786,90 @@ def detect_patterns(
     if overage_source is not None:
         candidates.append(overage_source)
 
+    if goal == "gain":
+        target_calories = targets.get("target_calories") if isinstance(targets, dict) else None
+        target_carbs = targets.get("target_carbs_g") if isinstance(targets, dict) else None
+        target_protein = targets.get("target_protein_g") if isinstance(targets, dict) else None
+        has_gain_targets = (
+            isinstance(target_calories, (int, float)) and target_calories > 0
+            and isinstance(target_carbs, (int, float)) and target_carbs > 0
+        )
+        if has_gain_targets:
+            shortfall_start = window_end - timedelta(days=PROTEIN_TARGET_WINDOW_DAYS - 1)
+            full_shortfall_days = _recent_full_days(
+                daily_stats, excluded_days, shortfall_start, window_end
+            )
+            under_calorie_days = [
+                day
+                for day in full_shortfall_days
+                if float((daily_stats.get(day) or {}).get("calories") or 0.0) < float(target_calories)
+            ]
+            under_carbs_days = [
+                day
+                for day in full_shortfall_days
+                if float((daily_stats.get(day) or {}).get("carbs_g") or 0.0) < float(target_carbs)
+            ]
+            if (
+                len(full_shortfall_days) >= CORRECTIVE_SHORTFALL_DAYS
+                and len(under_calorie_days) >= CORRECTIVE_SHORTFALL_DAYS
+                and len(under_carbs_days) >= CORRECTIVE_SHORTFALL_DAYS
+            ):
+                avg_calories = mean(
+                    float((daily_stats.get(day) or {}).get("calories") or 0.0)
+                    for day in full_shortfall_days
+                )
+                avg_carbs = mean(
+                    float((daily_stats.get(day) or {}).get("carbs_g") or 0.0)
+                    for day in full_shortfall_days
+                )
+                avg_protein = mean(
+                    float((daily_stats.get(day) or {}).get("protein_g") or 0.0)
+                    for day in full_shortfall_days
+                )
+                protein_hit_days = 0
+                has_protein_target = isinstance(target_protein, (int, float)) and target_protein > 0
+                if has_protein_target:
+                    protein_hit_days = sum(
+                        1
+                        for day in full_shortfall_days
+                        if float((daily_stats.get(day) or {}).get("protein_g") or 0.0)
+                        >= float(target_protein)
+                    )
+                carbs_ratio = max(0.0, min(1.0, (float(target_carbs) - avg_carbs) / float(target_carbs)))
+                evidence: dict[str, Any] = {
+                    "occurrences": len(full_shortfall_days),
+                    "days": len(full_shortfall_days),
+                    "window_days": PROTEIN_TARGET_WINDOW_DAYS,
+                    "target_calories": int(round(float(target_calories))),
+                    "avg_calories": int(round(avg_calories)),
+                    "calorie_gap": int(round(float(target_calories) - avg_calories)),
+                    "under_calorie_days": len(under_calorie_days),
+                    "target_carbs_g": int(round(float(target_carbs))),
+                    "avg_carbs_g": int(round(avg_carbs)),
+                    "carbs_gap": int(round(float(target_carbs) - avg_carbs)),
+                    "under_carbs_days": len(under_carbs_days),
+                    "avg_protein_g": int(round(avg_protein)),
+                }
+                if has_protein_target:
+                    evidence.update(
+                        {
+                            "target_protein_g": int(round(float(target_protein))),
+                            "protein_hit_days": protein_hit_days,
+                        }
+                    )
+                candidates.append(
+                    {
+                        "pattern_key": "under_target_carbs",
+                        "kind": "corrective",
+                        "impact": (
+                            22.0
+                            + len(under_carbs_days) * 2.0
+                            + carbs_ratio * 10.0
+                        ),
+                        "evidence": evidence,
+                    }
+                )
+
     deep_fried = [meal for meal in window_meals if meal["attrs"].get("cooking") == "deep_fried"]
     deep_fried_days = {meal["day"] for meal in deep_fried}
     if len(deep_fried) >= CORRECTIVE_DEEP_FRIED_MEALS and len(deep_fried_days) >= CORRECTIVE_MIN_DAYS:
@@ -788,7 +888,8 @@ def detect_patterns(
                     "avg_calories": int(round(avg_kcal)),
                     "avg_fat_g": int(round(avg_fat)),
                     "dish_name": top_name,
-                    "profile": _meal_profile(deep_fried),
+                    "top_dish_count": len(_meals_of_dish(deep_fried, top_name)),
+                    "profile": _meal_profile(_meals_of_dish(deep_fried, top_name)),
                 },
             }
         )
@@ -821,7 +922,8 @@ def detect_patterns(
                     "window_days": WINDOW_DAYS,
                     "avg_sugar_g": int(round(float(total_sugar))),
                     "dish_name": top_name,
-                    "profile": _meal_profile(sugary_drinks),
+                    "top_dish_count": len(_meals_of_dish(sugary_drinks, top_name)),
+                    "profile": _meal_profile(_meals_of_dish(sugary_drinks, top_name)),
                 },
             }
         )
@@ -860,7 +962,7 @@ def detect_patterns(
                     "window_days": WINDOW_DAYS,
                     "avg_protein_g": int(round(mean(day_totals))),
                     "dish_name": top_name,
-                    "profile": _meal_profile(low_protein_meals),
+                    "profile": _meal_profile(_meals_of_dish(low_protein_meals, top_name)),
                 },
             }
         )
@@ -888,7 +990,8 @@ def detect_patterns(
                     "window_days": WINDOW_DAYS,
                     "avg_calories": int(round(avg_kcal)),
                     "dish_name": top_name,
-                    "profile": _meal_profile(late_heavy),
+                    "top_dish_count": len(_meals_of_dish(late_heavy, top_name)),
+                    "profile": _meal_profile(_meals_of_dish(late_heavy, top_name)),
                 },
             }
         )
@@ -1006,6 +1109,23 @@ def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
             f"{without_part}."
         )
         lines.extend(_profile_evidence_lines(evidence.get("profile")))
+    elif key == "under_target_carbs":
+        lines.append(
+            f"За последние {window} дней калории были ниже цели ({evidence.get('target_calories')} ккал) "
+            f"в {evidence.get('under_calorie_days')} из {days} полных дней: в среднем "
+            f"{evidence.get('avg_calories')} ккал в день (не хватает {evidence.get('calorie_gap')} ккал)."
+        )
+        lines.append(
+            f"Углеводы были ниже цели ({evidence.get('target_carbs_g')} г) в "
+            f"{evidence.get('under_carbs_days')} из {days} полных дней: в среднем "
+            f"{evidence.get('avg_carbs_g')} г в день (не хватает {evidence.get('carbs_gap')} г)."
+        )
+        if evidence.get("target_protein_g"):
+            lines.append(
+                f"Белок: в среднем {evidence.get('avg_protein_g')} г при цели "
+                f"{evidence.get('target_protein_g')} г; цель достигнута в "
+                f"{evidence.get('protein_hit_days')} из {days} дней."
+            )
     elif key == "deep_fried_frequent":
         lines.append(
             f"За последние {window} дней — {occurrences} "
@@ -1016,7 +1136,9 @@ def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
             f"В среднем это {evidence.get('avg_calories')} ккал и {evidence.get('avg_fat_g')} г жиров на приём."
         )
         if dish:
-            lines.append(f"Чаще всего во фритюре: «{dish}».")
+            top_count = evidence.get("top_dish_count")
+            suffix = f" ({top_count} из {occurrences})" if top_count else ""
+            lines.append(f"Чаще всего во фритюре: «{dish}»{suffix}.")
         lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "sugary_drinks":
         lines.append(
@@ -1028,7 +1150,9 @@ def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
             f"В среднем это около {evidence.get('avg_sugar_g')} г добавленного сахара на напиток."
         )
         if dish:
-            lines.append(f"Чаще всего это: «{dish}».")
+            top_count = evidence.get("top_dish_count")
+            suffix = f" ({top_count} из {occurrences})" if top_count else ""
+            lines.append(f"Чаще всего это: «{dish}»{suffix}.")
         lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "low_protein_dinner":
         lines.append(
@@ -1047,7 +1171,9 @@ def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
         )
         lines.append(f"В среднем такой приём даёт {evidence.get('avg_calories')} ккал.")
         if dish:
-            lines.append(f"Чаще всего это: «{dish}».")
+            top_count = evidence.get("top_dish_count")
+            suffix = f" ({top_count} из {occurrences})" if top_count else ""
+            lines.append(f"Чаще всего это: «{dish}»{suffix}.")
         lines.extend(_profile_evidence_lines(evidence.get("profile")))
     else:
         lines.append(f"За последние {window} дней: {json.dumps(evidence, ensure_ascii=False)}")
@@ -1055,6 +1181,9 @@ def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
 
 
 _FALLBACK_SWAP_BY_PATTERN = {
+    "under_target_carbs": (
+        "Как вариант — добавить к приёмам пищи порцию гарнира или калорийный перекус."
+    ),
     "dish_overage_source": (
         "Как вариант — похожая версия привычного блюда с более лёгким составом или меньшей порцией."
     ),
@@ -1128,6 +1257,13 @@ def fallback_insight_text(candidate: dict[str, Any]) -> tuple[str, Optional[str]
             f"Ты ведёшь дневник питания {occurrences} "
             f"{_plural_ru(occurrences, 'день', 'дня', 'дней')} подряд. "
             "Регулярность помогает видеть реальную картину и точнее держать цель."
+        )
+    elif key == "under_target_carbs":
+        text = (
+            f"За {window} дней калории и углеводы были ниже цели в {occurrences} из {days} полных дней: "
+            f"в среднем {evidence.get('avg_calories')} ккал и {evidence.get('avg_carbs_g')} г углеводов "
+            f"при целях {evidence.get('target_calories')} ккал и {evidence.get('target_carbs_g')} г. "
+            "Для набора массы этого не хватает."
         )
     elif key == "deep_fried_frequent":
         text = (
@@ -1362,6 +1498,8 @@ async def _load_pattern_inputs(
         .order_by(Meal.eaten_at.asc())
     )
     meals = [_meal_fact(meal, tz_offset_minutes) for meal in meals_result.scalars().all()]
+    goal_result = await db.execute(select(User.goal).where(User.id == user_id))
+    goal = goal_result.scalar_one_or_none()
     return {
         "meals": meals,
         "daily_stats": daily_stats,
@@ -1370,6 +1508,7 @@ async def _load_pattern_inputs(
         "today": today,
         "first_meal_day": first_meal_day,
         "logged_days_count": len(logged_days),
+        "goal": goal,
     }
 
 

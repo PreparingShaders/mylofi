@@ -338,6 +338,91 @@ def test_dish_overage_source_is_data_driven_for_any_product():
     assert "колбас" not in joined.casefold()
 
 
+def test_under_target_carbs_for_gain_goal():
+    _, window_end, daily_stats, meals = _base_window()
+    gain_targets = {
+        "target_calories": 2800,
+        "target_protein_g": 120,
+        "target_fat_g": 90,
+        "target_carbs_g": 350,
+    }
+    candidates = _by_key(
+        detect_patterns(
+            meals=meals,
+            daily_stats=daily_stats,
+            excluded_days=set(),
+            targets=gain_targets,
+            today=TODAY,
+            first_meal_day=TODAY - timedelta(days=30),
+            logged_days_count=14,
+            goal="gain",
+        )
+    )
+    assert "under_target_carbs" in candidates
+    item = candidates["under_target_carbs"]
+    assert item["kind"] == "corrective"
+    evidence = item["evidence"]
+    assert evidence["occurrences"] == 7
+    assert evidence["days"] == 7
+    assert evidence["window_days"] == 7
+    assert evidence["target_calories"] == 2800
+    assert evidence["avg_calories"] == 1900
+    assert evidence["calorie_gap"] == 900
+    assert evidence["under_calorie_days"] == 7
+    assert evidence["target_carbs_g"] == 350
+    assert evidence["avg_carbs_g"] == 200
+    assert evidence["carbs_gap"] == 150
+    assert evidence["under_carbs_days"] == 7
+    assert evidence["target_protein_g"] == 120
+    assert evidence["protein_hit_days"] == 7
+    lines = " ".join(build_evidence_lines(item))
+    assert "калории были ниже цели (2800 ккал) в 7 из 7 полных дней" in lines
+    assert "в среднем 1900 ккал в день (не хватает 900 ккал)" in lines
+    assert "Углеводы были ниже цели (350 г) в 7 из 7 полных дней" in lines
+    assert "в среднем 200 г в день (не хватает 150 г)" in lines
+    assert "Белок: в среднем 130 г при цели 120 г; цель достигнута в 7 из 7 дней." in lines
+    text, swap_text = fallback_insight_text(item)
+    assert "Для набора массы этого не хватает." in text
+    assert swap_text.startswith("Как вариант — ")
+    allowed = food_insights._allowed_numbers_for_candidate(item)
+    validate_insight_result({"text": text, "swap_text": swap_text}, allowed)
+
+    # Same data on a fat-loss goal is not a shortfall: being under target is
+    # the whole point of a deficit, so the corrective must not fire.
+    for goal in ("lose", None):
+        no_goal = detect_patterns(
+            meals=meals,
+            daily_stats=daily_stats,
+            excluded_days=set(),
+            targets=TARGETS,
+            today=TODAY,
+            first_meal_day=TODAY - timedelta(days=30),
+            logged_days_count=14,
+            goal=goal,
+        )
+        assert "under_target_carbs" not in _by_key(no_goal)
+
+    # Four days below target out of seven is not a repeated pattern yet.
+    generous = {**gain_targets}
+    for offset in range(3):
+        daily_stats[window_end - timedelta(days=offset)] = _day_bucket(
+            calories=3000, protein=140, fat=90, carbs=380
+        )
+    still_short = _by_key(
+        detect_patterns(
+            meals=meals,
+            daily_stats=daily_stats,
+            excluded_days=set(),
+            targets=generous,
+            today=TODAY,
+            first_meal_day=TODAY - timedelta(days=30),
+            logged_days_count=14,
+            goal="gain",
+        )
+    )
+    assert "under_target_carbs" not in still_short
+
+
 def test_deep_fried_sugary_drinks_low_protein_dinner_and_fat_source():
     window_start, window_end, daily_stats, meals = _base_window()
     days = [window_end - timedelta(days=offset) for offset in range(5)]
@@ -563,6 +648,13 @@ def test_all_fallback_templates_follow_fact_meaning_action_structure():
             "share_pct": 32, "with_avg_value": 85, "without_avg_value": 65,
             "profile": profile_overage,
         }),
+        ("under_target_carbs", "corrective", {
+            "occurrences": 7, "days": 7, "window_days": 7,
+            "target_calories": 2800, "avg_calories": 2150, "calorie_gap": 650,
+            "under_calorie_days": 7, "target_carbs_g": 350, "avg_carbs_g": 195,
+            "carbs_gap": 155, "under_carbs_days": 7, "avg_protein_g": 146,
+            "target_protein_g": 140, "protein_hit_days": 7,
+        }),
         ("deep_fried_frequent", "corrective", {
             "occurrences": 5, "days": 4, "window_days": 14,
             "avg_calories": 620, "avg_fat_g": 35, "dish_name": "Котлета по-киевски",
@@ -580,7 +672,7 @@ def test_all_fallback_templates_follow_fact_meaning_action_structure():
             "avg_calories": 850, "dish_name": "Пицца",
         }),
     ]
-    assert len({key for key, _, _ in cases}) == 10
+    assert len({key for key, _, _ in cases}) == 11
     for key, kind, evidence in cases:
         candidate = {"pattern_key": key, "kind": kind, "evidence": evidence}
         text, swap_text = fallback_insight_text(candidate)
