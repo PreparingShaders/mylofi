@@ -1,5 +1,5 @@
 /**
- * Semantic colouring for the narrative "Подробный разбор от ИИ".
+ * Semantic colouring for the daily recap's short summary.
  *
  * The summary is plain prose with figures like "65 г из 155 г" or
  * "жиры 8 г/83 г". Only metric tokens are highlighted: targets behind

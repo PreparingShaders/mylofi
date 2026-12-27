@@ -47,12 +47,8 @@ TARGETS = {
 }
 
 GOOD_SUMMARY = (
-    "За 3 октября 2026 ты набрал 2450 ккал против нормы 2000, и день вышел плотным по калориям. "
-    "Белка набралось 164 г — норма закрыта с запасом, и это отличная новость для мышц и сытости. "
-    "А вот клетчатки набралось 12 г из 25 — не хватает 13 г, и это заметный просчёт дня. "
-    "Жиры тоже вышли за норму: 100 из 70 г, перебор на 30 г, а сахар и натрий остались в пределах лимитов. "
-    "В обед была пицца, и, вероятно, именно она помешала уложиться в план по жирам. "
-    "На завтра начни день с овощного приёма пищи и не добавляй масло в ужин."
+    "День вышел плотным по калориям и жирам, а вот белка и клетчатки не хватило. "
+    "В обед была пицца — вероятно, она и помешала уложиться в план; на завтра начни день с овощей и добавь белок."
 )
 
 # A model that ignored the brief: emoji and an essay instead of one paragraph.
@@ -169,29 +165,25 @@ def test_prompt_carries_the_rules_for_every_persona(persona):
     assert "НИКАКИХ СПИСКОВ И РАЗМЕТОК" in prompt
     assert "ЧЕСТНОСТЬ" in prompt
     assert "БЕЛОК - ВСЕГДА ПЛЮС" in prompt
-    assert f"РОВНО {SUMMARY_MIN_SENTENCES}-{SUMMARY_MAX_SENTENCES} предложений" in prompt
-    assert "Персона влияет только на тон формулировок summary_text" in prompt
-    # The old "no digits" rule is gone: the recap must now carry exact figures.
+    assert "1-3 коротких предложения" in prompt
+    assert "Персона влияет только на тон формулировок summary_text и next_step" in prompt
+    # The old "no digits" rule is gone, but the recap is now a short verdict
+    # rather than a full numeric report.
     assert "НИ ОДНОЙ ЦИФРЫ В summary_text" not in prompt
-    # New rules: direct address and exact numbers.
     assert "О БАЗОВОМ ОБРАЩЕНИИ" in prompt
     assert "Клиент," in prompt
     assert "Пользователь," in prompt
     assert "Атлет," in prompt
     assert "ТОЧНЫЕ ЦИФРЫ" in prompt
-    assert "514 ккал" in prompt
-    assert "35 г белка" in prompt
-    # Narrative rules: internal reasoning, story structure, score rubric and
-    # a strict style-only-persona rule.
+    assert "1-2 ключевых чисел" in prompt
+    assert "Не перечисляй все показатели" in prompt
     assert "ВНУТРЕННИЙ РАЗБОР" in prompt
-    assert "СОДЕРЖАНИЕ ПОВЕСТВОВАНИЯ" in prompt
+    assert "СОДЕРЖАНИЕ (summary_text)" in prompt
+    assert "СОВЕТ НА ЗАВТРА" in prompt
     assert "ОЦЕНКА overall_score" in prompt
+    assert "ЛЁГКОСТЬ" in prompt
+    assert "ЧИСЛА ЦИФРАМИ" in prompt
     assert "не меняют факты" in prompt or "одинаковы при любой персоне" in prompt
-    # Metrics are quoted as fact/target in one compact token.
-    assert 'в формате "факт/норма"' in prompt
-    assert "6330 мг/2000 мг" in prompt
-    assert "158 г/80 г" in prompt
-    assert "3760 ккал/3286 ккал" in prompt
 
 
 def test_prompt_carries_the_day_it_is_about():
@@ -270,12 +262,9 @@ def test_validator_accepts_figures_derived_from_the_day_context():
         "target_sodium_mg": 2000,
     }
     text = (
-        "За 23 декабря ты набрал 2410 ккал из 2600, то есть осталось 190 ккал. "
-        "Белка набралось 164 г — норма 150 г перекрыта. "
-        "Жиры вышли за норму: 100 из 80 г, перебор на 20 г. "
-        "Клетчатки набралось 12 из 25 г — не хватает 13 г. "
-        "В обед ты съел блюдо на 600 ккал, а натрий закрыл 3120 мг из 2000 мг. "
-        "На завтра добавь овощей и убери лишний жир."
+        "За 23 декабря ты набрал 2410 ккал из 2600, а жиры вышли за норму: 100 из 80 г. "
+        "Белка набралось 164 г из 150 г, зато клетчатки 12 из 25 г — не хватает 13 г. "
+        "В обед ты съел блюдо на 600 ккал, а натрий закрыл 3120 мг из 2000 мг; на завтра добавь овощей."
     )
     validate = _validate_daily_summary_against_totals(
         totals, targets, meals=[_meal(13, calories=600.0)], trends=None
@@ -317,11 +306,9 @@ def test_validator_accepts_trend_average_figures():
     )
 
     text = (
-        "За 23 декабря ты набрал 2410 ккал при норме 2600. "
-        "Жиры и углеводы остались в пределах плана. "
+        "За 23 декабря ты набрал 2410 ккал при норме 2600, а жиры и углеводы остались в пределах плана. "
         "Белок помог удержать сытость и поддержать мышцы. "
-        "Средний калораж за неделю — 2300 ккал, так что день близок к привычному. "
-        "На завтра сохрани ровный режим питания."
+        "Средний калораж за неделю — 2300 ккал, так что день близок к привычному; на завтра сохрани ровный режим."
     )
     result = validate({"summary_text": text, "overall_score": 7.0})
     assert result["summary_text"] == text
@@ -359,7 +346,7 @@ def test_prompt_uses_the_persona_and_its_custom_wording():
     # An unknown persona falls back to the default voice, rules intact.
     fallback = _prompt("joke-mode-that-does-not-exist")
     assert PERSONA_PROMPTS["kind"] in fallback
-    assert "РОВНО 5-7 предложений" in fallback
+    assert "1-3 коротких предложения" in fallback
 
 
 # --- the stored recap obeys the rules ------------------------------------------
@@ -466,15 +453,17 @@ def test_validate_caps_a_runaway_section_item():
     assert len(result["strengths"][0]) <= MAX_STRUCTURED_ITEM_CHARS
 
 
-def test_prompt_asks_for_the_structured_sections():
+def test_prompt_asks_for_the_short_verdict_contract():
     prompt = _prompt("kind")
 
-    assert '"strengths"' in prompt
-    assert '"attention"' in prompt
-    assert '"risks"' in prompt
+    assert '"summary_text"' in prompt
+    assert '"overall_score"' in prompt
     assert '"next_step"' in prompt
-    assert "СТРУКТУРА ОЦЕНКИ" in prompt
-    assert "БЕЗ ЦИФР" in prompt
+    assert '"strengths"' not in prompt
+    assert '"attention"' not in prompt
+    assert '"risks"' not in prompt
+    assert "1-3 коротких предложения" in prompt
+    assert "СОВЕТ НА ЗАВТРА" in prompt
 
 
 # --- day bookkeeping -----------------------------------------------------------
@@ -685,16 +674,14 @@ async def test_a_day_with_nothing_eaten_sums_to_nothing():
     assert all(isinstance(totals[key], float) for key in ("calories", "protein_g", "fat_g", "carbs_g"))
 
 
-def test_prompt_requires_exact_numbers_in_recap():
-    """The recap must restate the day's figures as digits from the context."""
+def test_prompt_requires_exact_numbers_when_mentioned():
+    """Any figure the short recap mentions must come from the day's context."""
     for persona in sorted(PERSONA_PROMPTS):
         prompt = _prompt(persona)
 
         assert "ТОЧНЫЕ ЦИФРЫ" in prompt
-        # The exact sums are still context — they are the source the model must
-        # copy, not invent.
         assert "посчитано точно по базе" in prompt
-        # The old "no digits" rule is gone.
+        assert "1-2 ключевых чисел" in prompt
         assert "НИ ОДНОЙ ЦИФРЫ В summary_text" not in prompt
 
 
@@ -734,6 +721,34 @@ def test_payload_marks_generating_explicitly_not_only_by_reason_text():
 
     assert generating["generating"] is True
     assert failed["generating"] is False
+
+
+def test_payload_marks_a_recap_written_by_an_older_prompt_as_outdated():
+    from app.prompts.versions import DAILY_PROMPT_VERSION
+
+    old = SimpleNamespace(
+        summary_text=GOOD_SUMMARY,
+        overall_score=7.5,
+        ai_persona="kind",
+        details_json=None,
+        prompt_version="daily-2026-12-26.1",
+    )
+    current = SimpleNamespace(
+        summary_text=GOOD_SUMMARY,
+        overall_score=7.5,
+        ai_persona="kind",
+        details_json=None,
+        prompt_version=DAILY_PROMPT_VERSION,
+    )
+    empty = _summary_payload(None, DAY, available=False, reason=REASON_FAILED)
+
+    old_payload = _summary_payload(old, DAY, available=True, reason=None)
+    current_payload = _summary_payload(current, DAY, available=True, reason=None)
+    assert old_payload["prompt_version"] == "daily-2026-12-26.1"
+    assert old_payload["prompt_outdated"] is True
+    assert current_payload["prompt_version"] == DAILY_PROMPT_VERSION
+    assert current_payload["prompt_outdated"] is False
+    assert empty["prompt_outdated"] is False
 
 
 @pytest.mark.asyncio

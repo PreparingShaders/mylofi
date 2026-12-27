@@ -1057,6 +1057,11 @@ class DailySummaryResponse(BaseModel):
     attention: List[str] = Field(default_factory=list)
     risks: List[str] = Field(default_factory=list)
     next_step: Optional[str] = None
+    # Prompt contract the stored recap was written with, and whether it lags
+    # behind the current one. Outdated recaps may be regenerated once from the
+    # card even if they already carry the structured fields.
+    prompt_version: Optional[str] = None
+    prompt_outdated: bool = False
     totals: Optional[DailySummaryTotals] = None
     available: bool = False
     generated: bool = False

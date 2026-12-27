@@ -741,9 +741,9 @@ async loadPeriodData({ cacheFirst = true } = {}) {
         const carousel = container.querySelector('#meal-carousel');
         const previousCarouselLeft = carousel?.scrollLeft ?? 0;
         // The recap card lives inside the action stack, so an in-place rebuild
-        // would also close its "Подробный разбор" disclosure while the user is
-        // reading. The open state is carried over like the meal descriptions are.
-        const recapDetailsOpen = container.querySelector('.daily-summary__details')?.open === true;
+        // would also close its "Подробнее" disclosure while the user is reading.
+        // The open state is carried over like the meal descriptions are.
+        const recapDetailsOpen = container.querySelector('.daily-summary__more')?.open === true;
 
         // Fetch the data the visible widgets need. The period average rides
         // along with the meals so the dashboard tile cannot fall behind the
@@ -799,7 +799,7 @@ async loadPeriodData({ cacheFirst = true } = {}) {
         }
 
         if (recapDetailsOpen) {
-            const freshDetails = container.querySelector('.daily-summary__details');
+            const freshDetails = container.querySelector('.daily-summary__more');
             if (freshDetails) freshDetails.open = true;
         }
 

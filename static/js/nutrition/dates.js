@@ -204,9 +204,14 @@ export const dateMethods = {
         return this.formatRangeLabel(start, end);
     },
 
-    /** One caption line under the ring: the covered range and how full it is. */
+    /**
+     * Caption under the ring: the covered range and how full it is. The single
+     * day needs neither — the period tab already says "День" and the date nav
+     * names the day — so it returns an empty caption and the markup skips the
+     * box completely, leaving the space to the ring and the reference nutrients.
+     */
     periodCaption(periodData) {
-        if (this._state.ui.selectedPeriod === 'day') return { range: 'День', coverage: '' };
+        if (this._state.ui.selectedPeriod === 'day') return { range: '', coverage: '' };
 
         const days = Number(periodData?.days) || 0;
         const activeDays = Number(periodData?.active_days) || 0;
@@ -378,21 +383,24 @@ export const dateMethods = {
     },
 
     /**
-     * One dashboard slide for the selected period: the Mercedes ring plus a
-     * caption under it naming the window the ring covers and how many of its days
-     * carry meals. The caption box sizes itself from the two lines (see
-     * .nutrition-ring__caption), so each line keeps its own line-height instead of
-     * sharing one fixed line box that let them overlap.
+     * One dashboard slide for the selected period: the Mercedes ring, an
+     * optional caption naming the covered window, and the reference nutrients.
+     * The single day has no caption, so the caption box is omitted instead of
+     * reserving an empty 28px row between the ring and the metrics; periods
+     * with a range and coverage still get both lines.
      */
     renderNutritionSlide(summary, targets, qualityScore, caption) {
         const range = caption?.range || '';
         const coverage = caption?.coverage || '';
-        return `
-            ${Components.mercedesComboRing(summary, targets, qualityScore)}
+        const captionHtml = (range || coverage)
+            ? `
             <div class="nutrition-ring__caption text-center text-surface-400 dark:text-surface-500">
                 ${range ? `<div class="nutrition-ring__caption-range">${range}</div>` : ''}
                 ${coverage ? `<div class="nutrition-ring__caption-coverage">${coverage}</div>` : ''}
-            </div>
+            </div>`
+            : '';
+        return `
+            ${Components.mercedesComboRing(summary, targets, qualityScore)}${captionHtml}
             ${Components.nutritionExtraMetrics(summary, targets)}
         `;
     },

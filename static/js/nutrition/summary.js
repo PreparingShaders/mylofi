@@ -9,6 +9,10 @@
 import { API } from '../api.js';
 import { Components } from '../components.js';
 
+// One recap per day: false locks the ↻ button once the current recap exists.
+// Recaps written by an older prompt still get one free upgrade pass.
+const DAILY_SUMMARY_REGEN_UNLOCKED = false;
+
 export const summaryMethods = {
     /**
      * Day the recap card is about.
@@ -270,21 +274,6 @@ export const summaryMethods = {
     },
 
     /**
-     * Does a stored recap carry the structured sections? Rows written before
-     * they existed only have prose, and the refresh button is the one chance to
-     * upgrade such a card in place instead of waiting for a new day.
-     */
-    hasStructuredSections(payload) {
-        const hasList = (value) => Array.isArray(value)
-            && value.some((item) => typeof item === 'string' && item.trim());
-        if (!payload) return false;
-        return hasList(payload.strengths)
-            || hasList(payload.attention)
-            || hasList(payload.risks)
-            || (typeof payload.next_step === 'string' && payload.next_step.trim() !== '');
-    },
-
-    /**
      * Manual recap trigger, bound to both actions on the daily-summary
      * card: "Сформировать итог..." on a finished day without a recap, and
      * the refresh glyph on a stored one. Both POST to the regenerate endpoint
@@ -295,17 +284,19 @@ export const summaryMethods = {
      * Never throws: a failed generation toasts and leaves the card as it
      * was, exactly like the read path it rides on.
      */
-    async generateDailySummary(isRegeneration = false) {
+    async generateDailySummary() {
         if (this._state.flags.dailySummaryLoading) return;
         const container = this.app.elements.pageContent;
         const section = container.querySelector('.daily-summary');
         if (!section) return;
 
         const cached = this._state.cache.dailySummary;
-        // A stored recap is protected from repeat recalculations - except when
-        // it predates the structured sections, where one forced pass upgrades
-        // the old prose-only card to the current layout.
-        if (isRegeneration && cached && cached.available === true && this.hasStructuredSections(cached)) {
+        if (
+            !DAILY_SUMMARY_REGEN_UNLOCKED
+            && cached
+            && cached.available === true
+            && cached.prompt_outdated === false
+        ) {
             this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
             return;
         }
@@ -313,7 +304,7 @@ export const summaryMethods = {
         this._state.flags.dailySummaryLoading = true;
         this.setDailySummaryBusy(section, true);
 
-const token = this.app.state.tokens.access;
+        const token = this.app.state.tokens.access;
         const recapDate = this.recapDate();
         const endpoint = `/nutrition/daily-summary/regenerate?date=${encodeURIComponent(recapDate)}`;
         try {
@@ -329,7 +320,12 @@ const token = this.app.state.tokens.access;
             this._state.cache.dailySummary = payload;
             if (payload) {
                 this.renderDailySummaryCard(payload);
-                if (payload.available) {
+                if (payload.available && payload.reason && !payload.regenerated) {
+                    // The server kept the stored recap and explained why (for
+                    // example, the weekly AI allowance is spent): land the
+                    // explanation instead of claiming a recalculation.
+                    this.app.showToast(payload.reason, 'info');
+                } else if (payload.available) {
                     this.app.showToast(
                         payload.regenerated ? 'Итог дня пересчитан' : 'Итог дня сформирован',
                         'success'
@@ -443,22 +439,13 @@ const token = this.app.state.tokens.access;
     bindDailySummary() {
         const container = this.app.elements.pageContent;
         container.querySelectorAll('[data-action="generate-daily-summary"]').forEach((btn) => {
-            btn.onclick = () => this.generateDailySummary(false);
+            btn.onclick = () => this.generateDailySummary();
         });
         container.querySelectorAll('[data-action="load-daily-summary"]').forEach((btn) => {
             btn.onclick = () => this.retryDailySummary();
         });
         container.querySelectorAll('[data-action="regenerate-daily-summary"]').forEach((btn) => {
-            btn.onclick = () => {
-                const cached = this._state.cache.dailySummary;
-                // Old prose-only recaps are allowed one forced pass; a recap that
-                // already has the structured sections stays locked until tomorrow.
-                if (cached && cached.available === true && this.hasStructuredSections(cached)) {
-                    this.app.showToast('Анализ за сегодня уже готов! Повторный перерасчёт будет доступен завтра.', 'info');
-                    return;
-                }
-                this.generateDailySummary(true);
-            };
+            btn.onclick = () => this.generateDailySummary();
         });
     },
 };
