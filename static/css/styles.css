@@ -28059,30 +28059,42 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .dark .new-meal__backdrop {
     background: rgba(0, 0, 0, 0.64);
 }
+.drum-sheet.new-meal-sheet {
+    top: var(--new-meal-vv-top, 0px);
+    bottom: auto;
+    height: var(--new-meal-vv-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+}
 .new-meal-panel {
     width: 100%;
+    max-width: 100vw;
     max-height: 92dvh;
+    max-height: min(92dvh, var(--new-meal-vv-height, 92dvh));
     overflow: hidden;
     border-radius: 28px 28px 0 0;
     background: linear-gradient(170deg, #ffffff, #f7f7fa);
     color: #18181b;
-    border: 1px solid rgba(24, 24, 27, 0.10);
-    border-bottom: 0;
+    border: 0;
     box-shadow: 0 -24px 60px -24px rgba(24, 24, 27, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 .dark .new-meal-panel {
     background: linear-gradient(175deg, rgba(32, 32, 36, 0.98), rgba(17, 17, 20, 0.99));
     color: #fafafa;
-    border-color: rgba(255, 255, 255, 0.10);
     box-shadow: 0 -24px 70px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .new-meal__body {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
+    width: 100%;
+    max-width: 100%;
     max-height: 92dvh;
+    max-height: min(92dvh, var(--new-meal-vv-height, 92dvh));
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
+    box-sizing: border-box;
     padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .new-meal__handle {
@@ -28125,15 +28137,14 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     width: 34px;
     height: 34px;
     flex-shrink: 0;
-    border-radius: 12px;
-    border: 1px solid rgba(24, 24, 27, 0.10);
-    background: rgba(24, 24, 27, 0.05);
+    border: 0;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.055);
     color: #52525b;
     transition: background 0.15s ease, color 0.15s ease;
 }
 .dark .new-meal__close {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.07);
     color: #d4d4d8;
 }
 .new-meal__close:hover {
@@ -28151,11 +28162,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     aspect-ratio: 4 / 3;
     border-radius: 18px;
     background: #18181b;
-    border: 1px solid rgba(24, 24, 27, 0.10);
+    border: 0;
     box-shadow: 0 12px 28px -18px rgba(24, 24, 27, 0.45);
 }
 .dark .new-meal__preview {
-    border-color: rgba(255, 255, 255, 0.10);
     box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.8);
 }
 .new-meal__preview img {
@@ -28191,36 +28201,34 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .new-meal__sources {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 8px;
 }
 .new-meal__source {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 10px 11px;
     border-radius: 16px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: #ffffff;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #18181b;
     text-align: left;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -8px rgba(24, 24, 27, 0.18);
-    transition: border-color 0.15s ease, box-shadow 0.18s ease, transform 0.12s ease, background-color 0.15s ease;
+    box-shadow: none;
+    transition: transform 0.12s ease, background-color 0.15s ease;
     -webkit-tap-highlight-color: transparent;
 }
 .dark .new-meal__source {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.045);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.06);
 }
 .new-meal__source:hover {
-    border-color: rgba(139, 92, 246, 0.55);
-    box-shadow: 0 8px 18px -12px rgba(124, 58, 237, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    background: rgba(139, 92, 246, 0.11);
 }
 .dark .new-meal__source:hover {
-    border-color: rgba(167, 139, 250, 0.5);
-    box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    background: rgba(139, 92, 246, 0.18);
 }
 .new-meal__source:active {
     transform: scale(0.985);
@@ -28228,10 +28236,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .new-meal__source-icon {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     flex-shrink: 0;
-    border-radius: 12px;
+    border-radius: 11px;
     background: rgba(139, 92, 246, 0.12);
     color: #6d28d9;
 }
@@ -28250,7 +28258,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     min-width: 0;
 }
 .new-meal__source-title {
-    font-size: 13px;
+    font-size: clamp(11.5px, 3.5vw, 13px);
     font-weight: 700;
     line-height: 1.2;
     color: #18181b;
@@ -28260,7 +28268,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     color: #f4f4f5;
 }
 .new-meal__source-sub {
-    font-size: 10px;
+    font-size: clamp(9px, 2.8vw, 10px);
     line-height: 1.25;
     color: #71717a;
     white-space: nowrap;
@@ -28297,27 +28305,28 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     gap: 6px;
 }
 .new-meal-type-chip {
-    min-height: 42px;
-    padding: 0 5px;
-    border-radius: 14px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: rgba(24, 24, 27, 0.04);
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 4px;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #52525b;
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: clamp(10.5px, 3.4vw, 11.5px);
+    box-sizing: border-box;
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
     -webkit-tap-highlight-color: transparent;
 }
 .dark .new-meal-type-chip {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.045);
+    background: rgba(255, 255, 255, 0.06);
     color: #a1a1aa;
 }
 .new-meal-type-chip:hover {
-    border-color: rgba(139, 92, 246, 0.5);
+    background: rgba(139, 92, 246, 0.11);
     color: #5b21b6;
 }
 .dark .new-meal-type-chip:hover {
@@ -28328,45 +28337,101 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .new-meal-type-chip.active,
 .dark .new-meal-type-chip.active {
-    border-color: rgba(139, 92, 246, 0.72);
     background: rgba(139, 92, 246, 0.16);
     color: #5b21b6;
-    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    box-shadow: none;
 }
 .dark .new-meal-type-chip.active {
-    border-color: rgba(167, 139, 250, 0.68);
-    background: rgba(139, 92, 246, 0.22);
+    background: rgba(139, 92, 246, 0.24);
     color: #ede9fe;
-    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .new-meal__input {
+    display: block;
+    box-sizing: border-box;
     width: 100%;
+    max-width: 100%;
     min-width: 0;
-    border-radius: 14px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: #ffffff;
+    border-radius: 16px;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #18181b;
     font-family: inherit;
-    font-size: 15px;
-    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.04);
-    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    /* 16px keeps iOS Safari from auto-zooming the page on focus. */
+    font-size: 16px;
+    box-shadow: none;
+    transition: box-shadow 0.15s ease, background-color 0.15s ease;
 }
 .dark .new-meal__input {
-    background: rgba(255, 255, 255, 0.045);
-    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.06);
     color: #fafafa;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.new-meal__date-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+}
+.new-meal__date-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    transform: translateY(-50%);
+    color: #7c3aed;
+    pointer-events: none;
+}
+.dark .new-meal__date-icon {
+    color: #c4b5fd;
+}
+.new-meal__date-icon svg {
+    width: 18px;
+    height: 18px;
 }
 .new-meal__date {
-    display: block;
+    position: relative;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: 48px;
-    padding: 0 14px;
-    text-align: center;
+    padding: 0 14px 0 40px;
+    text-align: left;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    color-scheme: light;
+}
+.dark .new-meal__date {
+    color-scheme: dark;
+}
+.new-meal__date::-webkit-date-and-time-value {
+    text-align: left;
+    justify-content: flex-start;
+    margin: 0;
+}
+.new-meal__date::-webkit-datetime-edit {
+    display: inline-flex;
+    justify-content: flex-start;
+    width: 100%;
+    padding: 0;
+}
+.new-meal__date::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
 }
 .new-meal__textarea {
-    min-height: 78px;
-    padding: 12px 14px;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-height: 76px;
+    padding: 11px 14px;
     line-height: 1.4;
     resize: vertical;
 }
@@ -28375,18 +28440,16 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .new-meal__input:focus {
     outline: none;
-    border-color: #8b5cf6;
-    background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+    background: rgba(24, 24, 27, 0.07);
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.34);
 }
 .dark .new-meal__input:focus {
-    border-color: #a78bfa;
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.34);
 }
 .new-meal__hint {
-    margin: 7px 2px 0;
-    font-size: 10.5px;
+    margin: 6px 2px 0;
+    font-size: 11px;
     line-height: 1.4;
     color: #71717a;
 }
@@ -28398,8 +28461,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     align-items: center;
     justify-content: center;
     gap: 8px;
+    box-sizing: border-box;
     width: 100%;
-    min-height: 54px;
+    max-width: 100%;
+    min-height: 52px;
     margin-top: 2px;
     padding: 0 20px;
     border: 0;
@@ -28440,14 +28505,14 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     cursor: not-allowed;
     color: rgba(76, 29, 149, 0.55);
     background: rgba(139, 92, 246, 0.10);
-    box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.14);
+    box-shadow: none;
     transform: none;
     filter: none;
 }
 .dark .new-meal__submit:disabled {
     color: rgba(196, 181, 253, 0.55);
-    background: rgba(139, 92, 246, 0.12);
-    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.12);
+    background: rgba(139, 92, 246, 0.14);
+    box-shadow: none;
 }
 .new-meal__submit:focus-visible,
 .new-meal-type-chip:focus-visible,
