@@ -58,7 +58,9 @@ export const mealCardMethods = {
         ).join('');
         const dots = [...dotsWrap.querySelectorAll('.meal-nav__dot')];
         const tabs = [...nav.querySelectorAll('[data-meal-section]')];
-        const sectionOf = (slide) => (slide.matches('.meal-card-slot') ? 'meals' : 'analysis');
+        const sectionOf = (slide) => (
+            slide.matches('.meal-card-slot, .meal-empty-slot') ? 'meals' : 'analysis'
+        );
 
         let rafId = 0;
         const setActiveByScroll = () => {
@@ -107,7 +109,8 @@ export const mealCardMethods = {
             tab.onclick = () => {
                 const section = tab.dataset.mealSection;
                 const target = section === 'meals'
-                    ? slides.find((slide) => slide.matches('.meal-card-slot'))
+                    ? (slides.find((slide) => slide.matches('.meal-card-slot'))
+                        || slides.find((slide) => slide.matches('.meal-empty-slot')))
                     : (slides.find((slide) => slide.matches('.ai-synergy-stack-slot'))
                         || slides.find((slide) => slide.matches('.meal-action-stack-slot'))
                         || slides[0]);

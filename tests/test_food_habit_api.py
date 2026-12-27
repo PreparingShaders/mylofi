@@ -310,12 +310,12 @@ async def test_habits_endpoints_profile_insight_reaction_and_clear(db_session, m
     )
     insight = NutritionHabitInsight(
         user_id=user.id,
-        pattern_key="breakfast_processed_meat",
+        pattern_key="dish_overage_source",
         kind="corrective",
         status="new",
         evidence_json=json.dumps({"days": 6, "window_days": 14}),
-        text="За 14 дней завтрак с колбасой был в 6 днях.",
-        swap_text="Хочешь, заменим на индейку?",
+        text="За 14 дней блюдо было в 6 полных днях.",
+        swap_text="Можно попробовать похожий вариант с меньшим количеством жира.",
         shown_count=0,
     )
     db_session.add_all([habit, insight])
@@ -365,6 +365,21 @@ async def test_habits_endpoints_profile_insight_reaction_and_clear(db_session, m
             current_user=user,
         )
     assert exc.value.status_code == 404
+
+    # After the reaction the card must stay populated: GET returns the last
+    # resolved insight (with the chosen status) and when the next one may come.
+    after_reaction = await get_nutrition_habits(
+        background_tasks=BackgroundTasks(),
+        response=_Resp(),
+        tz_offset=0,
+        db=db_session,
+        current_user=user,
+    )
+    assert after_reaction.active_insight is None
+    assert after_reaction.last_insight is not None
+    assert after_reaction.last_insight.id == insight.id
+    assert after_reaction.last_insight.status == "dismissed"
+    assert after_reaction.next_insight_at is not None
 
     # Clearing the profile removes habits but not meals/history.
     deleted = await delete_nutrition_habits(db=db_session, current_user=user)
@@ -417,6 +432,12 @@ async def test_habits_endpoint_404_when_flag_off(db_session, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_admin_generic_feature_flag_route(db_session, admin_user):
+    # Snapshot real flags before toggling them: tests can share the dev DB, and
+    # a bare delete in finally would leave food_* switches off.
+    existing = list(
+        (await db_session.execute(select(AppSetting))).scalars().all()
+    )
+    snapshot = [(row.key, row.value, row.updated_at) for row in existing]
     try:
         flags = await update_feature_flag(
             key="food_habits_enabled",
@@ -445,9 +466,9 @@ async def test_admin_generic_feature_flag_route(db_session, admin_user):
             )
         assert exc.value.status_code == 404
     finally:
-        await db_session.execute(
-            delete(AppSetting).where(AppSetting.key.like("food_%"))
-        )
+        await db_session.execute(delete(AppSetting))
+        for key, value, updated_at in snapshot:
+            db_session.add(AppSetting(key=key, value=value, updated_at=updated_at))
         await db_session.commit()
 
 

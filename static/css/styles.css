@@ -201,6 +201,20 @@ html.dark,
     --nut-status-failed: #dc2626;
     --nut-status-failed-bg: rgba(239, 68, 68, 0.10);
     --nut-status-neutral: #71717a;
+    --nut-more-bg: rgba(24, 24, 27, 0.045);
+    --nut-more-border: rgba(24, 24, 27, 0.10);
+    --nut-more-highlight: rgba(255, 255, 255, 0.85);
+    --nut-more-hover: rgba(24, 24, 27, 0.07);
+    --nut-bar-inset: rgba(24, 24, 27, 0.14);
+    --nut-norm-line: rgba(24, 24, 27, 0.32);
+    --nut-delta-good-text: #4d7c0f;
+    --nut-delta-good-bg: rgba(132, 204, 22, 0.13);
+    --nut-delta-bad-text: #be123c;
+    --nut-delta-bad-bg: rgba(244, 63, 94, 0.08);
+    --nut-delta-warn-text: #b45309;
+    --nut-delta-warn-bg: rgba(245, 158, 11, 0.12);
+    --nut-delta-neutral-text: #71717a;
+    --nut-delta-neutral-bg: rgba(24, 24, 27, 0.06);
 }
 .dark {
     --nut-macro-label: #d4d4d8;
@@ -219,6 +233,20 @@ html.dark,
     --nut-status-failed: #f87171;
     --nut-status-failed-bg: rgba(248, 113, 113, 0.14);
     --nut-status-neutral: #a1a1aa;
+    --nut-more-bg: rgba(255, 255, 255, 0.06);
+    --nut-more-border: rgba(255, 255, 255, 0.11);
+    --nut-more-highlight: rgba(255, 255, 255, 0.08);
+    --nut-more-hover: rgba(255, 255, 255, 0.09);
+    --nut-bar-inset: rgba(0, 0, 0, 0.45);
+    --nut-norm-line: rgba(255, 255, 255, 0.55);
+    --nut-delta-good-text: #a3e635;
+    --nut-delta-good-bg: rgba(163, 230, 53, 0.10);
+    --nut-delta-bad-text: #fb7185;
+    --nut-delta-bad-bg: rgba(251, 113, 133, 0.10);
+    --nut-delta-warn-text: #fbbf24;
+    --nut-delta-warn-bg: rgba(251, 191, 36, 0.10);
+    --nut-delta-neutral-text: #a1a1aa;
+    --nut-delta-neutral-bg: rgba(255, 255, 255, 0.06);
 }
 
 /* Unified nutrition ring (single track + multi-segment arcs) */
@@ -3186,19 +3214,15 @@ textarea {
 }
 
 /* ============ Daily AI recap ============ */
-/* First snap slot of the meal carousel in the day view: the title and the
-   date on the first line, the AI score on the right of that same line, the
-   recap underneath as a collapsible banner (two lines, a tap to expand). The
-   score badge wears the same neon disc as the ring's centre score, so the
-   two AI readouts on the screen are recognisably the same voice. */
+/* The card is a verdict first: a one-line status, 1-3 sentences and one piece
+   of advice. All seven metric bars live behind the highlighted "Подробнее"
+   button, so the default card reads in a couple of seconds. */
 .daily-summary {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
     padding: 12px;
 }
-/* In the carousel slot the recap no longer follows the dashboard ring, so
-   the top margin that used to separate the two is dropped. */
 .daily-summary-slot .daily-summary {
     margin-top: 0;
 }
@@ -3244,18 +3268,8 @@ textarea {
     background: var(--nut-score-bg);
     box-shadow: 0 0 10px var(--nut-score-glow);
 }
-/* The recap prose. No clamp and no height cap: the card grows to fit whatever
-   the model wrote, so the text is never cut and the card never scrolls inside
-   the page's own scroll. */
-.daily-summary__text {
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--nut-summary-text);
-}
-/* The prose is the only place in the recap that carries figures, so the digits
-   wear the same purple as the AI score instead of sinking into the grey block.
-   A value and its unit stay on one line so the narrow tile cannot break
-   "1850 ккал" between the number and what it measures. */
+/* Digits inside the short summary wear the same purple as the AI score instead
+   of sinking into the grey text; targets and deltas remain readable. */
 .daily-summary__num {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -3271,15 +3285,12 @@ textarea {
 .daily-summary__num--bad {
     color: #be123c;
 }
-/* Targets and neutral figures keep the lavender AI accent instead of fading
-   into the grey prose: they read as reference values, not as low-contrast ink.
-   Targets are slightly lighter in weight so consumed values still lead the eye. */
-.daily-summary__num--target {
-    font-weight: 600;
-    color: var(--nut-score-text);
-}
+.daily-summary__num--target,
 .daily-summary__num--neutral {
     color: var(--nut-score-text);
+}
+.daily-summary__num--target {
+    font-weight: 600;
 }
 .dark .daily-summary__num--good {
     color: #86efac;
@@ -3290,349 +3301,83 @@ textarea {
 .dark .daily-summary__num--bad {
     color: #fb7185;
 }
-.dark .daily-summary__num--target {
+.dark .daily-summary__num--target,
+.dark .daily-summary__num--neutral {
     color: var(--nut-score-text);
 }
-/* The prose wrapper. The clamp and its animation are gone - the verdict
-   is always shown in full. */
 .daily-summary__content {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 10px;
     min-width: 0;
-}
-/* The prose is reference material once the card has structured sections, so it
-   sits behind one quiet row instead of filling the first screen. The marker is
-   hidden and replaced by a chevron that only rotates when the row is open. */
-.daily-summary__details {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.daily-summary__details-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--nut-border);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--nut-summary-muted);
-    cursor: pointer;
-    list-style: none;
-}
-.daily-summary__details-toggle::-webkit-details-marker {
-    display: none;
-}
-.daily-summary__details-toggle svg {
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-    transition: transform 0.18s ease;
-}
-.daily-summary__details[open] .daily-summary__details-toggle svg {
-    transform: rotate(180deg);
 }
 
-/* ============ Daily recap: structured verdict ============ */
-/* The recap reads like the meal card: the day's goal status first, then three
-   tone-coded lists (what worked / what to watch / what fights the goal), one
-   action for tomorrow, and finally the prose with the exact figures, folded
-   behind a disclosure row so the card opens as a verdict instead of a wall of
-   text. The goal row and the advice strip deliberately mirror .meal-card-goal
-   and .meal-card-verdict__advice so the two AI surfaces scan the same way; they
-   carry their own classes because the meal tokens are scoped to .meal-card. */
-.daily-summary__goal {
+/* Status line: the overall verdict, never a single worst metric. */
+.daily-summary__status {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
+    align-items: flex-start;
+    gap: 6px;
     min-width: 0;
-    font-size: 11px;
+    font-size: 11.5px;
     line-height: 1.35;
 }
-.daily-summary__goal .meal-card-verdict__advice-icon {
-    width: 13px;
-    height: 13px;
-    margin-top: 0;
-    flex-shrink: 0;
-    color: #65a30d;
-}
-.dark .daily-summary__goal .meal-card-verdict__advice-icon {
-    color: #a3e635;
-}
-.daily-summary__goal-label {
-    font-weight: 700;
-    color: #4d7c0f;
-}
-.dark .daily-summary__goal-label {
-    color: #a3e635;
-}
-.daily-summary__goal-detail {
-    color: var(--nut-summary-muted);
-    overflow-wrap: break-word;
-}
-.daily-summary__goal--warn .daily-summary__goal-label {
-    color: #b45309;
-}
-.dark .daily-summary__goal--warn .daily-summary__goal-label {
-    color: #fbbf24;
-}
-.daily-summary__goal--warn .meal-card-verdict__advice-icon {
-    color: #b45309;
-}
-.dark .daily-summary__goal--warn .meal-card-verdict__advice-icon {
-    color: #fbbf24;
-}
-.daily-summary__goal--low .daily-summary__goal-label {
-    color: #be123c;
-}
-.dark .daily-summary__goal--low .daily-summary__goal-label {
-    color: #fb7185;
-}
-.daily-summary__goal--low .meal-card-verdict__advice-icon {
-    color: #be123c;
-}
-.dark .daily-summary__goal--low .meal-card-verdict__advice-icon {
-    color: #fb7185;
-}
-
-/* Day rings: four compact donuts in one row. The fill is the share of the
-   day's target; the centre stacks label, consumed value and target so every
-   macro reads like the reference card at a glance. */
-.daily-summary__rings {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-    margin-top: 2px;
-}
-.daily-summary__ring {
-    position: relative;
-    width: 100%;
-    max-width: 82px;
-    aspect-ratio: 1 / 1;
-    margin: 0 auto;
-    min-width: 0;
-}
-.daily-summary__ring svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-}
-.daily-summary__ring-track {
-    fill: none;
-    stroke: rgba(24, 24, 27, 0.12);
-    stroke-width: 7;
-}
-.dark .daily-summary__ring-track {
-    stroke: rgba(255, 255, 255, 0.12);
-}
-.daily-summary__ring-arc {
-    fill: none;
-    stroke-width: 7;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.45s ease;
-}
-.daily-summary__ring--calories .daily-summary__ring-arc {
-    stroke: #f59e0b;
-}
-.daily-summary__ring--protein .daily-summary__ring-arc {
-    stroke: #84cc16;
-}
-.daily-summary__ring--fat .daily-summary__ring-arc {
-    stroke: #f97316;
-}
-.daily-summary__ring--carbs .daily-summary__ring-arc {
-    stroke: #38bdf8;
-}
-.dark .daily-summary__ring--calories .daily-summary__ring-arc {
-    stroke: #fbbf24;
-}
-.dark .daily-summary__ring--protein .daily-summary__ring-arc {
-    stroke: #a3e635;
-}
-.dark .daily-summary__ring--fat .daily-summary__ring-arc {
-    stroke: #fb923c;
-}
-.dark .daily-summary__ring--carbs .daily-summary__ring-arc {
-    stroke: #7dd3fc;
-}
-.daily-summary__ring-center {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0;
-    padding: 9px 3px;
-    text-align: center;
-    line-height: 1.12;
-    min-width: 0;
-}
-.daily-summary__ring-label {
-    font-size: 8.5px;
-    font-weight: 600;
-    color: var(--nut-summary-muted);
-    white-space: nowrap;
-}
-.daily-summary__ring-value {
-    font-size: 13px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--nut-summary-text);
-    white-space: nowrap;
-}
-.daily-summary__ring-unit {
-    font-size: 9px;
-    font-weight: 600;
-    color: var(--nut-summary-muted);
-}
-.daily-summary__ring-target {
-    font-size: 8.5px;
-    color: var(--nut-summary-muted);
-    white-space: nowrap;
-}
-
-/* Flat plus/mistake checklist for the recap: one green check for what went
-   well, an amber warning for where the miscalculation was, and a red warning
-   for what directly fights the goal. */
-.daily-summary__checklist {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-}
-.daily-summary__check {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    font-size: 12.5px;
-    line-height: 1.4;
-    color: var(--nut-summary-text);
-}
-.daily-summary__check-icon {
-    flex-shrink: 0;
-    width: 15px;
-    height: 15px;
+.daily-summary__status-icon {
+    width: 14px;
+    height: 14px;
     margin-top: 1px;
+    flex-shrink: 0;
 }
-.daily-summary__check--good .daily-summary__check-icon {
-    color: #65a30d;
+.daily-summary__status-label {
+    font-weight: 700;
+    white-space: nowrap;
 }
-.dark .daily-summary__check--good .daily-summary__check-icon {
-    color: #a3e635;
+.daily-summary__status-meta {
+    color: var(--nut-summary-muted);
+    font-weight: 500;
+    font-size: 10.5px;
 }
-.daily-summary__check--warn .daily-summary__check-icon {
-    color: #b45309;
-}
-.dark .daily-summary__check--warn .daily-summary__check-icon {
-    color: #fbbf24;
-}
-.daily-summary__check--risk .daily-summary__check-icon {
+.daily-summary__status--low .daily-summary__status-icon,
+.daily-summary__status--low .daily-summary__status-label {
     color: #be123c;
 }
-.dark .daily-summary__check--risk .daily-summary__check-icon {
+.dark .daily-summary__status--low .daily-summary__status-icon,
+.dark .daily-summary__status--low .daily-summary__status-label {
     color: #fb7185;
 }
-.daily-summary__check-text {
-    min-width: 0;
-    overflow-wrap: break-word;
+.daily-summary__status--warn .daily-summary__status-icon,
+.daily-summary__status--warn .daily-summary__status-label {
+    color: #b45309;
 }
-
-.daily-summary__sections {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    margin-top: 2px;
+.dark .daily-summary__status--warn .daily-summary__status-icon,
+.dark .daily-summary__status--warn .daily-summary__status-label {
+    color: #fbbf24;
 }
-.daily-summary__section {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-.daily-summary__section-title {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--nut-summary-muted);
-}
-.daily-summary__section--success .daily-summary__section-title {
+.daily-summary__status--good .daily-summary__status-icon,
+.daily-summary__status--good .daily-summary__status-label {
     color: #4d7c0f;
 }
-.dark .daily-summary__section--success .daily-summary__section-title {
+.dark .daily-summary__status--good .daily-summary__status-icon,
+.dark .daily-summary__status--good .daily-summary__status-label {
     color: #a3e635;
 }
-.daily-summary__section--warning .daily-summary__section-title {
-    color: #b45309;
-}
-.dark .daily-summary__section--warning .daily-summary__section-title {
-    color: #fbbf24;
-}
-.daily-summary__section--risk .daily-summary__section-title {
-    color: #be123c;
-}
-.dark .daily-summary__section--risk .daily-summary__section-title {
-    color: #fb7185;
-}
-.daily-summary__list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-.daily-summary__item {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    font-size: 12.5px;
-    line-height: 1.4;
+
+.daily-summary__summary {
+    font-size: 13px;
+    line-height: 1.48;
     color: var(--nut-summary-text);
-}
-.daily-summary__item-text {
-    min-width: 0;
     overflow-wrap: break-word;
-}
-.daily-summary__dot {
-    flex-shrink: 0;
-    width: 6px;
-    height: 6px;
-    margin-top: 5px;
-    border-radius: 9999px;
-    background: #65a30d;
-}
-.dark .daily-summary__dot {
-    background: #a3e635;
-}
-.daily-summary__section--warning .daily-summary__dot {
-    background: #b45309;
-}
-.dark .daily-summary__section--warning .daily-summary__dot {
-    background: #fbbf24;
-}
-.daily-summary__section--risk .daily-summary__dot {
-    background: #be123c;
-}
-.dark .daily-summary__section--risk .daily-summary__dot {
-    background: #fb7185;
 }
 
 /* The one action for tomorrow: the same tinted strip as the meal advice, with
-   its tone following the day's goal status. */
+   its tone following the day's status. */
 .daily-summary__next {
     display: flex;
     align-items: flex-start;
-    gap: 7px;
-    padding: 7px 9px;
+    gap: 8px;
+    padding: 8px 10px;
     border-radius: 0.5rem;
-    background: rgba(132, 204, 22, 0.1);
-    border-left: 2px solid #a3e635;
+    background: rgba(132, 204, 22, 0.10);
+    border-left: 2.5px solid #a3e635;
 }
 .dark .daily-summary__next {
     background: rgba(163, 230, 53, 0.08);
@@ -3645,16 +3390,16 @@ textarea {
     background: rgba(251, 191, 36, 0.09);
 }
 .daily-summary__next--low {
-    background: rgba(244, 63, 94, 0.1);
+    background: rgba(244, 63, 94, 0.10);
     border-left-color: #f43f5e;
 }
 .dark .daily-summary__next--low {
     background: rgba(251, 113, 133, 0.09);
 }
 .daily-summary__next .meal-card-verdict__advice-icon {
-    width: 13px;
-    height: 13px;
-    margin-top: 2px;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
     flex-shrink: 0;
     color: #65a30d;
 }
@@ -3708,6 +3453,204 @@ textarea {
     color: var(--nut-summary-text);
     overflow-wrap: break-word;
 }
+
+/* Highlighted "Подробнее" button: a full-width soft filled control so it reads
+   as tappable, not as another text row. The open state swaps the label to
+   "Свернуть" and flips the chevron. */
+.daily-summary__more {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+}
+.daily-summary__more-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--nut-more-bg);
+    border: 1px solid var(--nut-more-border);
+    box-shadow: inset 0 1px 0 var(--nut-more-highlight);
+    color: var(--nut-summary-text);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    list-style: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.daily-summary__more-btn::-webkit-details-marker {
+    display: none;
+}
+.daily-summary__more-btn:hover {
+    background: var(--nut-more-hover);
+}
+.daily-summary__more-btn:active {
+    transform: scale(0.99);
+}
+.daily-summary__more-btn:focus-visible {
+    outline: 2px solid var(--nut-score-text);
+    outline-offset: 2px;
+}
+.daily-summary__more-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.daily-summary__more-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--nut-summary-muted);
+}
+.daily-summary__more-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--nut-summary-text);
+}
+.daily-summary__more-less {
+    display: none;
+}
+.daily-summary__more[open] .daily-summary__more-more {
+    display: none;
+}
+.daily-summary__more[open] .daily-summary__more-less {
+    display: inline;
+}
+.daily-summary__more-chevron {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--nut-summary-muted);
+    transition: transform 0.18s ease;
+}
+.daily-summary__more[open] .daily-summary__more-chevron {
+    transform: rotate(180deg);
+}
+
+/* All seven metrics, readable bullet rows. Each row is scaled to the larger of
+   fact and 110% of the target, so the norm tick sits at 91% for near-target
+   values and slides left proportionally when the overage is large; the barrier
+   therefore never compresses a 3x overage into "just past the norm". The exact
+   overage/deficit is printed in the pill on the right. */
+.daily-summary__metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+.daily-summary__metric {
+    display: grid;
+    grid-template-columns: 64px minmax(50px, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.daily-summary__metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--nut-summary-text);
+    white-space: nowrap;
+}
+.daily-summary__metric-bar {
+    position: relative;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--nut-bar-track);
+    box-shadow: inset 0 1px 1px var(--nut-bar-inset);
+}
+.daily-summary__metric-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--ds-c3) 0%, var(--ds-c2) 55%, var(--ds-c1) 100%);
+    box-shadow: 0 0 4px var(--ds-glow);
+}
+.dark .daily-summary__metric-fill {
+    box-shadow: 0 0 7px var(--ds-glow);
+}
+/* The part of a bar that lies beyond the norm tick wears a rose hatch: the
+   overage is visible right on the scale without repainting the whole bar red
+   and losing which macro it belongs to. Protein overages stay green. */
+.daily-summary__metric-over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    border-radius: 0 999px 999px 0;
+    background-color: #e11d48;
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.58) 0 1.5px,
+        rgba(255, 255, 255, 0) 1.5px 4.5px
+    );
+    box-shadow: 0 0 6px rgba(244, 63, 94, 0.55);
+}
+.daily-summary__metric-norm {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 999px;
+    background: var(--nut-norm-line);
+    z-index: 2;
+}
+.daily-summary__metric-value {
+    font-size: 9px;
+    color: var(--nut-summary-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.daily-summary__metric-value b {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--nut-summary-text);
+}
+.daily-summary__metric-delta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.daily-summary__metric-delta--good {
+    color: var(--nut-delta-good-text);
+    background: var(--nut-delta-good-bg);
+}
+.daily-summary__metric-delta--bad {
+    color: var(--nut-delta-bad-text);
+    background: var(--nut-delta-bad-bg);
+}
+.daily-summary__metric-delta--warn {
+    color: var(--nut-delta-warn-text);
+    background: var(--nut-delta-warn-bg);
+}
+.daily-summary__metric-delta--neutral {
+    color: var(--nut-delta-neutral-text);
+    background: var(--nut-delta-neutral-bg);
+}
+.daily-summary__metric--calories { --ds-c1: #fde68a; --ds-c2: #fbbf24; --ds-c3: #d97706; --ds-glow: rgba(251, 191, 36, 0.5); }
+.daily-summary__metric--protein { --ds-c1: #e7f9b0; --ds-c2: #a3e635; --ds-c3: #65a30d; --ds-glow: rgba(163, 230, 53, 0.45); }
+.daily-summary__metric--fat { --ds-c1: #fed7aa; --ds-c2: #fb923c; --ds-c3: #ea580c; --ds-glow: rgba(251, 146, 60, 0.5); }
+.daily-summary__metric--carbs { --ds-c1: #bae6fd; --ds-c2: #38bdf8; --ds-c3: #0284c7; --ds-glow: rgba(56, 189, 248, 0.5); }
+.daily-summary__metric--fiber { --ds-c1: #a7f3d0; --ds-c2: #34d399; --ds-c3: #059669; --ds-glow: rgba(52, 211, 153, 0.45); }
+.daily-summary__metric--sugar { --ds-c1: #fbcfe8; --ds-c2: #f472b6; --ds-c3: #db2777; --ds-glow: rgba(244, 114, 182, 0.45); }
+.daily-summary__metric--sodium { --ds-c1: #fecdd3; --ds-c2: #fb7185; --ds-c3: #e11d48; --ds-glow: rgba(251, 113, 133, 0.5); }
+
 /* Empty state: same card, one quiet line. It keeps the slot so the meal carousel
    below does not jump once a recap arrives. */
 .daily-summary__empty {
@@ -3755,6 +3698,9 @@ textarea {
     justify-content: center;
     width: 20px;
     height: 20px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     border-radius: 9999px;
     flex-shrink: 0;
     color: var(--nut-summary-muted);
@@ -4340,106 +4286,104 @@ textarea {
 }
 
 /* ============ Meal add pill CTA ============ */
-/* Full-width capsule that opens the new-meal sheet. Calm outline style: a quiet
-   app-surface fill (light in light theme, dark graphite in dark theme) so the
-   button never outshouts the КБЖУ ring or the "Итог дня" recap. The accent is a
-   thin violet/indigo/lilac gradient border (double background: surface on
-   padding-box, shimmer band on border-box) plus a soft restrained edge shadow —
-   no acid halo. The lilac border sweeps only on hover/active; reduced-motion
-   leaves a static gradient. The wrapper .meal-action-stack-slot keeps the width
-   and column flow. */
+/* Full-width capsule that opens the new-meal sheet. It borrows the translucent
+   violet fill, hairline border and soft halo of the AI-score pill, over the same
+   frosted graphite base as the cards, and wears the nutrition apple glyph from
+   the bottom nav instead of a generic plus. */
 .meal-add-pill {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: 9px;
     width: 100%;
-    padding: 0.75rem 1.25rem;
-    border-radius: 9999px;
-    font-weight: 700;
-    font-size: 15px;
-    line-height: 1.2;
-    color: #4c1d95;
-    border: 1px solid transparent;
+    min-height: 48px;
+    padding: 0 18px;
+    border-radius: 18px;
+    border: 1px solid rgba(168, 85, 247, 0.30);
     background:
-        linear-gradient(#ffffff, #ffffff) padding-box,
-        linear-gradient(100deg,
-            rgba(139, 92, 246, 0.55) 0%,
-            rgba(167, 139, 250, 0.85) 35%,
-            rgba(224, 214, 255, 0.95) 55%,
-            rgba(167, 139, 250, 0.85) 75%,
-            rgba(139, 92, 246, 0.55) 100%) border-box;
-    background-size: 100% 100%, 220% 100%;
-    background-position: 0% 0;
-    box-shadow: 0 4px 14px rgba(139, 92, 246, 0.14),
-                inset 0 0 0 1px rgba(167, 139, 250, 0.08);
+        linear-gradient(155deg, rgba(168, 85, 247, 0.16) 0%, rgba(139, 92, 246, 0.07) 52%, rgba(255, 255, 255, 0.42) 100%),
+        linear-gradient(160deg, #ffffff, #fafafc);
+    color: #5b21b6;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    box-shadow:
+        0 0 18px -6px rgba(168, 85, 247, 0.32),
+        0 12px 26px -18px rgba(24, 24, 27, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
     cursor: pointer;
-    transition: box-shadow 0.18s ease, transform 0.12s ease, filter 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.meal-add-pill svg {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    color: currentColor;
+    background: none;
+    border-radius: 0;
+    padding: 0;
+    filter: drop-shadow(0 0 4px rgba(168, 85, 247, 0.20));
 }
 .dark .meal-add-pill {
-    color: #ede9fe;
+    border-color: rgba(192, 132, 252, 0.34);
     background:
-        linear-gradient(#18181b, #18181b) padding-box,
-        linear-gradient(100deg,
-            rgba(139, 92, 246, 0.6) 0%,
-            rgba(167, 139, 250, 0.9) 35%,
-            rgba(224, 214, 255, 0.95) 55%,
-            rgba(167, 139, 250, 0.9) 75%,
-            rgba(139, 92, 246, 0.6) 100%) border-box;
-    background-size: 100% 100%, 220% 100%;
-    background-position: 0% 0;
-    box-shadow: 0 4px 16px rgba(139, 92, 246, 0.22),
-                inset 0 0 0 1px rgba(167, 139, 250, 0.1);
+        linear-gradient(155deg, rgba(192, 132, 252, 0.22) 0%, rgba(139, 92, 246, 0.12) 46%, rgba(20, 20, 23, 0.58) 100%),
+        linear-gradient(155deg, rgba(34, 34, 38, 0.94), rgba(20, 20, 23, 0.92));
+    color: #ede9fe;
+    box-shadow:
+        0 0 22px -5px rgba(192, 132, 252, 0.36),
+        0 14px 30px -20px rgba(0, 0, 0, 0.85),
+        inset 0 1px 0 rgba(255, 255, 255, 0.10),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.dark .meal-add-pill svg {
+    color: #f3e8ff;
+    filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.45));
 }
 .meal-add-pill:hover {
-    animation: ai-shimmer-shift 3s linear infinite;
-    box-shadow: 0 6px 20px rgba(139, 92, 246, 0.28),
-                inset 0 0 0 1px rgba(167, 139, 250, 0.14);
+    border-color: rgba(168, 85, 247, 0.44);
+    transform: translateY(-1px);
+    box-shadow:
+        0 0 24px -5px rgba(168, 85, 247, 0.40),
+        0 14px 28px -18px rgba(24, 24, 27, 0.30),
+        inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+.dark .meal-add-pill:hover {
+    border-color: rgba(192, 132, 252, 0.48);
+    box-shadow:
+        0 0 26px -4px rgba(192, 132, 252, 0.44),
+        0 16px 32px -20px rgba(0, 0, 0, 0.90),
+        inset 0 1px 0 rgba(255, 255, 255, 0.13);
 }
 .meal-add-pill:active {
-    transform: scale(0.985);
-    box-shadow: 0 2px 8px rgba(139, 92, 246, 0.2),
-                inset 0 0 0 1px rgba(167, 139, 250, 0.12);
+    transform: translateY(0) scale(0.985);
 }
 .meal-add-pill:focus-visible {
-    outline: 2px solid rgba(167, 139, 250, 0.8);
+    outline: 2px solid rgba(168, 85, 247, 0.58);
     outline-offset: 2px;
+}
+.dark .meal-add-pill:focus-visible {
+    outline-color: rgba(192, 132, 252, 0.68);
+}
+.meal-add-pill:disabled,
+.meal-add-pill[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
     .meal-add-pill {
         transition: none;
     }
+    .meal-add-pill:hover {
+        transform: none;
+    }
     .meal-add-pill:active {
         transform: none;
     }
-    .meal-add-pill:hover {
-        animation: none;
-        background-position: 50% 0;
-    }
-}
-/* Calm disabled state: kill shimmer, scale and shadow so a disabled pill reads
-   as intentionally quiet instead of a dirty blurred overlay. */
-.meal-add-pill:disabled,
-.meal-add-pill[disabled] {
-    cursor: not-allowed;
-    color: #a1a1aa;
-    box-shadow: none;
-    animation: none;
-    transform: none;
-    background:
-        linear-gradient(#f4f4f5, #f4f4f5) padding-box,
-        linear-gradient(100deg, rgba(161, 161, 170, 0.35), rgba(161, 161, 170, 0.55), rgba(161, 161, 170, 0.35)) border-box;
-    background-size: 100% 100%, 220% 100%;
-}
-.dark .meal-add-pill:disabled,
-.dark .meal-add-pill[disabled] {
-    cursor: not-allowed;
-    color: #71717a;
-    box-shadow: none;
-    background:
-        linear-gradient(#27272a, #27272a) padding-box,
-        linear-gradient(100deg, rgba(113, 113, 122, 0.4), rgba(113, 113, 122, 0.6), rgba(113, 113, 122, 0.4)) border-box;
-    background-size: 100% 100%, 220% 100%;
 }
 
 /* ============ Workout complete pill CTA ============ */
@@ -22334,7 +22278,7 @@ html.is-telegram-miniapp #bottom-nav {
     border-radius: clamp(20px, 6vw, 24px);
 }
 .nutrition-ring-container {
-    padding-bottom: clamp(38px, 9.6vw, 42px);
+    padding-bottom: clamp(30px, 8.2vw, 34px);
 }
 .macro-label__value {
     font-size: clamp(11px, 3.4vw, 15px);
@@ -22416,23 +22360,20 @@ html.is-telegram-miniapp #bottom-nav {
     padding: clamp(10px, 3vw, 12px);
     border-radius: clamp(18px, 5vw, 24px);
 }
-.daily-summary__text {
+.daily-summary__summary {
     font-size: clamp(12px, 3.2vw, 13px);
-}
-.daily-summary__check {
-    font-size: clamp(11.5px, 3.1vw, 12.5px);
 }
 .daily-summary__next-text {
     font-size: clamp(11.5px, 3.1vw, 12.5px);
 }
-.daily-summary__ring-label {
-    font-size: clamp(7.5px, 2vw, 8.5px);
+.daily-summary__metric-label {
+    font-size: clamp(10px, 2.8vw, 11px);
 }
-.daily-summary__ring-value {
-    font-size: clamp(11px, 3vw, 13px);
+.daily-summary__metric-value {
+    font-size: clamp(8px, 2.2vw, 9px);
 }
-.daily-summary__ring-target {
-    font-size: clamp(7.5px, 2.1vw, 8.5px);
+.daily-summary__metric-value b {
+    font-size: clamp(9.5px, 2.7vw, 10.5px);
 }
 
 /* ============ Nutrient info buttons and tooltip ============ */
@@ -27603,120 +27544,6 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .progress-tab-panel > .glass.progress-card + .progress-block,
 .progress-tab-panel > .progress-block + .progress-card { margin-top: 0; }
 
-/* ============================================================================
-   Nutrition «Добавить приём пищи» CTA: same rounded tactile form and lighting
-   as the workout launch button, in the violet palette.
-   ============================================================================ */
-.meal-add-pill {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 56px;
-    padding: 0 20px;
-    border-radius: 19px;
-    border: 0;
-    font-size: 15.5px;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    color: #1e1b4b;
-    background: linear-gradient(135deg, #ede9fe 0%, #c4b5fd 36%, #a78bfa 70%, #8b5cf6 100%);
-    background-size: 100% 100%;
-    box-shadow:
-        0 16px 32px -12px rgba(124, 58, 237, 0.7),
-        0 6px 14px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.62),
-        inset 0 -2px 0 rgba(76, 29, 149, 0.34);
-    transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
-    animation: none;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-}
-.meal-add-pill::after {
-    content: '';
-    position: absolute;
-    inset: 1px 1px auto;
-    height: 46%;
-    border-radius: inherit;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0));
-    pointer-events: none;
-    z-index: 0;
-}
-.meal-add-pill > * { position: relative; z-index: 1; }
-.meal-add-pill svg { width: 20px; height: 20px; flex-shrink: 0; }
-.meal-add-pill:hover {
-    animation: none;
-    filter: brightness(1.04);
-    transform: translateY(-1px);
-    box-shadow:
-        0 18px 36px -12px rgba(124, 58, 237, 0.75),
-        0 8px 16px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.66),
-        inset 0 -2px 0 rgba(76, 29, 149, 0.34);
-}
-.meal-add-pill:active {
-    transform: translateY(0) scale(0.985);
-    box-shadow:
-        0 8px 18px -10px rgba(124, 58, 237, 0.65),
-        0 2px 6px -3px rgba(0, 0, 0, 0.35),
-        inset 0 1px 0 rgba(255, 255, 255, 0.5),
-        inset 0 -1px 0 rgba(76, 29, 149, 0.3);
-}
-.meal-add-pill:focus-visible {
-    outline: none;
-    box-shadow:
-        0 16px 32px -12px rgba(124, 58, 237, 0.7),
-        0 6px 14px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.62),
-        0 0 0 3px rgba(167, 139, 250, 0.45);
-}
-.dark .meal-add-pill,
-.dark .meal-add-pill:hover {
-    color: #1e1b4b;
-    background: linear-gradient(135deg, #ede9fe 0%, #c4b5fd 36%, #a78bfa 70%, #8b5cf6 100%);
-    background-size: 100% 100%;
-}
-.dark .meal-add-pill {
-    box-shadow:
-        0 16px 34px -10px rgba(109, 40, 217, 0.72),
-        0 6px 14px -6px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(255, 255, 255, 0.62),
-        inset 0 -2px 0 rgba(76, 29, 149, 0.36);
-}
-.dark .meal-add-pill:hover {
-    filter: brightness(1.04);
-    transform: translateY(-1px);
-    box-shadow:
-        0 18px 38px -10px rgba(109, 40, 217, 0.78),
-        0 8px 16px -6px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(255, 255, 255, 0.66),
-        inset 0 -2px 0 rgba(76, 29, 149, 0.36);
-}
-.dark .meal-add-pill:active {
-    transform: translateY(0) scale(0.985);
-    box-shadow:
-        0 8px 18px -10px rgba(109, 40, 217, 0.65),
-        0 2px 6px -3px rgba(0, 0, 0, 0.45),
-        inset 0 1px 0 rgba(255, 255, 255, 0.5),
-        inset 0 -1px 0 rgba(76, 29, 149, 0.3);
-}
-.meal-add-pill:disabled,
-.meal-add-pill[disabled],
-.dark .meal-add-pill:disabled,
-.dark .meal-add-pill[disabled] {
-    opacity: 0.55;
-    color: #4c1d95;
-    background: linear-gradient(135deg, rgba(237, 233, 254, 0.7) 0%, rgba(196, 181, 253, 0.55) 60%, rgba(167, 139, 250, 0.45) 100%);
-    box-shadow: none;
-    animation: none;
-    transform: none;
-    cursor: not-allowed;
-}
-
 /* Nutrition dashboard tile sits directly on the page: no glass card frame,
    border, shadow or backdrop; the ring and its reference nutrients stay on
    the page ambience, with only the soft status aura behind them. */
@@ -27737,71 +27564,8 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     opacity: 0.55;
 }
 .nutrition-page .nutrition-dashboard .nutrition-extras {
-    margin-top: 10px;
-    padding-top: 9px;
-}
-
-/* Deeper, saturated violet CTA while keeping the launch-button shape. */
-.meal-add-pill,
-.dark .meal-add-pill,
-.dark .meal-add-pill:hover {
-    color: #faf5ff;
-    background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 34%, #6d28d9 68%, #4c1d95 100%);
-    background-size: 100% 100%;
-}
-.meal-add-pill {
-    box-shadow:
-        0 16px 32px -12px rgba(109, 40, 217, 0.72),
-        0 6px 14px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.42),
-        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
-}
-.dark .meal-add-pill {
-    box-shadow:
-        0 16px 34px -10px rgba(91, 33, 182, 0.78),
-        0 6px 14px -6px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(255, 255, 255, 0.42),
-        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
-}
-.meal-add-pill:hover {
-    filter: brightness(1.06);
-    box-shadow:
-        0 18px 36px -12px rgba(109, 40, 217, 0.8),
-        0 8px 16px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.46),
-        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
-}
-.dark .meal-add-pill:hover {
-    filter: brightness(1.06);
-    box-shadow:
-        0 18px 38px -10px rgba(91, 33, 182, 0.85),
-        0 8px 16px -6px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(255, 255, 255, 0.46),
-        inset 0 -2px 0 rgba(30, 27, 75, 0.45);
-}
-.meal-add-pill:active,
-.dark .meal-add-pill:active {
-    transform: translateY(0) scale(0.985);
-    box-shadow:
-        0 8px 18px -10px rgba(91, 33, 182, 0.7),
-        0 2px 6px -3px rgba(0, 0, 0, 0.35),
-        inset 0 1px 0 rgba(255, 255, 255, 0.34),
-        inset 0 -1px 0 rgba(30, 27, 75, 0.4);
-}
-.meal-add-pill:focus-visible {
-    box-shadow:
-        0 16px 32px -12px rgba(109, 40, 217, 0.72),
-        0 6px 14px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1px 0 rgba(255, 255, 255, 0.42),
-        0 0 0 3px rgba(167, 139, 250, 0.5);
-}
-.meal-add-pill:disabled,
-.meal-add-pill[disabled],
-.dark .meal-add-pill:disabled,
-.dark .meal-add-pill[disabled] {
-    color: rgba(250, 245, 255, 0.72);
-    background: linear-gradient(135deg, rgba(139, 92, 246, 0.5) 0%, rgba(109, 40, 217, 0.45) 60%, rgba(76, 29, 149, 0.42) 100%);
-    box-shadow: none;
+    margin-top: 6px;
+    padding-top: 8px;
 }
 
 /* ============================================================================
@@ -28059,30 +27823,42 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .dark .new-meal__backdrop {
     background: rgba(0, 0, 0, 0.64);
 }
+.drum-sheet.new-meal-sheet {
+    top: var(--new-meal-vv-top, 0px);
+    bottom: auto;
+    height: var(--new-meal-vv-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+}
 .new-meal-panel {
     width: 100%;
+    max-width: 100vw;
     max-height: 92dvh;
+    max-height: min(92dvh, var(--new-meal-vv-height, 92dvh));
     overflow: hidden;
     border-radius: 28px 28px 0 0;
     background: linear-gradient(170deg, #ffffff, #f7f7fa);
     color: #18181b;
-    border: 1px solid rgba(24, 24, 27, 0.10);
-    border-bottom: 0;
+    border: 0;
     box-shadow: 0 -24px 60px -24px rgba(24, 24, 27, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 .dark .new-meal-panel {
     background: linear-gradient(175deg, rgba(32, 32, 36, 0.98), rgba(17, 17, 20, 0.99));
     color: #fafafa;
-    border-color: rgba(255, 255, 255, 0.10);
     box-shadow: 0 -24px 70px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .new-meal__body {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 13px;
+    width: 100%;
+    max-width: 100%;
     max-height: 92dvh;
+    max-height: min(92dvh, var(--new-meal-vv-height, 92dvh));
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
+    box-sizing: border-box;
     padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .new-meal__handle {
@@ -28125,15 +27901,14 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     width: 34px;
     height: 34px;
     flex-shrink: 0;
-    border-radius: 12px;
-    border: 1px solid rgba(24, 24, 27, 0.10);
-    background: rgba(24, 24, 27, 0.05);
+    border: 0;
+    border-radius: 999px;
+    background: rgba(24, 24, 27, 0.055);
     color: #52525b;
     transition: background 0.15s ease, color 0.15s ease;
 }
 .dark .new-meal__close {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.07);
     color: #d4d4d8;
 }
 .new-meal__close:hover {
@@ -28151,11 +27926,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     aspect-ratio: 4 / 3;
     border-radius: 18px;
     background: #18181b;
-    border: 1px solid rgba(24, 24, 27, 0.10);
+    border: 0;
     box-shadow: 0 12px 28px -18px rgba(24, 24, 27, 0.45);
 }
 .dark .new-meal__preview {
-    border-color: rgba(255, 255, 255, 0.10);
     box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.8);
 }
 .new-meal__preview img {
@@ -28191,36 +27965,34 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .new-meal__sources {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 8px;
 }
 .new-meal__source {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 10px 11px;
     border-radius: 16px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: #ffffff;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #18181b;
     text-align: left;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -8px rgba(24, 24, 27, 0.18);
-    transition: border-color 0.15s ease, box-shadow 0.18s ease, transform 0.12s ease, background-color 0.15s ease;
+    box-shadow: none;
+    transition: transform 0.12s ease, background-color 0.15s ease;
     -webkit-tap-highlight-color: transparent;
 }
 .dark .new-meal__source {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.045);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.06);
 }
 .new-meal__source:hover {
-    border-color: rgba(139, 92, 246, 0.55);
-    box-shadow: 0 8px 18px -12px rgba(124, 58, 237, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    background: rgba(139, 92, 246, 0.11);
 }
 .dark .new-meal__source:hover {
-    border-color: rgba(167, 139, 250, 0.5);
-    box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    background: rgba(139, 92, 246, 0.18);
 }
 .new-meal__source:active {
     transform: scale(0.985);
@@ -28228,10 +28000,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .new-meal__source-icon {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     flex-shrink: 0;
-    border-radius: 12px;
+    border-radius: 11px;
     background: rgba(139, 92, 246, 0.12);
     color: #6d28d9;
 }
@@ -28250,7 +28022,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     min-width: 0;
 }
 .new-meal__source-title {
-    font-size: 13px;
+    font-size: clamp(11.5px, 3.5vw, 13px);
     font-weight: 700;
     line-height: 1.2;
     color: #18181b;
@@ -28260,7 +28032,7 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     color: #f4f4f5;
 }
 .new-meal__source-sub {
-    font-size: 10px;
+    font-size: clamp(9px, 2.8vw, 10px);
     line-height: 1.25;
     color: #71717a;
     white-space: nowrap;
@@ -28297,27 +28069,28 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     gap: 6px;
 }
 .new-meal-type-chip {
-    min-height: 42px;
-    padding: 0 5px;
-    border-radius: 14px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: rgba(24, 24, 27, 0.04);
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 4px;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #52525b;
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: clamp(10.5px, 3.4vw, 11.5px);
+    box-sizing: border-box;
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
     -webkit-tap-highlight-color: transparent;
 }
 .dark .new-meal-type-chip {
-    border-color: rgba(255, 255, 255, 0.10);
-    background: rgba(255, 255, 255, 0.045);
+    background: rgba(255, 255, 255, 0.06);
     color: #a1a1aa;
 }
 .new-meal-type-chip:hover {
-    border-color: rgba(139, 92, 246, 0.5);
+    background: rgba(139, 92, 246, 0.11);
     color: #5b21b6;
 }
 .dark .new-meal-type-chip:hover {
@@ -28328,45 +28101,101 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .new-meal-type-chip.active,
 .dark .new-meal-type-chip.active {
-    border-color: rgba(139, 92, 246, 0.72);
     background: rgba(139, 92, 246, 0.16);
     color: #5b21b6;
-    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    box-shadow: none;
 }
 .dark .new-meal-type-chip.active {
-    border-color: rgba(167, 139, 250, 0.68);
-    background: rgba(139, 92, 246, 0.22);
+    background: rgba(139, 92, 246, 0.24);
     color: #ede9fe;
-    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .new-meal__input {
+    display: block;
+    box-sizing: border-box;
     width: 100%;
+    max-width: 100%;
     min-width: 0;
-    border-radius: 14px;
-    border: 1px solid rgba(24, 24, 27, 0.12);
-    background: #ffffff;
+    border-radius: 16px;
+    border: 0;
+    background: rgba(24, 24, 27, 0.05);
     color: #18181b;
     font-family: inherit;
-    font-size: 15px;
-    box-shadow: inset 0 1px 2px rgba(24, 24, 27, 0.04);
-    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    /* 16px keeps iOS Safari from auto-zooming the page on focus. */
+    font-size: 16px;
+    box-shadow: none;
+    transition: box-shadow 0.15s ease, background-color 0.15s ease;
 }
 .dark .new-meal__input {
-    background: rgba(255, 255, 255, 0.045);
-    border-color: rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.06);
     color: #fafafa;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.new-meal__date-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+}
+.new-meal__date-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    transform: translateY(-50%);
+    color: #7c3aed;
+    pointer-events: none;
+}
+.dark .new-meal__date-icon {
+    color: #c4b5fd;
+}
+.new-meal__date-icon svg {
+    width: 18px;
+    height: 18px;
 }
 .new-meal__date {
-    display: block;
+    position: relative;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: 48px;
-    padding: 0 14px;
-    text-align: center;
+    padding: 0 14px 0 40px;
+    text-align: left;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    color-scheme: light;
+}
+.dark .new-meal__date {
+    color-scheme: dark;
+}
+.new-meal__date::-webkit-date-and-time-value {
+    text-align: left;
+    justify-content: flex-start;
+    margin: 0;
+}
+.new-meal__date::-webkit-datetime-edit {
+    display: inline-flex;
+    justify-content: flex-start;
+    width: 100%;
+    padding: 0;
+}
+.new-meal__date::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
 }
 .new-meal__textarea {
-    min-height: 78px;
-    padding: 12px 14px;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-height: 76px;
+    padding: 11px 14px;
     line-height: 1.4;
     resize: vertical;
 }
@@ -28375,18 +28204,16 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .new-meal__input:focus {
     outline: none;
-    border-color: #8b5cf6;
-    background: #ffffff;
-    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+    background: rgba(24, 24, 27, 0.07);
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.34);
 }
 .dark .new-meal__input:focus {
-    border-color: #a78bfa;
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.34);
 }
 .new-meal__hint {
-    margin: 7px 2px 0;
-    font-size: 10.5px;
+    margin: 6px 2px 0;
+    font-size: 11px;
     line-height: 1.4;
     color: #71717a;
 }
@@ -28398,8 +28225,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     align-items: center;
     justify-content: center;
     gap: 8px;
+    box-sizing: border-box;
     width: 100%;
-    min-height: 54px;
+    max-width: 100%;
+    min-height: 52px;
     margin-top: 2px;
     padding: 0 20px;
     border: 0;
@@ -28440,14 +28269,14 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     cursor: not-allowed;
     color: rgba(76, 29, 149, 0.55);
     background: rgba(139, 92, 246, 0.10);
-    box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.14);
+    box-shadow: none;
     transform: none;
     filter: none;
 }
 .dark .new-meal__submit:disabled {
     color: rgba(196, 181, 253, 0.55);
-    background: rgba(139, 92, 246, 0.12);
-    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.12);
+    background: rgba(139, 92, 246, 0.14);
+    box-shadow: none;
 }
 .new-meal__submit:focus-visible,
 .new-meal-type-chip:focus-visible,
@@ -29084,11 +28913,11 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--meal-text, #27272a);
+    color: var(--nut-summary-text);
 }
 .day-completeness__noted-text {
     font-size: 11px;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--nut-summary-muted);
 }
 .day-completeness__actions {
     display: flex;
@@ -29129,57 +28958,50 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 #nut-habits-section:empty {
     display: none;
 }
+/* The habits card sits on the page/carousel, not inside .meal-card, so it
+   cannot borrow that card's scoped --meal-* tokens: the fallbacks turned its
+   text near-black in dark mode. It owns a small token pair here instead. */
 .nut-habits {
-    border-radius: 1rem;
-    padding: 12px 13px;
+    --habits-text: #18181b;
+    --habits-text-muted: #71717a;
+    --habits-border: rgba(24, 24, 27, 0.10);
+    --habits-surface-soft: rgba(24, 24, 27, 0.04);
     display: flex;
     flex-direction: column;
     gap: 10px;
     margin-bottom: 6px;
+    color: var(--habits-text);
+}
+.dark .nut-habits {
+    --habits-text: #fafafa;
+    --habits-text-muted: #a1a1aa;
+    --habits-border: rgba(255, 255, 255, 0.12);
+    --habits-surface-soft: rgba(255, 255, 255, 0.06);
 }
 .nut-habits__insight {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid rgba(113, 113, 122, 0.14);
+    gap: 8px;
 }
-.nut-habits__insight:last-child,
-.nut-habits__profile:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-}
-.nut-habits__eyebrow {
+.nut-habits__profile-title {
     margin: 0;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--meal-text-muted, #71717a);
-}
-.nut-habits__insight--positive .nut-habits__eyebrow {
-    color: #4d7c0f;
-}
-.dark .nut-habits__insight--positive .nut-habits__eyebrow {
-    color: #a3e635;
-}
-.nut-habits__insight--corrective .nut-habits__eyebrow {
-    color: #b45309;
-}
-.dark .nut-habits__insight--corrective .nut-habits__eyebrow {
-    color: #fbbf24;
+    color: var(--habits-text-muted);
 }
 .nut-habits__text {
     margin: 0;
     font-size: 13px;
     line-height: 1.45;
-    color: var(--meal-text, #18181b);
+    color: var(--habits-text);
 }
 .nut-habits__swap {
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #52525b);
+    color: var(--habits-text-muted);
 }
 .nut-habits__actions {
     display: flex;
@@ -29189,9 +29011,9 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .nut-habits__btn {
     appearance: none;
-    border: 1px solid rgba(113, 113, 122, 0.25);
-    background: rgba(255, 255, 255, 0.7);
-    color: inherit;
+    border: 1px solid rgba(24, 24, 27, 0.16);
+    background: rgba(255, 255, 255, 0.72);
+    color: #27272a;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
@@ -29200,8 +29022,8 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     cursor: pointer;
 }
 .nut-habits__btn--primary {
-    background: #65a30d;
-    border-color: #65a30d;
+    background: #4d7c0f;
+    border-color: #4d7c0f;
     color: #fff;
 }
 .nut-habits__btn:disabled {
@@ -29210,34 +29032,18 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 }
 .dark .nut-habits__btn {
     background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e4e4e7;
 }
 .dark .nut-habits__btn--primary {
-    background: #4d7c0f;
-    border-color: #4d7c0f;
-    color: #fff;
+    background: #a3e635;
+    border-color: #a3e635;
+    color: #1a2e05;
 }
 .nut-habits__profile {
     display: flex;
     flex-direction: column;
     gap: 7px;
-}
-.nut-habits__profile-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-.nut-habits__clear {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--meal-text-muted, #71717a);
-    font-size: 11px;
-    font-weight: 500;
-    text-decoration: underline;
-    padding: 2px 0;
-    cursor: pointer;
 }
 .nut-habits__chips {
     display: flex;
@@ -29249,31 +29055,26 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     align-items: center;
     padding: 4px 8px;
     border-radius: 999px;
-    background: rgba(113, 113, 122, 0.10);
+    background: var(--habits-surface-soft);
     font-size: 11px;
     line-height: 1.25;
-    color: var(--meal-text, #27272a);
+    color: var(--habits-text);
 }
 .nut-habits__note {
     margin: 0;
     font-size: 11px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
 }
 
 /* ===== Habits slide inside the meal carousel ===== */
 .nut-habits-slot {
-    width: min(90vw, 360px);
+    width: var(--nutrition-tile-width);
     align-self: flex-start;
     display: flex;
     flex-direction: column;
     touch-action: pan-x pan-y !important;
     -webkit-overflow-scrolling: touch;
-}
-@media (min-width: 640px) {
-    .nut-habits-slot {
-        width: 400px;
-    }
 }
 .nut-habits.glass {
     display: flex;
@@ -29294,33 +29095,71 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--nut-summary-title, var(--meal-text-muted, #71717a));
+    color: var(--nut-summary-title);
 }
-.nut-habits__insight {
+/* Advice lives directly in the card: no nested frames or extra labels. */
+.nut-habits__reaction {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--habits-text-muted);
+}
+.nut-habits__stub {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.nut-habits__stub-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.12);
+    color: #b45309;
+}
+.dark .nut-habits__stub-icon {
+    background: rgba(251, 191, 36, 0.10);
+    color: #fbbf24;
+}
+.nut-habits__stub-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.nut-habits__stub-copy {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 11px;
-    border-radius: 0.9rem;
-    border: 1px solid transparent;
-    background: transparent;
-    border-bottom: none;
+    gap: 3px;
+    min-width: 0;
 }
-.nut-habits__insight--corrective {
-    background: rgba(251, 191, 36, 0.10);
-    border-color: rgba(251, 191, 36, 0.25);
+.nut-habits__stub-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--habits-text);
 }
-.dark .nut-habits__insight--corrective {
-    background: rgba(251, 191, 36, 0.08);
-    border-color: rgba(251, 191, 36, 0.22);
+.nut-habits__stub-text {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--habits-text-muted);
 }
-.nut-habits__insight--positive {
-    background: rgba(132, 204, 22, 0.10);
-    border-color: rgba(132, 204, 22, 0.25);
+.nut-habits__stub--loading .nut-habits__stub-icon {
+    animation: nut-habits-pulse 1.8s ease-in-out infinite;
 }
-.dark .nut-habits__insight--positive {
-    background: rgba(163, 230, 53, 0.08);
-    border-color: rgba(163, 230, 53, 0.22);
+@keyframes nut-habits-pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+}
+.nut-habits__next {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--habits-text-muted);
 }
 .nut-habits__profile {
     display: flex;
@@ -29335,10 +29174,10 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     gap: 6px;
     margin: 0;
     padding-top: 9px;
-    border-top: 1px solid rgba(113, 113, 122, 0.16);
+    border-top: 1px solid var(--habits-border);
     font-size: 11px;
     line-height: 1.4;
-    color: var(--meal-text-muted, #71717a);
+    color: var(--habits-text-muted);
 }
 .nut-habits__note-icon {
     width: 14px;

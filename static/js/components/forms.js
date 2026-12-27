@@ -168,7 +168,7 @@ export const formComponents = {
         ];
 
         return `
-            <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto">
+            <div class="drum-sheet new-meal-sheet fixed inset-0 z-50 pointer-events-auto">
                 <div class="drum-sheet-backdrop absolute inset-0 new-meal__backdrop" data-action="close-new-meal-modal"></div>
                 <div class="drum-sheet-panel new-meal-panel absolute bottom-0 left-0 right-0 flex flex-col" role="dialog" aria-modal="true" aria-labelledby="new-meal-title">
                     <div class="new-meal__body">
@@ -230,8 +230,13 @@ export const formComponents = {
 
                         <div>
                             <label for="new-meal-date" class="new-meal__label">Дата приёма пищи</label>
-                            <input type="date" id="new-meal-date" value="${escapeHtml(selectedDate || todayISO)}" max="${escapeHtml(todayISO)}"
-                                   class="new-meal__input new-meal__date"/>
+                            <div class="new-meal__date-wrap">
+                                <span class="new-meal__date-icon" aria-hidden="true">
+                                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path stroke-linecap="round" d="M8 3.5v3M16 3.5v3M3.5 10h17"/></svg>
+                                </span>
+                                <input type="date" id="new-meal-date" value="${escapeHtml(selectedDate || todayISO)}" max="${escapeHtml(todayISO)}"
+                                       class="new-meal__input new-meal__date"/>
+                            </div>
                             <p class="new-meal__hint">Добавить можно только с фото — так ИИ посчитает КБЖУ.</p>
                         </div>
 

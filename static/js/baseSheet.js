@@ -280,6 +280,8 @@ export class BaseSheet {
             this._removeImageHandler = null;
             this._photoInputHandler = null;
             this._submitHandler = null;
+            this._syncViewport = null;
+            this._notesFocusHandler = null;
         }
 
         getHtml() {
@@ -359,6 +361,43 @@ export class BaseSheet {
                 };
             }
 
+            // Keep the sheet inside the visible viewport when the mobile
+            // keyboard opens: visualViewport shrinks while the layout viewport
+            // (and dvh) on iOS stays full height, so a fixed bottom sheet would
+            // otherwise slide under the keyboard and shift the focused field.
+            if (window.visualViewport) {
+                this._syncViewport = () => {
+                    if (!this.modalEl || !window.visualViewport) return;
+                    const viewport = window.visualViewport;
+                    this.modalEl.style.setProperty(
+                        '--new-meal-vv-top',
+                        `${Math.max(0, Math.round(viewport.offsetTop))}px`
+                    );
+                    this.modalEl.style.setProperty(
+                        '--new-meal-vv-height',
+                        `${Math.round(viewport.height)}px`
+                    );
+                };
+                window.visualViewport.addEventListener('resize', this._syncViewport);
+                window.visualViewport.addEventListener('scroll', this._syncViewport);
+                this._syncViewport();
+            }
+
+            // Textarea font size is 16px (no iOS zoom); after the keyboard
+            // finishes animating, bring the focused comment field into view
+            // inside the sheet's own scroll container.
+            const notesInput = modalEl.querySelector('#new-meal-notes');
+            if (notesInput) {
+                this._notesFocusHandler = () => {
+                    window.setTimeout(() => {
+                        if (!this.modalEl) return;
+                        this._syncViewport?.();
+                        notesInput.scrollIntoView({ block: 'nearest' });
+                    }, 260);
+                };
+                notesInput.addEventListener('focus', this._notesFocusHandler);
+            }
+
             // Submit button
             this._submitHandler = () => {
                 this.handleSubmit();
@@ -394,6 +433,17 @@ export class BaseSheet {
             if (this._submitHandler) {
                 modalEl?.querySelector('[data-action="submit-new-meal"]')?.removeEventListener('click', this._submitHandler);
                 this._submitHandler = null;
+            }
+
+            if (this._syncViewport && window.visualViewport) {
+                window.visualViewport.removeEventListener('resize', this._syncViewport);
+                window.visualViewport.removeEventListener('scroll', this._syncViewport);
+                this._syncViewport = null;
+            }
+            const notesInput = modalEl?.querySelector('#new-meal-notes');
+            if (notesInput && this._notesFocusHandler) {
+                notesInput.removeEventListener('focus', this._notesFocusHandler);
+                this._notesFocusHandler = null;
             }
         }
 

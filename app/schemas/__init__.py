@@ -894,6 +894,14 @@ class FoodHabitsResponse(BaseModel):
     enabled: bool = True
     habits: List[FoodHabitItem] = Field(default_factory=list)
     active_insight: Optional[HabitInsightResponse] = None
+    # The most recently resolved insight (acted / dismissed / snoozed / expired)
+    # so the habits card can stay on screen with the last advice and the
+    # user's reaction instead of vanishing after one tap.
+    last_insight: Optional[HabitInsightResponse] = None
+    # Earliest local date a new insight could be delivered under the global
+    # one-per-day / weekly limits. None when an insight is already active or
+    # there is no history to pace against.
+    next_insight_at: Optional[date] = None
     refresh_scheduled: bool = False
     completeness_week: Optional[Dict[str, Any]] = None
 
@@ -1049,6 +1057,11 @@ class DailySummaryResponse(BaseModel):
     attention: List[str] = Field(default_factory=list)
     risks: List[str] = Field(default_factory=list)
     next_step: Optional[str] = None
+    # Prompt contract the stored recap was written with, and whether it lags
+    # behind the current one. Outdated recaps may be regenerated once from the
+    # card even if they already carry the structured fields.
+    prompt_version: Optional[str] = None
+    prompt_outdated: bool = False
     totals: Optional[DailySummaryTotals] = None
     available: bool = False
     generated: bool = False

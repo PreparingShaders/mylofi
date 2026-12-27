@@ -521,99 +521,154 @@ export const mealComponents = {
     },
 
     /**
-     * One metric tile of the daily recap: a compact donut whose fill is the
-     * share of the day's target, with label, consumed value and target stacked
-     * in the middle. Four of them fit one row on a phone, matching the reference
-     * card layout without borrowing the dashboard's larger ring.
+     * The seven day metrics the "Подробнее" block renders, derived from the
+     * day's totals and the user's targets. The bars share one 0..125% scale so
+     * the norm tick sits at the same 80% mark in every row; an overflow simply
+     * crosses the tick. The same data also yields the status line ("5 из 7
+     * показателей"), so the verdict and the figures can never disagree.
      */
-    dailySummaryRing({ label, value, target, unit = '', tone = 'calories', format = (v) => Math.round(v).toLocaleString('ru-RU') }) {
-        const safeNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-        const consumed = safeNum(value);
-        const goal = safeNum(target);
-        const ratio = goal > 0 ? Math.max(0, Math.min(1, consumed / goal)) : 0;
-        const radius = 30;
-        const circumference = 2 * Math.PI * radius;
-        const offset = circumference * (1 - ratio);
-        const valueText = format(consumed);
-        const targetText = goal > 0 ? format(goal) : null;
-        const unitMarkup = unit ? `<span class="daily-summary__ring-unit"> ${escapeHtml(unit)}</span>` : '';
-        const targetMarkup = unit ? ` ${unit}` : '';
-        const aria = `${label}: ${valueText}${unit ? ` ${unit}` : ''}${targetText ? ` из ${targetText}${unit ? ` ${unit}` : ''}` : ''}`;
-        return `
-            <div class="daily-summary__ring daily-summary__ring--${tone}" role="img" aria-label="${escapeHtml(aria)}">
-                <svg viewBox="0 0 72 72" aria-hidden="true">
-                    <circle class="daily-summary__ring-track" cx="36" cy="36" r="${radius}" />
-                    <circle class="daily-summary__ring-arc" cx="36" cy="36" r="${radius}"
-                            stroke-dasharray="${circumference.toFixed(2)}"
-                            stroke-dashoffset="${offset.toFixed(2)}"
-                            transform="rotate(-90 36 36)" />
-                </svg>
-                <span class="daily-summary__ring-center">
-                    <span class="daily-summary__ring-label">${escapeHtml(label)}</span>
-                    <span class="daily-summary__ring-value">${escapeHtml(valueText)}${unitMarkup}</span>
-                    ${targetText ? `<span class="daily-summary__ring-target">из ${escapeHtml(targetText)}${escapeHtml(targetMarkup)}</span>` : ''}
-                </span>
-            </div>
-        `;
-    },
-
-    dailySummaryRings(totals, targets) {
-        if (!totals || !targets) return '';
-        const safeNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-        const num = (v) => Math.round(safeNum(v)).toLocaleString('ru-RU');
-        const ring = (label, value, target, unit, tone) =>
-            this.dailySummaryRing({ label, value, target, unit, tone, format: num });
-        const targetProtein = targets.target_protein ?? targets.target_protein_g;
-        const targetFat = targets.target_fat ?? targets.target_fat_g;
-        const targetCarbs = targets.target_carbs ?? targets.target_carbs_g;
-        return `
-            <div class="daily-summary__rings">
-                ${ring('Ккал', totals.calories, targets.target_calories, '', 'calories')}
-                ${ring('Белки', totals.protein_g, targetProtein, 'г', 'protein')}
-                ${ring('Жиры', totals.fat_g, targetFat, 'г', 'fat')}
-                ${ring('Углеводы', totals.carbs_g, targetCarbs, 'г', 'carbs')}
-            </div>
-        `;
-    },
-
-    dailySummaryCheckIcon(tone) {
-        const paths = {
-            good: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
-            warn: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
-            risk: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
-        };
-        return `<svg class="daily-summary__check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[tone] || paths.warn}</svg>`;
-    },
-
-    /**
-     * One flat checklist of what went well and where the miscalculation was:
-     * green check for strengths, orange warning for attention items, red
-     * warning for what directly fights the goal. Duplicates across lists are
-     * collapsed so the same flaw is not printed twice.
-     */
-    dailySummaryChecklist(strengths, attention, risks) {
-        const items = [
-            ...strengths.map((text) => ({ text, tone: 'good' })),
-            ...attention.map((text) => ({ text, tone: 'warn' })),
-            ...risks.map((text) => ({ text, tone: 'risk' })),
+    dailySummaryMetrics(totals, targets) {
+        if (!totals || !targets) return [];
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+        const fmt = (value) => Math.round(num(value)).toLocaleString('ru-RU');
+        const targetCalories = num(targets.target_calories);
+        const targetProtein = num(targets.target_protein ?? targets.target_protein_g);
+        const targetFat = num(targets.target_fat ?? targets.target_fat_g);
+        const targetCarbs = num(targets.target_carbs ?? targets.target_carbs_g);
+        if (!targetCalories && !targetProtein && !targetFat && !targetCarbs) return [];
+        const extra = this.extraNutrientTargets(targets);
+        const specs = [
+            { key: 'calories', label: 'Ккал', value: num(totals.calories), target: targetCalories, unit: '', kind: 'limit' },
+            { key: 'protein', label: 'Белки', value: num(totals.protein_g), target: targetProtein, unit: 'г', kind: 'protein' },
+            { key: 'fat', label: 'Жиры', value: num(totals.fat_g), target: targetFat, unit: 'г', kind: 'limit' },
+            { key: 'carbs', label: 'Углеводы', value: num(totals.carbs_g), target: targetCarbs, unit: 'г', kind: 'limit' },
+            { key: 'fiber', label: 'Клетчатка', value: num(totals.fiber_g), target: num(extra.fiber), unit: 'г', kind: 'fiber' },
+            { key: 'sugar', label: 'Сахар', value: num(totals.sugar_g), target: num(extra.sugar), unit: 'г', kind: 'limit' },
+            { key: 'sodium', label: 'Натрий', value: num(totals.sodium_mg), target: num(extra.sodium), unit: 'мг', kind: 'limit' },
         ];
-        const seen = new Set();
-        const unique = items.filter((item) => {
-            const key = item.text.toLocaleLowerCase('ru-RU');
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
+
+        return specs.filter((spec) => spec.target > 0).map((spec) => {
+            const ratio = spec.value / spec.target;
+            const diffPct = Math.round((ratio - 1) * 100);
+            let deltaText = '0%';
+            if (diffPct > 0) deltaText = `+${diffPct}%`;
+            else if (diffPct < 0) deltaText = `−${Math.abs(diffPct)}%`;
+
+            let tone = 'neutral';
+            let inNorm = false;
+            let countsAsOver = false;
+            if (spec.kind === 'protein') {
+                // Protein over the target is always a plus, never an overage.
+                if (ratio > 1.001) {
+                    tone = 'good';
+                    inNorm = true;
+                } else {
+                    inNorm = ratio >= 0.85;
+                    tone = ratio < 0.7 ? 'warn' : 'neutral';
+                }
+            } else if (spec.kind === 'fiber') {
+                if (ratio >= 1) {
+                    tone = 'good';
+                    inNorm = true;
+                } else {
+                    inNorm = ratio >= 0.85;
+                    tone = ratio < 0.5 ? 'warn' : 'neutral';
+                }
+            } else if (ratio > 1.001) {
+                tone = ratio >= 1.25 ? 'bad' : 'warn';
+                countsAsOver = true;
+            } else if (spec.key === 'calories' && ratio < 0.7) {
+                tone = 'warn';
+            } else {
+                inNorm = true;
+            }
+
+            // Each row carries its own honest scale: the track is the larger of
+            // fact and 110% of the target, so a 3x sodium overage puts the norm
+            // tick near the left edge instead of compressing every overflow into
+            // the same "just past the tick" look. The 10% headroom keeps the tick
+            // inside the track for near-target rows.
+            const scaleMax = Math.max(spec.value, spec.target * 1.1) || 1;
+            const fillPct = Math.max(0, Math.min(100, (spec.value / scaleMax) * 100));
+            const normPct = Math.max(0, Math.min(100, (spec.target / scaleMax) * 100));
+            const valueText = `${fmt(spec.value)}${spec.unit && spec.key !== 'sodium' ? ` ${spec.unit}` : ''}`;
+            const targetText = `из ${fmt(spec.target)}${spec.unit ? ` ${spec.unit}` : ''}`;
+            return {
+                ...spec,
+                ratio,
+                inNorm,
+                countsAsOver,
+                deltaText,
+                tone,
+                fillPct,
+                normPct,
+                valueText,
+                targetText,
+            };
         });
-        if (!unique.length) return '';
+    },
+
+    /** One-line verdict above the summary: how many of the metrics are off. */
+    dailySummaryStatus(metrics = []) {
+        const list = Array.isArray(metrics) ? metrics : [];
+        const total = list.length;
+        if (!total) return null;
+        const over = list.filter((metric) => metric.countsAsOver).length;
+        const notNorm = list.filter((metric) => !metric.inNorm).length;
+        const countWord = total % 10 === 1 && total % 100 !== 11 ? 'показателя' : 'показателей';
+        if (over > 0) {
+            return { tone: 'low', label: 'Выше нормы', meta: `${over} из ${total} ${countWord}` };
+        }
+        if (notNorm > 0) {
+            return { tone: 'warn', label: 'Недобор', meta: `${notNorm} из ${total} ${countWord}` };
+        }
+        return { tone: 'good', label: 'В рамках цели', meta: total > 1 ? `все ${total} в норме` : 'в норме' };
+    },
+
+    dailySummaryStatusIcon(tone) {
+        const path = tone === 'good'
+            ? '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>'
+            : '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>';
+        return `<svg class="daily-summary__status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+    },
+
+    dailySummaryMetricRow(metric) {
+        const overWidth = metric.countsAsOver
+            ? Math.max(0, metric.fillPct - metric.normPct)
+            : 0;
+        const overMarkup = overWidth > 0.05
+            ? `<span class="daily-summary__metric-over" style="left: ${metric.normPct.toFixed(1)}%; width: ${overWidth.toFixed(1)}%"></span>`
+            : '';
+        const rowClass = `daily-summary__metric daily-summary__metric--${metric.key}${metric.countsAsOver ? ' daily-summary__metric--over' : ''}`;
         return `
-            <ul class="daily-summary__checklist">
-                ${unique.map((item) => `
-                    <li class="daily-summary__check daily-summary__check--${item.tone}">
-                        ${this.dailySummaryCheckIcon(item.tone)}
-                        <span class="daily-summary__check-text">${escapeHtml(item.text)}</span>
-                    </li>`).join('')}
-            </ul>
-        `;
+            <div class="${rowClass}">
+                <span class="daily-summary__metric-label">${escapeHtml(metric.label)}</span>
+                <span class="daily-summary__metric-bar" aria-hidden="true">
+                    <span class="daily-summary__metric-fill" style="width: ${metric.fillPct.toFixed(1)}%"></span>
+                    ${overMarkup}
+                    <span class="daily-summary__metric-norm" style="left: ${metric.normPct.toFixed(1)}%"></span>
+                </span>
+                <span class="daily-summary__metric-value"><b>${escapeHtml(metric.valueText)}</b> <span>${escapeHtml(metric.targetText)}</span></span>
+                <span class="daily-summary__metric-delta daily-summary__metric-delta--${metric.tone}">${escapeHtml(metric.deltaText)}</span>
+            </div>`;
+    },
+
+    dailySummaryMore(metrics = []) {
+        const list = Array.isArray(metrics) ? metrics : [];
+        if (!list.length) return '';
+        const rows = list.map((metric) => this.dailySummaryMetricRow(metric)).join('');
+        return `
+            <details class="daily-summary__more">
+                <summary class="daily-summary__more-btn">
+                    <span class="daily-summary__more-main">
+                        <svg class="daily-summary__more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+                        <span class="daily-summary__more-label daily-summary__more-more">Подробнее</span>
+                        <span class="daily-summary__more-label daily-summary__more-less">Свернуть</span>
+                    </span>
+                    <svg class="daily-summary__more-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <div class="daily-summary__metrics">${rows}</div>
+            </details>`;
     },
 
     /**
@@ -626,15 +681,15 @@ export const mealComponents = {
      * growing one once the upstream recovers.
      *
      * A recap the user can ask for carries its own trigger: a finished day
-     * without a recap offers the generation button, a stored recap a
-     * refresh glyph that re-reads the day (`force=true`). A day still being
-     * eaten never offers either.
+     * without a recap offers the generation button, a stored recap a refresh
+     * glyph that re-reads the day (`force=true`). A day still being eaten never
+     * offers either.
      *
-     * A recap written with the structured sections renders the reference layout:
-     * goal status, four day rings, a flat plus/mistake checklist, tomorrow's
-     * plan, and the full narrative breakdown (with fibre, sugar and sodium
-     * figures) folded behind one disclosure row. Older prose-only rows keep the
-     * previous layout: goal status and the paragraph in the open.
+     * The verdict itself is short: one status line, 1-3 sentences of prose and
+     * one "Совет на завтра". All seven metrics with their norm bars and
+     * overage/deficit percentages live behind the highlighted "Подробнее"
+     * button, so the default card reads in a couple of seconds while the full
+     * figures stay one tap away.
      *
      * `payload` is the /nutrition/daily-summary response. `dateLabel` names the
      * day ("3 окт"), `allowGenerate` is the controller's verdict that the day
@@ -648,38 +703,14 @@ export const mealComponents = {
         const text = typeof payload.summary_text === 'string' ? payload.summary_text.trim() : '';
         const score = Number(payload.overall_score);
         const hasScore = Number.isFinite(score) && score > 0;
-        // The server prints the score on its 1-10 scale; the ring shows the same
+        // The server prints the score on its 1-10 scale; the badge shows the same
         // figure with one decimal, so the card matches it rather than inventing a
         // second precision.
         const scoreText = hasScore ? score.toFixed(1) : null;
 
-        const phrases = (value) => (Array.isArray(value) ? value : [])
-            .filter((item) => typeof item === 'string' && item.trim())
-            .map((item) => item.trim());
-        const strengths = phrases(payload.strengths);
-        const attention = phrases(payload.attention);
-        const risks = phrases(payload.risks);
         const nextStep = typeof payload.next_step === 'string' ? payload.next_step.trim() : '';
-        const hasStructure = available && Boolean(
-            strengths.length || attention.length || risks.length || nextStep
-        );
-
-        const goalStatus = available ? this.dailySummaryGoal(payload.totals, targets) : null;
-        const ringsHtml = hasStructure ? this.dailySummaryRings(payload.totals, targets) : '';
-        const checklistHtml = hasStructure
-            ? this.dailySummaryChecklist(strengths, attention, risks)
-            : '';
-        const nextStepBlock = hasStructure && nextStep
-            ? `
-                <div class="daily-summary__next daily-summary__next--${goalStatus?.tone || 'neutral'}">
-                    ${this.mealAdviceIcon('neutral')}
-                    <div class="daily-summary__next-body">
-                        <span class="daily-summary__next-label">План на завтра</span>
-                        <p class="daily-summary__next-text">${escapeHtml(nextStep)}</p>
-                    </div>
-                </div>
-            `
-            : '';
+        const metrics = available ? this.dailySummaryMetrics(payload.totals, targets) : [];
+        const status = available ? this.dailySummaryStatus(metrics) : null;
 
         const head = `
             <div class="daily-summary__head flex items-center justify-between gap-2 min-w-0">
@@ -731,129 +762,35 @@ export const mealComponents = {
             `;
         }
 
-        // The narrative carries every figure (including fibre, sugar and sodium)
-        // and sits behind one quiet disclosure row once the card has a
-        // structured verdict. A recap written before the sections existed has
-        // nothing else to show, so its prose stays open.
-        const proseBlock = hasStructure
+        const statusBlock = status
             ? `
-                <details class="daily-summary__details">
-                    <summary class="daily-summary__details-toggle">
-                        <span>Подробный разбор от ИИ</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                    </summary>
-                    <p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>
-                </details>
-            `
-            : `<p class="daily-summary__text">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>`;
+                <div class="daily-summary__status daily-summary__status--${status.tone}">
+                    ${this.dailySummaryStatusIcon(status.tone)}
+                    <span class="daily-summary__status-label">${escapeHtml(status.label)}</span>
+                    ${status.meta ? `<span class="daily-summary__status-meta">· ${escapeHtml(status.meta)}</span>` : ''}
+                </div>`
+            : '';
+        const nextStepBlock = nextStep
+            ? `
+                <div class="daily-summary__next daily-summary__next--${status?.tone || 'neutral'}">
+                    ${this.mealAdviceIcon('neutral')}
+                    <div class="daily-summary__next-body">
+                        <span class="daily-summary__next-label">Совет на завтра</span>
+                        <p class="daily-summary__next-text">${escapeHtml(nextStep)}</p>
+                    </div>
+                </div>`
+            : '';
 
         return `
             <section class="daily-summary glass rounded-3xl" aria-label="Итог дня">
                 ${head}
                 <div class="daily-summary__content">
-                    ${goalStatus ? this.dailySummaryGoalRow(goalStatus) : ''}
-                    ${ringsHtml}
-                    ${checklistHtml}
+                    ${statusBlock}
+                    <p class="daily-summary__summary">${this.dailySummaryProse(text, { totals: payload.totals, targets })}</p>
                     ${nextStepBlock}
-                    ${proseBlock}
+                    ${this.dailySummaryMore(metrics)}
                 </div>
             </section>
-        `;
-    },
-
-    /**
-     * Day-level goal status for the recap: a day-specific reading of the same
-     * targets the meal cards use. Limits are checked first (calories, fat,
-     * carbs, sugar, sodium; protein is a plus and never an overage), then a
-     * calorie deficit deep enough to matter, then near-limit macros, and only
-     * then the in-target state. Returns null when the profile has no targets.
-     */
-    dailySummaryGoal(totals, targets) {
-        if (!totals || !targets) return null;
-        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
-        const fmt = (value) => Math.round(num(value)).toLocaleString('ru-RU');
-        const targetCalories = num(targets.target_calories);
-        const targetProtein = num(targets.target_protein ?? targets.target_protein_g);
-        const targetFat = num(targets.target_fat ?? targets.target_fat_g);
-        const targetCarbs = num(targets.target_carbs ?? targets.target_carbs_g);
-        if (!targetCalories && !targetProtein && !targetFat && !targetCarbs) return null;
-
-        const calories = num(totals.calories);
-        const extraLimits = this.extraNutrientTargets(targets);
-        const checks = [];
-        const addCheck = (label, limit, unit, value) => {
-            if (!limit || !Number.isFinite(value)) return;
-            checks.push({ label, limit, unit, value, ratio: value / limit });
-        };
-        addCheck('Калории', targetCalories, 'ккал', calories);
-        addCheck('Жиры', targetFat, 'г', num(totals.fat_g));
-        addCheck('Углеводы', targetCarbs, 'г', num(totals.carbs_g));
-        if (extraLimits.sugar) addCheck('Сахар', extraLimits.sugar, 'г', num(totals.sugar_g));
-        addCheck('Натрий', extraLimits.sodium, 'мг', num(totals.sodium_mg));
-
-        const worst = (list) => list.slice().sort((a, b) => b.ratio - a.ratio)[0];
-        const overList = checks
-            .filter((c) => c.ratio > 1)
-            .sort((a, b) => b.ratio - a.ratio);
-        if (overList.length) {
-            // The daily recap is the place for numbers: show the worst overrun
-            // with its exact figures (the compact meal card names the overages
-            // without repeating them).
-            const over = overList[0];
-            return {
-                tone: 'low',
-                label: 'Выше нормы',
-                detail: `${over.label.toLowerCase()} ${fmt(over.value)} из ${fmt(over.limit)} ${over.unit} (+${fmt(over.value - over.limit)} ${over.unit})`,
-            };
-        }
-
-        if (targetCalories > 0) {
-            const remaining = targetCalories - calories;
-            const ratio = calories / targetCalories;
-            if (ratio < 0.7) {
-                return {
-                    tone: 'warn',
-                    label: 'Глубокий дефицит',
-                    detail: `осталось ${fmt(Math.max(0, remaining))} ккал`,
-                };
-            }
-            if (ratio < 0.85) {
-                return {
-                    tone: 'warn',
-                    label: 'Умеренный дефицит',
-                    detail: `осталось ${fmt(Math.max(0, remaining))} ккал`,
-                };
-            }
-        }
-
-        const near = worst(checks.filter((c) => c.label !== 'Калории' && c.ratio >= 0.85));
-        if (near) {
-            return {
-                tone: 'warn',
-                label: 'Почти лимит',
-                detail: `${near.label.toLowerCase()} ${fmt(near.value)} из ${fmt(near.limit)} ${near.unit} · осталось ${fmt(Math.max(0, near.limit - near.value))} ${near.unit}`,
-            };
-        }
-
-        const remaining = [];
-        if (targetCalories) remaining.push(`${fmt(Math.max(0, targetCalories - calories))} ккал`);
-        if (targetProtein) remaining.push(`${fmt(Math.max(0, targetProtein - num(totals.protein_g)))} г белка`);
-        return {
-            tone: 'good',
-            label: 'В рамках цели',
-            detail: remaining.length ? `осталось ${remaining.join(' · ')}` : 'дневные лимиты не превышены',
-        };
-    },
-
-    /** One-line goal status on the recap, visually identical to the meal card's. */
-    dailySummaryGoalRow(status) {
-        if (!status) return '';
-        return `
-            <div class="daily-summary__goal daily-summary__goal--${status.tone}">
-                ${this.mealAdviceIcon(status.tone)}
-                <span class="daily-summary__goal-label">${escapeHtml(status.label)}</span>
-                <span class="daily-summary__goal-detail">${escapeHtml(status.detail)}</span>
-            </div>
         `;
     },
 
@@ -1396,8 +1333,12 @@ export const mealComponents = {
         return `
             <button type="button" data-action="open-add-meal-modal" aria-label="Добавить приём пищи"
                     class="meal-add-pill btn-press w-full cursor-pointer">
-                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"/></svg>
                 <span class="whitespace-nowrap">Добавить приём пищи</span>
+                <svg class="meal-add-pill__icon w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 8.4C11.2 7.3 9.8 6.9 8.6 7.4C6.4 8.2 4.9 10.2 4.9 12.6C4.9 16.4 7.4 19.7 10.2 20.3C11 20.5 11.8 20.2 12 19.6C12.2 20.2 13 20.5 13.8 20.3C16.6 19.7 19.1 16.4 19.1 12.6C19.1 10.2 17.6 8.2 15.4 7.4C14.2 6.9 12.8 7.3 12 8.4Z"/>
+                    <path d="M12 8.4C12 7.3 12.1 6.3 12.3 5.5"/>
+                    <path d="M12.4 5.7C12.9 4.1 14.6 3.2 16.3 3.6C15.9 5.2 14.5 6.3 12.9 6.2Z"/>
+                </svg>
             </button>
         `;
     },

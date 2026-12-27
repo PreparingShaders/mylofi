@@ -140,7 +140,7 @@ def test_daily_summary_carries_manner_and_keeps_its_length_rule():
     )
     assert ADDRESS_STYLES["ty"] in prompt
     assert RESPONSE_LENGTHS["detailed"] in prompt
-    assert "РОВНО 5-7 предложений" in prompt
+    assert "1-3 коротких предложения" in prompt
 
 
 def test_synergy_prompt_carries_manner():

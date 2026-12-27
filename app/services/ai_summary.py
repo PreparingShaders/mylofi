@@ -69,12 +69,12 @@ from app.services.nutrition_targets import reference_targets_for_user
 
 logger = logging.getLogger(__name__)
 
-# A recap is read, not studied: 3-6 sentences is one glance on the phone. The
-# upper bound is enforced by a clamp (a model that drifts into an essay is cut on
-# a sentence end); the lower one is a prompt rule only, because padding a recap
-# the model already wrote well is worse than a slightly short one.
-SUMMARY_MIN_SENTENCES = 5
-SUMMARY_MAX_SENTENCES = 7
+# A recap is read, not studied: 1-3 short sentences is one glance on the phone.
+# The upper bound is enforced by a clamp (a model that drifts into an essay is
+# cut on a sentence end); the lower one is a prompt rule only, because padding a
+# recap the model already wrote well is worse than a slightly short one.
+SUMMARY_MIN_SENTENCES = 1
+SUMMARY_MAX_SENTENCES = 3
 
 # Wall-clock budget for one recap. `run_text_cascade` bounds every individual
 # model call (40s per attempt) and this bounds the cascade as a whole: a single
@@ -99,10 +99,10 @@ MAX_USERS_PER_BATCH = 50
 
 REQUIRED_FIELDS = ["summary_text", "overall_score"]
 
-# Structured verdict sections. The model returns short phrases without digits:
-# the exact figures already live in `summary_text`, and a second copy inside a
-# bullet is one more place they could drift from the SQL sums. Lists are capped
-# so a chatty model cannot turn the card back into a wall of text.
+# Legacy structured sections: the short-recap prompt no longer asks for them,
+# but older rows still carry them in API responses and are normalised if a model
+# happens to return them. Lists stay capped so nothing can turn the payload into
+# a wall of text.
 STRUCTURED_FIELDS = ("strengths", "attention", "risks")
 MAX_STRUCTURED_ITEMS = 3
 MAX_RISK_ITEMS = 2
@@ -320,9 +320,9 @@ def build_daily_summary_prompt(
     :mod:`app.prompts.nutrition`, so the prompt is reviewable on its own.
 
     `totals` are the exact day sums the database produced (`load_day_totals`). They
-    are context for the judgement and the model is required to restate them as
-    digits in summary_text: the recap is prose plus a score, and every figure the
-    user sees is rendered from the same arithmetic outside the model.
+    are context for the judgement: the short recap names at most a couple of key
+    figures, while full numbers are rendered by the client from the same SQL sums
+    outside the model.
     """
     t_cal = targets.get("target_calories") if targets else None
     t_pro = targets.get("target_protein_g") if targets else None
@@ -625,8 +625,8 @@ def _validate_daily_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     result["summary_text"] = sanitized
     result["overall_score"] = normalise_score(result["overall_score"])
 
-    # Structured sections are optional: a stored recap written before they
-    # existed (or a model that skipped them) simply renders as prose.
+    # Structured sections are legacy: a stored recap written before the short
+    # format simply renders without them, and a model that skips them is fine.
     for field in STRUCTURED_FIELDS:
         limit = MAX_RISK_ITEMS if field == "risks" else MAX_STRUCTURED_ITEMS
         result[field] = _sanitize_phrases(result.get(field), limit)
@@ -880,6 +880,7 @@ def _summary_payload(
     older row answers with empty lists so the card can keep its prose layout.
     """
     details = _load_details(summary)
+    prompt_version = getattr(summary, "prompt_version", None) if summary is not None else None
     return {
         "date": target_date,
         "summary_text": summary.summary_text if summary else None,
@@ -889,6 +890,8 @@ def _summary_payload(
         "attention": _sanitize_phrases(details.get("attention")),
         "risks": _sanitize_phrases(details.get("risks"), MAX_RISK_ITEMS),
         "next_step": details.get("next_step") if isinstance(details.get("next_step"), str) else None,
+        "prompt_version": prompt_version,
+        "prompt_outdated": bool(summary is not None and prompt_version != DAILY_PROMPT_VERSION),
         "totals": totals,
         "available": available,
         "generated": generated,

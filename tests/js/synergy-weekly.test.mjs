@@ -169,6 +169,9 @@ test('new meal sheet keeps photo mandatory and adds a past-date field', () => {
     assert.match(html, /id="new-meal-date"/);
     assert.match(html, /value="2026-12-15"/);
     assert.match(html, /max="2026-12-24"/);
+    assert.match(html, /new-meal-sheet/);
+    assert.match(html, /new-meal__date-wrap/);
+    assert.match(html, /new-meal__date-icon/);
     assert.match(html, /только с фото/);
     assert.match(html, /id="new-meal-submit"[^>]*disabled/);
 });
