@@ -29137,8 +29137,6 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     --habits-text-muted: #71717a;
     --habits-border: rgba(24, 24, 27, 0.10);
     --habits-surface-soft: rgba(24, 24, 27, 0.04);
-    border-radius: 1rem;
-    padding: 12px 13px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -29154,34 +29152,15 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
 .nut-habits__insight {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--habits-border);
+    gap: 8px;
 }
-.nut-habits__insight:last-child,
-.nut-habits__profile:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-}
-.nut-habits__eyebrow {
+.nut-habits__profile-title {
     margin: 0;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--habits-text-muted);
-}
-.nut-habits__insight--positive .nut-habits__eyebrow {
-    color: #4d7c0f;
-}
-.dark .nut-habits__insight--positive .nut-habits__eyebrow {
-    color: #a3e635;
-}
-.nut-habits__insight--corrective .nut-habits__eyebrow {
-    color: #b45309;
-}
-.dark .nut-habits__insight--corrective .nut-habits__eyebrow {
-    color: #fbbf24;
 }
 .nut-habits__text {
     margin: 0;
@@ -29306,59 +29285,18 @@ button.progress-exercise:active { background: rgba(24, 24, 27, 0.04); }
     text-transform: uppercase;
     color: var(--nut-summary-title);
 }
-.nut-habits__insight {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 11px;
-    border-radius: 0.9rem;
-    border: 1px solid transparent;
-    background: transparent;
-    border-bottom: none;
-}
-.nut-habits__insight--corrective {
-    background: rgba(251, 191, 36, 0.10);
-    border-color: rgba(251, 191, 36, 0.25);
-}
-.dark .nut-habits__insight--corrective {
-    background: rgba(251, 191, 36, 0.08);
-    border-color: rgba(251, 191, 36, 0.22);
-}
-.nut-habits__insight--positive {
-    background: rgba(132, 204, 22, 0.10);
-    border-color: rgba(132, 204, 22, 0.25);
-}
-.dark .nut-habits__insight--positive {
-    background: rgba(163, 230, 53, 0.08);
-    border-color: rgba(163, 230, 53, 0.22);
-}
-/* Answered / expired advice: keep it readable as the last known advice but
-   make the neutral eyebrow win over the kind-coloured eyebrow above. */
-.nut-habits__insight--past .nut-habits__eyebrow,
-.dark .nut-habits__insight--past .nut-habits__eyebrow {
-    color: var(--habits-text-muted);
-}
+/* Advice lives directly in the card: no nested frames or extra labels. */
 .nut-habits__reaction {
-    margin: 2px 0 0;
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: var(--habits-surface-soft);
+    margin: 0;
     font-size: 11px;
-    font-weight: 600;
-    line-height: 1.25;
+    font-weight: 500;
+    line-height: 1.35;
     color: var(--habits-text-muted);
 }
 .nut-habits__stub {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 10px 11px;
-    border-radius: 0.9rem;
-    border: 1px dashed var(--habits-border);
-    background: var(--habits-surface-soft);
+    gap: 4px;
 }
 .nut-habits__stub-text {
     margin: 0;

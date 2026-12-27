@@ -210,7 +210,6 @@ export const habitsMethods = {
             const positive = insight.kind === 'positive';
             insightHtml = `
                 <div class="nut-habits__insight nut-habits__insight--${positive ? 'positive' : 'corrective'}" data-insight-id="${escapeHtml(insight.id)}" data-habit-state="active">
-                    <p class="nut-habits__eyebrow">${positive ? 'Твоя привычка' : 'Наблюдение'}</p>
                     <p class="nut-habits__text">${escapeHtml(insight.text || '')}</p>
                     ${insight.swap_text ? `<p class="nut-habits__swap">${escapeHtml(insight.swap_text)}</p>` : ''}
                     ${actions(insight)}
@@ -223,7 +222,6 @@ export const habitsMethods = {
                 : `Ты отметил: «${reactionLabel}»`;
             insightHtml = `
                 <div class="nut-habits__insight nut-habits__insight--${positive ? 'positive' : 'corrective'} nut-habits__insight--past" data-insight-id="${escapeHtml(lastInsight.id)}" data-habit-state="past">
-                    <p class="nut-habits__eyebrow">Последний совет</p>
                     <p class="nut-habits__text">${escapeHtml(lastInsight.text || '')}</p>
                     ${lastInsight.swap_text ? `<p class="nut-habits__swap">${escapeHtml(lastInsight.swap_text)}</p>` : ''}
                     <p class="nut-habits__reaction" data-habit-status="${escapeHtml(lastInsight.status || '')}">${escapeHtml(statusText)}</p>
@@ -232,10 +230,9 @@ export const habitsMethods = {
             const scheduled = data.refresh_scheduled === true;
             insightHtml = `
                 <div class="nut-habits__stub" data-habit-state="empty">
-                    <p class="nut-habits__eyebrow">${scheduled ? 'Подбираем совет' : 'Пока без совета'}</p>
                     <p class="nut-habits__stub-text">${scheduled
-                        ? 'Изучаем дневник — новый совет появится здесь совсем скоро.'
-                        : 'Записывай приёмы пищи: когда появится повторяющийся паттерн, здесь будет персональный совет.'}</p>
+                        ? 'Подбираем совет. Изучаем дневник — новый совет появится здесь совсем скоро.'
+                        : 'Пока без совета. Записывай приёмы пищи: когда появится повторяющийся паттерн, здесь будет персональный совет.'}</p>
                 </div>`;
         }
 
@@ -263,7 +260,7 @@ export const habitsMethods = {
             }).join('');
             profileHtml = `
                 <div class="nut-habits__profile">
-                    <p class="nut-habits__eyebrow">Твои частые продукты</p>
+                    <p class="nut-habits__profile-title">Твои частые продукты</p>
                     <div class="nut-habits__chips">${chips}</div>
                 </div>`;
         }

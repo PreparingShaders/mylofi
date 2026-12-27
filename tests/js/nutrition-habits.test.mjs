@@ -60,7 +60,8 @@ test('habits slide is built for the carousel with title, insight, profile and we
     assert.match(html, /^<div class="nut-habits-slot snap-center shrink-0">/);
     assert.match(html, /class="nut-habits glass rounded-3xl"/);
     assert.match(html, /Привычки/);
-    assert.match(html, /Наблюдение/);
+    assert.doesNotMatch(html, /Наблюдение/);
+    assert.doesNotMatch(html, /nut-habits__eyebrow/);
     assert.doesNotMatch(html, /<b>с колбасой<\/b>/); // model text is escaped
     assert.match(html, /&lt;b&gt;с колбасой&lt;\/b&gt;/);
     assert.match(html, /Можно попробовать похожий вариант\./);
@@ -131,7 +132,8 @@ test('after a reaction the card keeps the last advice, the chosen answer and the
     });
     const html = nutrition.buildHabitsSlot.call(nutrition);
     assert.match(html, /data-habit-state="past"/);
-    assert.match(html, /Последний совет/);
+    assert.doesNotMatch(html, /Последний совет/);
+    assert.doesNotMatch(html, /nut-habits__eyebrow/);
     assert.match(html, /Поздние перекусы были 5 раз/);
     assert.match(html, /Ты отметил: «Не полезно»/);
     assert.match(html, /data-habits-next/);
@@ -149,7 +151,7 @@ test('positive insight uses praise wording and no corrective-only labels', () =>
         },
     });
     const html = nutrition.buildHabitsSlot.call(nutrition);
-    assert.match(html, /Твоя привычка/);
+    assert.doesNotMatch(html, /Твоя привычка|Наблюдение|Последний совет/);
     assert.match(html, /nut-habits__insight--positive/);
     assert.match(html, />Полезно</);
     assert.match(html, />Не полезно</);
