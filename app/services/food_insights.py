@@ -39,6 +39,7 @@ from app.services.day_completeness import (
     load_day_stats,
     summarize_week_completeness,
 )
+from app.services.food_habits import ATTRIBUTE_TITLES, ATTRIBUTE_VALUE_LABELS
 from app.services.habit_events import record_habit_event
 
 logger = logging.getLogger(__name__)
@@ -52,18 +53,33 @@ MIN_HISTORY_SPAN_DAYS = 14
 POSITIVE_DINNER_DAYS = 3
 POSITIVE_FIBER_BREAKFAST_DAYS = 3
 POSITIVE_WHOLE_FOOD_MEALS = 5
+POSITIVE_WHOLE_FOOD_SHARE = 0.5
 POSITIVE_PROTEIN_DAYS = 5
 POSITIVE_PROTEIN_EVALUATED_DAYS = 5
 POSITIVE_LOGGING_STREAK = 5
 # Corrective thresholds
-CORRECTIVE_BREAKFAST_DAYS = 4
-CORRECTIVE_BREAKFAST_AVG_FAT_G = 20.0
-CORRECTIVE_BREAKFAST_OVER_SHARE = 0.5
+# A corrective "habit" must repeat across different days: several rows on one
+# evening (e.g. one pizza logged as four photos) are one occasion, not a
+# pattern. Every corrective detector enforces this day floor.
+CORRECTIVE_MIN_DAYS = 3
 CORRECTIVE_DEEP_FRIED_MEALS = 4
 CORRECTIVE_SUGARY_DRINKS = 4
 CORRECTIVE_LOW_PROTEIN_DINNERS = 4
-CORRECTIVE_FAT_SOURCE_OCCURRENCES = 3
-CORRECTIVE_FAT_SOURCE_SHARE = 0.30
+# A repeated dish/product is treated as the cause of a fat or calorie overage
+# only when the data shows a causal contrast:
+#   * it repeats across at least CORRECTIVE_MIN_DAYS complete days;
+#   * the day is over target on at least half of days with it, and clearly more
+#     often than on days without it (where overage is rare or absent);
+#   * on most of those days the dish's own contribution covers the excess, so
+#     without it the day would fit the target.
+# A product eaten on a light day, present on every day, or merely coinciding
+# with hard days must not be blamed. Nothing here names specific nutrients or
+# products: the detector only groups meals by dish_key and compares days.
+CORRECTIVE_WITHOUT_MIN_DAYS = 2
+CORRECTIVE_OVERAGE_MIN_RATE = 0.5
+CORRECTIVE_OVERAGE_MAX_WITHOUT_RATE = 0.25
+CORRECTIVE_OVERAGE_MIN_CONTRAST = 0.3
+CORRECTIVE_OVERAGE_COVER_RATE = 0.5
 CORRECTIVE_LATE_HEAVY_MEALS = 3
 LATE_HEAVY_HOUR = 21
 LATE_HEAVY_KCAL = 700.0
@@ -96,17 +112,24 @@ FORBIDDEN_PHRASES = (
     "сжигание жира",
     "исключи навсегда",
     "больше так не делай",
+    "случайность",
+    "заменим",
+    "попробуем заменить",
+    "мусорная еда",
 )
 
 _LEAN_PROTEIN = {"poultry", "fish", "lean_meat", "legumes", "dairy", "eggs"}
-_BREAKFAST_PROCESSED = {"processed_meat"}
+_MEAL_TYPE_LABELS = {
+    "breakfast": "завтрак",
+    "lunch": "обед",
+    "dinner": "ужин",
+    "snack": "перекус",
+}
 _DRINK_KEYWORDS = (
     "напиток", "кофе", "чай", "сок", "газиров", "кола", "лимонад", "компот",
     "морс", "смузи", "энергетик", "латте", "капучино", "раф",
 )
 _FIBER_BREAKFAST_KEYWORDS = ("ягод", "фрукт", "овсян", "каша", "яблок", "банан")
-_VEGETABLE_KEYWORDS = ("салат", "овощ", "брокколи", "капуст", "помидор", "огурец", "шпинат", "зелен")
-_PROTEIN_KEYWORDS = ("куриц", "курин", "индейк", "рыб", "творог", "яйц", "говядин", "телятин")
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +186,7 @@ def _meal_fact(meal: Meal, tz_offset_minutes: int) -> dict[str, Any]:
         "protein_g": float(meal.protein_g or 0.0),
         "fat_g": float(meal.fat_g or 0.0),
         "carbs_g": float(meal.carbs_g or 0.0),
+        "fiber_g": float(meal.fiber_g or 0.0),
         "sugar_g": float(meal.sugar_g or 0.0),
     }
 
@@ -185,6 +209,203 @@ def _top_dish_name(meals: list[dict[str, Any]]) -> str:
     if not counts:
         return ""
     return max(counts, key=lambda name: counts[name])
+
+
+def _most_common(values: list[Any]) -> Any:
+    counts: dict[Any, int] = {}
+    for value in values:
+        if value is None or isinstance(value, (dict, list)):
+            continue
+        counts[value] = counts.get(value, 0) + 1
+    if not counts:
+        return None
+    return max(counts, key=lambda key: counts[key])
+
+
+def _meal_profile(meals: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-serving facts about a repeated dish handed to the wording model.
+
+    The code deliberately does not label a product as good/bad or pick a
+    replacement product: it only reports the realised macros, the controlled
+    attributes and the meal slots, so the model can reason about the product
+    and invent a close alternative for this user's goal itself.
+    """
+    if not meals:
+        return {}
+    calories = int(round(mean(float(m.get("calories") or 0.0) for m in meals)))
+    protein = int(round(mean(float(m.get("protein_g") or 0.0) for m in meals)))
+    fat = int(round(mean(float(m.get("fat_g") or 0.0) for m in meals)))
+    carbs = int(round(mean(float(m.get("carbs_g") or 0.0) for m in meals)))
+    sugar_values = [float(m.get("sugar_g") or 0.0) for m in meals]
+    sugar = int(round(mean(sugar_values))) if any(value > 0 for value in sugar_values) else 0
+    fiber_values = [float(m.get("fiber_g") or 0.0) for m in meals]
+    fiber = int(round(mean(fiber_values))) if any(value > 0 for value in fiber_values) else 0
+    fat_share_pct = int(round(fat * 9 / calories * 100)) if calories > 0 else 0
+
+    attributes: dict[str, Any] = {}
+    attr_maps = [m.get("attrs") or {} for m in meals]
+    for bool_key in ("vegetables", "whole_grain", "processed"):
+        values = [a.get(bool_key) for a in attr_maps if isinstance(a.get(bool_key), bool)]
+        if values:
+            attributes[bool_key] = sum(1 for value in values if value) * 2 >= len(values)
+    for key in ("cooking", "hidden_fat", "sauce", "protein_source", "added_sugar"):
+        value = _most_common([a.get(key) for a in attr_maps])
+        if value is not None:
+            attributes[key] = value
+    fat_pct = _most_common(
+        [a.get("fat_pct") for a in attr_maps if isinstance(a.get("fat_pct"), (int, float))]
+    )
+    if isinstance(fat_pct, (int, float)):
+        attributes["fat_pct"] = fat_pct
+
+    meal_types = sorted({m.get("meal_type") for m in meals if m.get("meal_type")})
+    tags: list[str] = []
+    for meal in meals:
+        for tag in meal.get("tags") or []:
+            if tag not in tags:
+                tags.append(tag)
+    profile: dict[str, Any] = {
+        "calories": calories,
+        "protein_g": protein,
+        "fat_g": fat,
+        "carbs_g": carbs,
+        "fat_share_pct": fat_share_pct,
+        "attributes": attributes,
+        "meal_types": meal_types,
+    }
+    if sugar > 0:
+        profile["sugar_g"] = sugar
+    if fiber > 0:
+        profile["fiber_g"] = fiber
+    if tags:
+        profile["tags"] = tags[:8]
+    return profile
+
+
+def _format_profile_attributes(attrs: dict[str, Any]) -> str:
+    if not isinstance(attrs, dict):
+        return ""
+    parts: list[str] = []
+    if attrs.get("processed") is True:
+        parts.append("переработанный продукт")
+    if attrs.get("vegetables") is True:
+        parts.append("овощи")
+    if attrs.get("whole_grain") is True:
+        parts.append("цельные злаки")
+    for key in ("cooking", "hidden_fat", "sauce", "protein_source"):
+        value = attrs.get(key)
+        if not value or value == "none":
+            continue
+        label = ATTRIBUTE_VALUE_LABELS.get(key, {}).get(str(value), str(value))
+        title = ATTRIBUTE_TITLES.get(key, key).casefold()
+        parts.append(f"{title} — {label}")
+    sugar = attrs.get("added_sugar")
+    if sugar == "regular":
+        parts.append("много добавленного сахара")
+    elif sugar == "low":
+        parts.append("немного добавленного сахара")
+    fat_pct = attrs.get("fat_pct")
+    if isinstance(fat_pct, (int, float)) and fat_pct > 0:
+        value_text = int(fat_pct) if float(fat_pct).is_integer() else fat_pct
+        parts.append(f"жирность — {value_text}%")
+    return ", ".join(parts)
+
+
+def _format_profile_macros(profile: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if profile.get("calories") is not None:
+        parts.append(f"{profile['calories']} ккал")
+    if profile.get("fat_g") is not None:
+        fat_text = f"{profile['fat_g']} г жиров"
+        share = profile.get("fat_share_pct")
+        if isinstance(share, (int, float)) and share > 0:
+            fat_text += f" ({int(share)}% калорий)"
+        parts.append(fat_text)
+    if profile.get("protein_g") is not None:
+        parts.append(f"{profile['protein_g']} г белка")
+    if profile.get("carbs_g") is not None:
+        parts.append(f"{profile['carbs_g']} г углеводов")
+    if profile.get("sugar_g"):
+        parts.append(f"{profile['sugar_g']} г сахара")
+    if profile.get("fiber_g"):
+        parts.append(f"{profile['fiber_g']} г клетчатки")
+    return ", ".join(parts)
+
+
+def _profile_evidence_lines(profile: Any) -> list[str]:
+    if not isinstance(profile, dict) or not profile:
+        return []
+    lines: list[str] = []
+    macros = _format_profile_macros(profile)
+    if macros:
+        lines.append(f"Средняя порция: {macros}.")
+    attrs = _format_profile_attributes(profile.get("attributes") or {})
+    if attrs:
+        lines.append(f"Свойства блюда по данным анализа: {attrs}.")
+    meal_types = [
+        str(value) for value in (profile.get("meal_types") or []) if value in _MEAL_TYPE_LABELS
+    ]
+    if len(meal_types) == 1:
+        lines.append(f"Приём пищи: {_MEAL_TYPE_LABELS[meal_types[0]]}.")
+    elif meal_types:
+        labels = ", ".join(_MEAL_TYPE_LABELS[value] for value in meal_types)
+        lines.append(f"Приёмы пищи: {labels}.")
+    tags = [str(tag) for tag in (profile.get("tags") or []) if str(tag).strip()]
+    if tags:
+        lines.append(f"Теги блюда: {', '.join(tags)}.")
+    return lines
+
+
+_OVERAGE_METRIC_KEYS = {
+    "fat": ("fat_g", "жиры", "жира", "г"),
+    "calories": ("calories", "калории", "калорий", "ккал"),
+}
+
+
+def _overage_contrast(
+    item_days: set[date],
+    item_metric_by_day: dict[date, float],
+    full_days: list[date],
+    daily_stats: dict[date, dict[str, Any]],
+    target: float,
+    dimension: str,
+) -> dict[str, Any]:
+    """Compare overage on complete days with the item and without it.
+
+    ``cover_days`` counts days where the item's own contribution is at least
+    the excess over target: removing the item would bring that day back within
+    the limit. This is the causal part of the trigger - a dish that merely
+    happens to be eaten on hard days without covering the excess is not blamed.
+    """
+    metric_key = _OVERAGE_METRIC_KEYS[dimension][0]
+    full_set = set(full_days)
+    with_days = sorted(item_days & full_set)
+    without_days = sorted(full_set - item_days)
+
+    def day_metric(day: date) -> float:
+        return float((daily_stats.get(day) or {}).get(metric_key) or 0.0)
+
+    with_over = [day for day in with_days if day_metric(day) > float(target)]
+    without_over = [day for day in without_days if day_metric(day) > float(target)]
+    cover_days = sum(
+        1
+        for day in with_over
+        if float(item_metric_by_day.get(day) or 0.0) >= day_metric(day) - float(target)
+    )
+    item_total = sum(float(item_metric_by_day.get(day) or 0.0) for day in with_over)
+    with_sum = sum(day_metric(day) for day in with_over)
+    return {
+        "with_days": len(with_days),
+        "with_over_days": len(with_over),
+        "without_days": len(without_days),
+        "without_over_days": len(without_over),
+        "cover_days": cover_days,
+        "with_avg": int(round(mean(day_metric(day) for day in with_days))) if with_days else 0,
+        "without_avg": int(round(mean(day_metric(day) for day in without_days)))
+        if without_days
+        else 0,
+        "share_pct": int(round(item_total / with_sum * 100)) if with_sum > 0 else 0,
+    }
 
 
 def _numeric_numbers(value: Any, out: set[float]) -> None:
@@ -219,6 +440,31 @@ def _counts_as_number(number: float, allowed: set[float]) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _day_meets_kbju(bucket: dict[str, Any], targets: dict[str, Any]) -> bool:
+    """True when a complete day stays inside calories/fat and hits protein."""
+    if not bucket or int(bucket.get("meals_count") or 0) <= 0:
+        return False
+    if not isinstance(targets, dict):
+        return False
+    checked = False
+    target_calories = targets.get("target_calories")
+    if isinstance(target_calories, (int, float)) and target_calories > 0:
+        checked = True
+        if float(bucket.get("calories") or 0.0) > float(target_calories):
+            return False
+    target_protein = targets.get("target_protein_g")
+    if isinstance(target_protein, (int, float)) and target_protein > 0:
+        checked = True
+        if float(bucket.get("protein_g") or 0.0) < float(target_protein):
+            return False
+    target_fat = targets.get("target_fat_g")
+    if isinstance(target_fat, (int, float)) and target_fat > 0:
+        checked = True
+        if float(bucket.get("fat_g") or 0.0) > float(target_fat):
+            return False
+    return checked
+
+
 def _recent_full_days(
     daily_stats: dict[date, dict[str, Any]],
     excluded_days: set[date],
@@ -233,6 +479,120 @@ def _recent_full_days(
             days.append(cursor)
         cursor += timedelta(days=1)
     return days
+
+
+def _detect_overage_source(
+    *,
+    window_meals: list[dict[str, Any]],
+    daily_stats: dict[date, dict[str, Any]],
+    excluded_days: set[date],
+    targets: dict[str, Any],
+    window_start: date,
+    window_end: date,
+) -> Optional[dict[str, Any]]:
+    """Find a repeated dish that causally explains fat or calorie overage.
+
+    Groups meals by dish key and compares complete days with the dish against
+    complete days without it. Only the day-level data and the dish profile are
+    used; no nutrient attribute or product name is special-cased, so the same
+    trigger works for any repeated food.
+    """
+    full_days = _recent_full_days(daily_stats, excluded_days, window_start, window_end)
+    if len(full_days) < CORRECTIVE_MIN_DAYS + CORRECTIVE_WITHOUT_MIN_DAYS:
+        return None
+
+    target_fat = targets.get("target_fat_g") if isinstance(targets, dict) else None
+    target_calories = targets.get("target_calories") if isinstance(targets, dict) else None
+    dimensions: list[tuple[str, float]] = []
+    if isinstance(target_fat, (int, float)) and target_fat > 0:
+        dimensions.append(("fat", float(target_fat)))
+    if isinstance(target_calories, (int, float)) and target_calories > 0:
+        dimensions.append(("calories", float(target_calories)))
+    if not dimensions:
+        return None
+    full_set = set(full_days)
+
+    items: dict[str, dict[str, Any]] = {}
+    for meal in window_meals:
+        key = meal.get("dish_key") or (meal.get("dish_name") or "").casefold().strip()
+        if not key:
+            continue
+        slot = items.setdefault(key, {"meals": [], "days": set()})
+        slot["meals"].append(meal)
+        slot["days"].add(meal["day"])
+
+    best: Optional[tuple[float, dict[str, Any]]] = None
+    for key, item in items.items():
+        item_days: set[date] = item["days"]
+        evaluated_item_days = item_days & full_set
+        if len(evaluated_item_days) < CORRECTIVE_MIN_DAYS:
+            continue
+        item_meals = [meal for meal in item["meals"] if meal["day"] in evaluated_item_days]
+        dish_name = _top_dish_name(item_meals) or str(key)
+        profile = _meal_profile(item_meals)
+        for dimension, target in dimensions:
+            metric_key = _OVERAGE_METRIC_KEYS[dimension][0]
+            item_metric_by_day: dict[date, float] = {}
+            for meal in item_meals:
+                day = meal["day"]
+                item_metric_by_day[day] = item_metric_by_day.get(day, 0.0) + float(
+                    meal.get(metric_key) or 0.0
+                )
+            contrast = _overage_contrast(
+                item_days, item_metric_by_day, full_days, daily_stats, target, dimension
+            )
+            with_days = contrast["with_days"]
+            without_days = contrast["without_days"]
+            if with_days < CORRECTIVE_MIN_DAYS or without_days < CORRECTIVE_WITHOUT_MIN_DAYS:
+                continue
+            with_rate = contrast["with_over_days"] / with_days
+            without_rate = contrast["without_over_days"] / without_days
+            if with_rate < CORRECTIVE_OVERAGE_MIN_RATE:
+                continue
+            if without_rate > CORRECTIVE_OVERAGE_MAX_WITHOUT_RATE:
+                continue
+            if with_rate - without_rate < CORRECTIVE_OVERAGE_MIN_CONTRAST:
+                continue
+            if contrast["cover_days"] / with_days < CORRECTIVE_OVERAGE_COVER_RATE:
+                continue
+            # A side dish that merely shares the same days must not take the
+            # blame: the dish itself has to be a visible part of the day.
+            if contrast["share_pct"] < 20:
+                continue
+            evidence: dict[str, Any] = {
+                "occurrences": len(evaluated_item_days),
+                "days": len(evaluated_item_days),
+                "window_days": WINDOW_DAYS,
+                "meals_count": len(item_meals),
+                "dish_name": dish_name,
+                "dimension": dimension,
+                "target_value": int(round(target)),
+                "with_days": with_days,
+                "with_over_days": contrast["with_over_days"],
+                "without_days": without_days,
+                "without_over_days": contrast["without_over_days"],
+                "cover_days": contrast["cover_days"],
+                "share_pct": contrast["share_pct"],
+                "with_avg_value": contrast["with_avg"],
+                "without_avg_value": contrast["without_avg"],
+                "profile": profile,
+            }
+            impact = (
+                18.0
+                + contrast["with_over_days"] * 3.0
+                + with_rate * 8.0
+                + contrast["share_pct"] * 0.1
+                + float(profile.get("fat_g") or 0.0) * 0.1
+            )
+            candidate = {
+                "pattern_key": "dish_overage_source",
+                "kind": "corrective",
+                "impact": impact,
+                "evidence": evidence,
+            }
+            if best is None or impact > best[0]:
+                best = (impact, candidate)
+    return best[1] if best else None
 
 
 def detect_patterns(
@@ -342,10 +702,22 @@ def detect_patterns(
         meal
         for meal in window_meals
         if meal["attrs"].get("processed") is False
+        and meal["attrs"].get("cooking") != "deep_fried"
         and (meal["attrs"].get("vegetables") is True or meal["attrs"].get("whole_grain") is True)
     ]
     whole_food_days = {meal["day"] for meal in whole_food_meals}
-    if len(whole_food_meals) >= POSITIVE_WHOLE_FOOD_MEALS and len(whole_food_days) >= 3:
+    whole_food_share = len(whole_food_meals) / len(window_meals) if window_meals else 0.0
+    if (
+        len(whole_food_meals) >= POSITIVE_WHOLE_FOOD_MEALS
+        and len(whole_food_days) >= 3
+        and whole_food_share >= POSITIVE_WHOLE_FOOD_SHARE
+    ):
+        full_whole_days = sorted(whole_food_days - excluded_days)
+        balanced_days = sum(
+            1
+            for day in full_whole_days
+            if _day_meets_kbju(daily_stats.get(day) or {}, targets)
+        )
         candidates.append(
             {
                 "pattern_key": "whole_foods_week",
@@ -355,6 +727,10 @@ def detect_patterns(
                     "occurrences": len(whole_food_meals),
                     "days": len(whole_food_days),
                     "window_days": WINDOW_DAYS,
+                    "total_meals": len(window_meals),
+                    "share_pct": int(round(whole_food_share * 100)),
+                    "evaluated_days": len(full_whole_days),
+                    "balanced_days": balanced_days,
                 },
             }
         )
@@ -383,73 +759,23 @@ def detect_patterns(
         )
 
     # --- corrective patterns -------------------------------------------------
-    breakfasts = [meal for meal in window_meals if _is_breakfast(meal)]
-    processed_breakfasts = [
-        meal
-        for meal in breakfasts
-        if meal["attrs"].get("protein_source") in _BREAKFAST_PROCESSED
-        or meal["attrs"].get("hidden_fat") == "mayonnaise"
-        or meal["attrs"].get("sauce") == "mayonnaise"
-    ]
-    processed_days = {meal["day"] for meal in processed_breakfasts}
-    target_fat = targets.get("target_fat_g") if isinstance(targets, dict) else None
-    has_fat_target = isinstance(target_fat, (int, float)) and target_fat > 0
-    if len(processed_days) >= CORRECTIVE_BREAKFAST_DAYS and breakfasts:
-        avg_fat = mean(meal["fat_g"] for meal in processed_breakfasts)
-        full_pattern_days = sorted(processed_days - excluded_days)
-        over_days = 0
-        if has_fat_target:
-            over_days = sum(
-                1
-                for day in full_pattern_days
-                if float((daily_stats.get(day) or {}).get("fat_g") or 0.0) > float(target_fat)
-            )
-        over_share = (over_days / len(full_pattern_days)) if full_pattern_days else 0.0
-        if target_fat and avg_fat >= CORRECTIVE_BREAKFAST_AVG_FAT_G and over_share >= CORRECTIVE_BREAKFAST_OVER_SHARE:
-            top_name = _top_dish_name(processed_breakfasts)
-            avg_calories = int(round(mean(m["calories"] for m in processed_breakfasts)))
-            swap = {
-                "label": "индейка + цельнозерновой хлеб + йогуртовый соус",
-                "calories": 280,
-                "protein_g": 24,
-                "fat_g": 8,
-                "carbs_g": 30,
-                "delta_calories": int(round(280 - avg_calories)),
-                "delta_fat_g": int(round(8 - avg_fat)),
-                "delta_protein_g": int(round(24 - mean(m["protein_g"] for m in processed_breakfasts))),
-            }
-            candidates.append(
-                {
-                    "pattern_key": "breakfast_processed_meat",
-                    "kind": "corrective",
-                    "impact": 20.0 + over_days * 3.0 + avg_fat,
-                    "evidence": {
-                        "occurrences": len(processed_days),
-                        "days": len(processed_days),
-                        "window_days": WINDOW_DAYS,
-                        "total_breakfasts_days": len({m["day"] for m in breakfasts}),
-                        "avg_fat_g": int(round(avg_fat)),
-                        "avg_calories": avg_calories,
-                        "over_days": over_days,
-                        "evaluated_days": len(full_pattern_days),
-                        "target_fat_g": int(round(float(target_fat))),
-                        "dish_name": top_name,
-                        "swap": swap,
-                    },
-                }
-            )
+    overage_source = _detect_overage_source(
+        window_meals=window_meals,
+        daily_stats=daily_stats,
+        excluded_days=excluded_days,
+        targets=targets,
+        window_start=window_start,
+        window_end=window_end,
+    )
+    if overage_source is not None:
+        candidates.append(overage_source)
 
     deep_fried = [meal for meal in window_meals if meal["attrs"].get("cooking") == "deep_fried"]
     deep_fried_days = {meal["day"] for meal in deep_fried}
-    if len(deep_fried) >= CORRECTIVE_DEEP_FRIED_MEALS and len(deep_fried_days) >= 3:
+    if len(deep_fried) >= CORRECTIVE_DEEP_FRIED_MEALS and len(deep_fried_days) >= CORRECTIVE_MIN_DAYS:
         avg_kcal = mean(m["calories"] for m in deep_fried)
         avg_fat = mean(m["fat_g"] for m in deep_fried)
         top_name = _top_dish_name(deep_fried)
-        swap = {
-            "label": "то же блюдо в аэрогриле или духовке",
-            "delta_calories": -int(round(avg_kcal * 0.30)),
-            "delta_fat_g": -int(round(avg_fat * 0.55)),
-        }
         candidates.append(
             {
                 "pattern_key": "deep_fried_frequent",
@@ -462,7 +788,7 @@ def detect_patterns(
                     "avg_calories": int(round(avg_kcal)),
                     "avg_fat_g": int(round(avg_fat)),
                     "dish_name": top_name,
-                    "swap": swap,
+                    "profile": _meal_profile(deep_fried),
                 },
             }
         )
@@ -478,14 +804,12 @@ def detect_patterns(
         if any(word in haystack for word in _DRINK_KEYWORDS):
             sugary_drinks.append(meal)
     sugary_days = {meal["day"] for meal in sugary_drinks}
-    if len(sugary_drinks) >= CORRECTIVE_SUGARY_DRINKS:
+    if (
+        len(sugary_drinks) >= CORRECTIVE_SUGARY_DRINKS
+        and len(sugary_days) >= CORRECTIVE_MIN_DAYS
+    ):
         total_sugar = mean(m["sugar_g"] for m in sugary_drinks)
         top_name = _top_dish_name(sugary_drinks)
-        swap = {
-            "label": "вода, чай без сахара или кофе без сахара",
-            "delta_calories": -int(round(float(total_sugar) * 4)),
-            "delta_sugar_g": -int(round(float(total_sugar))),
-        }
         candidates.append(
             {
                 "pattern_key": "sugary_drinks",
@@ -497,97 +821,49 @@ def detect_patterns(
                     "window_days": WINDOW_DAYS,
                     "avg_sugar_g": int(round(float(total_sugar))),
                     "dish_name": top_name,
-                    "swap": swap,
+                    "profile": _meal_profile(sugary_drinks),
                 },
             }
         )
 
-    low_protein_dinners = [
-        meal for meal in window_meals if _is_dinner(meal) and meal["protein_g"] < LOW_PROTEIN_DINNER_G
-    ]
-    low_protein_days = {meal["day"] for meal in low_protein_dinners}
-    if len(low_protein_dinners) >= CORRECTIVE_LOW_PROTEIN_DINNERS:
-        top_name = _top_dish_name(low_protein_dinners)
-        swap = {
-            "label": "добавить порцию белка к ужину: куриная грудка, рыба, яйца или творог",
-            "delta_protein_g": 20,
-        }
+    # A dinner is the whole evening meal, not one photo row: several dishes
+    # logged at dinner on the same day add their protein together, and a day
+    # already marked as half-logged cannot be judged as "low protein".
+    dinner_by_day: dict[date, list[dict[str, Any]]] = {}
+    for meal in window_meals:
+        if _is_dinner(meal):
+            dinner_by_day.setdefault(meal["day"], []).append(meal)
+    low_protein_dinners_by_day = {
+        day: items
+        for day, items in dinner_by_day.items()
+        if day not in excluded_days
+        and sum(item["protein_g"] for item in items) < LOW_PROTEIN_DINNER_G
+    }
+    if len(low_protein_dinners_by_day) >= CORRECTIVE_LOW_PROTEIN_DINNERS:
+        day_dinners = sorted(low_protein_dinners_by_day.items())
+        low_protein_meals = [
+            item for _, items in day_dinners for item in items
+        ]
+        day_totals = [
+            sum(item["protein_g"] for item in items) for _, items in day_dinners
+        ]
+        top_name = _top_dish_name(low_protein_meals)
+        occurrences = len(day_dinners)
         candidates.append(
             {
                 "pattern_key": "low_protein_dinner",
                 "kind": "corrective",
-                "impact": 12.0 + len(low_protein_dinners) * 1.5,
+                "impact": 12.0 + occurrences * 1.5,
                 "evidence": {
-                    "occurrences": len(low_protein_dinners),
-                    "days": len(low_protein_days),
+                    "occurrences": occurrences,
+                    "days": occurrences,
                     "window_days": WINDOW_DAYS,
-                    "avg_protein_g": int(round(mean(m["protein_g"] for m in low_protein_dinners))),
+                    "avg_protein_g": int(round(mean(day_totals))),
                     "dish_name": top_name,
-                    "swap": swap,
+                    "profile": _meal_profile(low_protein_meals),
                 },
             }
         )
-
-    if has_fat_target:
-        over_days_all = [
-            day
-            for day, bucket in daily_stats.items()
-            if window_start <= day <= window_end
-            and int(bucket.get("meals_count") or 0) > 0
-            and day not in excluded_days
-            and float(bucket.get("fat_g") or 0.0) > float(target_fat)
-        ]
-        over_day_set = set(over_days_all)
-        fat_by_key: dict[str, dict[str, Any]] = {}
-        fat_by_day: dict[date, float] = {}
-        for meal in window_meals:
-            day = meal["day"]
-            if day not in over_day_set:
-                continue
-            fat_by_day[day] = fat_by_day.get(day, 0.0) + meal["fat_g"]
-            key = meal["dish_key"] or meal["dish_name"].lower() or "блюдо"
-            slot = fat_by_key.setdefault(
-                key,
-                {
-                    "fat": 0.0,
-                    "count": 0,
-                    "days": set(),
-                    "dish_name": meal["dish_name"] or key,
-                },
-            )
-            slot["fat"] += meal["fat_g"]
-            slot["count"] += 1
-            slot["days"].add(day)
-        total_fat = sum(fat_by_day.values())
-        if over_days_all and total_fat > 0:
-            key, top = max(fat_by_key.items(), key=lambda item: item[1]["fat"])
-            share = top["fat"] / total_fat
-            occurrences = len(top["days"])
-            if occurrences >= CORRECTIVE_FAT_SOURCE_OCCURRENCES and share >= CORRECTIVE_FAT_SOURCE_SHARE:
-                avg_fat_per_meal = top["fat"] / max(1, top["count"])
-                swap = {
-                    "label": "уменьшить порцию или заменить на менее жирный вариант",
-                    "delta_fat_g": -int(round(avg_fat_per_meal * 0.5)),
-                    "delta_calories": -int(round(avg_fat_per_meal * 0.5 * 9)),
-                }
-                candidates.append(
-                    {
-                        "pattern_key": "fat_overage_source",
-                        "kind": "corrective",
-                        "impact": 18.0 + len(over_days_all) * 2.0 + share * 10,
-                        "evidence": {
-                            "occurrences": occurrences,
-                            "days": len(over_days_all),
-                            "window_days": WINDOW_DAYS,
-                            "dish_name": top["dish_name"],
-                            "share_pct": int(round(share * 100)),
-                            "over_days": len(over_days_all),
-                            "dish_fat_g": int(round(avg_fat_per_meal)),
-                            "target_fat_g": int(round(float(target_fat))),
-                            "swap": swap,
-                        },
-                    }
-                )
 
     late_heavy = [
         meal
@@ -595,13 +871,12 @@ def detect_patterns(
         if meal["hour"] >= LATE_HEAVY_HOUR and meal["calories"] >= LATE_HEAVY_KCAL
     ]
     late_heavy_days = {meal["day"] for meal in late_heavy}
-    if len(late_heavy) >= CORRECTIVE_LATE_HEAVY_MEALS:
+    if (
+        len(late_heavy) >= CORRECTIVE_LATE_HEAVY_MEALS
+        and len(late_heavy_days) >= CORRECTIVE_MIN_DAYS
+    ):
         avg_kcal = mean(m["calories"] for m in late_heavy)
         top_name = _top_dish_name(late_heavy)
-        swap = {
-            "label": "перенести часть еды на более раннее время или уменьшить порцию",
-            "delta_calories": -int(round(avg_kcal * 0.25)),
-        }
         candidates.append(
             {
                 "pattern_key": "late_heavy_meal",
@@ -613,7 +888,7 @@ def detect_patterns(
                     "window_days": WINDOW_DAYS,
                     "avg_calories": int(round(avg_kcal)),
                     "dish_name": top_name,
-                    "swap": swap,
+                    "profile": _meal_profile(late_heavy),
                 },
             }
         )
@@ -626,126 +901,174 @@ def detect_patterns(
 # ---------------------------------------------------------------------------
 
 
+def _plural_ru(n: int, one: str, few: str, many: str) -> str:
+    """Russian plural form for a count (1 ужин, 2 ужина, 5 ужинов)."""
+    value = abs(int(n))
+    if value % 10 == 1 and value % 100 != 11:
+        return one
+    if 2 <= value % 10 <= 4 and not 12 <= value % 100 <= 14:
+        return few
+    return many
+
+
 def build_evidence_lines(candidate: dict[str, Any]) -> list[str]:
     evidence = candidate.get("evidence") or {}
     key = candidate.get("pattern_key")
     window = int(evidence.get("window_days") or WINDOW_DAYS)
-    occurrences = evidence.get("occurrences")
-    days = evidence.get("days")
+    occurrences = int(evidence.get("occurrences") or 0)
+    days = int(evidence.get("days") or 0)
     dish = evidence.get("dish_name") or ""
     lines: list[str] = []
     if key == "dinner_lean_protein_veg":
         lines.append(
-            f"За последние {window} дней было {occurrences} таких ужинов (в {days} днях): "
-            f"нежирный белок и овощи, в среднем {evidence.get('avg_protein_g')} г белка "
-            f"и {evidence.get('avg_calories')} ккал."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'ужин', 'ужина', 'ужинов')} с нежирным белком и овощами "
+            f"(в {days} {_plural_ru(days, 'дне', 'днях', 'днях')}): в среднем "
+            f"{evidence.get('avg_protein_g')} г белка и {evidence.get('avg_calories')} ккал."
         )
         if dish:
             lines.append(f"Чаще всего это блюдо: «{dish}».")
     elif key == "protein_target_days":
         lines.append(
-            f"За последние {window} дней из {days} полных дней с дневником белок закрыт "
-            f"в {occurrences} днях (цель {evidence.get('target_protein_g')} г)."
+            f"За последние {window} дней белок закрыт в {occurrences} из {days} полных дней "
+            f"(цель {evidence.get('target_protein_g')} г)."
         )
     elif key == "fiber_breakfast":
         lines.append(
-            f"За последние {window} дней было {occurrences} завтраков с клетчаткой "
-            f"(овощи, цельные злаки, ягоды или фрукты) в {days} днях."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'завтрак', 'завтрака', 'завтраков')} с клетчаткой "
+            f"(овощи, цельные злаки, ягоды или фрукты) в {days} "
+            f"{_plural_ru(days, 'дне', 'днях', 'днях')}."
         )
         if dish:
             lines.append(f"Чаще всего это: «{dish}».")
     elif key == "whole_foods_week":
-        lines.append(
-            f"За последние {window} дней было {occurrences} приёмов пищи с цельными продуктами "
-            f"(овощи или цельные злаки, без сильной переработки) в {days} днях."
-        )
+        total_meals = evidence.get("total_meals")
+        if total_meals:
+            lines.append(
+                f"За последние {window} дней — {occurrences} из {total_meals} "
+                f"приёмов пищи ({evidence.get('share_pct')}%) с цельными продуктами "
+                f"(овощи или цельные злаки, без глубокой переработки и фритюра) в {days} "
+                f"{_plural_ru(days, 'дне', 'днях', 'днях')}."
+            )
+        else:
+            lines.append(
+                f"За последние {window} дней — {occurrences} "
+                f"{_plural_ru(occurrences, 'приём пищи', 'приёма пищи', 'приёмов пищи')} "
+                f"с цельными продуктами (овощи или цельные злаки, без сильной переработки) в {days} "
+                f"{_plural_ru(days, 'дне', 'днях', 'днях')}."
+            )
+        evaluated_days = int(evidence.get("evaluated_days") or 0)
+        balanced_days = int(evidence.get("balanced_days") or 0)
+        if evaluated_days and balanced_days * 2 >= evaluated_days:
+            lines.append(
+                f"В {balanced_days} из {evaluated_days} полных дней калории и жиры были "
+                "в пределах нормы, а белок — не ниже цели."
+            )
     elif key == "logging_streak":
         lines.append(
-            f"Пользователь ведёт дневник питания {occurrences} дней подряд без пропусков."
+            f"Пользователь ведёт дневник питания {occurrences} "
+            f"{_plural_ru(occurrences, 'день', 'дня', 'дней')} подряд без пропусков."
         )
-    elif key == "breakfast_processed_meat":
+    elif key == "dish_overage_source":
+        dimension = evidence.get("dimension") or "fat"
+        metric_word, genitive, target_unit = (
+            ("жиры", "жира", "г") if dimension == "fat" else ("калории", "калорий", "ккал")
+        )
+        target_value = evidence.get("target_value")
+        with_days = int(evidence.get("with_days") or 0)
+        with_over = int(evidence.get("with_over_days") or 0)
+        without_days = int(evidence.get("without_days") or 0)
+        without_over = int(evidence.get("without_over_days") or 0)
+        cover_days = int(evidence.get("cover_days") or 0)
+        meals_count = int(evidence.get("meals_count") or occurrences)
+        subject = f"блюдо «{dish}»" if dish else "это блюдо"
         lines.append(
-            f"За последние {window} дней завтрак с колбасой/переработанным мясом или майонезом "
-            f"был в {days} днях из {evidence.get('total_breakfasts_days')} дней с завтраком."
+            f"За последние {window} дней {subject} встречалось в {days} "
+            f"{_plural_ru(days, 'полном дне', 'полных днях', 'полных днях')} "
+            f"({meals_count} {_plural_ru(meals_count, 'приём пищи', 'приёма пищи', 'приёмов пищи')}) — "
+            f"на него пришлось {evidence.get('share_pct')}% {genitive} в эти дни, "
+            f"и в {cover_days} из {with_days} дней его вклада хватало, чтобы превысить норму."
         )
+        if without_over == 0:
+            without_part = (
+                f"а в дни без него превышений не было (0 из {without_days}, "
+                f"в среднем {evidence.get('without_avg_value')} {target_unit})"
+            )
+        else:
+            without_part = (
+                f"а в дни без него — в {without_over} из {without_days} дней "
+                f"(в среднем {evidence.get('without_avg_value')} {target_unit})"
+            )
         lines.append(
-            f"В среднем такой завтрак даёт {evidence.get('avg_calories')} ккал и "
-            f"{evidence.get('avg_fat_g')} г жиров."
+            f"В дни с ним {metric_word} были выше нормы ({target_value} {target_unit}) "
+            f"в {with_over} из {with_days} дней (в среднем {evidence.get('with_avg_value')} {target_unit}), "
+            f"{without_part}."
         )
-        lines.append(
-            f"В {evidence.get('over_days')} из {evidence.get('evaluated_days')} полных дней "
-            f"с таким завтраком жиры за день были выше нормы ({evidence.get('target_fat_g')} г)."
-        )
-        if dish:
-            lines.append(f"Чаще всего это было: «{dish}».")
+        lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "deep_fried_frequent":
         lines.append(
-            f"За последние {window} дней было {occurrences} приёмов пищи во фритюре в {days} днях."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'приём пищи', 'приёма пищи', 'приёмов пищи')} во фритюре в {days} "
+            f"{_plural_ru(days, 'дне', 'днях', 'днях')}."
         )
         lines.append(
             f"В среднем это {evidence.get('avg_calories')} ккал и {evidence.get('avg_fat_g')} г жиров на приём."
         )
         if dish:
             lines.append(f"Чаще всего во фритюре: «{dish}».")
+        lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "sugary_drinks":
         lines.append(
-            f"За последние {window} дней было {occurrences} сладких напитков в {days} днях."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'сладкий напиток', 'сладких напитка', 'сладких напитков')} в {days} "
+            f"{_plural_ru(days, 'дне', 'днях', 'днях')}."
         )
         lines.append(
             f"В среднем это около {evidence.get('avg_sugar_g')} г добавленного сахара на напиток."
         )
         if dish:
             lines.append(f"Чаще всего это: «{dish}».")
+        lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "low_protein_dinner":
         lines.append(
-            f"За последние {window} дней было {occurrences} ужинов с белком меньше 20 г в {days} днях."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'ужин', 'ужина', 'ужинов')} с белком меньше 20 г "
+            f"(в среднем {evidence.get('avg_protein_g')} г белка за ужин)."
         )
-        lines.append(f"В среднем в таком ужине всего {evidence.get('avg_protein_g')} г белка.")
         if dish:
             lines.append(f"Чаще всего это: «{dish}».")
-    elif key == "fat_overage_source":
-        lines.append(
-            f"За последние {window} дней жиры были выше нормы ({evidence.get('target_fat_g')} г) "
-            f"в {evidence.get('over_days')} полных днях."
-        )
-        lines.append(
-            f"Блюдо «{dish}» встречалось в такие дни {occurrences} раз и дало "
-            f"{evidence.get('share_pct')}% всего жира в эти дни (в среднем {evidence.get('dish_fat_g')} г жира за порцию)."
-        )
+        lines.extend(_profile_evidence_lines(evidence.get("profile")))
     elif key == "late_heavy_meal":
         lines.append(
-            f"За последние {window} дней было {occurrences} поздних приёмов пищи после 21:00 "
-            f"калорийнее 700 ккал в {days} днях."
+            f"За последние {window} дней — {occurrences} "
+            f"{_plural_ru(occurrences, 'поздний приём пищи', 'поздних приёма пищи', 'поздних приёмов пищи')} "
+            f"после 21:00 калорийнее 700 ккал в {days} {_plural_ru(days, 'дне', 'днях', 'днях')}."
         )
         lines.append(f"В среднем такой приём даёт {evidence.get('avg_calories')} ккал.")
         if dish:
             lines.append(f"Чаще всего это: «{dish}».")
+        lines.extend(_profile_evidence_lines(evidence.get("profile")))
     else:
         lines.append(f"За последние {window} дней: {json.dumps(evidence, ensure_ascii=False)}")
     return lines
 
 
-def format_swap_line(candidate: dict[str, Any]) -> Optional[str]:
-    evidence = candidate.get("evidence") or {}
-    swap = evidence.get("swap")
-    if not isinstance(swap, dict) or not swap.get("label"):
-        return None
-    parts: list[str] = []
-    delta_cal = swap.get("delta_calories")
-    if isinstance(delta_cal, (int, float)) and delta_cal != 0:
-        parts.append(f"{int(round(delta_cal))} ккал")
-    delta_fat = swap.get("delta_fat_g")
-    if isinstance(delta_fat, (int, float)) and delta_fat != 0:
-        parts.append(f"{int(round(delta_fat))} г жира")
-    delta_protein = swap.get("delta_protein_g")
-    if isinstance(delta_protein, (int, float)) and delta_protein != 0:
-        sign = "+" if delta_protein > 0 else ""
-        parts.append(f"{sign}{int(round(delta_protein))} г белка")
-    delta_sugar = swap.get("delta_sugar_g")
-    if isinstance(delta_sugar, (int, float)) and delta_sugar != 0:
-        parts.append(f"{int(round(delta_sugar))} г сахара")
-    detail = f" ({', '.join(parts)})" if parts else ""
-    return f"Замена: {swap['label']}{detail}."
+_FALLBACK_SWAP_BY_PATTERN = {
+    "dish_overage_source": (
+        "Как вариант — похожая версия привычного блюда с более лёгким составом или меньшей порцией."
+    ),
+    "deep_fried_frequent": (
+        "Как вариант — приготовить то же блюдо с меньшим количеством масла."
+    ),
+    "sugary_drinks": (
+        "Как вариант — тот же напиток без сахара или порция поменьше."
+    ),
+    "low_protein_dinner": "Как вариант — добавить к ужину порцию белка.",
+    "late_heavy_meal": (
+        "Как вариант — уменьшить порцию или перенести часть еды на более раннее время."
+    ),
+}
 
 
 def fallback_insight_text(candidate: dict[str, Any]) -> tuple[str, Optional[str]]:
@@ -755,80 +1078,116 @@ def fallback_insight_text(candidate: dict[str, Any]) -> tuple[str, Optional[str]
     window = int(evidence.get("window_days") or WINDOW_DAYS)
     dish = evidence.get("dish_name") or "это блюдо"
     text = ""
+    occurrences = int(evidence.get("occurrences") or 0)
+    days = int(evidence.get("days") or 0)
     if key == "dinner_lean_protein_veg":
         text = (
-            f"Отличная привычка: за последние {window} дней {evidence.get('occurrences')} ужина "
-            f"были с нежирным белком и овощами (в среднем {evidence.get('avg_protein_g')} г белка). "
-            "Это хорошо закрывает белок и клетчатку и работает на твою цель."
+            f"За последние {window} дней {occurrences} "
+            f"{_plural_ru(occurrences, 'ужин был', 'ужина были', 'ужинов были')} с нежирным белком и овощами "
+            f"(в среднем {evidence.get('avg_protein_g')} г белка). "
+            "Это помогает закрыть белок и клетчатку и держаться цели."
         )
     elif key == "protein_target_days":
         text = (
-            f"За последние {window} дней белок закрыт в {evidence.get('occurrences')} днях из "
-            f"{evidence.get('days')} — это сильная сторона твоего рациона, так держать."
+            f"За последние {window} дней белок закрыт в {occurrences} "
+            f"{_plural_ru(occurrences, 'дне', 'днях', 'днях')} из {days} полных дней. "
+            "Это сильная сторона рациона: белок помогает сохранять мышцы и держаться цели."
         )
     elif key == "fiber_breakfast":
         text = (
-            f"За последние {window} дней {evidence.get('occurrences')} завтрака были с клетчаткой — "
-            "это даёт сытость с утра и помогает дневной норме клетчатки."
+            f"За последние {window} дней {occurrences} "
+            f"{_plural_ru(occurrences, 'завтрак был', 'завтрака были', 'завтраков были')} с клетчаткой. "
+            "Это даёт сытость с утра и помогает добрать дневную норму клетчатки."
         )
     elif key == "whole_foods_week":
-        text = (
-            f"За последние {window} дней {evidence.get('occurrences')} приёма пищи были из цельных "
-            "продуктов с овощами или цельными злаками — хорошая основа рациона."
-        )
+        total_meals = int(evidence.get("total_meals") or 0)
+        if total_meals > 0:
+            text = (
+                f"За последние {window} дней {occurrences} из {total_meals} "
+                f"{_plural_ru(total_meals, 'приёма', 'приёмов', 'приёмов')} пищи "
+                f"({evidence.get('share_pct')}%) — цельные продукты без глубокой переработки, "
+                "с овощами или цельными злаками. "
+            )
+        else:
+            text = (
+                f"За последние {window} дней {occurrences} "
+                f"{_plural_ru(occurrences, 'приём пищи был', 'приёма пищи были', 'приёмов пищи были')} "
+                "из цельных продуктов с овощами или цельными злаками. "
+            )
+        evaluated_days = int(evidence.get("evaluated_days") or 0)
+        balanced_days = int(evidence.get("balanced_days") or 0)
+        if evaluated_days and balanced_days * 2 >= evaluated_days:
+            text += (
+                f"В {balanced_days} из {evaluated_days} полных дней КБЖУ укладывались в цель — "
+                "это помогает держать дефицит и сохранять мышцы."
+            )
+        else:
+            text += "Это хорошая основа рациона: больше сытости и меньше переработанной еды."
     elif key == "logging_streak":
         text = (
-            f"Ты ведёшь дневник питания {evidence.get('occurrences')} дней подряд — "
-            "именно регулярность помогает видеть реальную картину и держать цель."
-        )
-    elif key == "breakfast_processed_meat":
-        text = (
-            f"За последние {window} дней завтрак с колбасой или майонезом был в {evidence.get('days')} днях "
-            f"из {evidence.get('total_breakfasts_days')} дней с завтраком: в среднем "
-            f"{evidence.get('avg_calories')} ккал и {evidence.get('avg_fat_g')} г жиров. "
-            f"В {evidence.get('over_days')} из {evidence.get('evaluated_days')} полных дней с таким завтраком "
-            "жиры выходили за норму — одно утро не проблема, но как привычка это тормозит цель."
+            f"Ты ведёшь дневник питания {occurrences} "
+            f"{_plural_ru(occurrences, 'день', 'дня', 'дней')} подряд. "
+            "Регулярность помогает видеть реальную картину и точнее держать цель."
         )
     elif key == "deep_fried_frequent":
         text = (
-            f"За последние {window} дней было {evidence.get('occurrences')} приёмов пищи во фритюре: "
+            f"За последние {window} дней было {occurrences} "
+            f"{_plural_ru(occurrences, 'приём пищи', 'приёма пищи', 'приёмов пищи')} во фритюре: "
             f"в среднем {evidence.get('avg_calories')} ккал и {evidence.get('avg_fat_g')} г жиров. "
-            "Если готовить то же блюдо в аэрогриле или духовке, жиров и калорий будет заметно меньше."
+            "Такой способ готовки добавляет жиров и калорий, поэтому удерживать цель сложнее."
         )
     elif key == "sugary_drinks":
         text = (
-            f"За последние {window} дней было {evidence.get('occurrences')} сладких напитков — "
+            f"За последние {window} дней было {occurrences} "
+            f"{_plural_ru(occurrences, 'сладкий напиток', 'сладких напитка', 'сладких напитков')} — "
             f"в среднем около {evidence.get('avg_sugar_g')} г добавленного сахара на напиток. "
-            "Такие калории не насыщают и усложняют дефицит."
+            "Такие калории не насыщают и усложняют удержание цели."
         )
     elif key == "low_protein_dinner":
         text = (
-            f"За последние {window} дней {evidence.get('occurrences')} ужина были почти без белка "
-            f"(в среднем {evidence.get('avg_protein_g')} г). Белок на ужине помогает сытости до утра."
+            f"За последние {window} дней {occurrences} "
+            f"{_plural_ru(occurrences, 'ужин был', 'ужина были', 'ужинов были')} с белком меньше 20 г "
+            f"(в среднем {evidence.get('avg_protein_g')} г за ужин). "
+            "Белок на ужине помогает дольше оставаться сытым и поддерживает мышцы."
         )
-    elif key == "fat_overage_source":
+    elif key == "dish_overage_source":
+        dimension = evidence.get("dimension") or "fat"
+        metric_word, target_unit = (
+            ("жиры", "г") if dimension == "fat" else ("калории", "ккал")
+        )
+        with_days = int(evidence.get("with_days") or 0)
+        with_over = int(evidence.get("with_over_days") or 0)
+        without_days = int(evidence.get("without_days") or 0)
+        without_over = int(evidence.get("without_over_days") or 0)
+        target_value = evidence.get("target_value")
         text = (
-            f"В {evidence.get('over_days')} полных днях за последние {window} дней жиры были выше нормы "
-            f"({evidence.get('target_fat_g')} г). Блюдо «{dish}» встречалось в такие дни "
-            f"{evidence.get('occurrences')} раз и дало {evidence.get('share_pct')}% всего жира в эти дни."
+            f"За {window} дней блюдо «{dish}» было в {with_days} полных днях: "
+            f"{metric_word} выше нормы ({target_value} {target_unit}) в {with_over} из {with_days} дней. "
         )
+        if without_over == 0:
+            text += (
+                f"В дни без него превышений не было (0 из {without_days}) — это мешает цели."
+            )
+        else:
+            text += (
+                f"В дни без него превышения были в {without_over} из {without_days} дней — "
+                "блюдо мешает цели."
+            )
     elif key == "late_heavy_meal":
         text = (
-            f"За последние {window} дней было {evidence.get('occurrences')} поздних приёмов пищи после 21:00 "
-            f"калорийнее 700 ккал (в среднем {evidence.get('avg_calories')} ккал). "
-            "Если перенести часть еды на более раннее время, дневную норму будет проще удержать."
+            f"За последние {window} дней было {occurrences} "
+            f"{_plural_ru(occurrences, 'поздний приём пищи', 'поздних приёма пищи', 'поздних приёмов пищи')} "
+            f"после 21:00 калорийнее 700 ккал (в среднем {evidence.get('avg_calories')} ккал). "
+            "Такие приёмы поздно вечером добавляют калорий, и удержать дневную норму сложнее."
         )
     if not text:
         return "", None
     text = text.strip()
     if len(text) > INSIGHT_TEXT_MAX_CHARS:
         text = clamp_sentences(text, 2)[:INSIGHT_TEXT_MAX_CHARS]
-    swap_text: Optional[str] = None
-    evidence_swap = evidence.get("swap")
-    if isinstance(evidence_swap, dict) and evidence_swap.get("label"):
-        swap_text = f"Хочешь, попробуем вариант попроще: {evidence_swap['label']}?"
-        if len(swap_text) > INSIGHT_SWAP_MAX_CHARS:
-            swap_text = swap_text[:INSIGHT_SWAP_MAX_CHARS].rsplit(" ", 1)[0]
+    swap_text: Optional[str] = _FALLBACK_SWAP_BY_PATTERN.get(str(key))
+    if swap_text and len(swap_text) > INSIGHT_SWAP_MAX_CHARS:
+        swap_text = swap_text[:INSIGHT_SWAP_MAX_CHARS].rsplit(" ", 1)[0]
     return text, swap_text
 
 
@@ -856,6 +1215,8 @@ def validate_insight_result(raw: Any, allowed_numbers: set[float]) -> dict[str, 
     text = _sanitize_insight_text(raw.get("text"), INSIGHT_TEXT_MAX_CHARS, 2)
     if not text:
         raise ValueError("Insight text is empty")
+    if len(text.split()) > 40:
+        raise ValueError("Insight text is too long")
     if not _SENTENCE_END_RE.search(text):
         # A model answer cut off mid-sentence (output limit, proxy cut) must
         # not be shown to the user as a broken phrase: let the cascade try the
@@ -864,6 +1225,8 @@ def validate_insight_result(raw: Any, allowed_numbers: set[float]) -> dict[str, 
     swap_text = _sanitize_insight_text(
         raw.get("swap_text") or raw.get("swap") or "", INSIGHT_SWAP_MAX_CHARS, 1
     )
+    if swap_text and len(swap_text.split()) > 25:
+        raise ValueError("Insight swap_text is too long")
     if swap_text and not _SENTENCE_END_RE.search(swap_text):
         raise ValueError("Insight swap_text looks truncated")
     combined = f"{text} {swap_text}".casefold()
@@ -886,9 +1249,6 @@ def _allowed_numbers_for_candidate(candidate: dict[str, Any]) -> set[float]:
     allowed: set[float] = set()
     _numeric_numbers(candidate.get("evidence") or {}, allowed)
     _numeric_numbers(build_evidence_lines(candidate), allowed)
-    swap_line = format_swap_line(candidate)
-    if swap_line:
-        _numeric_numbers(swap_line, allowed)
     allowed.add(20.0)  # "меньше 20 г белка" phrasing in evidence
     return allowed
 
@@ -901,11 +1261,9 @@ async def generate_insight_text(
     style = user_ai_style(user) if user is not None else None
     persona = normalize_persona(style.persona if style else None)
     evidence_lines = build_evidence_lines(candidate)
-    swap_line = format_swap_line(candidate)
     prompt = build_insight_prompt(
         kind=candidate["kind"],
         evidence_lines=evidence_lines,
-        swap_line=swap_line,
         goal=user.goal if user is not None else None,
         persona=persona,
         persona_custom_text=style.persona_custom_text if style else None,

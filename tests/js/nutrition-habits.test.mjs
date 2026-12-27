@@ -51,7 +51,7 @@ test('habits slide is built for the carousel with title, insight, profile and we
                 id: 7,
                 kind: 'corrective',
                 text: 'Бутерброд <b>с колбасой</b> был 6 раз.',
-                swap_text: 'Хочешь, заменим?',
+                swap_text: 'Можно попробовать похожий вариант.',
             },
             completeness_week: { partial_days: 5 },
         },
@@ -63,10 +63,11 @@ test('habits slide is built for the carousel with title, insight, profile and we
     assert.match(html, /Наблюдение/);
     assert.doesNotMatch(html, /<b>с колбасой<\/b>/); // model text is escaped
     assert.match(html, /&lt;b&gt;с колбасой&lt;\/b&gt;/);
-    assert.match(html, /Хочешь, заменим\?/);
-    assert.match(html, /data-habit-reaction="acted"/);
-    assert.match(html, /data-habit-reaction="snoozed"/);
-    assert.match(html, /data-habit-reaction="dismissed"/);
+    assert.match(html, /Можно попробовать похожий вариант\./);
+    assert.match(html, /data-habit-reaction="acted"[^>]*>Полезно</);
+    assert.match(html, /data-habit-reaction="dismissed"[^>]*>Не полезно</);
+    assert.doesNotMatch(html, /data-habit-reaction="snoozed"/);
+    assert.doesNotMatch(html, />Попробовать</);
     assert.match(html, /Творог — Жирность: 5%/);
     assert.match(html, /Твои частые продукты/);
     assert.doesNotMatch(html, /помню/i);
@@ -119,9 +120,9 @@ test('after a reaction the card keeps the last advice, the chosen answer and the
             last_insight: {
                 id: 12,
                 kind: 'corrective',
-                status: 'snoozed',
+                status: 'dismissed',
                 text: 'Поздние перекусы были 5 раз за две недели.',
-                swap_text: 'Перенесём ужин?',
+                swap_text: 'Как вариант — перенести ужин на более раннее время.',
             },
             next_insight_at: iso,
             refresh_scheduled: false,
@@ -132,7 +133,7 @@ test('after a reaction the card keeps the last advice, the chosen answer and the
     assert.match(html, /data-habit-state="past"/);
     assert.match(html, /Последний совет/);
     assert.match(html, /Поздние перекусы были 5 раз/);
-    assert.match(html, /Ты выбрал: «Позже»/);
+    assert.match(html, /Ты отметил: «Не полезно»/);
     assert.match(html, /data-habits-next/);
     assert.match(html, /Следующий совет — не раньше/);
     assert.doesNotMatch(html, /data-habit-reaction/);
@@ -150,7 +151,8 @@ test('positive insight uses praise wording and no corrective-only labels', () =>
     const html = nutrition.buildHabitsSlot.call(nutrition);
     assert.match(html, /Твоя привычка/);
     assert.match(html, /nut-habits__insight--positive/);
-    assert.match(html, /Спасибо!/);
+    assert.match(html, />Полезно</);
+    assert.match(html, />Не полезно</);
     assert.doesNotMatch(html, /Наблюдение/);
 });
 

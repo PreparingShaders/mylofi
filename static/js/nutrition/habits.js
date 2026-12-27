@@ -26,11 +26,11 @@ function insightReactionLabel(insight) {
     if (!insight) return '';
     switch (insight.status) {
         case 'acted':
-            return insight.kind === 'positive' ? 'Спасибо!' : 'Попробовать';
+            return 'Полезно';
         case 'snoozed':
             return 'Позже';
         case 'dismissed':
-            return 'Оставить как есть';
+            return 'Не полезно';
         default:
             return '';
     }
@@ -196,11 +196,13 @@ export const habitsMethods = {
         const completeness = data.completeness_week || null;
         const partialDays = Number(completeness?.partial_days || 0);
 
+        // Reactions are feedback about the advice, not actions the app will
+        // perform on the diary. Keep wording that cannot be read as "replace my
+        // meal" / "tried it"; `acted`/`dismissed` stay as internal identifiers.
         const actions = (target) => `
             <div class="nut-habits__actions">
-                <button type="button" class="nut-habits__btn nut-habits__btn--primary" data-habit-reaction="acted" data-insight-id="${escapeHtml(target.id)}">${target.kind === 'positive' ? 'Спасибо!' : 'Попробовать'}</button>
-                <button type="button" class="nut-habits__btn" data-habit-reaction="snoozed" data-insight-id="${escapeHtml(target.id)}">Позже</button>
-                <button type="button" class="nut-habits__btn" data-habit-reaction="dismissed" data-insight-id="${escapeHtml(target.id)}">Оставить как есть</button>
+                <button type="button" class="nut-habits__btn nut-habits__btn--primary" data-habit-reaction="acted" data-insight-id="${escapeHtml(target.id)}">Полезно</button>
+                <button type="button" class="nut-habits__btn" data-habit-reaction="dismissed" data-insight-id="${escapeHtml(target.id)}">Не полезно</button>
             </div>`;
 
         let insightHtml = '';
@@ -218,7 +220,7 @@ export const habitsMethods = {
             const reactionLabel = insightReactionLabel(lastInsight);
             const statusText = lastInsight.status === 'expired'
                 ? 'Совет больше не показывается'
-                : `Ты выбрал: «${reactionLabel}»`;
+                : `Ты отметил: «${reactionLabel}»`;
             insightHtml = `
                 <div class="nut-habits__insight nut-habits__insight--${positive ? 'positive' : 'corrective'} nut-habits__insight--past" data-insight-id="${escapeHtml(lastInsight.id)}" data-habit-state="past">
                     <p class="nut-habits__eyebrow">Последний совет</p>
