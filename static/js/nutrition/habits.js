@@ -240,9 +240,16 @@ export const habitsMethods = {
                         <p class="nut-habits__stub-title">${scheduled ? 'Подбираем совет' : 'Пока без совета'}</p>
                         <p class="nut-habits__stub-text">${scheduled
                             ? 'Изучаем дневник — новый совет появится здесь совсем скоро.'
-                            : 'Записывай приёмы пищи: когда появится повторяющийся паттерн, здесь будет персональный совет.'}</p>
+                            : 'Записывай завтрак, обед и ужин — после нескольких полных дней здесь появится персональный совет.'}</p>
                     </div>
-                </div>`;
+                </div>
+                ${scheduled ? '' : `
+                <button type="button" class="nut-habits__cta" data-action="add-meal-from-habits">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                    <span>Записать приём пищи</span>
+                </button>`}`;
         }
 
         let nextHtml = '';
@@ -276,7 +283,7 @@ export const habitsMethods = {
             completenessHtml = `
                 <p class="nut-habits__note">
                     <svg class="nut-habits__note-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z"/></svg>
-                    <span>За неделю ${partialDays} ${daysWord} без полной записи — средние по ним приблизительные.</span>
+                    <span>За неделю ${partialDays} ${daysWord} без полной записи — в подборе совета они не участвуют.</span>
                 </p>`;
         }
 
@@ -340,6 +347,10 @@ export const habitsMethods = {
         const container = this.app?.elements?.pageContent;
         if (!container) return;
         container.querySelectorAll('.nut-habits').forEach((host) => {
+            host.querySelectorAll('[data-action="add-meal-from-habits"]').forEach((btn) => {
+                btn.onclick = () => this.openNewMealModal(this._state?.ui?.selectedDate);
+            });
+
             host.querySelectorAll('[data-habit-reaction]').forEach((btn) => {
                 btn.onclick = async () => {
                     const insightId = btn.dataset.insightId;

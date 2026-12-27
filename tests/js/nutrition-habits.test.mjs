@@ -96,7 +96,9 @@ test('habits slide stays visible as a stub when the feature is on but has no adv
     assert.match(html, /data-habit-state="empty"/);
     assert.match(html, /nut-habits__stub-icon/);
     assert.match(html, /nut-habits__stub-title">Пока без совета</);
-    assert.match(html, /когда появится повторяющийся паттерн/);
+    assert.match(html, /Записывай завтрак, обед и ужин/);
+    assert.match(html, /data-action="add-meal-from-habits"/);
+    assert.match(html, />Записать приём пищи</);
     assert.match(html, /nut-habits__title">Привычки</);
     assert.doesNotMatch(html, /data-habit-reaction/);
     assert.doesNotMatch(html, /nut-habits__clear/);
@@ -117,6 +119,7 @@ test('habits stub shows a loading hint while the advice is being prepared', () =
     assert.match(html, /nut-habits__stub-title">Подбираем совет</);
     assert.match(html, /Изучаем дневник/);
     assert.doesNotMatch(html, /Подбираем следующий совет/);
+    assert.doesNotMatch(html, /data-action="add-meal-from-habits"/);
     assert.doesNotMatch(html, /data-habits-next/);
 });
 
