@@ -235,9 +235,17 @@ export const actionMethods = {
                 Nutrition.openNewMealModal(dateISO);
                 break;
             }
-            case 'synergy-add-workout':
+            case 'synergy-add-workout': {
                 Nutrition.closeAiSynergyChecklistSheet();
-                this.showPage('workouts');
+                const dateISO = event.target?.closest?.('[data-date]')?.dataset.date || null;
+                Nutrition.openSynergyWorkoutSheet(dateISO);
+                break;
+            }
+            case 'synergy-close-workout-sheet':
+                Nutrition.closeSynergyWorkoutSheet();
+                break;
+            case 'synergy-workout-sheet-save':
+                await Nutrition.saveSynergyWorkoutSheet();
                 break;
             case 'synergy-start-diary':
                 Nutrition.closeAiSynergyChecklistSheet();
@@ -273,10 +281,13 @@ export const actionMethods = {
             case 'synergy-checkin-unlogged-meals':
                 await Nutrition.saveSynergyCheckin('unlogged_meals');
                 break;
-            case 'synergy-open-weight':
+            case 'synergy-open-weight': {
                 Nutrition.closeAiSynergyChecklistSheet();
-                Nutrition.openSynergyWeightSheet();
+                const dateISO = event.target?.closest?.('[data-date]')?.dataset.date
+                    || Nutrition.todayISO();
+                Nutrition.openSynergyWeightSheet(dateISO);
                 break;
+            }
             case 'synergy-close-weight-sheet':
                 Nutrition.closeSynergyWeightSheet();
                 break;

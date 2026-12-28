@@ -40,7 +40,12 @@ function currentWeekNoteHtml(readiness) {
         `тренировки ${cw.workouts || 0}/${cw.required_workouts || 2}`,
         `вес ${cw.weight_points || 0}/${cw.required_weight_points || 2}`,
     ];
-    return `<p class="ai-synergy__current-week text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">Эта неделя: ${parts.join(' · ')}.${next ? ` Отчёт за неё откроется ${escapeHtml(next)}.` : ''}</p>`;
+    // formatDayMonthISO already ends with a period ("28 дек."); do not append
+    // a second sentence period after the date.
+    const nextSentence = next
+        ? ` Отчёт за неё откроется ${escapeHtml(next)}${next.endsWith('.') ? '' : '.'}`
+        : '';
+    return `<p class="ai-synergy__current-week text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">Эта неделя: ${parts.join(' · ')}.${nextSentence}</p>`;
 }
 
 function renderFindingItem(item) {
@@ -62,18 +67,55 @@ function progressRowsHtml(blocks = [], { hideExcluded = true } = {}) {
     return visible.map((block) => {
         const required = Number(block.required) || 0;
         const current = Number(block.current) || 0;
-        const pct = required > 0 ? Math.max(0, Math.min(100, Math.round((current / required) * 100))) : (block.valid ? 100 : 0);
+        const isValid = block.valid !== false;
+        const rawPct = required > 0
+            ? Math.max(0, Math.min(100, Math.round((current / required) * 100)))
+            : (isValid ? 100 : 0);
+        // A block can be invalid even at full count (e.g. bad distribution or
+        // missing start/end weighing). Never paint 100% for a failed block.
+        const pct = isValid ? rawPct : Math.min(rawPct, 99);
         // Extra weighings are a bonus, not an overachievement to show as 4/3.
         const displayCurrent = required > 0 ? Math.min(current, required) : current;
+        const reason = String(block.reason || '').trim();
+        const countText = `${displayCurrent}/${required}${block.unit ? ` ${block.unit}` : ''}`;
+        const ariaText = !isValid && reason ? `${countText} — ${reason}` : countText;
+        const reasonHtml = !isValid && reason
+            ? `<p class="ai-synergy__readiness-reason">${escapeHtml(reason)}</p>`
+            : '';
         return `
-            <div class="ai-synergy__readiness-row">
-                <span class="ai-synergy__readiness-label">${escapeHtml(block.label || '')}</span>
-                <div class="ai-synergy__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${escapeHtml(block.label || '')}">
-                    <div class="ai-synergy__bar-fill" style="width:${pct}%"></div>
+            <div class="ai-synergy__readiness-item" data-synergy-block="${escapeHtml(block.key || '')}">
+                <div class="ai-synergy__readiness-row${isValid ? '' : ' ai-synergy__readiness-row--invalid'}">
+                    <span class="ai-synergy__readiness-label">${escapeHtml(block.label || '')}</span>
+                    <div class="ai-synergy__bar${isValid ? '' : ' ai-synergy__bar--invalid'}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${escapeHtml(ariaText)}" aria-label="${escapeHtml(block.label || '')}">
+                        <div class="ai-synergy__bar-fill" style="width:${pct}%"></div>
+                    </div>
+                    <span class="ai-synergy__readiness-count tabular-nums">${displayCurrent}/${required}${block.unit ? ` ${escapeHtml(block.unit)}` : ''}</span>
                 </div>
-                <span class="ai-synergy__readiness-count tabular-nums">${displayCurrent}/${required}${block.unit ? ` ${escapeHtml(block.unit)}` : ''}</span>
+                ${reasonHtml}
             </div>`;
     }).join('');
+}
+
+function backfillCtaLabel(block) {
+    if (!block) return 'Дозаполнить';
+    const label = String(block.label || '').trim();
+    const lower = label.toLowerCase();
+    if (!lower) return 'Дозаполнить';
+    const required = Number(block.required) || 0;
+    const current = Number(block.current) || 0;
+    const needed = required - current;
+    if (!(needed > 0)) return `Дозаполнить: ${lower}`;
+    let noun = '';
+    if (block.key === 'nutrition' || lower.startsWith('питани')) {
+        noun = needed === 1 ? 'дня' : 'дней';
+    } else if (block.key === 'training' || lower.startsWith('трениров')) {
+        noun = needed === 1 ? 'тренировки' : 'тренировок';
+    } else if (block.key === 'weight' || lower.startsWith('вес')) {
+        noun = needed === 1 ? 'взвешивания' : 'взвешиваний';
+    }
+    return noun
+        ? `Дозаполнить: ${lower} — не хватает ${needed} ${noun}`
+        : `Дозаполнить: ${lower} — не хватает ${needed}`;
 }
 
 function confidenceBadgeHtml(confidence) {
@@ -238,8 +280,8 @@ export const synergyComponents = {
             } else if (status === 'insufficient_activity') {
                 body = `<div class="ai-synergy__readiness">
                     ${periodMeta}
-                    <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Нет данных за неделю</p>
-                    <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Начни с одного приёма пищи с фото и одного взвешивания.</p>
+                    <p class="text-sm font-medium text-surface-700 dark:text-zinc-200">Нет данных за период</p>
+                    <p class="text-xs text-surface-500 dark:text-surface-400 mt-1">Нужны дни с 3+ приёмами пищи с фото, 2 взвешивания и тренировки. Начни с одного дня.</p>
                     ${currentWeekNote}
                 </div>`;
                 footer = `
@@ -299,7 +341,7 @@ export const synergyComponents = {
             } else {
                 const progress = progressRowsHtml(readiness.blocks || []);
                 const firstInvalid = (readiness.blocks || []).find((block) => !block.valid && block.required > 0);
-                const ctaLabel = firstInvalid ? `Дозаполнить: ${String(firstInvalid.label || '').toLowerCase()}` : 'Дозаполнить';
+                const ctaLabel = backfillCtaLabel(firstInvalid);
                 const hint = readiness.hint || '';
                 body = `<div class="ai-synergy__readiness">
                     ${periodMeta}
@@ -349,9 +391,15 @@ export const synergyComponents = {
         const progress = progressRowsHtml(readiness.blocks || [], { hideExcluded: true });
         const hint = readiness.hint || '';
         const items = readiness.checklist || [];
+        const periodEnd = String(readiness?.period?.end || '').slice(0, 10);
         const itemsHtml = items.map((item) => {
             const action = checklistActionAttr(item.action);
-            return `<button type="button" data-action="${action}" class="ai-synergy__checklist-item">${escapeHtml(item.label || '')}</button>`;
+            // Backfill actions opened from the checklist default to the end of
+            // the period being filled, not today.
+            const dateAttr = periodEnd && (item.action === 'add_workout' || item.action === 'add_weight')
+                ? ` data-date="${escapeHtml(periodEnd)}"`
+                : '';
+            return `<button type="button" data-action="${action}"${dateAttr} class="ai-synergy__checklist-item">${escapeHtml(item.label || '')}</button>`;
         }).join('');
         const paused = readiness.status === 'paused';
         const periodLabel = periodRangeText(readiness, { period, customStart, customEnd });
@@ -364,7 +412,7 @@ export const synergyComponents = {
                    <div class="ai-synergy__missing-list">
                        ${missingDays.map((day) => `<button type="button" data-action="synergy-add-meal" data-date="${escapeHtml(String(day).slice(0, 10))}" class="ai-synergy__missing-day">${escapeHtml(formatDayMonthISO(day))}</button>`).join('')}
                    </div>
-                   <p class="ai-synergy__missing-note">Приём пищи добавляется только с фото: выбери пропущенный день и прикрепи фото.</p>
+                   <p class="ai-synergy__missing-note">В день нужно 3+ приёма пищи, каждый добавляется только с фото: выбери пропущенный день и прикрепи фото.</p>
                </div>`
             : '';
         const fieldClass = 'ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-lime-500 focus:outline-none';
@@ -473,9 +521,10 @@ export const synergyComponents = {
         `;
     },
 
-    /** Exact weight entry fallback sheet. */
-    synergyWeightSheet({ value = '', measuredOn = '' } = {}) {
+    /** Exact weight entry fallback sheet (supports backfilling past dates). */
+    synergyWeightSheet({ value = '', measuredOn = '', todayISO = '' } = {}) {
         const safeValue = value === '' || value == null ? '' : String(value);
+        const maxDate = todayISO || measuredOn;
         return `
             <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto" role="dialog" aria-modal="true" aria-labelledby="synergy-weight-sheet-title">
                 <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="synergy-close-weight-sheet"></div>
@@ -493,11 +542,124 @@ export const synergyComponents = {
                             <input type="number" inputmode="decimal" step="0.1" min="30" max="300" data-synergy-weight-input value="${escapeHtml(safeValue)}" class="w-full px-3 py-2 rounded-xl glass-input text-sm"/>
                             <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Допустимый диапазон: 30–300 кг</p>
                             <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mt-3 mb-1.5">Дата</label>
-                            <input type="date" data-synergy-weight-date value="${escapeHtml(measuredOn)}" max="${escapeHtml(measuredOn)}" class="ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-lime-500 focus:outline-none"/>
+                            <input type="date" data-synergy-weight-date value="${escapeHtml(measuredOn)}" max="${escapeHtml(maxDate)}" class="ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-lime-500 focus:outline-none"/>
+                            <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Можно указать прошедшую дату, чтобы дозаполнить период.</p>
                         </div>
                         <div class="flex gap-2 pt-1">
                             <button type="button" data-action="synergy-close-weight-sheet" class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Отмена</button>
                             <button type="button" data-action="synergy-weight-sheet-save" class="flex-1 py-3 rounded-2xl bg-zinc-900 dark:bg-zinc-800 text-white font-semibold text-sm">Сохранить</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    /**
+     * Lightweight backfill sheet for a completed workout. It collects only the
+     * data the synergy validity rules need: duration, kind and either 3
+     * exercises with sets/reps or a cardio activity. The payload mirrors the
+     * normal offline sync schema.
+     */
+    synergyWorkoutSheet({
+        date = '',
+        todayISO = '',
+        name = '',
+        kind = 'strength',
+        durationMin = 45,
+        exercises = [],
+    } = {}) {
+        const safeKind = kind === 'cardio' ? 'cardio' : 'strength';
+        const maxDate = todayISO || date;
+        const safeDuration = Number.isFinite(Number(durationMin)) && Number(durationMin) > 0
+            ? Math.round(Number(durationMin))
+            : 45;
+        const rows = Array.isArray(exercises) && exercises.length
+            ? exercises
+            : [
+                { name: '', sets: 2, reps: 10 },
+                { name: '', sets: 2, reps: 10 },
+                { name: '', sets: 2, reps: 10 },
+            ];
+        const strengthRows = rows.map((row) => `
+            <div class="ai-synergy__exercise-row" data-synergy-exercise-row>
+                <input type="text" data-synergy-exercise-name value="${escapeHtml(row?.name || '')}"
+                       placeholder="Упражнение" maxlength="255"
+                       class="ai-synergy__workout-input ai-synergy__exercise-name"/>
+                <input type="number" inputmode="numeric" min="1" max="20" step="1"
+                       data-synergy-exercise-sets value="${escapeHtml(String(row?.sets ?? 2))}"
+                       aria-label="Подходы" class="ai-synergy__workout-input"/>
+                <input type="number" inputmode="numeric" min="1" max="500" step="1"
+                       data-synergy-exercise-reps value="${escapeHtml(String(row?.reps ?? 10))}"
+                       aria-label="Повторения" class="ai-synergy__workout-input"/>
+            </div>`).join('');
+        const kindChip = (value, label) => {
+            const active = value === safeKind;
+            return `<button type="button" data-synergy-workout-kind="${value}"
+                            aria-pressed="${active}"
+                            class="ai-synergy__chip ${active ? 'is-active' : ''} px-3 py-1.5 rounded-full text-xs">${label}</button>`;
+        };
+        return `
+            <div class="drum-sheet fixed inset-0 z-50 pointer-events-auto" role="dialog" aria-modal="true" aria-labelledby="synergy-workout-sheet-title">
+                <div class="drum-sheet-backdrop absolute inset-0 bg-black/40 dark:bg-black/60" data-action="synergy-close-workout-sheet"></div>
+                <div class="drum-sheet-panel absolute bottom-0 left-0 right-0 bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100 rounded-t-2xl border-t border-zinc-200 dark:border-white/10 flex flex-col drum-sheet-safe ai-synergy__workout-panel">
+                    <div class="flex flex-col gap-3.5 px-4 pt-0 pb-2">
+                        <div class="w-10 h-1 rounded-full bg-zinc-300 dark:bg-white/20 mx-auto drum-sheet-handle flex-shrink-0"></div>
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-500 font-semibold truncate">ИИ-СИНЕРГИЯ</div>
+                                <h3 id="synergy-workout-sheet-title" class="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">Добавить тренировку</h3>
+                            </div>
+                            <button type="button" data-action="synergy-close-workout-sheet" aria-label="Закрыть" class="sheet-close-btn w-8 h-8 rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400 flex items-center justify-center flex-shrink-0">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"/></svg>
+                            </button>
+                        </div>
+                        <div class="ai-synergy__workout-sheet">
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <div class="min-w-0">
+                                    <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1">Дата</label>
+                                    <input type="date" data-synergy-workout-date value="${escapeHtml(date)}" max="${escapeHtml(maxDate)}"
+                                           class="ai-synergy__date-input block w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-zinc-100 text-sm text-center focus:border-lime-500 focus:outline-none"/>
+                                </div>
+                                <div class="min-w-0">
+                                    <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1">Длительность, мин</label>
+                                    <input type="number" inputmode="numeric" min="10" max="1440" step="1"
+                                           data-synergy-workout-duration value="${escapeHtml(String(safeDuration))}"
+                                           class="ai-synergy__workout-input w-full px-3 py-2.5 rounded-xl"/>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1.5">Тип</label>
+                                <div class="flex gap-1.5 flex-wrap" role="group" aria-label="Тип тренировки">
+                                    ${kindChip('strength', 'Силовая')}
+                                    ${kindChip('cardio', 'Кардио')}
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1">Название</label>
+                                <input type="text" data-synergy-workout-name value="${escapeHtml(name)}"
+                                       placeholder="${safeKind === 'cardio' ? 'Кардио' : 'Силовая тренировка'}"
+                                       maxlength="255" class="ai-synergy__workout-input w-full px-3 py-2.5 rounded-xl"/>
+                            </div>
+                            <div data-workout-strength-fields ${safeKind === 'strength' ? '' : 'hidden'}>
+                                <div class="ai-synergy__exercise-head">
+                                    <span>Упражнение</span><span>Подходы</span><span>Повторы</span>
+                                </div>
+                                <div class="ai-synergy__exercise-list">
+                                    ${strengthRows}
+                                </div>
+                            </div>
+                            <div data-workout-cardio-fields ${safeKind === 'cardio' ? '' : 'hidden'}>
+                                <label class="block text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold mb-1">Упражнение</label>
+                                <input type="text" data-synergy-cardio-name value="${escapeHtml(rows[0]?.name || '')}"
+                                       placeholder="Бег, велотренажёр…" maxlength="255"
+                                       class="ai-synergy__workout-input w-full px-3 py-2.5 rounded-xl"/>
+                            </div>
+                            <p class="ai-synergy__workout-hint">Для зачёта: от 10 минут. Силовая — минимум 3 упражнения и 6 рабочих подходов (разминка не считается). Кардио — любая активность с длительностью.</p>
+                        </div>
+                        <div class="flex gap-2 pt-1">
+                            <button type="button" data-action="synergy-close-workout-sheet" class="flex-1 py-3 rounded-2xl glass text-sm font-semibold">Отмена</button>
+                            <button type="button" data-action="synergy-workout-sheet-save" class="flex-1 py-3 rounded-2xl bg-zinc-900 dark:bg-zinc-800 text-white font-semibold text-sm">Сохранить</button>
                         </div>
                     </div>
                 </div>
@@ -679,7 +841,10 @@ export const synergyComponents = {
                 deviation: diff != null ? signed(diff, 'г') : '',
             }));
         }
-        const workoutsValue = Number(metrics.total_workouts);
+        // Only valid workouts count in the report; older saved reports may
+        // still carry just total_workouts.
+        const workoutsRaw = metrics.valid_workouts ?? metrics.total_workouts;
+        const workoutsValue = Number(workoutsRaw);
         const hasWorkouts = Number.isFinite(workoutsValue) && workoutsValue > 0;
         const tonnage = metrics.tonnage_trend;
         const hasTonnage = tonnage != null && String(tonnage).trim() !== '' && String(tonnage).trim() !== '—';

@@ -221,7 +221,8 @@ def is_valid_meal(meal: Any) -> bool:
     return True
 
 
-def _completed_sets(exercise: Any) -> list[Any]:
+def completed_working_sets(exercise: Any) -> list[Any]:
+    """Completed sets that count as working volume (warmups excluded)."""
     sets = getattr(exercise, "sets", None)
     if sets is None:
         return []
@@ -230,6 +231,10 @@ def _completed_sets(exercise: Any) -> list[Any]:
         if bool(getattr(s, "is_completed", False))
         and str(getattr(s, "set_type", "normal") or "normal").lower() != "warmup"
     ]
+
+
+# Backward-compatible private alias used inside this module and older imports.
+_completed_sets = completed_working_sets
 
 
 def _is_cardio_exercise(exercise: Any) -> bool:
@@ -389,6 +394,94 @@ def valid_nutrition_days(
     }
 
 
+@dataclass
+class NutritionSummary:
+    """Shared nutrition averages for readiness, weight metrics and reports.
+
+    Readiness and the report must never compute intake differently, otherwise
+    adaptive TDEE and weight/intake mismatch disagree between the widget and
+    the generated report.
+    """
+
+    valid_days: set[date]
+    days_with_meals: int
+    total_calories: float
+    avg_period_calories: float
+    avg_logged_calories: float
+    avg_valid_day_calories: float
+    avg_daily_calories: float
+    avg_daily_denominator: int
+    coverage: float
+    basis_meals: list[Any]
+
+
+def summarise_nutrition_days(
+    meals_by_day: dict[date, list[Any]],
+    effective_days: int,
+) -> NutritionSummary:
+    """Compute the one canonical set of nutrition averages.
+
+    - ``avg_period_calories`` spreads intake over every active calendar day,
+      including unlogged days (a coverage-adjusted lower bound).
+    - ``avg_logged_calories`` divides by days with at least one valid meal.
+    - ``avg_daily_calories`` / ``avg_valid_day_calories`` divide by fully
+      logged days (3+ valid meals). Partial days with 1-2 meals do not drag
+      the average down and do not inflate TDEE. When no full day exists yet,
+      averages fall back to ``avg_logged_calories`` so partial logs remain
+      visible.
+    - ``coverage`` is the share of active days that are fully logged.
+    """
+    valid_days = valid_nutrition_days(meals_by_day)
+    days_with_meals = len(meals_by_day)
+    all_meals = [meal for day_meals in meals_by_day.values() for meal in day_meals]
+    valid_day_meals = [
+        meal
+        for day, day_meals in meals_by_day.items()
+        if day in valid_days
+        for meal in day_meals
+    ]
+    total_calories = sum(
+        float(getattr(meal, "calories", 0) or 0) for meal in all_meals
+    )
+    valid_day_calories = sum(
+        float(getattr(meal, "calories", 0) or 0) for meal in valid_day_meals
+    )
+    avg_period_calories = (
+        total_calories / effective_days if effective_days > 0 else 0.0
+    )
+    avg_logged_calories = (
+        total_calories / days_with_meals if days_with_meals > 0 else 0.0
+    )
+    if valid_days:
+        avg_valid_day_calories = valid_day_calories / len(valid_days)
+        avg_daily_calories = avg_valid_day_calories
+        avg_daily_denominator = len(valid_days)
+        basis_meals = valid_day_meals
+    elif days_with_meals > 0:
+        avg_valid_day_calories = 0.0
+        avg_daily_calories = avg_logged_calories
+        avg_daily_denominator = days_with_meals
+        basis_meals = all_meals
+    else:
+        avg_valid_day_calories = 0.0
+        avg_daily_calories = 0.0
+        avg_daily_denominator = 0
+        basis_meals = []
+    coverage = len(valid_days) / effective_days if effective_days > 0 else 0.0
+    return NutritionSummary(
+        valid_days=valid_days,
+        days_with_meals=days_with_meals,
+        total_calories=total_calories,
+        avg_period_calories=avg_period_calories,
+        avg_logged_calories=avg_logged_calories,
+        avg_valid_day_calories=avg_valid_day_calories,
+        avg_daily_calories=avg_daily_calories,
+        avg_daily_denominator=avg_daily_denominator,
+        coverage=coverage,
+        basis_meals=basis_meals,
+    )
+
+
 def nutrition_distribution_ok(
     active_days: list[date],
     valid_days: set[date],
@@ -519,6 +612,7 @@ class ReadinessResult:
     duplicate_workouts: bool = False
     weight_series_obj: Optional[WeightSeries] = None
     avg_period_calories: float = 0.0
+    avg_valid_day_calories: float = 0.0
     paused_dates: set[date] = field(default_factory=set)
     report_level: str = REPORT_LEVEL_NONE
     report_available: bool = False
@@ -613,19 +707,21 @@ def build_locked_hint(
     if status == "paused":
         return "Пауза или болезнь покрывает период — отчёт недоступен."
     if no_data:
-        return "За период нет записей. Начни с одного приёма пищи и одного взвешивания."
+        return "За период нет записей. Заполни дни: приёмы пищи с фото, тренировки и взвешивания."
     if status == "ready":
         return "Данных достаточно для полного отчёта."
     parts = []
     for block in blocks:
         if block.key == "training" and "training" in excluded_blocks:
             continue
+        # Extra weighings are a bonus; never show "4 из 2" in the hint.
+        shown = min(block.current, block.required) if block.required > 0 else block.current
         if block.key == "nutrition":
-            parts.append(f"Питание: {block.current} из {block.required} дней.")
+            parts.append(f"Питание: {shown} из {block.required} дней.")
         elif block.key == "training":
-            parts.append(f"Тренировки: {block.current} из {block.required}.")
+            parts.append(f"Тренировки: {shown} из {block.required}.")
         elif block.key == "weight":
-            parts.append(f"Вес: {block.current} из {block.required}.")
+            parts.append(f"Вес: {shown} из {block.required}.")
     hint = " ".join(parts)
     for block in blocks:
         if not block.valid and block.reason:
@@ -900,9 +996,10 @@ async def compute_synergy_readiness(
             valid_workouts, required_workouts, training_dist_ok
         )
 
-    total_kcal = sum(float(getattr(m, "calories", 0) or 0) for day in grouped_meals.values() for m in day)
-    avg_period_calories = (total_kcal / effective_days) if effective_days > 0 else 0.0
-    coverage = (len(valid_meal_days) / effective_days) if effective_days > 0 else 0.0
+    nutrition_summary = summarise_nutrition_days(grouped_meals, effective_days)
+    avg_period_calories = nutrition_summary.avg_period_calories
+    avg_valid_day_calories = nutrition_summary.avg_valid_day_calories
+    coverage = nutrition_summary.coverage
 
     if window.days <= CALENDAR_WEEK_DAYS:
         required_weight_points = (
@@ -928,7 +1025,9 @@ async def compute_synergy_readiness(
         window,
         required_weight_points,
         excluded_dates=paused_dates,
-        avg_period_calories=avg_period_calories,
+        # Adaptive TDEE/mismatch must use the fully-logged-day average; the
+        # calendar average includes unlogged days and biases TDEE low.
+        avg_period_calories=avg_valid_day_calories,
         coverage=coverage,
         user=user,
     )
@@ -1225,6 +1324,7 @@ async def compute_synergy_readiness(
         duplicate_workouts=workout_validation.duplicate_workouts,
         weight_series_obj=weight_series,
         avg_period_calories=avg_period_calories,
+        avg_valid_day_calories=avg_valid_day_calories,
         paused_dates=paused_dates,
         report_level=report_level,
         report_available=report_available,

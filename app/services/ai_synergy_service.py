@@ -47,14 +47,18 @@ from app.services.synergy_events import (
     paused_sick_dates,
 )
 from app.services.synergy_readiness import (
+    CALENDAR_WEEK_DAYS,
+    FULL_WORKOUTS_WEEK,
+    MIN_ACTIVE_DAYS,
     PeriodWindow,
     ReadinessResult,
     build_period_window,
+    completed_working_sets,
     compute_synergy_readiness,
     group_valid_meals_by_day,
     readiness_conflict_detail,
+    summarise_nutrition_days,
     validate_workouts,
-    valid_nutrition_days,
 )
 
 logger = logging.getLogger(__name__)
@@ -300,14 +304,15 @@ async def _aggregate_period_data(
     )
     meals = list(meal_result.scalars().all())
     meals_by_day = group_valid_meals_by_day(meals, window, active_date_set)
-    valid_meal_days = valid_nutrition_days(meals_by_day)
+    # Same canonical averages as the readiness widget and weight metrics:
+    # full-day average (3+ meals) over valid days, with graceful fallback to
+    # logged days when no full day exists yet.
+    nutrition_summary = summarise_nutrition_days(meals_by_day, effective_days)
+    valid_meal_days = nutrition_summary.valid_days
     valid_meals = [meal for day_meals in meals_by_day.values() for meal in day_meals]
 
     meals_logged_count = len(valid_meals)
     total_calories = sum(float(m.calories or 0) for m in valid_meals)
-    total_protein_g = sum(float(m.protein_g or 0) for m in valid_meals)
-    total_carbs_g = sum(float(m.carbs_g or 0) for m in valid_meals)
-    total_fat_g = sum(float(m.fat_g or 0) for m in valid_meals)
     total_fiber_g = sum(float(m.fiber_g or 0) for m in valid_meals)
     total_sugar_g = sum(float(m.sugar_g or 0) for m in valid_meals)
     total_sodium_mg = sum(float(m.sodium_mg or 0) for m in valid_meals)
@@ -317,15 +322,27 @@ async def _aggregate_period_data(
     avg_meal_quality_score = (
         sum(quality_values) / len(quality_values) if quality_values else 0.0
     )
-    days_with_meals = len(meals_by_day)
-    day_denominator = days_with_meals if days_with_meals > 0 else max(1, days_analyzed)
-    avg_logged_calories = (total_calories / day_denominator) if day_denominator else 0.0
-    avg_period_calories = (
-        total_calories / effective_days if effective_days > 0 else 0.0
+    days_with_meals = nutrition_summary.days_with_meals
+    day_denominator = nutrition_summary.avg_daily_denominator
+    basis_meals = nutrition_summary.basis_meals
+    avg_logged_calories = nutrition_summary.avg_logged_calories
+    avg_period_calories = nutrition_summary.avg_period_calories
+    avg_daily_calories = nutrition_summary.avg_daily_calories
+    avg_daily_protein_g = (
+        sum(float(m.protein_g or 0) for m in basis_meals) / day_denominator
+        if day_denominator > 0
+        else 0.0
     )
-    avg_daily_protein_g = (total_protein_g / day_denominator) if day_denominator else 0.0
-    avg_daily_carbs_g = (total_carbs_g / day_denominator) if day_denominator else 0.0
-    avg_daily_fat_g = (total_fat_g / day_denominator) if day_denominator else 0.0
+    avg_daily_carbs_g = (
+        sum(float(m.carbs_g or 0) for m in basis_meals) / day_denominator
+        if day_denominator > 0
+        else 0.0
+    )
+    avg_daily_fat_g = (
+        sum(float(m.fat_g or 0) for m in basis_meals) / day_denominator
+        if day_denominator > 0
+        else 0.0
+    )
 
     fiber_g_per_1000_kcal = (
         round(total_fiber_g / total_calories * 1000, 2)
@@ -342,7 +359,7 @@ async def _aggregate_period_data(
     )
 
     calorie_target_adherence_pct = (
-        round(avg_logged_calories / user.target_calories * 100, 2)
+        round(avg_daily_calories / user.target_calories * 100, 2)
         if user.target_calories and user.target_calories > 0
         else None
     )
@@ -403,47 +420,60 @@ async def _aggregate_period_data(
     rpe_count = 0
     first_half_tonnage = 0.0
     second_half_tonnage = 0.0
+    first_half_sessions = 0
+    second_half_sessions = 0
     sets_per_muscle_group: Dict[str, int] = {}
     muscle_groups_hit: Dict[str, int] = {}
 
     for session in valid_sessions:
         started = _as_utc(getattr(session, "started_at", None))
+        session_tonnage = 0.0
         for exercise in (session.exercises or []):
             group = _translate_muscle_group(
                 catalog_map.get(getattr(exercise, "name", None) or "") or OTHER_MUSCLE_GROUP
             )
             muscle_groups_hit[group] = muscle_groups_hit.get(group, 0) + 1
-            for workout_set in (exercise.sets or []):
-                if not bool(getattr(workout_set, "is_completed", False)):
-                    continue
+            # Warmup sets are not working volume: exclude them from sets,
+            # tonnage and RPE just like the readiness workout validity does.
+            for workout_set in completed_working_sets(exercise):
                 sets_per_muscle_group[group] = sets_per_muscle_group.get(group, 0) + 1
                 weight = getattr(workout_set, "weight_kg", None)
                 reps = getattr(workout_set, "reps", None)
                 if weight is not None and reps is not None and float(weight) > 0 and float(reps) > 0:
                     set_tonnage = float(weight) * float(reps)
                     total_tonnage_kg += set_tonnage
-                    if started is not None and started < midpoint:
-                        first_half_tonnage += set_tonnage
-                    else:
-                        second_half_tonnage += set_tonnage
+                    session_tonnage += set_tonnage
                 rpe = getattr(workout_set, "rpe", None)
                 if rpe is not None:
                     total_rpe_sum += float(rpe)
                     rpe_count += 1
+        if session_tonnage > 0:
+            if started is not None and started < midpoint:
+                first_half_tonnage += session_tonnage
+                first_half_sessions += 1
+            else:
+                second_half_tonnage += session_tonnage
+                second_half_sessions += 1
 
     avg_rpe = (total_rpe_sum / rpe_count) if rpe_count > 0 else 0.0
-    if first_half_tonnage > 0 and second_half_tonnage > 0:
+    # Compare average tonnage per session in each half: summing raw tonnage
+    # would show "progress" just because the second half had more workouts.
+    if (
+        first_half_sessions > 0
+        and second_half_sessions > 0
+        and first_half_tonnage > 0
+    ):
+        first_half_avg = first_half_tonnage / first_half_sessions
+        second_half_avg = second_half_tonnage / second_half_sessions
         tonnage_trend_pct = round(
-            (second_half_tonnage - first_half_tonnage) / first_half_tonnage * 100,
+            (second_half_avg - first_half_avg) / first_half_avg * 100,
             2,
         )
     else:
         tonnage_trend_pct = None
 
     # Weight series / metrics.
-    coverage = (
-        len(valid_meal_days) / effective_days if effective_days > 0 else 0.0
-    )
+    coverage = nutrition_summary.coverage
     required_weight_points = required_weight_points_for_window(
         window.days, effective_days
     )
@@ -462,9 +492,10 @@ async def _aggregate_period_data(
         window,
         required_weight_points,
         excluded_dates=paused_dates,
-        # Use the per-logged-day average for adaptive TDEE/mismatch: the
-        # calendar-day average includes zero-intake days and biases it low.
-        avg_period_calories=avg_logged_calories,
+        # Same basis as readiness and the weight endpoint: average over fully
+        # logged days (3+ meals), not the calendar average with zero-intake
+        # days that biases adaptive TDEE low.
+        avg_period_calories=nutrition_summary.avg_valid_day_calories,
         coverage=coverage,
         user=user,
     )
@@ -478,6 +509,7 @@ async def _aggregate_period_data(
     if readiness is not None:
         data_quality = dict(readiness.data_quality)
     else:
+        local_today = local_day_of(utcnow(), window.tz_offset_minutes)
         last_seen = getattr(user, "last_seen_at", None)
         last_seen_utc = _as_utc(last_seen)
         app_active = False
@@ -486,18 +518,26 @@ async def _aggregate_period_data(
                 last_seen_day = local_day_of(
                     last_seen_utc, window.tz_offset_minutes
                 )
-                app_active = window.start_date <= last_seen_day <= window.end_date
+                # Match readiness: the report window is in the past, so today's
+                # activity still counts as an active app user.
+                app_active = window.start_date <= last_seen_day <= local_today
             except Exception:
                 app_active = False
         training_days = [d for d in active_dates if d not in injured_dates]
-        training_coverage = (
-            1.0
-            if len(training_days) < 3
-            else round(
-                min(1.0, valid_workouts / max(2, math.ceil(0.4 * len(training_days)))),
-                2,
+        if len(training_days) < MIN_ACTIVE_DAYS:
+            training_coverage = 1.0
+        else:
+            if window.days <= CALENDAR_WEEK_DAYS:
+                required_workouts_fallback = min(
+                    FULL_WORKOUTS_WEEK, len(training_days)
+                )
+            else:
+                required_workouts_fallback = max(
+                    2, math.ceil(0.4 * len(training_days))
+                )
+            training_coverage = round(
+                min(1.0, valid_workouts / max(1, required_workouts_fallback)), 2
             )
-        )
         if app_active and valid_workouts == 0:
             suggested_checkin = "unlogged_workouts"
         elif app_active and meals_logged_count == 0:
@@ -574,7 +614,10 @@ async def _aggregate_period_data(
                 "valid_days": len(valid_meal_days),
                 "avg_logged_calories": round(avg_logged_calories, 2),
                 "avg_period_calories": round(avg_period_calories, 2),
-                "avg_daily_calories": round(avg_logged_calories, 2),
+                "avg_valid_day_calories": round(
+                    nutrition_summary.avg_valid_day_calories, 2
+                ),
+                "avg_daily_calories": round(avg_daily_calories, 2),
                 "avg_daily_protein_g": round(avg_daily_protein_g, 2),
                 "avg_daily_carbs_g": round(avg_daily_carbs_g, 2),
                 "avg_daily_fat_g": round(avg_daily_fat_g, 2),
@@ -963,10 +1006,14 @@ async def run_ai_synergy(
     resolved_end_date = window.end_date
     period_summary = aggregated["period_summary"]
     tonnage_trend = period_summary["workouts"]["tonnage_trend_pct"]
+    workouts_summary = period_summary["workouts"]
+    valid_workouts = workouts_summary.get(
+        "valid_workouts", workouts_summary.get("total_workouts", 0)
+    )
     metrics_snapshot = {
         "avg_calories": round(period_summary["nutrition"]["avg_daily_calories"]),
         "avg_protein": round(period_summary["nutrition"]["avg_daily_protein_g"]),
-        "total_workouts": period_summary["workouts"]["total_workouts"],
+        "valid_workouts": valid_workouts,
         "tonnage_trend": "—" if tonnage_trend is None else f"{tonnage_trend:+.1f}%",
     }
 

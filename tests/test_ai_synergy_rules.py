@@ -502,7 +502,7 @@ def _meal(day, calories, protein=90.0):
     )
 
 
-def _workout(day, hour, name, weight, reps=10):
+def _workout(day, hour, name, weight, reps=10, warmup=None):
     def exercise(exercise_name, sets):
         return SimpleNamespace(
             name=exercise_name,
@@ -510,15 +510,19 @@ def _workout(day, hour, name, weight, reps=10):
             sets=sets,
         )
 
-    def workout_set(set_weight, set_reps, completed=True, rpe=7.0):
+    def workout_set(set_weight, set_reps, completed=True, rpe=7.0, set_type="normal"):
         return SimpleNamespace(
             weight_kg=set_weight,
             reps=set_reps,
             rpe=rpe,
             is_completed=completed,
+            set_type=set_type,
         )
 
-    sets = [workout_set(weight, reps)] + [
+    sets = []
+    if warmup is not None:
+        sets.append(workout_set(warmup, reps, rpe=9.0, set_type="warmup"))
+    sets += [workout_set(weight, reps)] + [
         workout_set(0.0, reps) for _ in range(5)
     ]
     return SimpleNamespace(
@@ -604,6 +608,107 @@ async def test_tonnage_trend_is_none_when_a_half_has_no_data():
 
 
 @pytest.mark.asyncio
+async def test_aggregate_nutrition_full_day_average_and_fallback_quality():
+    from app.services.ai_synergy_service import _aggregate_period_data
+
+    window = PeriodWindow(date(2026, 1, 1), date(2026, 1, 14), 14, 0)
+    meals = []
+    for day in range(1, 11):
+        for _ in range(3):
+            meals.append(_meal(day, 600.0, protein=90.0))
+    meals.append(_meal(11, 300.0, protein=20.0))
+    meals.append(_meal(12, 200.0, protein=15.0))
+    meals.append(_meal(12, 200.0, protein=15.0))
+    measurements = [
+        SimpleNamespace(
+            id=1, measured_on=date(2026, 1, 1),
+            measured_at=datetime(2026, 1, 1, 8, tzinfo=timezone.utc),
+            weight_kg=80.0, direction=None, is_approximate=False, source="manual",
+        ),
+        SimpleNamespace(
+            id=2, measured_on=date(2026, 1, 14),
+            measured_at=datetime(2026, 1, 14, 8, tzinfo=timezone.utc),
+            weight_kg=79.5, direction=None, is_approximate=False, source="manual",
+        ),
+    ]
+    user = _agg_user()
+    # Activity today, while the analysed window is in the past, still counts
+    # as app_active in the fallback data_quality block.
+    user.last_seen_at = datetime.now(timezone.utc)
+    session = _Session(
+        _Result(rows=[]),             # events
+        _Result(rows=meals),          # meals
+        _Result(rows=[]),             # workouts (no catalog query)
+        _Result(rows=measurements),   # body measurements
+        _Result(rows=[]),             # daily summaries
+    )
+
+    agg = await _aggregate_period_data(session, user, window)
+
+    nut = agg["period_summary"]["nutrition"]
+    assert nut["valid_days"] == 10
+    assert nut["days_with_meals"] == 12
+    assert nut["avg_period_calories"] == pytest.approx(18700.0 / 14, abs=0.01)
+    assert nut["avg_logged_calories"] == pytest.approx(18700.0 / 12, abs=0.01)
+    assert nut["avg_valid_day_calories"] == pytest.approx(1800.0)
+    assert nut["avg_daily_calories"] == pytest.approx(1800.0)
+    # Macros use the fully logged day basis: 3 x 90 g protein.
+    assert nut["avg_daily_protein_g"] == pytest.approx(270.0)
+    assert nut["calorie_target_adherence_pct"] == pytest.approx(
+        round(1800.0 / 2800 * 100, 2)
+    )
+
+    expected_tdee = 1800.0 - (-0.5) * 7700 / 13
+    weight = agg["period_summary"]["weight"]
+    assert weight["adaptive_tdee"] == pytest.approx(round(expected_tdee, 2))
+
+    dq = agg["period_summary"]["data_quality"]
+    assert dq["app_active"] is True
+    assert dq["nutrition_coverage"] == pytest.approx(0.71)
+    assert dq["training_coverage"] == 0.0
+    assert dq["suggested_checkin"] == "unlogged_workouts"
+
+
+@pytest.mark.asyncio
+async def test_aggregate_excludes_warmups_and_normalizes_tonnage_trend():
+    from app.services.ai_synergy_service import _aggregate_period_data
+
+    window = PeriodWindow(date(2026, 1, 1), date(2026, 1, 14), 14, 0)
+    first = _workout(2, 10, "День 1", 100.0, warmup=200.0)
+    second_a = _workout(9, 10, "День 2", 75.0, warmup=150.0)
+    second_b = _workout(12, 10, "День 3", 75.0, warmup=150.0)
+    invalid = _workout(6, 10, "Короткая", 50.0)
+    invalid.duration_seconds = 300
+    ex_rows = [
+        ("Жим лёжа", "chest"),
+        ("Тяга", "back"),
+        ("Присед", "quadriceps"),
+    ]
+    session = _Session(
+        _Result(rows=[]),
+        _Result(rows=[_meal(2, 1500.0)]),
+        _Result(rows=[first, second_a, second_b, invalid]),
+        _Result(rows=ex_rows),
+        _Result(rows=[]),
+        _Result(rows=[]),
+    )
+
+    agg = await _aggregate_period_data(session, _agg_user(), window)
+
+    work = agg["period_summary"]["workouts"]
+    assert work["total_workouts"] == 4
+    assert work["valid_workouts"] == 3
+    # Warmup sets (200x10 and 150x10) are excluded from tonnage, set counts
+    # and RPE.
+    assert work["total_tonnage_kg"] == pytest.approx(2500.0)
+    assert work["sets_per_muscle_group"] == {"Грудь": 18}
+    assert work["avg_rpe"] == pytest.approx(7.0)
+    # Per-session average: 750 kg vs 1000 kg = -25%, whereas raw sums would
+    # report +50% growth just because the second half has two workouts.
+    assert work["tonnage_trend_pct"] == pytest.approx(-25.0)
+
+
+@pytest.mark.asyncio
 async def test_get_latest_synergy_filters_by_exact_range():
     from app.services.ai_synergy_service import _get_latest_synergy
 
@@ -675,10 +780,58 @@ async def test_run_ai_synergy_force_bypasses_cooldown(monkeypatch):
     fresh = await svc.run_ai_synergy(db, user, force=True)
     assert fresh.get("success") is True
     assert "verdict" in fresh
+    # Legacy/aggregate payloads without valid_workouts fall back to total.
+    assert fresh["metrics_snapshot"]["valid_workouts"] == 8
+    assert "total_workouts" not in fresh["metrics_snapshot"]
 
     # force=False returns the cached report within the cooldown window.
     cached = await svc.run_ai_synergy(db, user, force=False)
     assert cached == {"cached": True}
+
+
+@pytest.mark.asyncio
+async def test_run_ai_synergy_metrics_snapshot_uses_valid_workouts(monkeypatch):
+    from app.services import ai_synergy_service as svc
+
+    ready = SimpleNamespace(
+        status="ready",
+        readiness=100,
+        confidence=90,
+        data_quality={},
+    )
+    aggregate = _aggregated()
+    aggregate["period_summary"]["workouts"]["total_workouts"] = 6
+    aggregate["period_summary"]["workouts"]["valid_workouts"] = 3
+    aggregate["period_summary"]["workouts"]["tonnage_trend_pct"] = -12.34
+
+    async def fake_get_latest(*args, **kwargs):
+        return None
+
+    async def fake_readiness(*args, **kwargs):
+        return ready
+
+    async def fake_aggregate(*args, **kwargs):
+        return aggregate
+
+    async def fake_cascade(*args, **kwargs):
+        return _valid_synergy_payload()
+
+    async def fake_persist(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(svc, "_get_latest_synergy", fake_get_latest)
+    monkeypatch.setattr(svc, "compute_synergy_readiness", fake_readiness)
+    monkeypatch.setattr(svc, "_aggregate_period_data", fake_aggregate)
+    monkeypatch.setattr(svc, "run_text_cascade", fake_cascade)
+    monkeypatch.setattr(svc, "_persist_synergy", fake_persist)
+
+    result = await svc.run_ai_synergy(_Session(), _user(), force=True)
+    assert result["metrics_snapshot"] == {
+        "avg_calories": 2600,
+        "avg_protein": 150,
+        "valid_workouts": 3,
+        "tonnage_trend": "-12.3%",
+    }
 
 
 @pytest.mark.asyncio

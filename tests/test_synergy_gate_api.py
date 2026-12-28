@@ -278,6 +278,97 @@ async def test_ready_preflight_generates_report_and_keeps_periods_separate(
 
 
 @pytest.mark.asyncio
+async def test_backdated_weight_and_offline_workout_backfill(client, normal_user):
+    """The UI backfill payloads must be accepted and count as valid data."""
+    normal_user.is_premium = True
+    normal_user.last_seen_at = utcnow()
+    window = build_period_window(period_days=7, tz_offset_minutes=0, now=utcnow())
+    days = window.dates()
+
+    for day, weight in ((days[1], 80.0), (days[5], 79.5)):
+        response = await client.post(
+            "/api/v1/users/me/weight",
+            json={
+                "weight_kg": weight,
+                "measured_on": day.isoformat(),
+                "tz_offset": 0,
+            },
+        )
+        assert response.status_code == 200
+
+    strength_started = datetime.combine(days[0], time(10, 0), tzinfo=timezone.utc)
+    strength_payload = {
+        "name": "Силовая тренировка",
+        "client_session_id": "synergy-strength-backfill",
+        "started_at": strength_started.isoformat().replace("+00:00", "Z"),
+        "completed_at": (strength_started + timedelta(minutes=45)).isoformat().replace("+00:00", "Z"),
+        "duration_seconds": 45 * 60,
+        "exercises": [
+            {
+                "name": f"Упражнение {idx}",
+                "catalog_id": None,
+                "order": idx,
+                "exercise_type": "weight_reps",
+                "sets": [
+                    {
+                        "set_number": set_idx + 1,
+                        "weight_kg": None,
+                        "reps": 10,
+                        "is_completed": True,
+                        "set_type": "normal",
+                    }
+                    for set_idx in range(2)
+                ],
+            }
+            for idx in range(3)
+        ],
+    }
+    strength = await client.post(
+        "/api/v1/workouts/sessions/sync-offline",
+        json=strength_payload,
+    )
+    assert strength.status_code == 201, strength.text
+
+    cardio_started = datetime.combine(days[3], time(10, 0), tzinfo=timezone.utc)
+    cardio_payload = {
+        "name": "Кардио",
+        "client_session_id": "synergy-cardio-backfill",
+        "started_at": cardio_started.isoformat().replace("+00:00", "Z"),
+        "completed_at": (cardio_started + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
+        "duration_seconds": 30 * 60,
+        "exercises": [{
+            "name": "Кардио-бэкфилл",
+            "catalog_id": None,
+            "order": 0,
+            "exercise_type": "duration_distance",
+            "sets": [{
+                "set_number": 1,
+                "is_completed": True,
+                "set_type": "normal",
+                "duration_seconds": 30 * 60,
+            }],
+        }],
+    }
+    cardio = await client.post(
+        "/api/v1/workouts/sessions/sync-offline",
+        json=cardio_payload,
+    )
+    assert cardio.status_code == 201, cardio.text
+
+    readiness = await client.get(
+        "/api/v1/ai/synergy/readiness",
+        params={"period_days": 7, "tz_offset": 0},
+    )
+    assert readiness.status_code == 200
+    blocks = {block["key"]: block for block in readiness.json()["blocks"]}
+    assert blocks["training"]["current"] == 2
+    assert blocks["training"]["valid"] is True
+    assert blocks["weight"]["current"] == 2
+    assert blocks["weight"]["valid"] is True
+    assert readiness.json()["status"] == "locked"
+
+
+@pytest.mark.asyncio
 async def test_readiness_paused_and_injury_flows(client, normal_user):
     normal_user.is_premium = True
     normal_user.last_seen_at = utcnow()

@@ -104,7 +104,7 @@ export const Nutrition = {
             || this._state.modals.period || this._state.modals.periodClosing
             || this._state.modals.editMeal || this._state.modals.editMealClosing
             || this._state.modals.aiSynergyModal
-            || this._readinessSheetEl || this._weightSheetEl
+            || this._readinessSheetEl || this._weightSheetEl || this._workoutSheetEl
         );
     },
 
@@ -250,6 +250,7 @@ init(app) {
         this.closeAiSynergyModal();
         this.closeAiSynergyChecklistSheet();
         this.closeSynergyWeightSheet();
+        this.closeSynergyWorkoutSheet();
     },
 
 };

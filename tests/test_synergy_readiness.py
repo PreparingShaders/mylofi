@@ -10,7 +10,10 @@ from app.services.nutrition import local_day_of, utcnow
 from app.services.synergy_readiness import (
     MIN_MEALS_PER_DAY,
     PeriodWindow,
+    ReadinessBlock,
+    build_locked_hint,
     build_period_window,
+    completed_working_sets,
     compute_synergy_readiness,
     evaluate_workout_session,
     group_valid_meals_by_day,
@@ -18,6 +21,7 @@ from app.services.synergy_readiness import (
     last_completed_week_end,
     next_report_date,
     nutrition_distribution_ok,
+    summarise_nutrition_days,
     training_distribution_ok,
     valid_nutrition_days,
     validate_workouts,
@@ -42,7 +46,7 @@ def _meal(day: date, calories=500.0, status=MealStatus.COMPLETED, photo="p.webp"
     )
 
 
-def _set(reps=10, completed=True, duration=None, distance=None):
+def _set(reps=10, completed=True, duration=None, distance=None, set_type="normal"):
     return SimpleNamespace(
         is_completed=completed,
         reps=reps,
@@ -50,6 +54,7 @@ def _set(reps=10, completed=True, duration=None, distance=None):
         rpe=7.0,
         duration_seconds=duration,
         distance_m=distance,
+        set_type=set_type,
     )
 
 
@@ -192,6 +197,112 @@ def test_period_window_defaults_and_custom_validation():
             end_date=date(2026, 5, 1),
             now=datetime(2026, 5, 1, 12, tzinfo=timezone.utc),
         )
+
+
+def test_summarise_nutrition_days_uses_full_days_and_falls_back_to_partial():
+    day1, day2, day3, day4 = (date(2026, 12, day) for day in (1, 2, 3, 4))
+    grouped = {
+        day1: [_meal(day1, 500.0), _meal(day1, 550.0), _meal(day1, 450.0)],
+        day2: [_meal(day2, 600.0), _meal(day2, 600.0), _meal(day2, 600.0)],
+        day3: [_meal(day3, 300.0)],
+    }
+    summary = summarise_nutrition_days(grouped, effective_days=4)
+
+    assert summary.valid_days == {day1, day2}
+    assert summary.days_with_meals == 3
+    assert summary.total_calories == pytest.approx(3600.0)
+    assert summary.avg_period_calories == pytest.approx(900.0)
+    assert summary.avg_logged_calories == pytest.approx(1200.0)
+    assert summary.avg_valid_day_calories == pytest.approx(1650.0)
+    assert summary.avg_daily_calories == pytest.approx(1650.0)
+    assert summary.avg_daily_denominator == 2
+    assert summary.coverage == pytest.approx(0.5)
+    assert len(summary.basis_meals) == 6
+    assert sum(meal.calories for meal in summary.basis_meals) == pytest.approx(3300.0)
+
+    # No fully logged day yet: averages fall back to logged days, while the
+    # valid-day basis stays zero for adaptive TDEE / mismatch.
+    partial_only = summarise_nutrition_days(
+        {
+            day1: [_meal(day1, 600.0)],
+            day2: [_meal(day2, 500.0), _meal(day2, 400.0)],
+        },
+        effective_days=4,
+    )
+    assert partial_only.valid_days == set()
+    assert partial_only.avg_valid_day_calories == 0.0
+    assert partial_only.avg_period_calories == pytest.approx(375.0)
+    assert partial_only.avg_logged_calories == pytest.approx(750.0)
+    assert partial_only.avg_daily_calories == pytest.approx(750.0)
+    assert partial_only.avg_daily_denominator == 2
+    assert partial_only.coverage == 0.0
+    assert len(partial_only.basis_meals) == 3
+
+    empty = summarise_nutrition_days({}, effective_days=7)
+    assert empty.avg_daily_calories == 0.0
+    assert empty.avg_valid_day_calories == 0.0
+    assert empty.avg_daily_denominator == 0
+    assert empty.basis_meals == []
+    assert empty.coverage == 0.0
+
+
+def test_completed_working_sets_and_evaluate_exclude_warmups():
+    day = date(2026, 12, 14)
+    exercise = _exercise(sets=[
+        _set(set_type="warmup"),
+        _set(),
+        _set(),
+        _set(set_type="warmup"),
+        _set(),
+        _set(),
+        _set(),
+    ])
+    assert len(completed_working_sets(exercise)) == 5
+
+    # 3 exercises and 7 completed sets, but two of them are warmups -> only 5
+    # working sets, which is below the 6-set minimum.
+    session = _session(day, duration=1200, exercises=[
+        exercise, _exercise(sets=[]), _exercise(sets=[]),
+    ])
+    assert not evaluate_workout_session(session)
+
+    # A sixth working set makes the same session valid; the warmup still does
+    # not count.
+    exercise_ok = _exercise(sets=[
+        _set(set_type="warmup"),
+        _set(),
+        _set(),
+        _set(),
+        _set(),
+        _set(),
+        _set(),
+    ])
+    assert len(completed_working_sets(exercise_ok)) == 6
+    session_ok = _session(day, duration=1200, exercises=[
+        exercise_ok, _exercise(sets=[]), _exercise(sets=[]),
+    ])
+    assert evaluate_workout_session(session_ok)
+
+
+def test_locked_hint_caps_bonus_counts_and_adds_first_reason():
+    blocks = [
+        ReadinessBlock(
+            "nutrition", "Питание", 1, 5, "дней", False,
+            "Нужно ещё 4 дня с 3+ приёмами",
+        ),
+        ReadinessBlock(
+            "training", "Тренировки", 0, 2, "сессий", False,
+            "Нужно ещё 2 валидные тренировки",
+        ),
+        ReadinessBlock("weight", "Вес", 4, 2, "взвешиваний", True, ""),
+    ]
+    hint = build_locked_hint("locked", blocks, no_data=False, excluded_blocks=set())
+
+    assert "Питание: 1 из 5 дней." in hint
+    assert "Тренировки: 0 из 2." in hint
+    assert "Вес: 2 из 2." in hint
+    assert "4 из 2" not in hint
+    assert hint.endswith("Нужно ещё 4 дня с 3+ приёмами.")
 
 
 def test_valid_meal_and_valid_day_require_three_meals():
@@ -426,6 +537,37 @@ async def test_readiness_stale_report_and_weight_snooze_tile():
 
 
 @pytest.mark.asyncio
+async def test_readiness_adaptive_tdee_uses_full_day_calorie_average():
+    today = local_day_of(utcnow(), 0)
+    start = today - timedelta(days=13)
+    window = PeriodWindow(start, today, 14, 0)
+    days = _day_set(start, today)
+    meals = []
+    # 10 fully logged days at 1800 kcal, two partial days (300 and 400 kcal)
+    # and two empty days. Calendar average is ~1336, logged-day average is
+    # ~1558, full-day average is 1800; adaptive TDEE must use the last one.
+    for day in days[:10]:
+        for _ in range(3):
+            meals.append(_meal(day, 600.0))
+    meals.append(_meal(days[10], 300.0))
+    meals.append(_meal(days[11], 200.0))
+    meals.append(_meal(days[11], 200.0))
+    measurements = [
+        _weight(start, 80.0, mid=1),
+        _weight(today, 79.5, mid=2),
+    ]
+    session = _Session([], meals, [], measurements)
+    readiness = await compute_synergy_readiness(session, _user(today), window=window)
+
+    assert readiness.valid_nutrition_days == 10
+    assert readiness.avg_period_calories == pytest.approx(18700.0 / 14)
+    assert readiness.avg_valid_day_calories == pytest.approx(1800.0)
+    assert readiness.data_quality["nutrition_coverage"] == pytest.approx(0.71)
+    expected_tdee = 1800.0 - (-0.5) * 7700 / 13
+    assert readiness.weight_series["adaptive_tdee"] == pytest.approx(expected_tdee, abs=0.01)
+
+
+@pytest.mark.asyncio
 async def test_no_data_app_active_locked_and_inactive_insufficient():
     today = local_day_of(utcnow(), 0)
     window = PeriodWindow(today - timedelta(days=6), today, 7, 0)
@@ -434,6 +576,7 @@ async def test_no_data_app_active_locked_and_inactive_insufficient():
     assert readiness.status == "locked"
     assert readiness.data_quality["suggested_checkin"] == "unlogged_workouts"
     assert "За период нет записей" in readiness.hint
+    assert "приёмы пищи с фото" in readiness.hint
 
     inactive_user = _user(today)
     inactive_user.last_seen_at = datetime.now(timezone.utc) - timedelta(days=60)

@@ -374,7 +374,7 @@ async def get_weight_measurements(
         window,
         required_weight_points,
         excluded_dates=readiness.paused_dates,
-        avg_period_calories=readiness.avg_period_calories,
+        avg_period_calories=readiness.avg_valid_day_calories,
         coverage=coverage,
         user=current_user,
     )

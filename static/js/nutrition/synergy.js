@@ -14,6 +14,19 @@ const REASON_LABELS = {
     only_weight_missing: 'Для отчёта не хватает только веса',
 };
 
+/** True only for a real YYYY-MM-DD calendar day (rejects Feb 31 etc.). */
+function isValidIsoCalendarDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+    return date.getFullYear() === year
+        && date.getMonth() === month - 1
+        && date.getDate() === day;
+}
+
 export const synergyMethods = {
     aiSynergyTimezone() {
         const { offsetMinutes } = clientTimezone();
@@ -177,13 +190,55 @@ export const synergyMethods = {
         this._readinessSheetEl = null;
     },
 
-    openSynergyWeightSheet() {
+    /** Latest sensible date for a backfill entry, never later than today. */
+    synergyReadinessDateFallback() {
+        const today = this.todayISO();
+        const clamp = (value) => {
+            const raw = String(value || '').slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return '';
+            return raw > today ? today : raw;
+        };
+        const readiness = this._state.aiSynergy?.readiness;
+        const periodEnd = clamp(readiness?.period?.end);
+        if (periodEnd) return periodEnd;
+        const missing = Array.isArray(readiness?.missing_nutrition_days)
+            ? readiness.missing_nutrition_days
+            : [];
+        const missingDays = missing.map(clamp).filter(Boolean).sort();
+        if (missingDays.length) return missingDays[missingDays.length - 1];
+        return today;
+    },
+
+    resolveSynergyBackfillDate(dateISO) {
+        const today = this.todayISO();
+        const raw = String(dateISO || '').slice(0, 10);
+        if (isValidIsoCalendarDate(raw)) {
+            return raw > today ? today : raw;
+        }
+        return this.synergyReadinessDateFallback();
+    },
+
+    newSynergyClientId() {
+        try {
+            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                return crypto.randomUUID();
+            }
+        } catch (error) {
+            // Fall through to a timestamp-based id.
+        }
+        return `synergy-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    },
+
+    openSynergyWeightSheet(dateISO = null) {
         this.closeSynergyWeightSheet();
         const tile = this._state.weightTile;
+        const today = this.todayISO();
+        const measuredOn = this.resolveSynergyBackfillDate(dateISO);
         const host = document.createElement('div');
         host.innerHTML = Components.synergyWeightSheet({
             value: tile?.draftWeight ?? tile?.lastWeight ?? '',
-            measuredOn: this.todayISO(),
+            measuredOn,
+            todayISO: today,
         }).trim();
         const modalEl = host.firstElementChild;
         if (!modalEl) return;
@@ -204,6 +259,64 @@ export const synergyMethods = {
         document.body.classList.remove('overflow-hidden');
         modalEl.remove();
         this._weightSheetEl = null;
+    },
+
+    openSynergyWorkoutSheet(dateISO = null) {
+        this.closeSynergyWorkoutSheet();
+        const today = this.todayISO();
+        const date = this.resolveSynergyBackfillDate(dateISO);
+        const host = document.createElement('div');
+        host.innerHTML = Components.synergyWorkoutSheet({
+            date,
+            todayISO: today,
+        }).trim();
+        const modalEl = host.firstElementChild;
+        if (!modalEl) return;
+        document.body.appendChild(modalEl);
+        this._workoutSheetEl = modalEl;
+        document.body.classList.add('overflow-hidden');
+
+        const kindButtons = Array.from(modalEl.querySelectorAll('[data-synergy-workout-kind]'));
+        const syncKind = (kind) => {
+            modalEl.dataset.synergyWorkoutKind = kind;
+            kindButtons.forEach((btn) => {
+                const active = (btn.dataset.synergyWorkoutKind === 'cardio' ? 'cardio' : 'strength') === kind;
+                btn.setAttribute('aria-pressed', String(active));
+                btn.classList.toggle('is-active', active);
+            });
+            const strength = modalEl.querySelector('[data-workout-strength-fields]');
+            const cardio = modalEl.querySelector('[data-workout-cardio-fields]');
+            if (strength) strength.hidden = kind !== 'strength';
+            if (cardio) cardio.hidden = kind !== 'cardio';
+            const nameInput = modalEl.querySelector('[data-synergy-workout-name]');
+            if (nameInput) {
+                nameInput.placeholder = kind === 'cardio' ? 'Кардио' : 'Силовая тренировка';
+            }
+        };
+        kindButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                syncKind(btn.dataset.synergyWorkoutKind === 'cardio' ? 'cardio' : 'strength');
+            });
+        });
+        const initialKind = kindButtons
+            .find((btn) => btn.getAttribute('aria-pressed') === 'true')
+            ?.dataset.synergyWorkoutKind || 'strength';
+        syncKind(initialKind === 'cardio' ? 'cardio' : 'strength');
+
+        const onKeydown = (e) => {
+            if (e.key === 'Escape') this.closeSynergyWorkoutSheet();
+        };
+        document.addEventListener('keydown', onKeydown);
+        modalEl._onKeydown = onKeydown;
+    },
+
+    closeSynergyWorkoutSheet() {
+        const modalEl = this._workoutSheetEl;
+        if (!modalEl) return;
+        if (modalEl._onKeydown) document.removeEventListener('keydown', modalEl._onKeydown);
+        document.body.classList.remove('overflow-hidden');
+        modalEl.remove();
+        this._workoutSheetEl = null;
     },
 
     stepWeight(delta) {
@@ -245,7 +358,7 @@ export const synergyMethods = {
             const weight = Number(tile.draftWeight);
             if (!Number.isFinite(weight) || weight < 30 || weight > 300) {
                 this.app.showToast('Вес должен быть в диапазоне 30–300 кг', 'error');
-                this.openSynergyWeightSheet();
+                this.openSynergyWeightSheet(this.todayISO());
                 return;
             }
             payload.weight_kg = Math.round(weight * 10) / 10;
@@ -272,9 +385,18 @@ export const synergyMethods = {
         const modalEl = this._weightSheetEl;
         if (!modalEl) return;
         const weight = Number(modalEl.querySelector('[data-synergy-weight-input]')?.value);
-        const measuredOn = modalEl.querySelector('[data-synergy-weight-date]')?.value || this.todayISO();
+        const today = this.todayISO();
+        const measuredOn = modalEl.querySelector('[data-synergy-weight-date]')?.value || today;
         if (!Number.isFinite(weight) || weight < 30 || weight > 300) {
             this.app.showToast('Вес должен быть в диапазоне 30–300 кг', 'error');
+            return;
+        }
+        if (!isValidIsoCalendarDate(measuredOn)) {
+            this.app.showToast('Укажите корректную дату взвешивания', 'error');
+            return;
+        }
+        if (measuredOn > today) {
+            this.app.showToast('Дата взвешивания не может быть в будущем', 'error');
             return;
         }
         const payload = {
@@ -290,12 +412,147 @@ export const synergyMethods = {
             }
             this.closeSynergyWeightSheet();
             this.app.showToast('Вес сохранён', 'success');
-            if (this._state.weightTile) this._state.weightTile.due = false;
+            // A backdated weighing fills the report period but is not today's
+            // weighing, so the daily weight tile stays due.
+            if (measuredOn === today && this._state.weightTile) {
+                this._state.weightTile.due = false;
+            }
             this.renderWeightTile();
             await this.loadAiSynergyReadiness();
         } catch (error) {
             this.app.showToast(
                 error?.data?.detail || error?.message || 'Не удалось сохранить вес',
+                'error',
+            );
+        }
+    },
+
+    async saveSynergyWorkoutSheet() {
+        const modalEl = this._workoutSheetEl;
+        if (!modalEl) return;
+        const token = this.app?.state?.tokens?.access;
+        if (!token) {
+            this.app.showToast('Сначала войдите в аккаунт', 'info');
+            return;
+        }
+        const today = this.todayISO();
+        const dateRaw = (modalEl.querySelector('[data-synergy-workout-date]')?.value || '').trim();
+        if (!isValidIsoCalendarDate(dateRaw)) {
+            this.app.showToast('Укажите корректную дату тренировки', 'error');
+            return;
+        }
+        if (dateRaw > today) {
+            this.app.showToast('Дата тренировки не может быть в будущем', 'error');
+            return;
+        }
+        const parsePositiveInt = (value) => {
+            if (value == null || String(value).trim() === '') return NaN;
+            const parsed = Number(value);
+            return Number.isInteger(parsed) ? parsed : NaN;
+        };
+        const durationMin = parsePositiveInt(
+            modalEl.querySelector('[data-synergy-workout-duration]')?.value,
+        );
+        if (!Number.isFinite(durationMin) || durationMin < 10 || durationMin > 1440) {
+            this.app.showToast('Длительность должна быть от 10 до 1440 минут', 'error');
+            return;
+        }
+        const activeKind = modalEl.querySelector('[data-synergy-workout-kind][aria-pressed="true"]')
+            ?.dataset.synergyWorkoutKind
+            || modalEl.dataset.synergyWorkoutKind
+            || 'strength';
+        const kind = activeKind === 'cardio' ? 'cardio' : 'strength';
+        const nameInput = modalEl.querySelector('[data-synergy-workout-name]');
+        const name = (nameInput?.value || '').trim()
+            || (kind === 'cardio' ? 'Кардио' : 'Силовая тренировка');
+
+        let exercises;
+        if (kind === 'cardio') {
+            const cardioName = (modalEl.querySelector('[data-synergy-cardio-name]')?.value || '').trim()
+                || 'Кардио';
+            exercises = [{
+                name: cardioName,
+                catalog_id: null,
+                order: 0,
+                exercise_type: 'duration_distance',
+                sets: [{
+                    set_number: 1,
+                    is_completed: true,
+                    set_type: 'normal',
+                    duration_seconds: durationMin * 60,
+                }],
+            }];
+        } else {
+            const rows = Array.from(modalEl.querySelectorAll(
+                '[data-workout-strength-fields] [data-synergy-exercise-row]',
+            ));
+            const parsed = [];
+            rows.forEach((row) => {
+                const exerciseName = (row.querySelector('[data-synergy-exercise-name]')?.value || '').trim();
+                if (!exerciseName) return;
+                parsed.push({
+                    name: exerciseName,
+                    sets: parsePositiveInt(row.querySelector('[data-synergy-exercise-sets]')?.value),
+                    reps: parsePositiveInt(row.querySelector('[data-synergy-exercise-reps]')?.value),
+                });
+            });
+            if (parsed.length < 3) {
+                this.app.showToast('Для силовой тренировки нужно минимум 3 упражнения', 'error');
+                return;
+            }
+            for (const item of parsed) {
+                if (!Number.isFinite(item.sets) || item.sets < 1 || item.sets > 20) {
+                    this.app.showToast('В каждом упражнении должно быть от 1 до 20 подходов', 'error');
+                    return;
+                }
+                if (!Number.isFinite(item.reps) || item.reps < 1 || item.reps > 500) {
+                    this.app.showToast('В каждом упражнении должно быть от 1 до 500 повторений', 'error');
+                    return;
+                }
+            }
+            const totalSets = parsed.reduce((sum, item) => sum + item.sets, 0);
+            if (totalSets < 6) {
+                this.app.showToast(
+                    `Нужно минимум 6 рабочих подходов (сейчас ${totalSets})`,
+                    'error',
+                );
+                return;
+            }
+            exercises = parsed.map((item, index) => ({
+                name: item.name,
+                catalog_id: null,
+                order: index,
+                exercise_type: 'weight_reps',
+                sets: Array.from({ length: item.sets }, (_, setIndex) => ({
+                    set_number: setIndex + 1,
+                    weight_kg: null,
+                    reps: item.reps,
+                    is_completed: true,
+                    set_type: 'normal',
+                })),
+            }));
+        }
+
+        const [year, month, day] = dateRaw.split('-').map(Number);
+        const now = new Date();
+        const started = new Date(year, month - 1, day, now.getHours(), now.getMinutes(), 0, 0);
+        const completed = new Date(started.getTime() + durationMin * 60000);
+        const payload = {
+            name,
+            client_session_id: this.newSynergyClientId(),
+            started_at: started.toISOString(),
+            completed_at: completed.toISOString(),
+            duration_seconds: durationMin * 60,
+            exercises,
+        };
+        try {
+            await API.post('/workouts/sessions/sync-offline', payload, token);
+            this.closeSynergyWorkoutSheet();
+            this.app.showToast('Тренировка добавлена', 'success');
+            await this.loadAiSynergyReadiness();
+        } catch (error) {
+            this.app.showToast(
+                error?.data?.detail || error?.message || 'Не удалось сохранить тренировку',
                 'error',
             );
         }
