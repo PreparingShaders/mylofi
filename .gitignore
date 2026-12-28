@@ -2,6 +2,7 @@
 .env
 __pycache__/
 uploads/
+node_modules/
 
 # Local artifacts and nested agent worktrees
 *.py[cod]

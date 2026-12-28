@@ -192,6 +192,9 @@ const App = {
 
     async init() {
         console.log('[App] Initializing...');
+        // The Telegram SDK is self-hosted and fetched only when launch markers
+        // show we are inside Telegram; regular PWA visits skip it entirely.
+        await Telegram.ensureSdk();
         const isTelegramMiniApp = Telegram.isTelegramMiniApp();
         if (isTelegramMiniApp) Telegram.init();
         Theme.init();

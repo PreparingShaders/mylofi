@@ -47,7 +47,7 @@ MyLofi — прогрессивное веб-приложение для кон�
 - Service worker с кешем оболочки, статики и каталога упражнений.
 - IndexedDB-очередь мутаций и фоновая синхронизация после восстановления сети.
 - Установка на экран «Домой», ярлыки «Сфотографировать еду» и «Начать тренировку».
-- Самохостинг шрифта Inter и локальный Tailwind browser-build с CDN-фолбэком.
+- Самохостинг шрифта Inter и заранее собранный Tailwind CSS: `npm run build` кладёт минифицированные хэшированные бандлы в `static/dist/` (см. `docs/frontend-build.md`).
 - Внутри Telegram Mini App service worker не регистрируется, а landing пропускается: приложение сразу авторизуется по `initData` (обычный браузер/PWA работает как раньше).
 
 ---
@@ -82,7 +82,7 @@ PRO действует, пока `is_premium = true` и не истёк `premium
 
 **Фронтенд**
 - Vanilla JavaScript SPA на ES-модулях (`static/js/`)
-- Tailwind CSS (локальный browser-build + CDN fallback), собственные CSS-компоненты
+- Tailwind CSS (прекомпилированный и минифицированный) + собственные CSS-компоненты
 - Тёмная/светлая/системная тема, мобильный адаптивный интерфейс
 - PWA: manifest, service worker, IndexedDB-очередь, офлайн-синхронизация
 
@@ -117,14 +117,14 @@ mylofi/
 │   ├── ws/                  # Менеджер WebSocket-соединений
 │   └── main.py              # FastAPI-приложение, lifespan, статика, /health
 ├── static/
-│   ├── css/                 # styles.css и Tailwind browser-build
+│   ├── css/                 # styles.css; сборка Tailwind и JS в static/dist/
 │   ├── fonts/inter/         # Самохостинг шрифта
 │   ├── icons/               # Иконки PWA
 │   ├── images/              # Изображения для лендинга
 │   ├── js/                  # Модули SPA (app, nutrition, workouts, profile, admin, api)
 │   ├── index.html           # Точка входа
 │   ├── manifest.json
-│   └── sw.js                # Service worker
+│   └── sw.js                # Service worker (генерируется из sw.template.js)
 ├── tests/                   # Unit/integration, e2e Playwright, snapshots
 ├── docs/                    # Планы, аудиты и отчёты по разработке
 ├── scripts/                 # make_admin, reassign_user_id, оптимизация изображений и др.

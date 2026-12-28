@@ -9,20 +9,19 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="MyLofi">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="app-build" content="12724b584fd6">
     
     <title>MyLofi - Трекер питания и тренировок</title>
 
-    <!-- Telegram Mini App SDK, self-hosted and deferred: it never blocks
-         parsing, and the service worker precaches it for offline/PWA starts.
-         Inside a regular browser/PWA its globals are simply unused. -->
-    <script src="/static/js/telegram-web-app.js" defer></script>
+    <!-- Telegram Mini App SDK is loaded on demand by static/js/telegram.js
+         only inside Telegram, so regular browser/PWA users do not download it. -->
 
     <!-- Anti-flash theme init: must run before first paint -->
     <script>
         (function () {
             var tg = window.Telegram && window.Telegram.WebApp;
-            // The SDK is deferred, so Telegram is detected from the launch
-            // environment itself before the script has run.
+            // The SDK is loaded later (only inside Telegram), so Telegram is
+            // detected from the launch environment itself before it runs.
             var isTelegram = Boolean(
                 (tg && tg.initData)
                 || window.TelegramWebviewProxy
@@ -43,54 +42,12 @@
         })();
     </script>
     
-    <!-- Tailwind CSS (local fallback) -->
-    <script src="/static/css/tailwind.browser.js" onerror="var s=document.createElement('script');s.src='https://cdn.tailwindcss.com';document.head.appendChild(s);"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        primary: {
-                            50: '#fafafa',
-                            100: '#f4f4f5',
-                            200: '#e4e4e7',
-                            300: '#d4d4d8',
-                            400: '#a1a1aa',
-                            500: '#71717a',
-                            600: '#27272a',
-                            700: '#18181b',
-                            800: '#09090b',
-                            900: '#000000',
-                        },
-                        surface: {
-                            50: '#fafafa',
-                            100: '#f4f4f5',
-                            200: '#e4e4e7',
-                            300: '#d4d4d8',
-                            400: '#a1a1aa',
-                            500: '#71717a',
-                            600: '#52525b',
-                            700: '#3f3f46',
-                            800: '#27272a',
-                            900: '#18181b',
-                        }
-                    },
-                    fontFamily: {
-                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-                    },
-                    spacing: {
-                        'safe-bottom': 'env(safe-area-inset-bottom)',
-                        'safe-top': 'env(safe-area-inset-top)',
-                    }
-                }
-            }
-        }
-    </script>
-    
+    <!-- Tailwind utilities + custom styles are precompiled, minified and
+         content-hashed by scripts/build_frontend.mjs (no runtime Tailwind). -->
+
     <!-- PWA Manifest -->
     <link rel="manifest" href="/static/manifest.json">
-    <link rel="stylesheet" href="/static/css/styles.css?v=1.0.93">
+    <link rel="stylesheet" href="/static/dist/css/app-31db1ac50d.css">
     <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="/static/icons/logo.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
@@ -400,9 +357,11 @@
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                // The deferred Telegram SDK has executed by the load event.
+                // Detect Telegram from the launch environment (the SDK is
+                // loaded lazily only inside Telegram).
                 const isTelegramMiniApp = Boolean(
-                    (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)
+                    document.documentElement.classList.contains('is-telegram-miniapp')
+                    || (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)
                     || window.TelegramWebviewProxy
                     || /tgWebApp/i.test(window.location.hash || '')
                 );
@@ -454,7 +413,7 @@
         }
     </script>
 
-    <!-- Main App JS -->
-    <script type="module" src="/static/js/app.js?v=1.0.72"></script>
+    <!-- Main App JS (prebuilt, minified, content-hashed) -->
+    <script type="module" src="/static/dist/js/app-GFE7EJ4Z.js"></script>
 </body>
 </html>

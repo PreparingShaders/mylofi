@@ -10,6 +10,7 @@ import { API } from './api.js';
 import { Theme } from './theme.js';
 
 const LINK_CODE_RE = /^[A-Za-z0-9_-]{4,64}$/;
+const SDK_URL = '/static/js/telegram-web-app.js';
 
 // Stable reason codes returned by the backend mapped to readable messages.
 const ERROR_MESSAGES = {
@@ -43,10 +44,66 @@ function getWebApp() {
     return window.Telegram?.WebApp || null;
 }
 
+/** Telegram launch markers available before the SDK script itself loads. */
+function looksLikeTelegramLaunch() {
+    if (typeof window === 'undefined') return false;
+    const location = window.location || {};
+    return Boolean(
+        window.Telegram?.WebApp
+        || window.TelegramWebviewProxy
+        || /tgWebApp/i.test(String(location.hash || ''))
+        || /[?&]tgWebApp/i.test(String(location.search || ''))
+    );
+}
+
 export const Telegram = {
     _initialized: false,
+    _sdkPromise: null,
 
     getWebApp,
+
+    /**
+     * Load the self-hosted Telegram SDK only inside Telegram. Regular browser
+     * and PWA visits never request the script, and the SW caches it lazily
+     * instead of precaching it for every user. App.init() awaits this before
+     * checking isTelegramMiniApp(), since initData appears only after load.
+     */
+    ensureSdk(timeoutMs = 5000) {
+        if (getWebApp()) return Promise.resolve(true);
+        if (!looksLikeTelegramLaunch()) return Promise.resolve(false);
+        if (this._sdkPromise) return this._sdkPromise;
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            return Promise.resolve(false);
+        }
+
+        const promise = new Promise((resolve) => {
+            let settled = false;
+            let timer = null;
+            const finish = (loaded) => {
+                if (settled) return;
+                settled = true;
+                if (timer) clearTimeout(timer);
+                resolve(Boolean(loaded && getWebApp()));
+            };
+            const parent = document.head || document.documentElement;
+            if (!parent || typeof parent.appendChild !== 'function') {
+                finish(false);
+                return;
+            }
+            const script = document.createElement('script');
+            script.src = SDK_URL;
+            script.async = true;
+            script.onload = () => finish(true);
+            script.onerror = () => finish(false);
+            timer = setTimeout(() => finish(Boolean(getWebApp())), timeoutMs);
+            parent.appendChild(script);
+        });
+        this._sdkPromise = promise.then((ok) => {
+            if (!ok) this._sdkPromise = null;
+            return ok;
+        });
+        return this._sdkPromise;
+    },
 
     isTelegramMiniApp() {
         return Boolean(getWebApp()?.initData);

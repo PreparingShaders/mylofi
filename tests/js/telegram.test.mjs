@@ -173,6 +173,59 @@ test('standard Telegram mode does not add a top safe-area strip', () => {
     assert.equal(cssVars.get('--tg-safe-area-bottom'), '34px');
 });
 
+test('ensureSdk loads the SDK only when Telegram launch markers are present', async () => {
+    // Regular browser: no script request, resolves immediately.
+    setLocation();
+    Telegram._sdkPromise = null;
+    assert.equal(await Telegram.ensureSdk(), false);
+
+    // Telegram launch (hash marker) without the SDK: inject the self-hosted
+    // script once and wait for it to provide window.Telegram.WebApp.
+    const appended = [];
+    const originalHead = document.head;
+    const hadCreateElement = Object.prototype.hasOwnProperty.call(document, 'createElement');
+    const originalCreateElement = document.createElement;
+    document.head = {
+        appendChild(el) {
+            appended.push(el);
+            return el;
+        },
+    };
+    document.createElement = (tag) => ({
+        tagName: String(tag).toUpperCase(),
+        src: '',
+        async: false,
+    });
+    window.location = {
+        search: '',
+        hash: '#tgWebAppData=query_id%3D1',
+        href: 'https://mylofi.live/#tgWebAppData=query_id%3D1',
+    };
+    Telegram._sdkPromise = null;
+
+    const loading = Telegram.ensureSdk(1000);
+    assert.equal(appended.length, 1);
+    assert.equal(appended[0].tagName, 'SCRIPT');
+    assert.equal(appended[0].src, '/static/js/telegram-web-app.js');
+    assert.equal(appended[0].async, true);
+
+    // Concurrent calls share one in-flight request.
+    const second = Telegram.ensureSdk(1000);
+    assert.equal(appended.length, 1);
+
+    window.Telegram = { WebApp: { initData: 'query_id=1' } };
+    appended[0].onload();
+    assert.equal(await loading, true);
+    assert.equal(await second, true);
+
+    // Cleanup mocked DOM hooks.
+    delete document.createElement;
+    if (hadCreateElement) document.createElement = originalCreateElement;
+    document.head = originalHead;
+    window.Telegram = undefined;
+    Telegram._sdkPromise = null;
+});
+
 test('requests fullscreen only on mobile Telegram 8.0+ clients', () => {
     const runInit = ({ platform, supportsFullscreen = true }) => {
         Telegram._initialized = false;

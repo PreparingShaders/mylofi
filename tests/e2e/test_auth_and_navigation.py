@@ -383,7 +383,7 @@ class TestNoAuthFlash:
             await asyncio.sleep(2)
             await route.continue_()
 
-        await page.route("**/static/js/app.js*", hold_app_js)
+        await page.route("**/static/dist/js/app-*.js*", hold_app_js)
 
         await page.goto(BASE_URL, wait_until="commit")
         await page.wait_for_selector("#app-splash", state="visible", timeout=5000)

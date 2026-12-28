@@ -66,7 +66,36 @@
         }
     ],
     "categories": ["health", "fitness", "lifestyle"],
-    "screenshots": [],
+    "screenshots": [
+        {
+            "src": "/static/images/Black/nutrition/1.webp",
+            "sizes": "780x1688",
+            "type": "image/webp",
+            "form_factor": "narrow",
+            "label": "Дневник питания: итог дня и калории"
+        },
+        {
+            "src": "/static/images/Black/workout/1.webp",
+            "sizes": "780x1688",
+            "type": "image/webp",
+            "form_factor": "narrow",
+            "label": "Тренировки и карта мышц"
+        },
+        {
+            "src": "/static/images/Black/sinergy/1.webp",
+            "sizes": "780x1688",
+            "type": "image/webp",
+            "form_factor": "narrow",
+            "label": "ИИ-Синергия: отчёт за неделю"
+        },
+        {
+            "src": "/static/images/White/nutrition/2.webp",
+            "sizes": "780x1688",
+            "type": "image/webp",
+            "form_factor": "narrow",
+            "label": "Карточка блюда с КБЖУ — светлая тема"
+        }
+    ],
     "shortcuts": [
         {
             "name": "Сфотографировать еду",

@@ -240,9 +240,10 @@ export const uiMethods = {
             else if (pageName === 'statistics') await Workouts.renderStatisticsScreen(container, this);
             else if (pageName === 'templates') await Workouts.renderTemplatesScreen(container, this);
             else if (pageName === 'admin') {
-                // The admin panel is ~90 KB that a normal user never opens.
-                // Import it on first visit; the service worker still precaches
-                // it so the panel keeps working offline.
+                // The admin panel is a separate ~150 KB bundle that a normal
+                // user never opens. Import it on first visit; the service
+                // worker caches this lazy chunk on demand instead of
+                // precaching it for every user.
                 const { Admin } = await import('../admin.js');
                 await Admin.render(container, this);
             }
