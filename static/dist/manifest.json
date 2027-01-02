@@ -1,7 +1,7 @@
 {
-  "buildId": "12724b584fd6",
+  "buildId": "606ab8b6ad3e",
   "css": "/static/dist/css/app-31db1ac50d.css",
-  "app": "/static/dist/js/app-GFE7EJ4Z.js",
+  "app": "/static/dist/js/app-7N2K5Y5A.js",
   "admin": "/static/dist/js/admin-SBE2BQT7.js",
   "lazy": [
     "/static/dist/js/admin-SBE2BQT7.js"
@@ -11,7 +11,7 @@
     "/static/index.html",
     "/static/manifest.json",
     "/static/dist/css/app-31db1ac50d.css",
-    "/static/dist/js/app-GFE7EJ4Z.js",
+    "/static/dist/js/app-7N2K5Y5A.js",
     "/static/dist/js/chunk-3YCMOH6Z.js",
     "/static/dist/js/chunk-ERUCRJ3A.js",
     "/static/dist/js/chunk-JJVD5GRS.js",

@@ -5,7 +5,7 @@
 // automatically rotates every cache without manual version bumps. Shell assets
 // are precached; lazy assets (admin bundles, the Telegram SDK) are cached in
 // RUNTIME_CACHE on first use, so ordinary users do not download them.
-const BUILD_ID = '12724b584fd6';
+const BUILD_ID = '606ab8b6ad3e';
 const SHELL_CACHE = `mylofi-shell-${BUILD_ID}`;
 const RUNTIME_CACHE = `mylofi-runtime-${BUILD_ID}`;
 const CURRENT_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -24,7 +24,7 @@ const SHELL_ASSETS = [
   "/static/index.html",
   "/static/manifest.json",
   "/static/dist/css/app-31db1ac50d.css",
-  "/static/dist/js/app-GFE7EJ4Z.js",
+  "/static/dist/js/app-7N2K5Y5A.js",
   "/static/dist/js/chunk-3YCMOH6Z.js",
   "/static/dist/js/chunk-ERUCRJ3A.js",
   "/static/dist/js/chunk-JJVD5GRS.js",

@@ -261,6 +261,13 @@ export function createBodyMap(container, {
             if (state.destroyed || token !== state.renderToken) return;
             container.innerHTML = svgText;
             root = container.querySelector('svg');
+            if (root) {
+                // Inline <title> elements become native hover tooltips that cover
+                // the map; groups already expose aria-label for accessibility.
+                root.querySelectorAll('title').forEach((titleEl) => titleEl.remove());
+                root.removeAttribute('aria-labelledby');
+                root.setAttribute('aria-label', 'Карта нагрузки мышц');
+            }
             addHitAreas(root);
             state.loaded = true;
             if (root) {
